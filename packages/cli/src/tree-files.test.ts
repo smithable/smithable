@@ -11,6 +11,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "advisories.ts": "its cache in the home folder",
   "anthropic.ts": "the usage log named by the environment",
   "ask.ts": "the loose-answer log and the model cache named by the environment",
+  "as-project.ts":
+    "a space to its own standard error, to learn whether its starter is there, and as the project's user a line in data/.smithable when it is not",
   "backup.ts":
     "its own scratch folders and the --to folder; restore without --container is the command line's, on a project of the person's own",
   "bedrock.ts": "its own scratch folder (wx) and the usage log",
@@ -41,7 +43,10 @@ const WRITES_ITSELF: Record<string, string> = {
   "picture-style.ts": "inside asProject",
   "pictures.ts": "the picture cache, and a new app's pictures (from new.ts)",
   "pitr.ts": "its own scratch folders (wx); --yes writes the app's database, command line only",
-  "project-mutation.ts": "its lock folder, private under the temp folder",
+  "project-mutation.ts":
+    "its lock files, inside .git or data/.smithable/lock (never in the tree); with a project user, private under the temp folder",
+  "project-writes.ts":
+    "removes its commit's own index, inside .git (never in the tree); the tree goes through changeTree",
   "release-review.ts":
     "the command line's deploy and Studio's release review: data/.smithable/release-review, wx and checked links (left for a later step)",
   "replace.ts":
@@ -53,6 +58,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "secrets.ts": "its own scratch folders",
   "security.ts":
     "the command line's security and deploy, in data/.smithable/reports of a project of the person's own",
+  "stale-work.ts":
+    "owned stale scratch folders and pre-move build recovery, without following links",
   "static.ts": "--out, or data/static of a project of the person's own (command line only)",
   "studio-ink-wash.ts": "cleans up its private scratch folder outside the project",
   "test-dir.ts": "the tests' folders",

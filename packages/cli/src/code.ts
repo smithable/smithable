@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, realpathSync, rmdirSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { surfaceText } from "@smithable/adapter-tanstack";
-import { allowedBy, type Location, parsePolicy, type Usage } from "@smithable/ai";
+import { allowedBy, costOf, type Location, type Usage, withoutOperations } from "@smithable/ai";
 import type { SpecIR } from "@smithable/core";
 import { buildContext } from "@smithable/index";
 import { usageLine } from "./ask.js";
 import { logBuild } from "./build-estimate.js";
+import { ownedChild } from "./child-shutdown.js";
+import { runClaude } from "./claude-code.js";
 import {
   CUSTOM_CODE,
   customCodeText,
@@ -19,12 +21,15 @@ import {
   withoutGone,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
-import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
+import { changeRefusal, git, gitRead, historyReady } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
+import { sayLongWork } from "./project-mutation.js";
+import { projectPolicy } from "./project-policy.js";
 import { projectRevision } from "./project-revision.js";
 import { ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { projectIndex } from "./rules.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import {
   childOptions,
   reopenScratchForCleanup,
@@ -33,8 +38,9 @@ import {
   treeBytes,
   treeText,
 } from "./secrets.js";
+import { scratchPrefix } from "./stale-work.js";
 import { copyCoderPackages, removeTree } from "./tree-files.js";
-import { loadSpec } from "./validate.js";
+import { askSpec, loadSpec } from "./validate.js";
 
 /**
  * Something that writes code in a project, given instructions: Claude Code, or a command
@@ -67,36 +73,41 @@ function run(
   env?: Record<string, string>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: dir,
-      stdio: ["pipe", "pipe", "pipe"],
-      ...childOptions({ ...process.env, ...env }),
-    });
+    const { child } = ownedChild((detached) =>
+      spawn(command, args, {
+        cwd: dir,
+        stdio: ["pipe", "pipe", "pipe"],
+        ...childOptions({ ...process.env, ...env }),
+        detached,
+      }),
+    );
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(out.trim()))));
+    // It may end without reading its prompt: its exit says whether it failed.
+    child.stdin.on("error", () => {});
     child.stdin.end(input ?? "");
   });
 }
+
+/** How long one run of Claude Code as the coder may take: it reads, writes and type-checks. */
+const CODER_LIMIT = 1_800_000;
 
 /**
  * Claude Code as the coder, headless in the project: it may read the project, edit only its
  * area, and run only the type check, the tests and the given commands. No MCP servers.
  */
-function claudeCodeCoder(model?: string): Coder {
+export function claudeCodeCoder(model?: string, limit = CODER_LIMIT): Coder {
   return {
     name: "claude-code",
     location: "elsewhere",
     async run(dir, prompt, area) {
-      const out = await run(
-        "claude",
+      const done = await runClaude(
+        dir,
+        prompt,
         [
-          "-p",
-          prompt,
-          "--output-format",
-          "json",
           "--no-session-persistence",
           "--strict-mcp-config",
           // Only what is allowed below; acceptEdits would accept any edit in the project.
@@ -111,26 +122,17 @@ function claudeCodeCoder(model?: string): Coder {
           `Write(${area}/**)`,
           // The type check only: tests run the code the coder wrote, so Smithable runs them.
           "Bash(pnpm typecheck)",
-          ...(model ? ["--model", model] : []),
         ],
-        dir,
+        limit,
+        model,
       );
-      const result = JSON.parse(out) as {
-        total_cost_usd?: number;
-        usage?: Record<string, number>;
-        modelUsage?: Record<string, unknown>;
-      };
-      const u = result.usage ?? {};
       return {
         provider: "claude-code",
-        model: Object.keys(result.modelUsage ?? {})[0] ?? model ?? "claude",
+        model: done.model,
         tier: "frontier",
-        inputTokens:
-          (u.input_tokens ?? 0) +
-          (u.cache_creation_input_tokens ?? 0) +
-          (u.cache_read_input_tokens ?? 0),
-        outputTokens: u.output_tokens ?? 0,
-        cost: result.total_cost_usd ?? 0,
+        inputTokens: done.inputTokens,
+        outputTokens: done.outputTokens,
+        ...(done.cost ? { cost: done.cost.amount } : {}),
         currency: "USD",
       };
     },
@@ -156,7 +158,6 @@ function commandCoder(command: string): Coder {
         tier: "frontier",
         inputTokens: 0,
         outputTokens: 0,
-        cost: 0,
         currency: "USD",
       };
     },
@@ -204,6 +205,8 @@ interface CoderTask {
   subject: string;
   /** The places for custom code it writes, for the commit and the estimates made from it. */
   places?: string[];
+  /** Given when Smithable's own part regenerates the app: it is updated before the coder starts. */
+  update?: UpdateFirst;
   /** Smithable's own part before the coder starts, in the draft alone. */
   prepare?: (draft: string) => Promise<void>;
   /**
@@ -233,15 +236,15 @@ export function runCoder(
 }
 
 /** Why no coder may write code here: none is set up, or the AI policy keeps the one there is. */
-export function coderRefusal(coder: Coder | undefined): string | undefined {
+export function coderRefusal(coder: Coder | undefined, dir: string): string | undefined {
   if (!coder)
     return "No coder is set up: set SMITHABLE_CODER=claude-code (see docs/ai.md), or write the code yourself.";
   // The same policy as every model call: a coder elsewhere needs a policy that allows it.
-  const policy = parsePolicy(process.env.SMITHABLE_AI_POLICY);
+  const policy = projectPolicy(dir);
   const as = { name: coder.name, location: coder.location } as Parameters<typeof allowedBy>[1];
   return allowedBy(policy, as)
     ? undefined
-    : `The coder (${coder.name}) runs ${coder.location === "elsewhere" ? "outside the EU" : `on ${coder.location}`}, which the AI policy (${process.env.SMITHABLE_AI_POLICY ?? "eu-only"}) does not allow. Set SMITHABLE_AI_POLICY to best-available or allow:${coder.name} to use it (see docs/ai.md).`;
+    : `The coder (${coder.name}) runs ${coder.location === "elsewhere" ? "outside the EU" : `on ${coder.location}`}, which the AI policy does not allow. Check ai.policy and SMITHABLE_AI_POLICY (docs/ai.md).`;
 }
 
 export async function runCoderLocked(
@@ -250,18 +253,23 @@ export async function runCoderLocked(
   coder: Coder | undefined,
   task: CoderTask,
 ): Promise<number> {
-  const kept = coderRefusal(coder);
+  const kept = coderRefusal(coder, dir);
   if (kept || !coder) {
     io.err(`${kept}\n`);
     return 1;
   }
-  ensureRepository(dir);
-  const refused = uncommittedRefusal(dir);
+  if (!historyReady(dir, io)) return 1;
+  const refused = changeRefusal(dir);
   if (refused) {
     io.err(refused);
     return 1;
   }
+  if (task.update && !(await updateFirst(dir, io, task.update))) return 1;
   const started = Date.now();
+  sayLongWork(
+    dir,
+    `The coder has been writing ${task.places ? `the code of ${task.places.join(" and ")}` : `code (${task.subject})`}`,
+  );
   const code = await withProjectWrites(dir, io, async (writes) => {
     const draft = await draftCode(dir, io, coder, task);
     io.out(`${usageLine(draft.usages)}\n`);
@@ -284,7 +292,13 @@ export async function runCoderLocked(
     }
     const names = draft.files.map(({ name }) => name);
     // Git's warnings apart: it has one for a folder that is not there yet, as for a first action.
-    const touched = gitRead(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
+    const touched = gitRead(dir, [
+      "status",
+      "--porcelain",
+      "--untracked-files=normal",
+      "--",
+      ...names.map(literalPath),
+    ]);
     if (!touched.ok || touched.out) {
       io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
       return 1;
@@ -325,18 +339,19 @@ export async function runCoderLocked(
         ...sum,
         inputTokens: sum.inputTokens + u.inputTokens,
         outputTokens: sum.outputTokens + u.outputTokens,
-        cost: sum.cost + u.cost,
       }),
       first,
     );
-    const known = draft.usages.every((u) => u.cost > 0 && u.currency === usage.currency);
+    const cost = draft.usages.every((u) => u.cost && u.currency === usage.currency)
+      ? costOf(draft.usages)
+      : undefined;
     const trailer = `Smithable-AI: ${JSON.stringify({
       request: task.request,
       tier: usage.tier,
       model: usage.model,
       tokens: usage.inputTokens + usage.outputTokens,
       // One run of several without a cost leaves the sum unknown, which is written as 0.
-      cost: known ? Number(usage.cost.toFixed(6)) : 0,
+      cost: cost ? Number(cost.toFixed(6)) : 0,
       currency: usage.currency,
     })}`;
     const ms = Date.now() - started;
@@ -348,7 +363,7 @@ export async function runCoderLocked(
     }
     io.out(`Wrote ${names.join(", ")}; the type check and tests pass. Undo with: smithable undo\n`);
     task.onBuilt?.(
-      { ms, ...(known ? { cost: { amount: usage.cost, currency: usage.currency } } : {}) },
+      { ms, ...(cost ? { cost: { amount: cost, currency: usage.currency } } : {}) },
       projectRevision(dir),
     );
     return 0;
@@ -374,7 +389,7 @@ function shortenCustomCode(dir: string, writes: ProjectWrites): void {
  * live project.
  */
 async function draftCode(dir: string, io: Io, coder: Coder, task: CoderTask) {
-  const parent = scratchDir("smithable-coder-", true);
+  const parent = scratchDir(scratchPrefix("smithable-coder-"), true);
   const draft = join(parent, "app");
   try {
     const head = git(dir, ["rev-parse", "HEAD"]).out;
@@ -624,13 +639,24 @@ export function codePart(
   concept: string,
   instructions: string,
 ): CoderPart | undefined {
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
   const packages = declaredPackages(dir);
   const already = new Set(
     customOutside(dir, { ir, auth, content, ux }).map((o) => `${o.file} ${o.what}`),
   );
   const file = customFile(concept, ir);
+  if (concept.startsWith("action:")) {
+    const action = ir.actions.find((a) => a.name === concept.slice("action:".length));
+    if (!action?.custom) {
+      io.err(
+        action
+          ? `${concept} is generated from the spec, so it has no code of yours to write. Only an action with custom: true has.\n`
+          : `There is no concept "${concept}". Run smithable inspect for the list.\n`,
+      );
+      return undefined;
+    }
+  }
   if (!file || !existsSync(join(dir, file))) {
     io.err(
       `${concept} has no custom code to write. Queries, actions, customized pages and hooks do.\n`,
@@ -687,7 +713,7 @@ ${own.length ? `- These files are the owner's own: ${own.join(", ")}. Do not cha
 What custom code may use${concept.startsWith("page:") ? " (this file may also go on using what the generated page it started from imports)" : ""}:
 
 ${surfaceText(typeof packages === "string" ? [] : Object.keys(packages))}
-${context.text}`;
+${withoutOperations(context.text)}`;
   return {
     prompt,
     file,

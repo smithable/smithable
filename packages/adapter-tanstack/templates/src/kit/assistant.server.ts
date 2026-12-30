@@ -57,6 +57,19 @@ export interface Answer {
   timeZone?: string;
 }
 
+/** Short public names for both notices. Omit an unsuitable setting in full before serialization. */
+function noticeLabel(value: string | undefined): string | undefined {
+  if (!value || value.length > 80 || !/^[\p{L}][\p{L}\p{M}0-9 ,.'’()&-]*$/u.test(value)) return;
+  const label = value.trim();
+  if (/\d{5}|[\p{L}\d]{25}|[a-f\d]{16}/iu.test(label)) return;
+  if (/^(?:AKIA|ASIA|AIza|eyJ)[a-zA-Z0-9]{8}/.test(label)) return;
+  if (/\b(?:bearer|basic|password|token|key|secret|sk|ghp|github-pat|xox[baprs])\b/i.test(label))
+    return;
+  const key = process.env.ASSISTANT_KEY?.trim();
+  if (key && (label === key || (key.length >= 4 && label.includes(key)))) return;
+  return label;
+}
+
 /**
  * Where the assistant's model runs, for its notice (legal-1.0 U6): the provider and the region the
  * host names (ASSISTANT_PROVIDER, _REGION, and _EU=1 when all of it runs in the EU); none when no model is set up, so answers come from the
@@ -66,9 +79,11 @@ export function aiFacts(): { provider?: string; region?: string; eu?: true } | n
   const { ASSISTANT_URL, ASSISTANT_MODEL, ASSISTANT_PROVIDER, ASSISTANT_REGION, ASSISTANT_EU } =
     process.env;
   if (!ASSISTANT_URL || !ASSISTANT_MODEL) return null;
+  const provider = noticeLabel(ASSISTANT_PROVIDER);
+  const region = noticeLabel(ASSISTANT_REGION);
   return {
-    ...(ASSISTANT_PROVIDER ? { provider: ASSISTANT_PROVIDER } : {}),
-    ...(ASSISTANT_REGION ? { region: ASSISTANT_REGION } : {}),
+    ...(provider ? { provider } : {}),
+    ...(region ? { region } : {}),
     // Every model of the app's level runs in the EU: the service says so; the app never guesses.
     ...(ASSISTANT_EU?.trim() === "1" ? { eu: true as const } : {}),
   };
@@ -275,9 +290,10 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
       });
     } catch (error) {
       const late = error instanceof Error && error.name === "TimeoutError";
+      if (!late) log.warn("The assistant's model could not be reached", { error });
       return done({
         source: steps.length ? "ai" : "none",
-        note: late ? w.modelTimedOut(MODEL_WAIT / 1000) : w.modelNotReached,
+        note: late ? w.modelTimedOut(MODEL_WAIT / 1000) : w.assistantNotNow,
         tokens,
       });
     }
@@ -287,13 +303,12 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     if (!response.ok) {
-      // The host's own text may name the key or the account: logged, and said in the app's words.
-      if (body.error?.message)
-        log.warn("The assistant's model refused", {
-          status: response.status,
-          said: body.error.message,
-        });
-      const said = response.status === 402 ? w.questionsUsedUp : w.modelAnswered(response.status);
+      // The number and the host's own text, which may name the key or the account, are for the log.
+      log.warn("The assistant's model refused", {
+        status: response.status,
+        ...(body.error?.message ? { said: body.error.message } : {}),
+      });
+      const said = response.status === 402 ? w.questionsUsedUp : w.assistantNotNow;
       // 402: the host's questions are used up; the rules still answer what they read.
       const note = response.status === 402 ? `${said} ${w.rulesStillAnswer}` : said;
       return done({ source: steps.length ? "ai" : "none", note, tokens });

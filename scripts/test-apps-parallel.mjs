@@ -7,9 +7,11 @@
 // hydration waited past its time (2026-10-18); the self-hosted CI runner runs three, since it
 // shares the machine with the sessions' own work.
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
+import { variants } from "./feature-pairs.mjs";
 import { appBases } from "./ports.mjs";
 import { RETRIED, retriedNote } from "./test-apps-first-load.mjs";
 import { walkRecord } from "./walk-record.mjs";
@@ -22,6 +24,7 @@ const named = process.argv.slice(2).length
   : readdirSync(join(repo, "examples"), { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
+if (!process.argv.slice(2).length) named.push(...variants);
 // The slowest first, so that none of them starts last and runs alone (CI's times, 2026-11-25);
 // the rest keep their order after them. ultra, with every kind of page, is the longest by far.
 const slowest = ["ultra", "crm", "booking", "status", "invoicing", "kiosk"];
@@ -34,6 +37,7 @@ const ports = appBases(Number(process.env.TEST_APPS_PORT ?? 4400), examples.leng
 
 const passed = walkRecord("scripts/test-apps-parallel.mjs");
 const children = new Set();
+const specRun = process.env.SPEC_RUN ?? randomUUID();
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
   process.on(signal, () => {
     for (const child of children) child.kill(signal);
@@ -64,7 +68,7 @@ const run = (example, port, label = example) =>
   new Promise((resolve) => {
     const child = spawn("node", [join(repo, "scripts/test-apps.mjs"), example], {
       cwd: repo,
-      env: { ...process.env, TEST_APPS_PORT: String(port) },
+      env: { ...process.env, SPEC_RUN: specRun, TEST_APPS_PORT: String(port) },
     });
     children.add(child);
     // Each line as it comes, so a stuck run shows which step it is in.

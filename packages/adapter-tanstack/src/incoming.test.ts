@@ -228,9 +228,6 @@ test("a mail becomes a record: sender, subject and text to their fields, attachm
   expect(route).toContain(
     "if (error instanceof BadFile) return answer(422, { error: error.message });",
   );
-  expect(route).toContain(
-    'replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")',
-  );
   expect(route).toContain("await scanned(bytes);");
   expect(route).toContain("!/SQLITE_|Drizzle|Failed query/i.test(error.message)");
   // No templates and no id: no path helpers to leave unused.
@@ -444,6 +441,66 @@ test("a mail's sender is its address, never text in the name before it, and a Fr
   expect(address("Ada <ada@example.com>, Bo <bo@example.com>")).toBe("");
   expect(address("(<boss@example.com>) someone@example.org")).toBe("someone@example.org");
   expect(address("Ada <ada@example.com")).toBe("");
+  // A sender longer than any is none, and is not looked through.
+  expect(address(`${'\\\\"'.repeat(400_000)} <ada@example.com>`)).toBe("");
+});
+
+test("a mail without text gives what its HTML says, in one pass however it is written", () => {
+  const route = file("src/routes/incoming/support.ts")?.content ?? "";
+  const from = route.indexOf("const HTML_READ = ");
+  const code = route
+    .slice(from, route.indexOf("\n", route.indexOf("const bodyOf = ")))
+    .replace("(html: string)", "(html)")
+    .replace("(mail: Mail)", "(mail)")
+    .replace("new Set<string>()", "new Set()");
+  const bodyOf = new Function("text", `${code}\nreturn bodyOf;`)((v: unknown) =>
+    typeof v === "string" ? v : "",
+  ) as (mail: { text?: string; html?: string }) => string;
+  expect(bodyOf({ text: "Hello", html: "<p>Other</p>" })).toBe("Hello");
+  for (const [html, said] of [
+    ["", ""],
+    ["Hello", "Hello"],
+    ["<p>Hello <b>Ada</b>,</p>\n<p>it is broken.<br>Bo</p>", "Hello Ada , it is broken. Bo"],
+    [
+      '<html><head><STYLE type="text/css">p > b { color: red }</STYLE></head><body>Hello</body></html>',
+      "Hello",
+    ],
+    ["<style>a</style>one<style>b</style>two<script>if (1 < 2) x()</script>three", "one two three"],
+    // An end tag with a space or more before its bracket ends them too, as in a browser.
+    [
+      '<script>x()</script >one<style>a</STYLE\n>two<script>y()</script a="b">three',
+      "one two three",
+    ],
+    ["<script>x('</scripts>')</script>one", "one"],
+    ["<styles>kept</styles><scripted>kept too</scripted>", "kept kept too"],
+    ["<style>never closed <b>so it is said</b>", "never closed so it is said"],
+    ["5 < 6 and 7 > 3", "5 3"],
+    ["a < b", "a < b"],
+    ["<i>x</i>a<b", "x a<b"],
+    ["İstanbul <style>x</style>İyi", "İstanbul İyi"],
+    ["<p>cut off <a href=", "cut off <a href="],
+  ] as const)
+    expect(bodyOf({ html }), html).toBe(said);
+  // A part of the length a mail may have, of tags, scripts or styles that never end.
+  for (const piece of [
+    "<a",
+    "<",
+    "<script>",
+    "<style>",
+    "<script",
+    "<style><script>",
+    "</script",
+    "<script></script ",
+  ]) {
+    const start = performance.now();
+    bodyOf({ html: piece.repeat(Math.floor(1_000_000 / piece.length)) });
+    bodyOf({ html: piece.repeat(Math.floor(199_000 / piece.length)) });
+    expect(performance.now() - start, piece).toBeLessThan(5_000);
+  }
+  // Past the limit nothing is read: not half a tag, and not a style whose end lies there.
+  const long = "x".repeat(199_990);
+  expect(bodyOf({ html: `${long}<a href="abcdefghijkl">more</a>` })).toBe(long);
+  expect(bodyOf({ html: `${long}<style>p { color: red }</style>more` })).toBe(long);
 });
 
 test("a signed call is known for as long as its record of calls is kept, an unsigned one for a day", () => {
@@ -452,4 +509,160 @@ test("a signed call is known for as long as its record of calls is kept, an unsi
   expect(file("src/routes/incoming/support.ts")?.content ?? "").toContain(
     "lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(",
   );
+});
+
+test("what an entry sets on a field the app fills is kept: on its record, a reply and the reply's record", () => {
+  const route = (by: string, ref = "Request!") => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields:
+      title: string!
+      email: email!
+      body: text
+      status: { type: new | open | closed${by} }
+      messages: "Message[]"
+  Message:
+    fields: { request: ${ref}, from: email, body: text!, direction: { type: out | in${by} } }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    set: { status: open }
+    reply:
+      create: Message
+      fields: { from: from, body: body }
+      set: { direction: in }
+      then: { status: open }
+`,
+    }).ir as SpecIR;
+    const app = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return app.find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  };
+  // The form's schema leaves these fields out, so it would drop the values without a word.
+  const app = route(", by: app");
+  expect(app).toContain("const parsed = requestSettable.safeParse({");
+  expect(app).toContain("const joining = messageSettable.safeParse({");
+  // Its values alone: the record's other fields are not written back as they were read.
+  expect(app).toMatch(
+    /requestData\.update\(caller, to, requestSettable\.partial\(\)\.parse\(\{\s*status: "open",\s*\}\)\)/,
+  );
+  expect(app).not.toMatch(/requestSchema|messageSchema/);
+  const form = route("");
+  expect(form).toContain("const parsed = requestSchema.safeParse({");
+  expect(form).toContain("const joining = messageSchema.safeParse({");
+  expect(form).not.toContain("Settable");
+  // The reply's reference to its record is the entry's to give too.
+  expect(route("", "{ type: Request!, by: app }")).toContain(
+    "const joining = messageSettable.safeParse({",
+  );
+});
+
+test("an address a call or a payment leaves empty is stored as none (T5811)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, currency: EUR }
+models:
+  Order: { fields: { title: string!, total: money, from: email, reply: email, main: email! } }
+pages:
+  orders: { crud: Order }
+incoming:
+  ordered:
+    create: Order
+    set: { title: "{name}", from: "{customer.email}", main: "{shop.email}" }
+    id: "{id}"
+payments:
+  orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { reply: (from) } } }
+`,
+  });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const all = made.map((f) => f.content).join("\n");
+  expect(all).toContain('from: fill("{customer.email}", body) || null,');
+  expect(all).toContain('main: fill("{shop.email}", body),');
+  expect(all).toContain("reply: F.t(before.from) || null");
+});
+
+test("a date a call or a payment leaves empty is stored as none (T6143)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shop, currency: EUR }
+models:
+  Order: { fields: { title: string!, total: money, due: datetime, sent: datetime, day: date, other: date } }
+pages:
+  orders: { crud: Order }
+incoming:
+  ordered:
+    create: Order
+    set: { title: "{name}", due: "{due}", day: "{day}" }
+    id: "{id}"
+payments:
+  orderPaid: { on: Order, when: created, amount: total, description: One order, paid: { set: { sent: (due), other: (day) } } }
+`,
+  });
+  expect(spec.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(spec.ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const all = made.map((f) => f.content).join("\n");
+  expect(all).toContain('due: moment(fill("{due}", body)),');
+  expect(all).toContain(
+    'const moment = (text: string) => (text.trim() === "" ? null : new Date(text));',
+  );
+  expect(all).not.toContain("const cents = ");
+  expect(all).toContain('day: fill("{day}", body) || null,');
+  expect(all).toContain("sent: F.t(before.due) ? new Date(F.t(before.due)) : null");
+  expect(all).toContain("other: F.d(before.day) || null");
+});
+
+test("a route holds the parts its templates are made values with, a reply's too, and no other (T6143)", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Harbour Support }
+models:
+  Request:
+    fields: { title: string!, email: email!, status: new | open, seen: datetime, messages: "Message[]" }
+  Message:
+    fields: { request: Request!, from: email, body: text!, size: int, kind: { type: a | b, default: none } }
+pages:
+  requests: { crud: Request }
+incoming:
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title }
+    reply:
+      create: Message
+      fields: { from: from, body: body }
+      set: { size: "{size}", kind: "{kind}" }
+      then: { status: open, seen: "{date}" }
+`,
+  });
+  const route =
+    generateApp(ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth,
+      content: emptyContent(),
+    }).find((f) => f.path === "src/routes/incoming/support.ts")?.content ?? "";
+  expect(route).toContain('size: whole(fill("{size}", body)),');
+  expect(route).toContain('seen: moment(fill("{date}", body)),');
+  expect(route).toContain('kind: fill("{kind}", body) || null,');
+  expect(route).toContain("const whole = (text: string)");
+  expect(route).toContain("const moment = (text: string)");
+  expect(route).not.toMatch(/const (number|cents) = /);
 });

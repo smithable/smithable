@@ -46,7 +46,7 @@ const PRIVATE = [
 test("a private description never gets a public starter unsaid", async () => {
   for (const description of PRIVATE) {
     // As the questions step and Studio read it, with no model.
-    const asked = await openQuestions(description);
+    const asked = await openQuestions(description, undefined, ".");
     if (asked.starter && publicRecords(asked.starter).length)
       expect(asked.note, description).toMatch(
         /is a public site\. Your app keeps its .* records private/,
@@ -63,6 +63,8 @@ test("a private description never gets a public starter unsaid", async () => {
 test("a description that asks for a public catalogue still gets the collection starter", async () => {
   const asked = await openQuestions(
     "A public catalogue of our museum's objects for visitors to browse online",
+    undefined,
+    ".",
   );
   expect(asked.starter).toBe("records");
   expect(asked.note).toMatch(/records starter is a public site/);
@@ -70,7 +72,7 @@ test("a description that asks for a public catalogue still gets the collection s
 
 test("the note names what anyone can read and the operation that closes it", () => {
   expect(publicNote("records")).toBe(
-    'The records starter is a public site: anyone can read its Item records without signing in. To keep them private: smithable op setPublic --pages home --read ""',
+    'The records starter is a public site: anyone can read its Item records without signing in. To keep them private: smithable op setPublic --pages home,privacy --read ""',
   );
   expect(publicNote("crm")).toBeUndefined();
 });
@@ -141,10 +143,10 @@ test("a first build is as private as its description, in both draft modes", asyn
       const kept = keptPrivate(drafted, description);
       expect(readable(kept.files), description).toEqual([]);
       expect(kept.assumption?.chosen).toMatch(/kept private/);
-      // Our own question's yes keeps what the draft made, unsaid.
+      // Our own question's yes keeps what the draft made, and says what that opens at most.
       const open = keptPrivate(drafted, chosen(description));
       expect(readable(open.files)).toEqual(readable(drafted));
-      expect(open.assumption).toBeUndefined();
+      expect(open.assumption?.chosen ?? "").toMatch(/^$|^Anyone may read .*, as you answered/);
     }
   }
 });
@@ -152,12 +154,26 @@ test("a first build is as private as its description, in both draft modes", asyn
 test("a description that sounds public asks what visitors see", async () => {
   const asked = await openQuestions(
     "A public catalogue of our museum's objects for visitors to browse online",
+    undefined,
+    ".",
   );
   expect(asked.questions.map((q) => q.question)).toContain(
     "Should people see anything without signing in?",
   );
-  // One that says it is private is not asked.
-  const inward = await openQuestions("My own collection of vinyl records, private");
+  // One that reads as private too, as a reading can be wrong (T4980): the answer settles it.
+  for (const text of [
+    "My own collection of vinyl records, private",
+    "A marketplace anyone can browse. Staff must not see buyers' phone numbers",
+  ])
+    expect((await openQuestions(text, undefined, ".")).questions.map((q) => q.about)).toContain(
+      "visitors",
+    );
+  // Not where the starter shows no records, whatever it says.
+  const inward = await openQuestions(
+    "A list of customers and deals for our sales team, private",
+    undefined,
+    ".",
+  );
   expect(inward.questions.map((q) => q.about)).not.toContain("visitors");
 });
 

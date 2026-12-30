@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { generateApp } from "@smithable/adapter-tanstack";
 import type { Provider } from "@smithable/ai";
 import { expect, test } from "vitest";
 import { cardFiles } from "./card.js";
 import { extractImageContexts } from "./image-context.js";
-import { templateKitRevision } from "./maintenance.js";
+import { engineRecord } from "./maintenance.js";
 import { extractSiteFacts } from "./site-facts.js";
 import {
   parseSitePersonalMap,
@@ -19,7 +19,6 @@ import { isServicePhrase, mayHoldPerson, namesService } from "./site-personal-se
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { loadSpec } from "./validate.js";
-import { VERSION } from "./version.js";
 import type { WebsiteContext } from "./website-context.js";
 import {
   replaceWebsitePersonalArtifacts,
@@ -281,8 +280,7 @@ function lastCheck(
   const { ir, auth, content, ux } = loadSpec(dir, { out() {}, err() {} });
   if (!ir || !auth) throw new Error("starter spec invalid");
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content } : {}),
@@ -302,6 +300,65 @@ test("the booking starter passes the last check beside an instructor's training,
   expect(lastCheck(["Driver Instructor Training", "Theory Test", "Anna Berglund"])).toBe("passes");
   expect(lastCheck(["Anna Instructor Stone"])).toContain("source contact details");
 }, 60_000);
+
+test("a network's icon is nobody, and a person in such a label stays one (T5397)", () => {
+  const icons = ["Facebook Social Icon", "Grey Instagram Icon", "Twitter Social Icon"];
+  expect(
+    read(icons, prose, '<a href="https://social.example/" aria-label="Social Media Icon"></a>')
+      .names,
+  ).toEqual([]);
+  for (const label of [
+    "Anna Grey",
+    "Anna Icon",
+    "Grey Icon",
+    "Anna Berglund Icon",
+    "Instagram Anna Berglund",
+    "Chocolate Horses",
+  ])
+    expect(read([...icons, label]).names, label).toContain(label);
+  // Signs of a person outweigh the phrase.
+  expect(read(icons, `${prose} Meet Facebook Social Icon on Monday.`).names).toContain(
+    "Facebook Social Icon",
+  );
+});
+
+/** The list of routes as the router's tool writes it, out of the route files the app has. */
+const routeTree =
+  (more = "") =>
+  (dir: string) => {
+    const paths = readdirSync(join(dir, "src/routes"), { recursive: true, encoding: "utf8" })
+      .filter((path) => /\.tsx?$/.test(path))
+      .map((path) => path.replace(/\.tsx?$/, ""))
+      .sort();
+    const lines = paths.map((path, i) => {
+      const url = `/${path.replace(/\[(.)\]/g, "$1").replace(/(?:^|\/)index$/, "")}`;
+      return `import { Route as R${i} } from './routes/${path}'\nexport const r${i} = { id: '${url}', route: R${i} }\n`;
+    });
+    expect(lines.join("")).toContain("'/icon-512.png'");
+    writeFileSync(join(dir, "src/routeTree.gen.ts"), `${lines.join("")}${more}`);
+  };
+
+test("a held word the engine's own routes have does not stop the list of routes, a person in it does (T5397)", () => {
+  const icon = ["Anna Icon"];
+  expect(lastCheck(icon, { after: routeTree() })).toBe("passes");
+  const stopped = "source contact details (src/routeTree.gen.ts)";
+  // The person's other name, the whole of it, and a word no route of the engine's has.
+  for (const more of ["Anna", "Anna Icon", "/anna-icon", "Berglund"])
+    expect(
+      lastCheck(["Anna Icon", "Eva Berglund"], {
+        after: routeTree(`export const x = '${more}'\n`),
+      }),
+      more,
+    ).toContain(stopped);
+  // The same word anywhere else is still the person's.
+  const beside = (dir: string) =>
+    writeFileSync(join(dir, "src/other.ts"), "export const x = 'Ask Icon'\n");
+  expect(lastCheck(icon, { after: beside })).toContain("source contact details (src/other.ts)");
+  // A page the draft named after the person puts the name in a path: that one is not the engine's.
+  const page = (text: string) =>
+    text.replace(/^pages:\n/m, "pages:\n  icon: { route: /icon, landing: { faq: } }\n");
+  expect(lastCheck(icon, { spec: page, after: routeTree() })).toContain("source contact details");
+}, 120_000);
 
 test("a person London does not stop the app's time zone, and stops the same text anywhere else", () => {
   const zone = (text: string) => text.replace(/^ {2}timezone:.*$/m, "  timezone: Europe/London");
@@ -645,8 +702,7 @@ function compiledSchool(
   const { ir, auth, content, samples } = loadSpec(dir, { out() {}, err() {} });
   if (!ir || !auth || !samples) throw new Error("school spec invalid");
   const app = generateApp(ir, {
-    smithableVersion: VERSION,
-    kitRevision: templateKitRevision,
+    ...engineRecord,
     auth,
     cardFiles: cardFiles(dir, content ?? {}),
     samples,

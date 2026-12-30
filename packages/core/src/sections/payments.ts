@@ -1,10 +1,12 @@
 import { isScalar, type ParsedNode } from "yaml";
 import {
   conditionArgs,
-  conditionText,
   followRenamed,
+  isNone,
   lostValues,
+  PLAIN_SAID,
   readCondition,
+  type Said,
 } from "../condition.js";
 import { placeholderProblem } from "../content.js";
 import {
@@ -16,29 +18,31 @@ import {
   readString,
 } from "../context.js";
 import { THREE_DECIMAL_CURRENCIES } from "../currencies.js";
+import type { Diagnostic } from "../diagnostics.js";
 import type { YamlValue } from "../edit.js";
 import { fieldsUsed, renameInFormula } from "../formula.js";
 import {
   type ActionIR,
   type Condition,
   type FieldIR,
+  isMoney,
   type ModelIR,
   PAYMENT_STATUSES,
   type PaymentIR,
   type ScalarType,
   type SpecIR,
   type TimerIR,
+  titleField,
   USER_MODEL,
 } from "../ir.js";
-import { capitalize, humanize, plural } from "../naming.js";
+import { article, capitalize, humanize, listed, several } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { missingIn, missingName, noSuch, taken } from "../plain.js";
 import type { SpecSection } from "../section.js";
-import { didYouMean } from "../suggest.js";
 import { placeholdersOf } from "../template.js";
 import { typedAll } from "./action-operations.js";
 import { readValues } from "./actions.js";
 import { FIELD_NAME_PATTERN, nameRule } from "./names.js";
-import { article } from "./timers.js";
 
 /**
  * Payments (docs/design/payments.md): a record paid for on a payment provider's own page, recorded
@@ -134,7 +138,6 @@ export function paymentModels(): ModelIR[] {
   ];
 }
 
-const isMoney = (f: FieldIR) => f.type.kind === "scalar" && f.type.name === "money";
 const namesMe = (c: Condition) => Object.values(c).some((w) => w === "ME()" || w === "not ME()");
 
 /** A condition on the record: the actions' `when` grammar, with no person (it is checked as the app too). */
@@ -156,7 +159,15 @@ function readRecordCondition(
   return condition;
 }
 
-/** The placeholders a description may hold: the record's fields as outgoing mail has them, one reference away. */
+/** The fields that name a model's records, by which anyone who sees a reference knows them. */
+const namedByOf = (model: ModelIR): string[] =>
+  model.nameParts?.flatMap((p) => (p.through ? [] : [p.field])) ?? [titleField(model)];
+
+/**
+ * The placeholders a description may hold: the record's fields as outgoing mail has them, and of a
+ * record one reference away what names it. Whoever pays reads it, with no role in the app, so
+ * nothing else of another record is told.
+ */
 export function descriptionProblem(
   text: string,
   name: string,
@@ -164,7 +175,7 @@ export function descriptionProblem(
   models: ModelIR[],
 ): string | undefined {
   for (const path of new Set(placeholdersOf(text))) {
-    const [first] = path.split(".");
+    const [first, second] = path.split(".");
     if (first === "link" || first === "by" || first === "pay" || first === "before")
       return `"{${path}}" means nothing on the provider's page; a description names fields of the ${model.name}, like {number}, or {title}.`;
     // placeholderProblem reads only the models (and, for {pay}, refused above, the payments).
@@ -175,6 +186,11 @@ export function descriptionProblem(
     );
     if (problem && !problem.warning)
       return `${problem.message}${problem.hint ? ` ${problem.hint}` : ""}`;
+    const type = second && model.fields.find((f) => f.name === first)?.type;
+    if (!type || type.kind !== "relation") continue;
+    const other = models.find((m) => m.name === type.model);
+    if (!(other ? namedByOf(other) : ["name"]).includes(second))
+      return `"{${path}}" would tell whoever pays what ${type.model}.${second} holds; of another record a description shows only its name. Write {${first}}.`;
   }
   return undefined;
 }
@@ -209,7 +225,8 @@ function readPayment(
       entry("on").value,
       "unknown-model",
       `There is no model named "${on}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         on,
         models.map((m) => m.name),
       ),
@@ -218,8 +235,13 @@ function readPayment(
   }
   ctx.reference("model", on, entry("on").value);
   let failed = false;
-  const fail = (at: ParsedNode | null, message: string, hint?: string) => {
-    ctx.error(at, "invalid-payment", `${capitalize(where)}: ${message}`, hint);
+  const fail = (
+    at: ParsedNode | null,
+    message: string,
+    hint?: string,
+    plain?: Diagnostic["plain"],
+  ) => {
+    ctx.error(at, "invalid-payment", `${capitalize(where)}: ${message}`, hint, plain);
     failed = true;
   };
 
@@ -230,7 +252,9 @@ function readPayment(
     fail(
       entry("amount").value,
       `${on} has no field named "${amount}".`,
-      didYouMean(
+      ...missingIn(
+        on,
+        "field",
         amount,
         model.fields.filter(isMoney).map((f) => f.name),
       ),
@@ -322,59 +346,61 @@ function readPayment(
 }
 
 /** A condition's choice values as one word list ("sent or overdue"), when it is one choice field. */
-function choiceWords(c: Condition, model: ModelIR | undefined): string | undefined {
+function choiceWords(c: Condition, model: ModelIR | undefined, said: Said): string | undefined {
   const [only, ...more] = Object.entries(c);
   if (!only || more.length) return undefined;
   const [key, wanted] = only;
   const f = model?.fields.find((x) => x.name === key);
   if (f?.type.kind !== "choice" || typeof wanted === "boolean") return undefined;
   return (Array.isArray(wanted) ? wanted : [wanted])
-    .map((v) => humanize(v).toLowerCase())
+    .map((v) => said.value(model?.name ?? "", key, v))
     .join(" or ");
 }
 
 /**
- * A payments entry in words (§3.6): "An order is paid when it is added, on the payment provider's
- * page; a paid order becomes paid: yes. Admins may refund a declined order." The model's word comes
+ * A payments entry in words (§3.6): "Adding an order opens the payment provider's
+ * page; once paid, it is marked paid. Admins may refund a declined order." The model's word comes
  * from `label` when the summary has the content file's labels.
  */
 export function paymentText(
   p: PaymentIR,
   models: ModelIR[],
   label?: (model: string) => string,
+  said: Said = PLAIN_SAID,
 ): string {
   const one = (label ?? ((m: string) => humanize(m).toLowerCase()))(p.on);
   const model = models.find((m) => m.name === p.on);
   // "added" is the created word outgoing's summary uses too, right for any model.
   const when =
     p.when === "created"
-      ? `${capitalize(article(one))} is paid when it is added, on the payment provider's page`
+      ? `Adding ${article(one)} opens the payment provider's page to pay for it`
       : `${capitalize(article(one))} can be paid while ${
-          choiceWords(p.when, model) ? `it is ${choiceWords(p.when, model)}` : conditionText(p.when)
+          choiceWords(p.when, model, said)
+            ? `it is ${choiceWords(p.when, model, said)}`
+            : said.condition(p.on, p.when)
         }`;
   const becomes = (p.paid?.set ?? []).map((v) => {
-    const word = humanize(v.field).toLowerCase();
+    const word = said.field(p.on, [v.field]);
     const f = model?.fields.find((x) => x.name === v.field);
-    if ("formula" in v) return `${word}: ${v.text}`;
-    if (!("value" in v)) return word;
-    if (f?.type.kind === "choice") return humanize(String(v.value)).toLowerCase();
-    if (typeof v.value === "boolean") return `${word}: ${v.value ? "yes" : "no"}`;
-    return `${word}: ${v.value}`;
+    if ("formula" in v) return `its ${word} is set to ${v.text}`;
+    if (!("value" in v)) return `its ${word} is set`;
+    if (f?.type.kind === "choice")
+      return `its ${word} becomes ${said.value(p.on, v.field, String(v.value))}`;
+    if (typeof v.value === "boolean") return `it is marked ${v.value ? word : `not ${word}`}`;
+    return `its ${word} becomes ${v.value}`;
   });
-  const paid = becomes.length ? `; a paid ${one} becomes ${becomes.join(", ")}` : "";
+  const paid = becomes.length ? `; once paid, ${listed(becomes)}` : "";
   let refund = "";
   if (p.refund) {
     const roles = [...new Set(["admin", ...p.refund.by])].map((r) =>
-      plural(humanize(r).toLowerCase()),
+      several(humanize(r).toLowerCase()),
     );
-    const who = capitalize(
-      roles.length > 1 ? `${roles.slice(0, -1).join(", ")} and ${roles.at(-1)}` : `${roles[0]}`,
-    );
+    const who = capitalize(listed(roles));
     const which = !p.refund.when
       ? `a paid ${one}`
-      : choiceWords(p.refund.when, model)
-        ? article(`${choiceWords(p.refund.when, model)} ${one}`)
-        : `${article(one)} where ${conditionText(p.refund.when)}`;
+      : choiceWords(p.refund.when, model, said)
+        ? article(`${choiceWords(p.refund.when, model, said)} ${one}`)
+        : `${article(one)} where ${said.condition(p.on, p.refund.when)}`;
     refund = ` ${who} may refund ${which}.`;
   }
   return `${when}${paid}.${refund}`;
@@ -414,16 +440,6 @@ function whenValue(when: NonNullable<PaymentArgs["when"]>): YamlValue {
     throw new OperationError(`"when" is created, or field=value pairs like status=sent.`);
   return conditionArgs(pairs) as YamlValue;
 }
-
-/** The word "none", or an empty mapping, for a part that is taken away. */
-const isNone = (v: unknown) =>
-  v === "none" ||
-  (Array.isArray(v) && v.length === 1 && v[0] === "none") ||
-  (typeof v === "object" &&
-    v !== null &&
-    !Array.isArray(v) &&
-    (!Object.keys(v).length ||
-      (Object.keys(v).length === 1 && "none" in v && !(v as Record<string, unknown>).none)));
 
 const PAYMENT_ARGS = {
   on: refTo(
@@ -493,9 +509,9 @@ const addPayment: Operation<PaymentArgs> = {
   apply({ spec }, { name, on, amount, when, paidSet, refundBy, refundWhen, description }, ir) {
     if (!FIELD_NAME_PATTERN.test(name)) throw new OperationError(nameRule("payment", name));
     if (ir.payments.some((p) => p.name === name))
-      throw new OperationError(`There is already a payment named "${name}".`);
+      throw taken("payment", name, `There is already a payment named "${name}".`);
     const model = ir.models.find((m) => m.name === on);
-    if (!model) throw new OperationError(`There is no model named "${on}".`);
+    if (!model) throw noSuch("model", String(on), ir);
     if (refundWhen && !refundBy?.length)
       throw new OperationError(`Say who may refund (--refund-by) to say when they may.`);
     const value: Record<string, YamlValue> = {
@@ -546,14 +562,14 @@ const setPayment: Operation<PaymentArgs> = {
   destructive: () => false,
   apply({ spec }, { name, ...args }, ir) {
     const payment = ir.payments.find((p) => p.name === name);
-    if (!payment) throw new OperationError(`There is no payment named "${name}".`);
+    if (!payment) throw noSuch("payment", name, ir);
     if (!Object.values(args).some((v) => v !== undefined))
       throw new OperationError(
         "Say what to change: on, amount, when, paidSet, refundBy, refundWhen or description.",
       );
     const at = ["payments", name];
     const model = ir.models.find((m) => m.name === (args.on ?? payment.on));
-    if (!model) throw new OperationError(`There is no model named "${args.on}".`);
+    if (!model) throw noSuch("model", args.on ?? payment.on, ir);
     const put = (path: string[], value: YamlValue | undefined) =>
       spec.put([...at, ...path], value, { prune: at.length });
     if (args.on) put(["on"], model.name);
@@ -586,7 +602,7 @@ const removePayment: Operation<{ name: string }> = {
   name: "removePayment",
   sets: ["smithable.yml:payments.*"],
   summary:
-    "Stop taking a payments entry's payments. The Payment lines already made stay until the owner removes their table.",
+    "Stop taking a payments entry's payments. The Payment lines already made stay in the app's database.",
   schema: {
     type: "object",
     required: ["name"],
@@ -597,8 +613,7 @@ const removePayment: Operation<{ name: string }> = {
   describe: ({ name }) => `Remove the payment ${name}`,
   destructive: () => true,
   apply({ spec }, { name }, ir) {
-    if (!ir.payments.some((p) => p.name === name))
-      throw new OperationError(`There is no payment named "${name}".`);
+    if (!ir.payments.some((p) => p.name === name)) throw noSuch("payment", name, ir);
     const listening = ir.outgoing.filter((o) => "payment" in o.when && o.when.payment === name);
     if (listening.length)
       throw new OperationError(
@@ -607,7 +622,7 @@ const removePayment: Operation<{ name: string }> = {
     spec.removeAndPrune(["payments", name], 0);
     return [
       {
-        note: "the Payment lines already made stay, until the owner removes their table with a migration",
+        note: "the Payment lines already made stay in the app's database",
       },
     ];
   },

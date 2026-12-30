@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scopeStyleRule } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
+import { goBackFirst } from "./ask.js";
 import { git } from "./git.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
@@ -29,6 +30,7 @@ vi.mock("./ask.js", () => ({
   providersFor: vi.fn(() => []),
   applyProposal: vi.fn(),
   usageLine: vi.fn(() => ""),
+  goBackFirst: vi.fn(async () => true),
 }));
 
 const dirs: string[] = [];
@@ -212,7 +214,7 @@ test("apply writes only the rule placed and shown, once, on the revision shown; 
       revision: shown.revision,
       words: "grey card text",
     }),
-  ).toMatchObject({ ok: true });
+  ).toMatchObject({ ok: true, change: git(dir, ["rev-parse", "HEAD"]).out });
   expect(ctx.changed).toHaveBeenCalled();
   expect((await call("GET", "/api/style")).rules).toHaveLength(1);
   expect(
@@ -276,6 +278,25 @@ test("Apply with no placement, or another revision, is refused and removes nothi
   expect(
     (await call("POST", "/api/style", { id: asked.id, hash: placed.hash, revision: "old" })).ok,
   ).toBe(false);
+});
+
+test("over an interrupted change the question is told, and the same rule can be sent again", async () => {
+  const dir = project();
+  const { call } = studio(dir);
+  const asked = await call("POST", "/api/ask", { request: "grey card text", place: {} });
+  const { id, hash, revision } = await call("POST", "/api/style/place", {
+    id: asked.id,
+    answer: "Everywhere",
+  });
+  const cutOff = { digest: "d1", question: "An earlier change was interrupted." };
+  vi.mocked(goBackFirst).mockImplementationOnce(async (_dir, _io, flags) => {
+    expect(flags?.cutOffApart).toBe(true);
+    if (flags?.outcome) flags.outcome.cutOff = cutOff;
+    return 1;
+  });
+  const apply = () => call("POST", "/api/style", { id, hash, revision });
+  expect(await apply()).toMatchObject({ ok: false, cutOff });
+  expect(await apply()).toMatchObject({ ok: true });
 });
 
 test("each contrast warning is said once, as a whole sentence", () => {

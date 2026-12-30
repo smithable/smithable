@@ -9,7 +9,7 @@ defaultAccess: shared              # the team sees and writes everything
 
 roles:
   admin:
-    description: The owner. Runs the team and the settings, and keeps the components.
+    description: The owner. Runs the team and keeps the components.
   staff:
     description: Writes incidents and their updates.
     pages: [overview, incidents, updates, maintenance]   # the components and the team are the administrators'
@@ -22,7 +22,7 @@ admins: [ops@northwind.example]
 # ⚠ PUBLIC: everything listed here is visible to anyone on the internet, without
 # signing in. Never add models that contain personal or business data.
 public:
-  pages: [home, history]           # the status page and the incident history
+  pages: [home, history, privacy]           # the status page and the incident history
   read:
     - Component
     # Every state an incident has today is public; one added later is not until it is named here.

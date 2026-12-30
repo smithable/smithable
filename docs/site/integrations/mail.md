@@ -31,7 +31,7 @@ Set them as environment variables where the app runs, then restart it:
 | Setting | What it holds |
 |---|---|
 | `SMTP_URL` | The server, user and password in one address: `smtp://user:password@smtp.example.eu:587`, or `smtps://…:465` for a server that wants TLS from the first byte |
-| `MAIL_FROM` | The sender, with a name: `Harbour Support <support@harbour.example>` |
+| `MAIL_FROM` | The sender, with a name: `Harbour Support <support@harbour.example>`. A name with `@` in it goes in double quotes: `"Fish @ Harbour" <support@harbour.example>` |
 
 Instead of `SMTP_URL`, the parts can be set one by one: `SMTP_HOST`, `SMTP_PORT` (587 unless said), `SMTP_USER` and `SMTP_PASSWORD`. A password with characters such as `@` or `/` must be written encoded in `SMTP_URL` (`%40`, `%2F`), so the separate settings are easier for it.
 
@@ -62,6 +62,7 @@ For mail from an `outgoing` entry, make the change that sends it, such as a new 
 |---|---|
 | The sign-in page says it can't send mail | Neither `SMTP_URL` nor `SMTP_HOST` is set where the app runs |
 | No mail arrives, and the app's log has the mail server's refusal | The user or password is wrong, or the provider refuses the sender in `MAIL_FROM` |
+| No mail arrives, and the app's log says `MAIL_FROM is not a sender` | `MAIL_FROM` is not a name and an address as in the table above: often a name with `@` in it and no double quotes. `smithable deploy` warns of it too |
 | The mail arrives in spam | The sender's domain lacks the provider's SPF, DKIM or DMARC records, or they aren't valid yet (DNS can take an hour) |
 | `.eml` files in `data/mail/outbox` instead of sent mail | The app was started without the settings; set them and restart it |
 | A mail in Activity marked as failed | The server didn't answer or refused it. The app tried again, less and less often, for a day, then gave up. **Send again** tries once more |

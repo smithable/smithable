@@ -278,9 +278,9 @@ test("undo of a gallery picture's Remove brings back its caption, its translatio
   });
   expect(read("smithable.content.yml")).not.toContain("The first roof");
   expect(read("smithable.content.sv.yml")).not.toContain("Det första taket");
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(read("smithable.content.yml")).toBe(kept);
   expect(read("smithable.content.sv.yml")).toBe(swedish);
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(read("smithable.content.yml")).toBe(content);
 });

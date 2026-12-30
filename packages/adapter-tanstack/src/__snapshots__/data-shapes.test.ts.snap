@@ -28,7 +28,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type CustomerSettable } from "./customer";
@@ -52,6 +52,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const customerData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -66,6 +68,7 @@ export const customerData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: CustomerSettable): CustomerSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -74,9 +77,10 @@ export const customerData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, _before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<CustomerSettable>, before: typeof schema.customers.$inferSelect): Partial<CustomerSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -255,7 +259,7 @@ export const customerData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = customerData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.customers).set(checked).where(eq(schema.customers.id, id)).returning().get();
+        const after = tx.update(schema.customers).set({ updatedAt: new Date(), ...checked }).where(eq(schema.customers.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Customer", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -344,15 +348,13 @@ export const customerData = {
 
   /**
    * The customers the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.customers.id })
       .from(schema.customers)
-      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.customers.name], text), customerData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a customer: the ones the viewer may read. */
@@ -379,6 +381,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { customerAccess, customerData } from "./customer.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { customerSchema } from "./customer.schema";
@@ -450,7 +453,11 @@ export const customerOptions = createServerFn().handler(async () =>
 
 export const createCustomer = createServerFn({ method: "POST" })
   .validator(customerSchema)
-  .handler(async ({ data }) => customerData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Customer", data, () => customerData.create(viewer, data), (id) => customerData.get(viewer, id));
+  });
 
 export const updateCustomer = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: customerSchema, seen: z.number().optional() }))
@@ -492,12 +499,14 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { sessionData } from "./session.server";
 import { type BookingSettable } from "./booking";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -524,10 +533,15 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>): void {
-  if (values.sessionId != null && !sessionData.canRead(viewer, values.sessionId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookingSettable>, before?: typeof schema.bookings.$inferSelect): void {
+  if (values.sessionId != null && values.sessionId !== before?.sessionId && !sessionData.canRead(viewer, values.sessionId))
     throw new AccessDenied(viewer !== null);
+}
+
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
@@ -535,13 +549,15 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { sessionId: "Session" };
 export const bookingData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -552,13 +568,19 @@ export const bookingData = {
   /**
    * What a new booking must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
+   * \`holds\`: the caller keeps it held until it is paid, or saw that it need not be.
    */
-  checkCreate(tx: Tx, viewer: Viewer | null, given: BookingSettable): BookingSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: BookingSettable, holds = false): BookingSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    if (!holds && !(viewer?.system || (viewer && bookingAccess.write.roles.includes(viewer.role)))) throw new AccessDenied(viewer !== null, w.paidWhenMade("Booking"));
     checkReferences(viewer, values);
 
-    const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
-    if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
+    const r: Record<string, unknown> = { status: "confirmed", ...Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) };
+    if (r.status === "confirmed") {
+      const taken = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, values.sessionId), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
+      if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, values.sessionId)).get()?.n ?? 0)) throw new Conflict("full");
+    }
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -569,7 +591,8 @@ export const bookingData = {
    */
   checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<BookingSettable>, before: typeof schema.bookings.$inferSelect): Partial<BookingSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
+    keepPaidAmount(tx, viewer, "Booking", id, updated);
     const values = updated;
       {
         const counted = (r: Record<string, unknown>) => r.status === "confirmed";
@@ -582,6 +605,7 @@ export const bookingData = {
           if (taken >= (tx.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, perId)).get()?.n ?? 0)) throw new Conflict("full");
         }
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -678,9 +702,10 @@ export const bookingData = {
     return { taken, max: (db.select({ n: schema.sessions.capacity }).from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get()?.n ?? 0), closesAt: undefined, cancelUntilAt: undefined };
   },
 
-  /** The viewer's own booking for a session, if they have one. */
-  mine(viewer: Viewer, sessionId: number): number | undefined {
-    return db.select({ id: schema.bookings.id }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id))).get()?.id;
+  /** The viewer's own bookings for a session, the first made first, each with what tells it from the others. */
+  async ownFor(viewer: Viewer, sessionId: number): Promise<{ id: number; name: string }[]> {
+    const rows = await db.query.bookings.findMany({ where: and(eq(schema.bookings.sessionId, sessionId), eq(schema.bookings.ownerId, viewer.id)), with: { session: { columns: { id: true } } } });
+    return bookingData.shownRefs(viewer, rows).sort((a, b) => a.id - b.id).map((row) => ({ id: row.id, name: \`Booking #\${row.id}\` }));
   },
 
   async get(viewer: Viewer | null, id: number) {
@@ -718,14 +743,14 @@ export const bookingData = {
       // The checks and the insert in one transaction: two people cannot both take the last place.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = bookingData.checkCreate(tx, viewer, values);
+        values = bookingData.checkCreate(tx, viewer, values, true);
         const made = tx.insert(schema.bookings).values({ ...{ ...values, ownerId: personOf(viewer) }, payHeldAt: pay ? new Date() : null }).returning().get();
         audit(tx, viewer, { action: "created", model: "Booking", record: made.id });
         if (pay) {
           const priced = made;
           const amount = Math.round(Number(priced.price ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", String(priced.id));
+          if (amount !== 0) askPayment(tx, "bookingPayment", made.id, amount, "EUR", describePayment.bookingPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.bookings).set({ payHeldAt: null }).where(eq(schema.bookings.id, made.id)).returning().get().payHeldAt;
         }
         return made;
@@ -783,7 +808,7 @@ export const bookingData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = bookingData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.bookings).set(checked).where(eq(schema.bookings.id, id)).returning().get();
+        const after = tx.update(schema.bookings).set({ updatedAt: new Date(), ...checked }).where(eq(schema.bookings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Booking", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -820,6 +845,7 @@ export const bookingData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(bookingAccess.delete, viewer, current.ownerId);
+        keepPaid(tx, viewer, "Booking", [id]);
         const gone = tx.delete(schema.bookings).where(eq(schema.bookings.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Booking", record: id, title: gone.id });
@@ -848,6 +874,7 @@ export const bookingData = {
       .all()
       .filter((row) => allows(bookingAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepPaid(tx, viewer, "Booking", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -883,7 +910,9 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { bookingAccess, bookingData } from "./booking.server";
 import { sessionData } from "./session.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
+import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { bookingSchema, type BookingValues } from "./booking.schema";
 
@@ -954,10 +983,13 @@ export const getBooking = createServerFn()
     const viewer = await currentViewer();
     const row = await bookingData.get(viewer, id);
     if (!row) return null;
+    // Whether it is paid, and the viewer one who may not change its amount or delete it then (payments.md §4.8).
+    const paid = paidAndKept(viewer, "Booking", id);
     return {
       row,
       canWrite: allows(bookingAccess.write, viewer, row.ownerId),
-      canDelete: allows(bookingAccess.delete, viewer, row.ownerId),
+      canDelete: allows(bookingAccess.delete, viewer, row.ownerId) && !paid,
+      paid,
       // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).
       payments: (await import("#/kit/payments.server")).paymentsOf(viewer, "Booking", id, row),
     };
@@ -966,10 +998,16 @@ export const getBooking = createServerFn()
 export const createBooking = createServerFn({ method: "POST" })
   .validator(bookingSchema)
   .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    let first: Awaited<ReturnType<typeof bookingData.create>> | undefined;
     // Paid to be created (payments.md §4.1): written held, then on to the provider's page.
-    const made = await bookingData.create(await writer(), data, true);
-    const { payFor } = await import("#/kit/payments.server");
-    return { ...made, pay: made.payHeldAt ? await payFor("bookingPayment", made.id) : undefined };
+    const { id, pay } = await once(viewer, "create Booking", data, async () => {
+      first = await bookingData.create(viewer, data, true);
+      const { payFor } = await import("#/kit/payments.server");
+      return { id: first.id, pay: first.payHeldAt ? await payFor("bookingPayment", first.id) : undefined };
+    });
+    return { ...(first ?? (await bookingData.get(viewer, id))), id, pay };
   });
 
 export const updateBooking = createServerFn({ method: "POST" })
@@ -992,6 +1030,7 @@ export const bookingPlaces = createServerFn()
   .handler(async ({ data: id }) => {
     const viewer = await currentViewer();
     if (!sessionData.canRead(viewer, id)) return null;
+    const own = viewer ? await bookingData.ownFor(viewer, id) : [];
     const { taken, max, closesAt, cancelUntilAt } = bookingData.places(id);
     return {
       left: Math.max(0, max - taken),
@@ -999,7 +1038,9 @@ export const bookingPlaces = createServerFn()
       // The deadlines (docs/design/booking.md §6), for the block's words; null without one.
       closesAt: closesAt?.toISOString() ?? null,
       cancelUntilAt: cancelUntilAt?.toISOString() ?? null,
-      mine: viewer ? bookingData.mine(viewer, id) : undefined,
+      own,
+      // The first of them, for an app's own copy of the block from before it had them all.
+      mine: own[0]?.id,
       canBook: allows(bookingAccess.create, viewer),
       signedIn: viewer !== null,
     };
@@ -1041,7 +1082,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { bookingData } from "./booking.server";
@@ -1084,6 +1125,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { startsAt: "Starts at" };
 export const sessionData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -1098,6 +1141,7 @@ export const sessionData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: SessionSettable): SessionSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -1106,13 +1150,14 @@ export const sessionData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(tx: Tx, _viewer: Viewer | null, id: number, given: Partial<SessionSettable>, _before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
+  checkUpdate(tx: Tx, _viewer: Viewer | null, id: number, given: Partial<SessionSettable>, before: typeof schema.sessions.$inferSelect): Partial<SessionSettable> {
     const updated = given;
     const values = updated;
     if (values.capacity != null) {
       const booked = tx.select({ n: count() }).from(schema.bookings).where(and(eq(schema.bookings.sessionId, id), eq(schema.bookings.status, "confirmed"))).get()?.n ?? 0;
       if (values.capacity < booked) throw new Conflict(\`booked:\${booked}\`);
     }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -1282,7 +1327,7 @@ export const sessionData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = sessionData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.sessions).set(checked).where(eq(schema.sessions.id, id)).returning().get();
+        const after = tx.update(schema.sessions).set({ updatedAt: new Date(), ...checked }).where(eq(schema.sessions.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Session", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -1398,6 +1443,7 @@ import type { RecordUi } from "#/kit/model";
 import { sessionAccess, sessionData } from "./session.server";
 import { bookingAccess } from "./booking.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { sessionSchema } from "./session.schema";
@@ -1470,7 +1516,11 @@ export const sessionOptions = createServerFn().handler(async () =>
 
 export const createSession = createServerFn({ method: "POST" })
   .validator(sessionSchema)
-  .handler(async ({ data }) => sessionData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Session", data, () => sessionData.create(viewer, data), (id) => sessionData.get(viewer, id));
+  });
 
 export const updateSession = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: sessionSchema, seen: z.number().optional() }))
@@ -1515,7 +1565,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -1541,6 +1591,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { amount: "Amount" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -1557,6 +1609,7 @@ export const orderData = {
     const next: Record<string, unknown> = withOrderFormulas({ ...values });
     if (fits({ big: true }, next) && (next.approvedBy ?? "") === "") throw new BadInput(w.requiredNow("Approved by"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -1569,11 +1622,12 @@ export const orderData = {
     const updated = given;
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = { ...before, ...loaded };
         const next: Record<string, unknown> = { ...was, ...given };
         if (fits({ big: true }, next) && (next.approvedBy ?? "") === "") throw new BadInput(w.requiredNow("Approved by"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -1743,7 +1797,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before, loaded);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["big"].includes(k))) });
         return after;
       });
@@ -1844,6 +1898,7 @@ import type { RecordUi } from "#/kit/model";
 import { orderDefaults, withOrderFormulas } from "./order.formulas";
 import { orderAccess, orderData } from "./order.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { orderSchema } from "./order.schema";
 
@@ -1920,7 +1975,11 @@ export const getOrder = createServerFn()
 
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderSchema)
-  .handler(async ({ data }) => orderData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Order", data, () => orderData.create(viewer, data), (id) => orderData.get(viewer, id));
+  });
 
 export const updateOrder = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: orderSchema, seen: z.number().optional() }))
@@ -1948,7 +2007,7 @@ import { w } from "#/kit/words";
 /** What a message may be given: a form's values and what the app fills (an action's set). */
 export const messageSettable = createInsertSchema(schema.messages, {
   content: (s) => s.trim().min(1, w.required).max(10000, w.atMostCharacters(10000)),
-  attachments: z.array(z.object({ file: z.string().regex(/^message\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  attachments: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true }).partial({ agentId: true });
 /** What a message's form sends, checked: never what the app fills. */
 export const messageSchema = messageSettable.omit({ agentId: true });
@@ -1967,7 +2026,8 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -2012,10 +2072,15 @@ function checkFiles<V extends Partial<MessageSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>): void {
-  if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>, before?: typeof schema.messages.$inferSelect): void {
+  if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))
     throw new AccessDenied(viewer !== null);
+}
+
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
@@ -2023,14 +2088,26 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { content: "Content" };
+/** The people a message names, beside whose it is, with each field's label. */
+const PEOPLE = { agentId: "Agent" };
 export const messageData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || messageAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before, { agentId: personOf(viewer) });
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -2047,12 +2124,14 @@ export const messageData = {
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
   checkCreate(_tx: Tx, viewer: Viewer | null, given: MessageSettable): MessageSettable {
-    let values = given;
+    let values = { ...given };
+    if (values.agentId === undefined) values.agentId = personOf(viewer);
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
     if (!ours(viewer)) values = { ...values, sender: "customer" };
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -2063,7 +2142,7 @@ export const messageData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<MessageSettable> {
     const updated = checkFiles(viewer, given, before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
     if (!ours(viewer)) {
       if (before.sender === "agent") throw new AccessDenied(viewer !== null);
@@ -2071,9 +2150,10 @@ export const messageData = {
     }
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("supportCaseId")) && "supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -2089,6 +2169,11 @@ export const messageData = {
   /** The messages the viewer reads as their own: those they made, and those of the support cases they may read (support-portal-path.md §2: owning through a reference is reading). */
   own(viewer: Viewer): SQL {
     return or(eq(schema.messages.ownerId, viewer.id), inArray(schema.messages.supportCaseId, db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(supportCaseData.readable(viewer)))) as SQL;
+  },
+
+  /** The messages that belong to the viewer: those of the support cases that are their own, whoever made them. */
+  belongTo(viewer: Viewer): SQL {
+    return inArray(schema.messages.supportCaseId, db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(supportCaseData.own(viewer)));
   },
 
   canRead(viewer: Viewer | null, id: number): boolean {
@@ -2168,6 +2253,8 @@ export const messageData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) messageData.checkPeople(viewer, values);
     let row: typeof schema.messages.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -2229,9 +2316,10 @@ export const messageData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") messageData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -2328,7 +2416,7 @@ export const messageData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -2349,6 +2437,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFiles } from "#/kit/FileInput";
 import { messageAccess, messageData } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { messageSchema } from "./message.schema";
 
@@ -2372,6 +2461,7 @@ export const messageOurs: string[] = ["admin", "agent"];
 
 export const messageUi: RecordUi<MessageRow> = {
   model: "Message",
+  filesPath: "/files/message",
   label: "Message",
   pluralLabel: "Messages",
   titleField: "content",
@@ -2448,7 +2538,11 @@ export const messageUserOptions = createServerFn().handler(async () => messageDa
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)
-  .handler(async ({ data }) => messageData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Message", data, () => messageData.create(viewer, data), (id) => messageData.get(viewer, id));
+  });
 
 export const updateMessage = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: messageSchema, seen: z.number().optional() }))
@@ -2478,7 +2572,7 @@ export const supportCaseSettable = createInsertSchema(schema.supportCases, {
   subject: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
   customerEmail: z.email(w.enterValidEmail),
   body: (s) => s.max(2000, w.atMostCharacters(2000)),
-  attachments: z.array(z.object({ file: z.string().regex(/^support-case\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
+  attachments: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() })).max(10).nullish(),
 }).omit({ id: true, createdAt: true, updatedAt: true });
 /** What a support case's form sends, checked. */
 export const supportCaseSchema = supportCaseSettable;
@@ -2497,7 +2591,7 @@ import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type Mo
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -2551,12 +2645,12 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");
+    throw new AccessDenied(true, w.confirmAddressFirst);
   // The record must have one: a key or a timer, who is no person, cannot be it; a chooser names it.
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? (personOf(viewer) ? \`Name the customer email (customerEmail).\` : \`A \${viewer.system ? "timer" : "key"} owns nothing: name the customer email (customerEmail).\`) : undefined,
+      viewer ? (personOf(viewer) ? w.nameOwner("customer email") : viewer.system ? w.ownerForTimer("customer email") : w.ownerForKey("customer email")) : undefined,
     );
   return owner;
 }
@@ -2570,7 +2664,7 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   // as ownerFor gives it (the proof, the key's refusal), never a value they supplied.
   if (viewer && chooses(viewer) && given !== undefined) {
     const owner = asAddress(given);
-    if (!owner) throw new AccessDenied(true, \`Name the customer email (customerEmail).\`);
+    if (!owner) throw new AccessDenied(true, w.nameOwner("customer email"));
     return owner;
   }
   return asAddress(from) ?? ownerFor(viewer, undefined);
@@ -2584,6 +2678,8 @@ function checkFiles<V extends Partial<SupportCaseSettable>>(viewer: Viewer | nul
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject" };
 export const supportCaseData = {
   ownerFor,
   chooses,
@@ -2606,6 +2702,7 @@ export const supportCaseData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -2618,9 +2715,10 @@ export const supportCaseData = {
     const updated = checkFiles(viewer, given, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         if ((what === "changed" || !frees.includes("customerEmail")) && "customerEmail" in given && JSON.stringify(given.customerEmail ?? null) !== JSON.stringify(before.customerEmail ?? null)) throw new BadInput(w.cannotChangeNow("Customer email"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -2804,7 +2902,7 @@ export const supportCaseData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<SupportCaseSettable>>(viewer: Viewer | null, given: V, current: typeof schema.supportCases.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<SupportCaseSettable>, current: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
     return { ...given, customerEmail: given.customerEmail === undefined || !chooses(viewer) ? current.customerEmail : ownerFor(viewer, given.customerEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -2951,15 +3049,13 @@ export const supportCaseData = {
 
   /**
    * The support cases the viewer may read whose subject contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.supportCases.id })
       .from(schema.supportCases)
-      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
@@ -2988,6 +3084,7 @@ import { bindFiles } from "#/kit/FileInput";
 import { supportCaseAccess, supportCaseData } from "./support-case.server";
 import { messageAccess } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { supportCaseSchema } from "./support-case.schema";
@@ -3006,6 +3103,7 @@ export type SupportCaseRow = typeof schema.supportCases.$inferSelect;
 
 export const supportCaseUi: RecordUi<SupportCaseRow> = {
   model: "SupportCase",
+  filesPath: "/files/support-case",
   label: "Support case",
   pluralLabel: "Support cases",
   titleField: "subject",
@@ -3086,7 +3184,11 @@ export const supportCaseOptions = createServerFn().handler(async () =>
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)
-  .handler(async ({ data }) => supportCaseData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create SupportCase", data, () => supportCaseData.create(viewer, data), (id) => supportCaseData.get(viewer, id));
+  });
 
 export const updateSupportCase = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: supportCaseSchema, seen: z.number().optional() }))
@@ -3133,7 +3235,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { type VisitSettable } from "./visit";
@@ -3166,7 +3268,7 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   // A visitor's form and a chooser give it as written (a chooser leaving it out is their own, clearing it is none); anyone else is their own.
   const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);
   if (viewer && !chooses(viewer) && owner && !viewer.proven)
-    throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");
+    throw new AccessDenied(true, w.confirmAddressFirst);
   return owner;
 }
 
@@ -3184,6 +3286,8 @@ function ownerLike(viewer: Viewer | null, given: string | null | undefined, from
   return asAddress(from) ?? ownerFor(viewer, undefined);
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { reason: "Reason" };
 export const visitData = {
   ownerFor,
   chooses,
@@ -3200,6 +3304,7 @@ export const visitData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: VisitSettable): VisitSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -3208,9 +3313,10 @@ export const visitData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VisitSettable>, _before: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<VisitSettable>, before: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -3345,7 +3451,7 @@ export const visitData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<VisitSettable>>(viewer: Viewer | null, given: V, current: typeof schema.visits.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<VisitSettable>, current: typeof schema.visits.$inferSelect): Partial<VisitSettable> {
     return { ...given, patientEmail: given.patientEmail === undefined || !chooses(viewer) ? current.patientEmail : ownerFor(viewer, given.patientEmail) };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -3490,6 +3596,7 @@ import { addressOwner, allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { visitAccess, visitData } from "./visit.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { visitSchema } from "./visit.schema";
 
@@ -3566,7 +3673,11 @@ export const visitOwnerOptions = createServerFn().handler(async () => {
 
 export const createVisit = createServerFn({ method: "POST" })
   .validator(visitSchema)
-  .handler(async ({ data }) => visitData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Visit", data, () => visitData.create(viewer, data), (id) => visitData.get(viewer, id));
+  });
 
 export const updateVisit = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: visitSchema, seen: z.number().optional() }))
@@ -3618,7 +3729,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -3678,6 +3789,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { businessName: "Business name" };
 export const businessProfileData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -3692,6 +3805,7 @@ export const businessProfileData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: BusinessProfileSettable): BusinessProfileSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -3700,9 +3814,10 @@ export const businessProfileData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, _before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<BusinessProfileSettable>, before: typeof schema.businessProfiles.$inferSelect): Partial<BusinessProfileSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -4071,7 +4186,7 @@ export const businessProfileData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = businessProfileData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.businessProfiles).set(checked).where(eq(schema.businessProfiles.id, id)).returning().get();
+        const after = tx.update(schema.businessProfiles).set({ updatedAt: new Date(), ...checked }).where(eq(schema.businessProfiles.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "BusinessProfile", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -4173,6 +4288,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { businessProfileAccess, businessProfileData } from "./business-profile.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { businessProfileSchema } from "./business-profile.schema";
 
@@ -4286,7 +4402,11 @@ export const getBusinessProfile = createServerFn()
 
 export const createBusinessProfile = createServerFn({ method: "POST" })
   .validator(businessProfileSchema)
-  .handler(async ({ data }) => businessProfileData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create BusinessProfile", data, () => businessProfileData.create(viewer, data), (id) => businessProfileData.get(viewer, id));
+  });
 
 export const updateBusinessProfile = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: businessProfileSchema, seen: z.number().optional() }))
@@ -4335,7 +4455,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -4344,6 +4464,7 @@ import { invoiceData } from "./invoice.server";
 import { invoiceUi } from "./invoice";
 import { invoiceLineUi } from "./invoice-line";
 import { clientUi, type ClientSettable } from "./client";
+import { invoiceFormulas } from "./invoice.formulas";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -4412,6 +4533,8 @@ function titlesOf(_viewer: Viewer | null, _by: string, _ids: number[]): Map<unkn
 const BY: string[] = [];
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", email: "Email" };
 export const clientData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -4426,6 +4549,7 @@ export const clientData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: ClientSettable): ClientSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -4434,9 +4558,10 @@ export const clientData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, _before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<ClientSettable>, before: typeof schema.clients.$inferSelect): Partial<ClientSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -4727,7 +4852,7 @@ export const clientData = {
    */
   pick(viewer: Viewer | null, text: string, ids?: number[]): { value: string; label: string }[] {
     if (readScope(clientAccess.read, viewer) === "none" || ids?.length === 0) return [];
-    if (ids && ids.length > 100) throw new BadInput("Choose at most 100 related records.");
+    if (ids && ids.length > 100) throw new BadInput(w.relatedLimit(100));
     return db
       .select({ id: schema.clients.id, title: schema.clients.name })
       .from(schema.clients)
@@ -4747,9 +4872,9 @@ export const clientData = {
   getIn(q: Pick<typeof db, "query">, viewer: Viewer | null, id: number) {
     const fetched = q.query.clients.findFirst({
       where: and(eq(schema.clients.id, id), clientData.readable(viewer)),
-      with: { invoices: { where: invoiceData.readable(viewer) } },
+      with: { invoices: { where: invoiceData.readable(viewer), with: { lines: true } } },
     }).sync();
-    const found = fetched && clientData.shownRefs(viewer, [fetched])[0];
+    const found = fetched && clientData.shownRefs(viewer, [{ ...fetched, invoices: fetched.invoices.map((row) => { const { lines, ...listed } = row; return { ...listed, total: invoiceFormulas.total(row), netTotal: invoiceFormulas.netTotal(row), vatTotal: invoiceFormulas.vatTotal(row) }; }) }])[0];
     const row = found && { ...shownTo(viewer, found), invoices: found.invoices.map((r) => invoiceData.shownTo(viewer, r)) };
     return row ? row : null;
   },
@@ -4827,7 +4952,7 @@ export const clientData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = clientData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.clients).set(checked).where(eq(schema.clients.id, id)).returning().get();
+        const after = tx.update(schema.clients).set({ updatedAt: new Date(), ...checked }).where(eq(schema.clients.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Client", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -4922,15 +5047,13 @@ export const clientData = {
 
   /**
    * The clients the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.clients.id })
       .from(schema.clients)
-      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.clients.name], text), clientData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a client: the ones the viewer may read. */
@@ -4958,6 +5081,7 @@ import type { RecordUi } from "#/kit/model";
 import { clientAccess, clientData } from "./client.server";
 import { invoiceAccess } from "./invoice.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { clientSchema } from "./client.schema";
@@ -5043,7 +5167,11 @@ export const clientOptions = createServerFn().handler(async () =>
 
 export const createClient = createServerFn({ method: "POST" })
   .validator(clientSchema)
-  .handler(async ({ data }) => clientData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Client", data, () => clientData.create(viewer, data), (id) => clientData.get(viewer, id));
+  });
 
 export const updateClient = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: clientSchema, seen: z.number().optional() }))
@@ -5075,8 +5203,8 @@ export const invoiceSettable = createInsertSchema(schema.invoices, {
   dueOn: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   deliveryDate: (s) => s.regex(/^\\d{4}-\\d{2}-\\d{2}$/, w.enterValidDate),
   vatNote: (s) => s.max(10000, w.atMostCharacters(10000)),
-  contract: z.object({ file: z.string().regex(/^invoice\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
-}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true }).partial({ status: true, sentAt: true });
+  contract: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
+}).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true, deletedAt: true, deletedBy: true, deletedWith: true }).partial({ status: true, sentAt: true, issuedOn: true, dueOn: true });
 /** What a invoice's form sends, checked: never what the app fills. */
 export const invoiceSchema = invoiceSettable.omit({ status: true, sentAt: true });
 
@@ -5087,7 +5215,7 @@ export type InvoiceValues = z.output<typeof invoiceSchema>;
 
 exports[`documents sending links > the data, model and schema modules are as reviewed > src/generated/invoice.server.ts 1`] = `
 "// Generated by Smithable from smithable.yml. Do not edit: this file is overwritten on every change.
-import { type AnyColumn, and, asc, avg, count, desc, eq, inArray, isNotNull, isNull, lt, max, min, sql, sum, type SQL } from "drizzle-orm";
+import { type AnyColumn, and, asc, avg, count, desc, eq, inArray, isNotNull, isNull, lt, max, min, sql, sum, type SQLWrapper, type SQL } from "drizzle-orm";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
@@ -5095,7 +5223,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -5108,7 +5236,9 @@ import { clientData } from "./client.server";
 import { invoiceLineUi } from "./invoice-line";
 import { invoiceUi, type InvoiceSettable } from "./invoice";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
-import "./trash.server";
+import { keepWhole } from "./closed.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -5184,13 +5314,13 @@ const NUMBERS: Record<string, AnyColumn> = {  };
 const MONEY: string[] = ["total","netTotal","vatTotal"];
 
 /** Computed number fields \`measure\` adds up from the records themselves. */
-const COMPUTED: string[] = ["total","netTotal","vatTotal"];
+const COMPUTED: string[] = ["total","netTotal","daysOverdue","vatTotal"];
 
 /** The titles of the referenced records \`measureBy\` splits by, to name its groups. */
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "client":
-      return new Map(db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, ids), clientData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.clients.id, title: schema.clients.name }).from(schema.clients).where(and(inArray(schema.clients.id, part), clientData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -5208,27 +5338,34 @@ function checkFiles<V extends Partial<InvoiceSettable>>(viewer: Viewer | null, v
   };
 }
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>): void {
-  if (values.clientId != null && !clientData.canRead(viewer, values.clientId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceSettable>, before?: typeof schema.invoices.$inferSelect): void {
+  if (values.clientId != null && values.clientId !== before?.clientId && !clientData.canRead(viewer, values.clientId))
     throw new AccessDenied(viewer !== null);
 }
 
 /** How long a record stays in the trash, and the most a trash view shows. */
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { number: "Number", clientId: "Client" };
 export const invoiceData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -5245,12 +5382,13 @@ export const invoiceData = {
    * What a new invoice must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceSettable): InvoiceSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceSettable): InvoiceSettable & Required<Pick<InvoiceSettable, "issuedOn" | "dueOn">> {
     let values = withFormulaDefaults((Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given));
     values = checkFiles(viewer, values);
     checkReferences(viewer, values);
 
-    return values;
+    valueGiven(values, REQUIRED);
+    return values as InvoiceSettable & Required<Pick<InvoiceSettable, "issuedOn" | "dueOn">>;
   },
 
   /**
@@ -5260,10 +5398,10 @@ export const invoiceData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceSettable>, before: typeof schema.invoices.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceSettable> {
     const updated = checkFiles(viewer, (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given), before);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
       if (before) {
-        const given: Record<string, unknown> = updated;
+        const given: Record<string, unknown> = Object.fromEntries(Object.entries(updated).filter(([, v]) => v !== undefined));
         const was: Record<string, unknown> = before;
         if ((what === "changed" || !frees.includes("number")) && "number" in given && JSON.stringify(given.number ?? null) !== JSON.stringify(before.number ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Number"));
         if ((what === "changed" || !frees.includes("clientId")) && "clientId" in given && JSON.stringify(given.clientId ?? null) !== JSON.stringify(before.clientId ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Client"));
@@ -5272,6 +5410,7 @@ export const invoiceData = {
         if ((what === "changed" || !frees.includes("deliveryDate")) && "deliveryDate" in given && JSON.stringify(given.deliveryDate ?? null) !== JSON.stringify(before.deliveryDate ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("Delivery date"));
         if ((what === "changed" || !frees.includes("vatNote")) && "vatNote" in given && JSON.stringify(given.vatNote ?? null) !== JSON.stringify(before.vatNote ?? null) && fits({ status: ["sent", "paid", "overdue"] }, was)) throw new BadInput(w.cannotChangeNow("VAT note"));
       }
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -5576,6 +5715,23 @@ export const invoiceData = {
   },
 
 
+  /**
+   * The invoices the viewer may read, narrowed by \`where\`, added up in the query: for each
+   * \`key\` and \`part\` some of them have (one line of all without them), how many there are, the sum of
+   * \`value\` and how many have one.
+   */
+  async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
+    if (readScope(invoiceAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
+    const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
+    return db
+      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
+      .from(schema.invoices)
+      .where(and(invoiceData.readable(viewer), where))
+      .groupBy(...groups)
+      .all();
+  },
+
   async get(viewer: Viewer | null, id: number) {
     return invoiceData.getIn(db, viewer, id);
   },
@@ -5610,7 +5766,7 @@ export const invoiceData = {
       row = db.transaction((tx) => {
         guard?.(tx);
         values = invoiceData.checkCreate(tx, viewer, values);
-        const made = tx.insert(schema.invoices).values({ ...values, ownerId: personOf(viewer) }).returning().get();
+        const made = tx.insert(schema.invoices).values({ ...{ ...values, ownerId: personOf(viewer) }, issuedOn: values.issuedOn as NonNullable<typeof values.issuedOn>, dueOn: values.dueOn as NonNullable<typeof values.dueOn> }).returning().get();
         audit(tx, viewer, { action: "created", model: "Invoice", record: made.id });
         outgoing(tx, viewer, "Invoice", "created", made);
         return made;
@@ -5668,8 +5824,8 @@ export const invoiceData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = invoiceData.checkUpdate(tx, viewer, id, updated, before, what, frees);
-        const after = tx.update(schema.invoices).set(checked).where(eq(schema.invoices.id, id)).returning().get();
-        audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "vatTotal"].includes(k))) });
+        const after = tx.update(schema.invoices).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoices.id, id)).returning().get();
+        audit(tx, viewer, { action: what, model: "Invoice", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["total", "netTotal", "daysOverdue", "vatTotal"].includes(k))) });
         outgoing(tx, viewer, "Invoice", what, after, before);
         return after;
       });
@@ -5709,6 +5865,7 @@ export const invoiceData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "Invoice", [id]);
         const used = usedBy(tx, id, String(row.number ?? id));
         if (used) throw new Conflict(\`in-use:\${JSON.stringify(used)}\`);
         const when = new Date();
@@ -5743,6 +5900,7 @@ export const invoiceData = {
       .filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
       const when = new Date();
+      keepWhole(tx, "Invoice", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -5787,8 +5945,9 @@ export const invoiceData = {
     const people = new Map(
       db.select({ id: schema.user.id, name: schema.user.name }).from(schema.user).where(inArray(schema.user.id, ids)).all().map((p) => [p.id, p.name]),
     );
+    const heldBy = invoiceData.heldBy(rows.map((row) => row.id));
     // The related records are here for the totals only: some may not be the viewer's to read.
-    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null })).map((row) => {
+    return rows.map((row) => ({ ...shownTo(viewer, row), deletedByName: (row.deletedBy && people.get(row.deletedBy)) ?? null, trashHeldBy: heldBy.get(row.id) ?? null })).map((row) => {
       const { lines, ...listed } = withInvoiceFormulas(row);
       return listed;
     });
@@ -5813,7 +5972,30 @@ export const invoiceData = {
       deletedAt: row.deletedAt as Date,
       by: (row.deletedBy && people.get(row.deletedBy)) ?? null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: invoiceData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Invoice:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Invoice:\${id}\`]);
+  },
+
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Invoice"]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = invoiceData.holding();
+    const holds = holdersOf(holding);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const its = holds(invoiceData.goesWith(id));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen invoices out of the trash, those the viewer may delete. */
@@ -5846,8 +6028,18 @@ export const invoiceData = {
       .from(schema.invoices)
       .where(and(inArray(schema.invoices.id, ids), and(isNotNull(schema.invoices.deletedAt), invoiceData.scoped(viewer))))
       .all().filter((row) => allows(invoiceAccess.delete, viewer, row.ownerId));
-    invoiceData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = invoiceData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    const free = freeOf(ids, invoiceData.holding(), invoiceData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Invoice", free.length || app ? free : ids.slice(0, 1), (lot) => {
+      invoiceData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -5873,6 +6065,7 @@ export const invoiceData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => invoiceData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.invoices.id, ownerId: schema.invoices.ownerId, contract: schema.invoices.contract })
       .from(schema.invoices)
@@ -5902,21 +6095,24 @@ export const invoiceData = {
       .where(lt(schema.invoices.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    invoiceData.erase(null, old, true);
-    return old.length;
+    try {
+      return invoiceData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 
   /**
    * The invoices the viewer may read whose number contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.invoices.id })
       .from(schema.invoices)
-      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.invoices.number], text), invoiceData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a invoice: the ones the viewer may read. */
@@ -5944,7 +6140,9 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { invoiceDefaults, withInvoiceFormulas } from "./invoice.formulas";
 import { invoiceAccess, invoiceData } from "./invoice.server";
+import { listsClosed, staysWhole, openOnly } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { invoiceSchema } from "./invoice.schema";
@@ -5963,11 +6161,13 @@ export type InvoiceRow = typeof schema.invoices.$inferSelect & {
   client?: { id: number; name: string } | null;
   total?: unknown;
   netTotal?: unknown;
+  daysOverdue?: unknown;
   vatTotal?: unknown;
 };
 
 export const invoiceUi: RecordUi<InvoiceRow> = {
   model: "Invoice",
+  filesPath: "/files/invoice",
   label: "Invoice",
   pluralLabel: "Invoices",
   titleField: "number",
@@ -6071,6 +6271,14 @@ export const invoiceUi: RecordUi<InvoiceRow> = {
       get: (row) => row.netTotal,
     },
     {
+      name: "daysOverdue",
+      label: "Days overdue",
+      kind: "int",
+      required: false,
+      computed: true,
+      get: (row) => row.daysOverdue,
+    },
+    {
       name: "vatTotal",
       label: "VAT total",
       kind: "money",
@@ -6100,25 +6308,37 @@ export const getInvoice = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await invoiceData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
+    // The lists it closes now, each with why (closed-lines.md §5): nothing is offered there.
+    const shut = listsClosed("Invoice", id);
     return {
       row,
       trashed: null,
       canWrite: allows(invoiceAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId),
+      canDelete: allows(invoiceAccess.delete, viewer, row.ownerId) && !staysWhole("Invoice", id),
     };
   });
 
 /** Choices for fields that refer to a invoice. */
-export const invoiceOptions = createServerFn().handler(async () =>
-  asPerson(async () => invoiceData.options(await currentViewer())),
-);
+export const invoiceOptions = createServerFn()
+  // For a new record in a list that its record closes: only those that are open now.
+  .validator(z.enum(["InvoiceLine.invoiceId"]).optional())
+  .handler(async ({ data: list }) =>
+    asPerson(async () => {
+      const all = await invoiceData.options(await currentViewer());
+      return list ? openOnly("Invoice", list, all) : all;
+    }),
+  );
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
-  .handler(async ({ data }) => invoiceData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Invoice", data, () => invoiceData.create(viewer, data), (id) => invoiceData.get(viewer, id));
+  });
 
 export const updateInvoice = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: invoiceSchema, seen: z.number().optional() }))
@@ -6181,7 +6401,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
@@ -6189,6 +6409,7 @@ import { afterChange, afterDelete } from "./hooks";
 import { invoiceData } from "./invoice.server";
 import { type InvoiceLineSettable } from "./invoice-line";
 import { withInvoiceLineFormulas } from "./invoice-line.formulas";
+import { keepOpen, keepUnchanged, keepWhole } from "./closed.server";
 import "./timers.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
@@ -6238,7 +6459,7 @@ const COMPUTED: string[] = ["amount","vatAmount"];
 function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown, string> {
   switch (by) {
     case "invoice":
-      return new Map(db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, ids), invoiceData.readable(viewer))).all().map((r) => [r.id, String(r.title)]));
+      return new Map(byParts(ids, (part) => db.select({ id: schema.invoices.id, title: schema.invoices.number }).from(schema.invoices).where(and(inArray(schema.invoices.id, part), invoiceData.readable(viewer))).all()).map((r) => [r.id, String(r.title)]));
     default:
       return new Map();
   }
@@ -6248,10 +6469,15 @@ function titlesOf(viewer: Viewer | null, by: string, ids: number[]): Map<unknown
 const BY: string[] = ["invoice"];
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>): void {
-  if (values.invoiceId != null && !invoiceData.canRead(viewer, values.invoiceId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<InvoiceLineSettable>, before?: typeof schema.invoiceLines.$inferSelect): void {
+  if (values.invoiceId != null && values.invoiceId !== before?.invoiceId && !invoiceData.canRead(viewer, values.invoiceId))
     throw new AccessDenied(viewer !== null);
+}
+
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
@@ -6259,13 +6485,15 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { invoiceId: "Invoice", description: "Description", unitPrice: "Unit price" };
 export const invoiceLineData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -6277,10 +6505,12 @@ export const invoiceLineData = {
    * What a new invoice line must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
    */
-  checkCreate(_tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable): InvoiceLineSettable {
+  checkCreate(tx: Tx, viewer: Viewer | null, given: InvoiceLineSettable, opens: readonly string[] = []): InvoiceLineSettable {
     const values = given;
+    keepOpen(tx, "InvoiceLine", values, opens);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -6289,10 +6519,12 @@ export const invoiceLineData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, _before: typeof schema.invoiceLines.$inferSelect): Partial<InvoiceLineSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, _id: number, given: Partial<InvoiceLineSettable>, before: typeof schema.invoiceLines.$inferSelect, what = "changed", frees: readonly string[] = []): Partial<InvoiceLineSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    keepUnchanged(tx, "InvoiceLine", before, updated, what === "changed" ? [] : frees);
+    checkReferences(viewer, updated, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -6611,7 +6843,7 @@ export const invoiceLineData = {
   },
 
   /** update, at once: the record as it is then, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
-  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", _frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
+  updateNow(viewer: Viewer | null, id: number, values: Partial<InvoiceLineSettable> | ((before: typeof schema.invoiceLines.$inferSelect) => Partial<InvoiceLineSettable>), what = "changed", frees: readonly string[] = [], guard?: (tx: Tx) => void, seen?: number) {
     let given = (typeof values === "function" ? {} : values) as Partial<InvoiceLineSettable>;
     const row = db
       .select({ ownerId: schema.invoiceLines.ownerId })
@@ -6642,8 +6874,8 @@ export const invoiceLineData = {
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || invoiceLineAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
         const updated = withOwner(before);
-        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.invoiceLines).set(checked).where(eq(schema.invoiceLines.id, id)).returning().get();
+        const checked = invoiceLineData.checkUpdate(tx, viewer, id, updated, before, what, frees);
+        const after = tx.update(schema.invoiceLines).set({ updatedAt: new Date(), ...checked }).where(eq(schema.invoiceLines.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "InvoiceLine", record: id, fields: before && changedFields(before, after, Object.keys(updated).filter((k) => !["amount", "vatAmount"].includes(k))) });
         return after;
       });
@@ -6680,6 +6912,7 @@ export const invoiceLineData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(invoiceLineAccess.delete, viewer, current.ownerId);
+        keepWhole(tx, "InvoiceLine", [id]);
         const gone = tx.delete(schema.invoiceLines).where(eq(schema.invoiceLines.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "InvoiceLine", record: id, title: gone.description });
@@ -6709,6 +6942,7 @@ export const invoiceLineData = {
       .all()
       .filter((row) => allows(invoiceLineAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepWhole(tx, "InvoiceLine", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -6745,7 +6979,9 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { invoiceLineDefaults, withInvoiceLineFormulas } from "./invoice-line.formulas";
 import { invoiceLineAccess, invoiceLineData } from "./invoice-line.server";
+import { closedIn as whyClosed } from "./closed.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { invoiceLineSchema } from "./invoice-line.schema";
 
@@ -6849,16 +7085,24 @@ export const getInvoiceLine = createServerFn()
     const viewer = await currentViewer();
     const row = await invoiceLineData.get(viewer, id);
     if (!row) return null;
+    // In a list its record has closed: its page can only be read, and says why.
+    const closedIn = whyClosed(viewer, "InvoiceLine", id);
     return {
       row,
-      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId),
-      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId),
+      canWrite: allows(invoiceLineAccess.write, viewer, row.ownerId) && !closedIn,
+      canDelete: allows(invoiceLineAccess.delete, viewer, row.ownerId) && !closedIn,
+      // Said to whoever could change it were it open.
+      closedIn: allows(invoiceLineAccess.write, viewer, row.ownerId) ? closedIn : undefined,
     };
   });
 
 export const createInvoiceLine = createServerFn({ method: "POST" })
   .validator(invoiceLineSchema)
-  .handler(async ({ data }) => invoiceLineData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create InvoiceLine", data, () => invoiceLineData.create(viewer, data), (id) => invoiceLineData.get(viewer, id));
+  });
 
 export const updateInvoiceLine = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: invoiceLineSchema, seen: z.number().optional() }))
@@ -6904,7 +7148,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, typ
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { bookData } from "./book.server";
@@ -6941,6 +7185,8 @@ export const authorAccess: ModelAccess = {
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const authorData = {
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {
@@ -6954,6 +7200,7 @@ export const authorData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: AuthorSettable): AuthorSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -6962,9 +7209,10 @@ export const authorData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<AuthorSettable>, _before: typeof schema.authors.$inferSelect): Partial<AuthorSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<AuthorSettable>, before: typeof schema.authors.$inferSelect): Partial<AuthorSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -7128,7 +7376,7 @@ export const authorData = {
         if (typeof values === "function") given = values(structuredClone(before));
         const updated = withOwner(before);
         const checked = authorData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.authors).set(checked).where(eq(schema.authors.id, id)).returning().get();
+        const after = tx.update(schema.authors).set({ updatedAt: new Date(), ...checked }).where(eq(schema.authors.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Author", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -7219,15 +7467,13 @@ export const authorData = {
 
   /**
    * The authors the viewer may read whose name contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.authors.id })
       .from(schema.authors)
-      .where(and(contains([schema.authors.name], text), authorData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.authors.name], text), authorData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a author: the ones the viewer may read. */
@@ -7255,6 +7501,7 @@ import type { RecordUi } from "#/kit/model";
 import { authorAccess, authorData } from "./author.server";
 import { bookAccess } from "./book.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { authorSchema } from "./author.schema";
@@ -7319,7 +7566,11 @@ export const authorOptions = createServerFn().handler(async () =>
 
 export const createAuthor = createServerFn({ method: "POST" })
   .validator(authorSchema)
-  .handler(async ({ data }) => authorData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Author", data, () => authorData.create(viewer, data), (id) => authorData.get(viewer, id));
+  });
 
 export const updateAuthor = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: authorSchema, seen: z.number().optional() }))
@@ -7364,12 +7615,13 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { authorData } from "./author.server";
 import { type BookSettable } from "./book";
-import "./trash.server";
+import { heldRecords, holders } from "./trash.server";
+import { eraseFree, freeOf, type Holding, holdersOf } from "#/kit/trash.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -7390,27 +7642,34 @@ export const bookAccess: ModelAccess = {
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<BookSettable>): void {
-  if (values.authorId != null && !authorData.canRead(viewer, values.authorId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<BookSettable>, before?: typeof schema.books.$inferSelect): void {
+  if (values.authorId != null && values.authorId !== before?.authorId && !authorData.canRead(viewer, values.authorId))
     throw new AccessDenied(viewer !== null);
 }
 
 /** How long a record stays in the trash, and the most a trash view shows. */
 const TRASH_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
 function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, readable: (ids: number[]) => number[]): R[] {
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", authorId: "Author" };
 export const bookData = {
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -7425,6 +7684,7 @@ export const bookData = {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
     checkReferences(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -7433,10 +7693,11 @@ export const bookData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BookSettable>, _before: typeof schema.books.$inferSelect): Partial<BookSettable> {
+  checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<BookSettable>, before: typeof schema.books.$inferSelect): Partial<BookSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["deletedAt","deletedBy","deletedWith"].includes(key))) as typeof given);
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -7611,7 +7872,7 @@ export const bookData = {
         if (typeof values === "function") given = values(structuredClone(before));
         const updated = withOwner(before);
         const checked = bookData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.books).set(checked).where(eq(schema.books.id, id)).returning().get();
+        const after = tx.update(schema.books).set({ updatedAt: new Date(), ...checked }).where(eq(schema.books.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Book", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -7712,7 +7973,8 @@ export const bookData = {
         limit: 1000,
       }),
     ).filter(() => allows(bookAccess.delete, viewer, undefined));
-    return rows.map((row) => ({ ...row, deletedByName: null }));
+    const heldBy = bookData.heldBy(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...row, deletedByName: null, trashHeldBy: heldBy.get(row.id) ?? null }));
   },
 
   /** A book in the trash, as its page shows it read-only, with when and by whom; else nothing. */
@@ -7729,7 +7991,30 @@ export const bookData = {
       deletedAt: row.deletedAt as Date,
       by: null,
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
+      heldBy: bookData.heldBy([id]).get(id) ?? null,
     };
+  },
+
+  /** What is removed for good when this is, itself among them ("Book:12"): it holds nothing. */
+  goesWith(id: number): Set<string> {
+    return new Set([\`Book:\${id}\`]);
+  },
+
+  /** What keeps a record in this trash, or what would go with it; what a rule requires only of the \`shown\`, when given. */
+  holding(): Holding[] {
+    return heldRecords(["Book"]);
+  },
+
+  /** What keeps each of these in the trash, or what would go with it ("2 invoices"): it stays past its thirty days. */
+  heldBy(shown: number[]): Map<number, string> {
+    const holding = bookData.holding();
+    const holds = holdersOf(holding);
+    const held = new Map<number, string>();
+    for (const id of holding.length ? shown : []) {
+      const its = holds(bookData.goesWith(id));
+      if (its.length) held.set(id, holders(its));
+    }
+    return held;
   },
 
   /** Takes the chosen books out of the trash, those the viewer may delete. */
@@ -7760,8 +8045,18 @@ export const bookData = {
       .from(schema.books)
       .where(and(inArray(schema.books.id, ids), and(isNotNull(schema.books.deletedAt), bookData.scoped(viewer))))
       .all().filter(() => allows(bookAccess.delete, viewer, undefined));
-    bookData.erase(viewer, rows.map((row) => row.id));
-    return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
+    const deleted = bookData.eraseFree(viewer, rows.map((row) => row.id));
+    return { deleted, skipped: new Set(ids).size - deleted };
+  },
+
+  /** erase, without those a record still holds, which stay: how many went; refused when none can. */
+  eraseFree(viewer: Viewer | null, ids: number[], app = false): number {
+    const free = freeOf(ids, bookData.holding(), bookData.goesWith);
+    // None: the first is tried for a person, for the refusal that says why.
+    return eraseFree("Book", free.length || app ? free : ids.slice(0, 1), (lot) => {
+      bookData.erase(viewer, lot, app);
+      return lot.length;
+    });
   },
 
   /** Deletes trashed records for good (Delete permanently, Empty trash, the daily job). */
@@ -7787,6 +8082,7 @@ export const bookData = {
   eraseIn(tx: Tx, viewer: Viewer | null, app: boolean, ids: number[]): (() => void)[] {
     const after: (() => void)[] = [];
     if (ids.length === 0) return after;
+    if (ids.length > 500) return byParts(ids, (part) => bookData.eraseIn(tx, viewer, app, part));
     const rows = tx
       .select({ id: schema.books.id })
       .from(schema.books)
@@ -7808,8 +8104,13 @@ export const bookData = {
       .where(lt(schema.books.deletedAt, new Date(now - TRASH_DAYS * DAY)))
       .all()
       .map((row) => row.id);
-    bookData.erase(null, old, true);
-    return old.length;
+    try {
+      return bookData.eraseFree(null, old, true);
+    } catch (error) {
+      // All of them are held (an erase refuses with no other Conflict): they stay, and the trash names what holds them.
+      if (!(error instanceof Conflict)) throw error;
+      return 0;
+    }
   },
 };
 "
@@ -7825,6 +8126,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { bookAccess, bookData } from "./book.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { bookSchema } from "./book.schema";
 
@@ -7904,7 +8206,7 @@ export const getBook = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await bookData.trashed(viewer, id);
-      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until } };
+      return gone && { row: gone.row, canWrite: false, canDelete: false, trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy } };
     }
     if (!row) return null;
     return {
@@ -7917,7 +8219,11 @@ export const getBook = createServerFn()
 
 export const createBook = createServerFn({ method: "POST" })
   .validator(bookSchema)
-  .handler(async ({ data }) => bookData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Book", data, () => bookData.create(viewer, data), (id) => bookData.get(viewer, id));
+  });
 
 export const updateBook = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: bookSchema, seen: z.number().optional() }))
@@ -7979,11 +8285,13 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { askPayment } from "#/kit/payments.server";
+import { describePayment } from "./payments.text.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type OrderSettable } from "./order";
+import { keepPaid, keepPaidAmount } from "./paid.guard.server";
 
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -8004,6 +8312,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name", total: "Total" };
 export const orderData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -8014,10 +8324,13 @@ export const orderData = {
   /**
    * What a new order must pass, in the transaction that adds it (A 153): its files and
    * references, its rules, its capacity and time. create() and an action that adds one call it.
+   * \`holds\`: the caller keeps it held until it is paid, or saw that it need not be.
    */
-  checkCreate(_tx: Tx, _viewer: Viewer | null, given: OrderSettable): OrderSettable {
+  checkCreate(_tx: Tx, viewer: Viewer | null, given: OrderSettable, holds = false): OrderSettable {
     const values = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    if (!holds && !(viewer?.system || (viewer && orderAccess.write.roles.includes(viewer.role)))) throw new AccessDenied(viewer !== null, w.paidWhenMade("Order"));
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8026,9 +8339,11 @@ export const orderData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<OrderSettable>, _before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
+  checkUpdate(tx: Tx, viewer: Viewer | null, id: number, given: Partial<OrderSettable>, before: typeof schema.orders.$inferSelect): Partial<OrderSettable> {
     const updated = (Object.fromEntries(Object.entries(given).filter(([key]) => !["payHeldAt"].includes(key))) as typeof given);
+    keepPaidAmount(tx, viewer, "Order", id, updated);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -8154,14 +8469,14 @@ export const orderData = {
       // The checks and the insert in one transaction.
       row = db.transaction((tx) => {
         guard?.(tx);
-        values = orderData.checkCreate(tx, viewer, values);
+        values = orderData.checkCreate(tx, viewer, values, true);
         const made = tx.insert(schema.orders).values({ ...{ ...values, ownerId: personOf(viewer) }, payHeldAt: pay ? new Date() : null }).returning().get();
         audit(tx, viewer, { action: "created", model: "Order", record: made.id });
         if (pay) {
           const priced = made;
           const amount = Math.round(Number(priced.total ?? 0));
           // Nothing to pay only at exactly zero; a negative or unreadable amount is refused there.
-          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", String(priced.name ?? ""));
+          if (amount !== 0) askPayment(tx, "orderPayment", made.id, amount, "EUR", describePayment.orderPayment?.(priced, tx) ?? "");
           else made.payHeldAt = tx.update(schema.orders).set({ payHeldAt: null }).where(eq(schema.orders.id, made.id)).returning().get().payHeldAt;
         }
         return made;
@@ -8219,7 +8534,7 @@ export const orderData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = orderData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.orders).set(checked).where(eq(schema.orders.id, id)).returning().get();
+        const after = tx.update(schema.orders).set({ updatedAt: new Date(), ...checked }).where(eq(schema.orders.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Order", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -8256,6 +8571,7 @@ export const orderData = {
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);
         check(orderAccess.delete, viewer, current.ownerId);
+        keepPaid(tx, viewer, "Order", [id]);
         const gone = tx.delete(schema.orders).where(eq(schema.orders.id, id)).returning().get();
         if (gone) {
           audit(tx, viewer, { action: "deleted", model: "Order", record: id, title: gone.name });
@@ -8284,6 +8600,7 @@ export const orderData = {
       .all()
       .filter((row) => allows(orderAccess.delete, viewer, row.ownerId));
     db.transaction((tx) => {
+      keepPaid(tx, viewer, "Order", rows.map((row) => row.id));
       for (const row of rows)
         try {
           // Read again in the change itself, as one record's delete is: one that left the
@@ -8318,7 +8635,9 @@ import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { orderAccess, orderData } from "./order.server";
+import { paidAndKept } from "./paid.guard.server";
 import { writeAllowed } from "#/kit/limit";
+import { once } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { orderSchema } from "./order.schema";
 
@@ -8387,10 +8706,13 @@ export const getOrder = createServerFn()
     const viewer = await currentViewer();
     const row = await orderData.get(viewer, id);
     if (!row) return null;
+    // Whether it is paid, and the viewer one who may not change its amount or delete it then (payments.md §4.8).
+    const paid = paidAndKept(viewer, "Order", id);
     return {
       row,
       canWrite: allows(orderAccess.write, viewer, row.ownerId),
-      canDelete: allows(orderAccess.delete, viewer, row.ownerId),
+      canDelete: allows(orderAccess.delete, viewer, row.ownerId) && !paid,
+      paid,
       // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).
       payments: (await import("#/kit/payments.server")).paymentsOf(viewer, "Order", id, row),
     };
@@ -8399,10 +8721,16 @@ export const getOrder = createServerFn()
 export const createOrder = createServerFn({ method: "POST" })
   .validator(orderSchema)
   .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    let first: Awaited<ReturnType<typeof orderData.create>> | undefined;
     // Paid to be created (payments.md §4.1): written held, then on to the provider's page.
-    const made = await orderData.create(await writer(), data, true);
-    const { payFor } = await import("#/kit/payments.server");
-    return { ...made, pay: made.payHeldAt ? await payFor("orderPayment", made.id) : undefined };
+    const { id, pay } = await once(viewer, "create Order", data, async () => {
+      first = await orderData.create(viewer, data, true);
+      const { payFor } = await import("#/kit/payments.server");
+      return { id: first.id, pay: first.payHeldAt ? await payFor("orderPayment", first.id) : undefined };
+    });
+    return { ...(first ?? (await orderData.get(viewer, id))), id, pay };
   });
 
 export const updateOrder = createServerFn({ method: "POST" })
@@ -8448,7 +8776,8 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -8479,7 +8808,19 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject", handlerId: "Handler" };
+/** The people a request names, beside whose it is, with each field's label. */
+const PEOPLE = { handlerId: "Handler" };
 export const requestData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || requestAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {
@@ -8493,6 +8834,7 @@ export const requestData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: RequestSettable): RequestSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8501,9 +8843,10 @@ export const requestData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<RequestSettable>, _before: typeof schema.requests.$inferSelect): Partial<RequestSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<RequestSettable>, before: typeof schema.requests.$inferSelect): Partial<RequestSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -8615,6 +8958,8 @@ export const requestData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: RequestSettable, guard?: (tx: Tx) => void) {
     check(requestAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) requestData.checkPeople(viewer, values);
     // Visitors add these without an account: at most 10,000 of theirs, so a flood stops here.
     const made = db.select({ n: count() }).from(schema.requests).where(isNull(schema.requests.ownerId)).get();
     // The cap is a setting of the server (VISITOR_ROWS), 10,000 unless said.
@@ -8681,9 +9026,10 @@ export const requestData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || requestAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") requestData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = requestData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.requests).set(checked).where(eq(schema.requests.id, id)).returning().get();
+        const after = tx.update(schema.requests).set({ updatedAt: new Date(), ...checked }).where(eq(schema.requests.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Request", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -8771,7 +9117,7 @@ export const requestData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * requests and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -8791,6 +9137,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { requestAccess, requestData } from "./request.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { requestSchema } from "./request.schema";
 
@@ -8867,7 +9214,11 @@ export const requestUserOptions = createServerFn().handler(async () => requestDa
 
 export const createRequest = createServerFn({ method: "POST" })
   .validator(requestSchema)
-  .handler(async ({ data }) => requestData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Request", data, () => requestData.create(viewer, data), (id) => requestData.get(viewer, id));
+  });
 
 export const updateRequest = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: requestSchema, seen: z.number().optional() }))
@@ -8913,8 +9264,9 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
+import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type TaskSettable } from "./task";
 
@@ -8947,11 +9299,13 @@ function ownerFor(viewer: Viewer | null, given: string | null | undefined): stri
   if (!owner)
     throw new AccessDenied(
       viewer !== null,
-      viewer ? \`A \${viewer.system ? "timer" : "key"} owns nothing: name the assignee (assignee).\` : undefined,
+      viewer ? viewer.system ? w.ownerForTimer("assignee") : w.ownerForKey("assignee") : undefined,
     );
   return owner;
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title" };
 export const taskData = {
   ownerFor,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -8966,6 +9320,7 @@ export const taskData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: TaskSettable): TaskSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -8974,9 +9329,10 @@ export const taskData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, _before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<TaskSettable>, before: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9106,7 +9462,7 @@ export const taskData = {
   },
 
   /** The values of a change with the record's owner as the viewer may leave it: never passed to someone who may not choose it. */
-  ownedAfter<V extends Partial<TaskSettable>>(viewer: Viewer | null, given: V, current: typeof schema.tasks.$inferSelect): V {
+  ownedAfter(viewer: Viewer | null, given: Partial<TaskSettable>, current: typeof schema.tasks.$inferSelect): Partial<TaskSettable> {
     return (!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? { ...given, assigneeId: ownerFor(viewer, given.assigneeId ?? current.assigneeId) } : { ...given, assigneeId: current.assigneeId };
   },
   /** Changes the record; \`what\` names the change in the audit log (an action's name). */
@@ -9237,6 +9593,14 @@ export const taskData = {
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
   },
+
+  /**
+   * The people its User fields can hold, for a viewer who may change everyone's
+   * tasks and whose address is proven; null for anyone else, who gets no names (T3261).
+   */
+  people(viewer: Viewer | null) {
+    return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+  },
 };
 "
 `;
@@ -9251,6 +9615,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { taskAccess, taskData } from "./task.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { userChoices } from "./user-choices.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { taskSchema } from "./task.schema";
@@ -9331,7 +9696,11 @@ export const taskOwnerOptions = createServerFn().handler(async () => {
 
 export const createTask = createServerFn({ method: "POST" })
   .validator(taskSchema)
-  .handler(async ({ data }) => taskData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Task", data, () => taskData.create(viewer, data), (id) => taskData.get(viewer, id));
+  });
 
 export const updateTask = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: taskSchema, seen: z.number().optional() }))
@@ -9359,7 +9728,7 @@ import { w } from "#/kit/words";
 /** What a listing may be given: a form's values and what the app fills (an action's set). */
 export const listingSettable = createInsertSchema(schema.listings, {
   title: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
-  photo: z.object({ file: z.string().regex(/^listing\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^listing\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }),
+  photo: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a listing's form sends, checked. */
 export const listingSchema = listingSettable;
@@ -9377,7 +9746,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deletePicture, dropCopies } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -9455,6 +9824,8 @@ function checkFiles<V extends Partial<ListingSettable>>(viewer: Viewer | null, v
   };
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { title: "Title", photo: "Photo" };
 export const listingData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -9475,6 +9846,7 @@ export const listingData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -9486,6 +9858,7 @@ export const listingData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<ListingSettable>, before: typeof schema.listings.$inferSelect): Partial<ListingSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -9699,7 +10072,7 @@ export const listingData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = listingData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.listings).set(checked).where(eq(schema.listings.id, id)).returning().get();
+        const after = tx.update(schema.listings).set({ updatedAt: new Date(), ...checked }).where(eq(schema.listings.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Listing", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -9811,6 +10184,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindPicture } from "#/kit/PictureInput";
 import { listingAccess, listingData } from "./listing.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { listingSchema } from "./listing.schema";
 
@@ -9828,6 +10202,7 @@ export type ListingRow = typeof schema.listings.$inferSelect;
 
 export const listingUi: RecordUi<ListingRow> = {
   model: "Listing",
+  filesPath: "/files/listing",
   label: "Listing",
   pluralLabel: "Listings",
   titleField: "title",
@@ -9877,7 +10252,11 @@ export const getListing = createServerFn()
 
 export const createListing = createServerFn({ method: "POST" })
   .validator(listingSchema)
-  .handler(async ({ data }) => listingData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Listing", data, () => listingData.create(viewer, data), (id) => listingData.get(viewer, id));
+  });
 
 export const updateListing = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: listingSchema, seen: z.number().optional() }))
@@ -9905,7 +10284,7 @@ import { w } from "#/kit/words";
 /** What a tenant may be given: a form's values and what the app fills (an action's set). */
 export const tenantSettable = createInsertSchema(schema.tenants, {
   name: (s) => s.trim().min(1, w.required).max(200, w.atMostCharacters(200)),
-  contract: z.object({ file: z.string().regex(/^tenant\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), receipt: z.string().max(64).optional() }).nullish(),
+  contract: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.[a-z0-9]{2,4}$/), name: z.string().max(200), type: z.string().max(100), size: z.int().nonnegative(), generated: z.literal(true).optional(), receipt: z.string().max(64).optional() }).nullish(),
 }).omit({ id: true, ownerId: true, createdAt: true, updatedAt: true });
 /** What a tenant's form sends, checked. */
 export const tenantSchema = tenantSettable;
@@ -9923,7 +10302,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -9981,19 +10360,25 @@ function queueReviews(
  */
 function veiled<R extends { id: number }>(viewer: Viewer | null, rows: R[]): R[] {
   if (!rows.length || (viewer && REVIEWERS.includes(viewer.role))) return rows;
-  const waiting = db
+  const waiting = byParts(rows.map((r) => r.id), (ids) => db
     .select({ recordId: schema.fileReviews.recordId, field: schema.fileReviews.field, file: schema.fileReviews.file })
     .from(schema.fileReviews)
-    .where(and(eq(schema.fileReviews.model, "Tenant"), inArray(schema.fileReviews.recordId, rows.map((r) => r.id)), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ["contract"])))
-    .all();
+    .where(and(eq(schema.fileReviews.model, "Tenant"), inArray(schema.fileReviews.recordId, ids), inArray(schema.fileReviews.state, ["pending", "rejected"]), inArray(schema.fileReviews.field, ["contract"])))
+    .all());
   if (!waiting.length) return rows;
+  const byRecord = new Map<number, typeof waiting>();
+  for (const w of waiting) {
+    const mine = byRecord.get(w.recordId);
+    if (mine) mine.push(w);
+    else byRecord.set(w.recordId, [w]);
+  }
   const owners = new Map(
-    db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, waiting.map((w) => w.recordId))).all().map((o) => [o.id, o.owner]),
+    byParts([...byRecord.keys()], (ids) => db.select({ id: schema.tenants.id, owner: schema.tenants.ownerId }).from(schema.tenants).where(inArray(schema.tenants.id, ids)).all()).map((o) => [o.id, o.owner]),
   );
   const keys: Record<string, string> = {"contract":"contract"};
   return rows.map((row) => {
-    const mine = waiting.filter((w) => w.recordId === row.id);
-    if (!mine.length || (viewer && owners.get(row.id) === viewer.id)) return row;
+    const mine = byRecord.get(row.id);
+    if (!mine || (viewer && owners.get(row.id) === viewer.id)) return row;
     const shown: Record<string, unknown> = { ...row };
     for (const w of mine) {
       const key = keys[w.field] as string;
@@ -10034,6 +10419,13 @@ function checkFiles<V extends Partial<TenantSettable>>(viewer: Viewer | null, va
   };
 }
 
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
+}
+
+/** What a record must be given, with each field's label. */
+const REQUIRED = { name: "Name" };
 export const tenantData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -10054,6 +10446,7 @@ export const tenantData = {
     let values = given;
     values = checkFiles(viewer, values);
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -10065,6 +10458,7 @@ export const tenantData = {
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<TenantSettable>, before: typeof schema.tenants.$inferSelect): Partial<TenantSettable> {
     const updated = checkFiles(viewer, given, before);
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -10253,7 +10647,7 @@ export const tenantData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = tenantData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.tenants).set(checked).where(eq(schema.tenants.id, id)).returning().get();
+        const after = tx.update(schema.tenants).set({ updatedAt: new Date(), ...checked }).where(eq(schema.tenants.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Tenant", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         queueReviews(tx, viewer, id, before, after);
         return after;
@@ -10364,6 +10758,7 @@ import type { RecordUi } from "#/kit/model";
 import { bindFile } from "#/kit/FileInput";
 import { tenantAccess, tenantData } from "./tenant.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { tenantSchema } from "./tenant.schema";
 
@@ -10381,6 +10776,7 @@ export type TenantRow = typeof schema.tenants.$inferSelect;
 
 export const tenantUi: RecordUi<TenantRow> = {
   model: "Tenant",
+  filesPath: "/files/tenant",
   label: "Tenant",
   pluralLabel: "Tenants",
   titleField: "name",
@@ -10430,7 +10826,11 @@ export const getTenant = createServerFn()
 
 export const createTenant = createServerFn({ method: "POST" })
   .validator(tenantSchema)
-  .handler(async ({ data }) => tenantData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Tenant", data, () => tenantData.create(viewer, data), (id) => tenantData.get(viewer, id));
+  });
 
 export const updateTenant = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: tenantSchema, seen: z.number().optional() }))
@@ -10477,7 +10877,8 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { titleOf } from "#/kit/format";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, personKept, valueGiven } from "#/kit/refusal";
+import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { userChoices } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -10512,10 +10913,15 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
-/** Checks that the viewer may read the records the values refer to. */
-function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>): void {
-  if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))
+/** Checks that the viewer may read the records the values refer to; one the record refers to already is not asked again. */
+function checkReferences(viewer: Viewer | null, values: Partial<MessageSettable>, before?: typeof schema.messages.$inferSelect): void {
+  if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))
     throw new AccessDenied(viewer !== null);
+}
+
+/** What \`read\` gives for all of \`ids\`, asked five hundred at a time: a query takes only so many values. */
+function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
+  return Array.from({ length: Math.ceil(ids.length / 500) }, (_, i) => read(ids.slice(i * 500, (i + 1) * 500))).flat() as T[];
 }
 
 /** \`rows\` with each \`field\` reference \`readable\` leaves out set to nothing (only its id stays). */
@@ -10523,14 +10929,26 @@ function hideRefs<R extends Record<string, unknown>>(rows: R[], field: string, r
   const idOf = (row: R) => (row[field] as { id?: unknown } | null | undefined)?.id;
   const ids = [...new Set(rows.map(idOf).filter((id): id is number => typeof id === "number"))];
   if (!ids.length) return rows;
-  const shown = new Set(readable(ids));
+  const shown = new Set(byParts(ids, readable));
   return rows.map((row) => {
     const id = idOf(row);
     return typeof id === "number" && !shown.has(id) ? { ...row, [field]: null } : row;
   });
 }
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { content: "Content", supportCaseId: "Support case" };
+/** The people a message names, beside whose it is, with each field's label. */
+const PEOPLE = { agentId: "Agent" };
 export const messageData = {
+  /**
+   * Refuses another person than the record has (\`before\`) from anyone who may not choose one: only a
+   * role that may change everyone's, the app and your own code do (record-rules.md §6).
+   */
+  checkPeople(viewer: Viewer | null, values: object, before?: object): void {
+    if (viewer && (viewer.system || messageAccess.write.roles.includes(viewer.role) || ownCode(viewer))) return;
+    personKept(values, PEOPLE, before);
+  },
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
@@ -10547,6 +10965,7 @@ export const messageData = {
     // The side of the thread (conversation.md §2): anyone else writes on the other side.
     if (!ours(viewer)) values = { ...values, direction: "in" };
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -10557,13 +10976,14 @@ export const messageData = {
    */
   checkUpdate(_tx: Tx, viewer: Viewer | null, _id: number, given: Partial<MessageSettable>, before: typeof schema.messages.$inferSelect): Partial<MessageSettable> {
     const updated = given;
-    checkReferences(viewer, updated);
+    checkReferences(viewer, updated, before);
     // The side of the thread (conversation.md §2): anyone else writes on the other side, and never over ours.
     if (!ours(viewer)) {
       if (before.direction === "out") throw new AccessDenied(viewer !== null);
       updated.direction = "in";
     }
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -10653,6 +11073,8 @@ export const messageData = {
   /** create, at once: the record, and what follows once it is committed. Inside another transaction it is a part of that one (together.server.ts). */
   createNow(viewer: Viewer | null, values: MessageSettable, guard?: (tx: Tx) => void) {
     check(messageAccess.create, viewer);
+    // Whom a visitor's record names is not theirs to say: left empty below, or refused.
+    if (viewer) messageData.checkPeople(viewer, values);
     let row: typeof schema.messages.$inferSelect;
     try {
       // The checks and the insert in one transaction.
@@ -10714,9 +11136,10 @@ export const messageData = {
         // is refused, unless the viewer changes everyone's.
         else if (before.ownerId !== row.ownerId && !(!!viewer && (!!viewer.system || messageAccess.write.roles.includes(viewer.role))))
           throw new AccessDenied(true);
+        if (what === "changed") messageData.checkPeople(viewer, given, before);
         const updated = withOwner(before);
         const checked = messageData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.messages).set(checked).where(eq(schema.messages.id, id)).returning().get();
+        const after = tx.update(schema.messages).set({ updatedAt: new Date(), ...checked }).where(eq(schema.messages.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "Message", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -10804,7 +11227,7 @@ export const messageData = {
   },
 
   /**
-   * The people its User fields can hold (an assignee), for a viewer who may change everyone's
+   * The people its User fields can hold, for a viewer who may change everyone's
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
@@ -10824,6 +11247,7 @@ import { allows, type Rule } from "#/kit/access";
 import type { RecordUi } from "#/kit/model";
 import { messageAccess, messageData } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { messageSchema } from "./message.schema";
 
@@ -10931,7 +11355,11 @@ export const messageUserOptions = createServerFn().handler(async () => messageDa
 
 export const createMessage = createServerFn({ method: "POST" })
   .validator(messageSchema)
-  .handler(async ({ data }) => messageData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create Message", data, () => messageData.create(viewer, data), (id) => messageData.get(viewer, id));
+  });
 
 export const updateMessage = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: messageSchema, seen: z.number().optional() }))
@@ -10977,7 +11405,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
-import { BadInput } from "#/kit/refusal";
+import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
 import { messageData } from "./message.server";
@@ -11020,6 +11448,8 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 
 
+/** What a record must be given, with each field's label. */
+const REQUIRED = { subject: "Subject" };
 export const supportCaseData = {
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
@@ -11034,6 +11464,7 @@ export const supportCaseData = {
   checkCreate(_tx: Tx, _viewer: Viewer | null, given: SupportCaseSettable): SupportCaseSettable {
     const values = given;
 
+    valueGiven(values, REQUIRED);
     return values;
   },
 
@@ -11042,9 +11473,10 @@ export const supportCaseData = {
    * its files and references, holds, capacity, the record's rules and its time. update() and an
    * action that changes it in a transaction of its own call it; access stays with the caller.
    */
-  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<SupportCaseSettable>, _before: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
+  checkUpdate(_tx: Tx, _viewer: Viewer | null, _id: number, given: Partial<SupportCaseSettable>, before: typeof schema.supportCases.$inferSelect): Partial<SupportCaseSettable> {
     const updated = given;
 
+    valueGiven(updated, REQUIRED, before);
     return updated;
   },
 
@@ -11258,7 +11690,7 @@ export const supportCaseData = {
           throw new AccessDenied(true);
         const updated = withOwner(before);
         const checked = supportCaseData.checkUpdate(tx, viewer, id, updated, before);
-        const after = tx.update(schema.supportCases).set(checked).where(eq(schema.supportCases.id, id)).returning().get();
+        const after = tx.update(schema.supportCases).set({ updatedAt: new Date(), ...checked }).where(eq(schema.supportCases.id, id)).returning().get();
         audit(tx, viewer, { action: what, model: "SupportCase", record: id, fields: before && changedFields(before, after, Object.keys(updated)) });
         return after;
       });
@@ -11351,15 +11783,13 @@ export const supportCaseData = {
 
   /**
    * The support cases the viewer may read whose subject contains the text: a search of records that
-   * refer to them finds them only among these.
+   * refer to them finds them only among these. A query for that search's own, however many they are.
    */
-  titled(viewer: Viewer | null, text: string): number[] {
+  titled(viewer: Viewer | null, text: string) {
     return db
       .select({ id: schema.supportCases.id })
       .from(schema.supportCases)
-      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)))
-      .all()
-      .map((row) => row.id);
+      .where(and(contains([schema.supportCases.subject], text), supportCaseData.readable(viewer)));
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
@@ -11387,6 +11817,7 @@ import type { RecordUi } from "#/kit/model";
 import { supportCaseAccess, supportCaseData } from "./support-case.server";
 import { messageAccess } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
+import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
 import { supportCaseSchema } from "./support-case.schema";
@@ -11453,7 +11884,11 @@ export const supportCaseOptions = createServerFn().handler(async () =>
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)
-  .handler(async ({ data }) => supportCaseData.create(await writer(), data));
+  .handler(async ({ data }) => {
+    const viewer = await writer();
+    // Sent again after a lost answer, it is the record already made (kit/once.server.ts).
+    return onceRecord(viewer, "create SupportCase", data, () => supportCaseData.create(viewer, data), (id) => supportCaseData.get(viewer, id));
+  });
 
 export const updateSupportCase = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), values: supportCaseSchema, seen: z.number().optional() }))

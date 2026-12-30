@@ -1,0 +1,8 @@
+id: paid-when-made-actions
+title: A record that is paid for when it is made could be made by a copy, an added record, a combine or a split without asking for the payment.
+severity: security
+exposure: In an app that takes a payment when a record is made, a signed-in person who may add such records could make one by an action without paying. It was shown as unpaid.
+introduced: unknown
+affects:
+  features: [section:payments]
+migration: none

@@ -1,8 +1,11 @@
 // setThread (../model-operations.ts): which fields a conversation reads from a model's records,
 // the message's body, its author and the side that is ours.
+
 import type { YamlValue } from "../../edit.js";
 import { USER_MODEL } from "../../ir.js";
+import { article } from "../../naming.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noField, noSuch } from "../../plain.js";
 
 /**
  * What a model's records are when a page shows them as a conversation (docs/design/conversation.md
@@ -59,7 +62,7 @@ export const setThread: Operation<{
   positional: ["model"],
   describe: ({ model, body, author, side, ours, none }) =>
     none
-      ? `Let the rule say what a ${model} shows as a message`
+      ? `Let the rule say what ${article(model)} shows as a message`
       : `A ${model} as a message: ${[
           body && `its text is ${body}`,
           author && `written by ${author}`,
@@ -70,7 +73,7 @@ export const setThread: Operation<{
   destructive: () => false,
   apply({ spec }, { model, body, author, side, ours, none }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     const path = ["models", model, "thread"];
     if (none) {
       if (!spec.has(path)) throw new OperationError(`${model} has no thread setting.`);
@@ -87,7 +90,7 @@ export const setThread: Operation<{
       );
     const field = (name: string) => {
       const f = found.fields.find((x) => x.name === name);
-      if (!f) throw new OperationError(`${model} has no field "${name}".`);
+      if (!f) throw noField(model, name, ir);
       return f;
     };
     const current = (spec.has(path) ? spec.get(path) : {}) as Record<string, YamlValue>;

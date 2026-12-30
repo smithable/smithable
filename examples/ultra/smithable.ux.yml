@@ -6,12 +6,13 @@ theme:
   density: standard
   motion: subtle
 chrome: light
+builtWith: true
 assistant: { voice: friendly }
 
 tones:
   Message.status: { new: warning, answered: success }
   Repair.status: { received: neutral, working: warning, ready: success, collected: neutral }
-  Booking.status: { confirmed: success, canceled: danger }
+  Booking.status: { confirmed: success, cancelled: danger }
 
 pages:
   home:
@@ -20,6 +21,7 @@ pages:
     width: wide
     sections:
       hero: { layout: photo }
+      nextClasses: { layout: ledger, figure: min }
       features: { columns: 3, band: muted }
       gallery: { columns: 2 }
   about:
@@ -45,7 +47,7 @@ pages:
     form:
       sections:
         - { name: schedule, fields: [startsAt, durationMinutes, seats, mentor] }
-        - { name: listing, fields: [title, introduction, topic, listed, photos] }
+        - { name: listing, fields: [title, introduction, topic, listed, photos, welcome] }
       columns: 2
       control: { topic: radio }
   calendar:
@@ -74,4 +76,6 @@ pages:
   repairEstimate:
     form: { results: below }
   kits:
-    table: { view: cards, cover: photo, open: picture }
+    table: { view: cards, cover: photo, open: picture, text: description }
+  guideDesk:
+    table: { text: summary }

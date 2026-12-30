@@ -163,7 +163,7 @@ test("after a reload a file still being sent fails, and one the service no longe
   await imports.refresh();
   expect(imports.entries().map((e) => [e.name, e.state, e.why])).toEqual([
     ["half.jpg", "failed", "The upload stopped when Studio was reloaded. Add the file again."],
-    ["away.jpg", "failed", "This file is no longer in your library. Add it again."],
+    ["away.jpg", "failed", "This file is no longer in the media library. Add it again."],
   ]);
   imports.retry(); // No bytes left to send: it says so and sends nothing.
   expect(imports.entries()[0]?.state).toBe("failed");

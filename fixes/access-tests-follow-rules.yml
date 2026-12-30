@@ -1,0 +1,8 @@
+id: access-tests-follow-rules
+title: The generated access tests of an app failed on some rules the app itself follows, such as one record for each address or an action for anyone but the record's owner.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

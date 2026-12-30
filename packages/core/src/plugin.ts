@@ -3,7 +3,7 @@
 // The host loads the module; the engine only calls it, so this stays pure and browser-safe.
 import { type Document, isMap, isSeq, type ParsedNode, visit } from "yaml";
 import type { Entry, ParseContext } from "./context.js";
-import type { SpecIR } from "./ir.js";
+import type { FieldIR, SpecIR } from "./ir.js";
 import { identifier, kebab } from "./naming.js";
 import { type AnyOperation, OperationError, refTo } from "./operation.js";
 import type { JsonSchema } from "./section.js";
@@ -19,7 +19,34 @@ export type Patch =
   | { add: "section"; page: string; section: string; value?: unknown }
   | { add: "menu"; page: string; menu?: string; position?: number };
 
+/**
+ * What an operation did elsewhere in the spec, as a plugin's `follow` is told it: the renames and
+ * removals its section may name. Not an operation's own Effect, which also has what is meant for
+ * the host or for a migration. A kind added here puts PLUGIN_INTERFACE up by one.
+ */
+export type PluginEffect =
+  | {
+      kind: "rename-model" | "rename-page" | "rename-action" | "rename-query";
+      from: string;
+      to: string;
+    }
+  | { kind: "rename-field"; model: string; from: string; to: string }
+  | { kind: "remove-field"; model: string; field: string }
+  | { kind: "remove-page"; page: string }
+  | { kind: "remove-section"; page: string; section: string }
+  | { kind: "remove-action"; action: string }
+  | { kind: "remove-query"; query: string };
+
+/**
+ * A plugin's answer to an effect: its section's new value, with a note for the confirmation if
+ * there is something to say; why the change cannot be made; or nothing, when it is no concern of
+ * the section's.
+ */
+export type PluginFollowed = { value: unknown; note?: string } | { refusal: string } | undefined;
+
 export interface SpecPlugin {
+  /** The version of the plugin interface it is written for (PLUGIN_INTERFACE). Missing is 1. */
+  for?: number;
   /** The top-level key of smithable.yml it handles, e.g. "newsletter". */
   key: string;
   /** What the section means, for people and for AI. */
@@ -41,6 +68,12 @@ export interface SpecPlugin {
    * prefixed with the plugin's key ("newsletter:addList").
    */
   operations?: AnyOperation[];
+  /**
+   * Keeps the section's value in step with a rename or a removal elsewhere in the spec (since
+   * version 2). Pure, like `expand`. The value is a copy; what comes back is written only where
+   * it differs.
+   */
+  follow?(value: unknown, effect: PluginEffect): PluginFollowed;
   /** The section in plain language for Builder's "Your app", one sentence per item. */
   summarize?(value: unknown): string[];
 }
@@ -59,40 +92,125 @@ export interface PluginApi {
 
 export const PLUGIN_API: PluginApi = { OperationError, didYouMean, identifier, kebab, refTo };
 
+/**
+ * The version of the plugin interface, which a plugin's `for` names: a number of its own, neither
+ * the engine's version nor the spec's. It goes up by one with every change a plugin can notice, an
+ * addition too. docs/spec/v0.1.md says what it promises. 2 added `follow`; 3 a hint
+ * and plain words on `OperationError`.
+ */
+export const PLUGIN_INTERFACE = 3;
+
+/**
+ * The oldest version the engine still runs. It moves only when something a plugin used is taken
+ * away or changes its meaning, which is a Breaking changelog entry.
+ */
+export const PLUGIN_INTERFACE_OLDEST = 1;
+
 /** What a plugin module exports: the plugin, or a factory given the API. */
 export type PluginModule = SpecPlugin | ((api: PluginApi) => SpecPlugin);
 
-/** The plugin a module exported, checked to be one; `where` names the module in the error. */
-export function resolvePlugin(exported: unknown, where = "The plugin module"): SpecPlugin {
-  const plugin =
-    typeof exported === "function"
-      ? (exported as (api: PluginApi) => unknown)(PLUGIN_API)
-      : exported;
-  const p = plugin as Partial<SpecPlugin> | undefined;
-  if (!p || typeof p !== "object" || typeof p.key !== "string" || !p.schema)
-    throw new Error(
-      `${where} must export default { key, description, schema, expand?, patch?, generate?, operations?, summarize? }, or a function of the plugin API returning it.`,
-    );
-  for (const op of p.operations ?? [])
-    if (typeof op.name !== "string" || !op.schema || typeof op.apply !== "function")
-      throw new Error(`${where}: each operation needs a name, a schema and apply().`);
-  return p as SpecPlugin;
+/** The keywords checkJson checks. */
+const CHECKED = new Set([
+  "type",
+  "enum",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "pattern",
+  "minimum",
+  "maximum",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minProperties",
+]);
+
+/** Keywords that say something about a value and ask nothing of it; so do all "x-" ones. */
+const ANNOTATIONS = new Set([
+  "$schema",
+  "$comment",
+  "title",
+  "description",
+  "default",
+  "examples",
+  "deprecated",
+]);
+
+/**
+ * Throws on the first keyword checkJson would pass over, in the schema or one inside it: a
+ * plugin's author would take it to be checked. `at` says where, for the message.
+ */
+export function refuseUnchecked(schema: unknown, at: string): void {
+  if (!schema || typeof schema !== "object") return;
+  for (const [keyword, value] of Object.entries(schema)) {
+    if (!CHECKED.has(keyword) && !ANNOTATIONS.has(keyword) && !keyword.startsWith("x-"))
+      throw new Error(
+        `${at} uses "${keyword}", which Smithable does not check. It checks ${[...CHECKED].join(", ")}.`,
+      );
+    if (keyword === "properties")
+      for (const [name, property] of Object.entries((value ?? {}) as object))
+        refuseUnchecked(property, `${at}, at "${name}",`);
+    if (keyword === "items" || keyword === "additionalProperties") refuseUnchecked(value, at);
+  }
 }
 
 /** The sections a plugin may add to: the ones with named entries. */
 const EXPANDABLE = ["models", "actions", "queries", "pages"];
 
 /**
+ * What the plugins added to the spec, by place: an entry ("models.Point"), a field on a model of
+ * smithable.yml ("models.Customer.points") or a section on one of its landing pages
+ * ("pages.home.subscribe").
+ */
+export type PluginAdditions = ReadonlySet<string>;
+
+/**
+ * The spec as smithable.yml writes it, for the sections' `follow`: what a plugin added is not in
+ * the text, so nothing there can be edited, and the plugin's own section answers for it. Its
+ * pages, landing sections and actions are left out; its models and fields stay by name and type,
+ * since what is written may name them (a capacity per a field the plugin added).
+ */
+export function writtenSpec(ir: SpecIR, added: PluginAdditions): SpecIR {
+  if (!added.size) return ir;
+  const bare = ({ name, type, required, unique }: FieldIR): FieldIR => ({
+    name,
+    type,
+    required,
+    unique,
+  });
+  return {
+    ...ir,
+    models: ir.models.map((m) =>
+      added.has(`models.${m.name}`)
+        ? { name: m.name, fields: m.fields.map(bare) }
+        : {
+            ...m,
+            fields: m.fields.map((f) => (added.has(`models.${m.name}.${f.name}`) ? bare(f) : f)),
+          },
+    ),
+    actions: ir.actions.filter((a) => !added.has(`actions.${a.name}`)),
+    pages: ir.pages
+      .filter((p) => !added.has(`pages.${p.id}`))
+      .map((p) => ({
+        ...p,
+        sections: p.sections.filter((s) => !added.has(`pages.${p.id}.${s.name}`)),
+      })),
+  };
+}
+
+/**
  * Checks each plugin section against its schema and merges its expansion into the document's
- * sections. Returns the sections' values, by key, for the IR's `extensions`.
+ * sections. Returns the sections' values, by key, for the IR's `extensions`, and what was added.
  */
 export function applyPlugins(
   ctx: ParseContext,
   doc: Document.Parsed,
   byKey: Map<string, Entry>,
   plugins: SpecPlugin[],
-): Record<string, unknown> {
+): { extensions: Record<string, unknown>; added: PluginAdditions } {
   const extensions: Record<string, unknown> = {};
+  const added = new Set<string>();
   for (const plugin of plugins) {
     const entry = byKey.get(plugin.key);
     if (!entry) continue;
@@ -141,11 +259,12 @@ export function applyPlugins(
         // Problems inside the expansion point at the plugin's section.
         visit(pair as never, {
           Node(_, node) {
-            (node as { range?: unknown }).range = entry.keyNode.range;
+            ctx.placeAtPlugin(node, entry.keyNode);
           },
         });
-        (pair.key as { range?: unknown }).range = entry.keyNode.range;
+        ctx.placeAtPlugin(pair.key as object, entry.keyNode);
         map.add(pair);
+        added.add(`${section}.${name}`);
       }
     }
     let patches: Patch[] = [];
@@ -159,9 +278,9 @@ export function applyPlugins(
       );
       continue;
     }
-    for (const patch of patches) applyPatch(ctx, doc, byKey, plugin.key, entry, patch);
+    for (const patch of patches) applyPatch(ctx, doc, byKey, plugin.key, entry, patch, added);
   }
-  return extensions;
+  return { extensions, added };
 }
 
 /** Adds what a patch asks for to an entry smithable.yml has; a missing target or a clash is an error at the plugin's section. */
@@ -172,6 +291,7 @@ function applyPatch(
   key: string,
   entry: Entry,
   patch: Patch,
+  added: Set<string>,
 ): undefined {
   const fail = (message: string) => {
     ctx.error(entry.keyNode, "plugin-conflict", `The ${key} plugin ${message}`);
@@ -181,7 +301,7 @@ function applyPatch(
   const attribute = (node: unknown) => {
     visit(node as never, {
       Node(_, n) {
-        (n as { range?: unknown }).range = entry.keyNode.range;
+        ctx.placeAtPlugin(n, entry.keyNode);
       },
     });
     return node;
@@ -199,6 +319,7 @@ function applyPatch(
     if (fields.has(patch.field))
       return fail(`adds ${patch.model}.${patch.field}, which smithable.yml already has.`);
     fields.add(attribute(doc.createPair(patch.field, patch.type)));
+    added.add(`models.${patch.model}.${patch.field}`);
   } else if (patch.add === "section") {
     const landing = mapAt(["pages", patch.page, "landing"]);
     if (!landing)
@@ -208,6 +329,7 @@ function applyPatch(
     if (landing.has(patch.section))
       return fail(`adds the ${patch.section} section to ${patch.page}, which already has one.`);
     landing.add(attribute(doc.createPair(patch.section, patch.value ?? null)));
+    added.add(`pages.${patch.page}.${patch.section}`);
   } else if (patch.add === "menu") {
     const navigation = byKey.get("navigation")?.value;
     // Without a navigation key every page is in the main menu by default; nothing to add.
@@ -234,7 +356,8 @@ function applyPatch(
 /**
  * A small JSON Schema check (type, properties, required, additionalProperties, items, enum,
  * pattern, minimum, maximum, minItems, maxItems, uniqueItems, minProperties), enough for plugin
- * sections, with messages that name the path. Other keywords are not checked.
+ * sections, with messages that name the path. Other keywords are not checked here: resolvePlugin
+ * (plugin-load.ts) refuses a plugin whose schemas use one.
  */
 const TYPE_WORDS: Record<string, string> = {
   array: "a list",

@@ -15,6 +15,7 @@ import {
 import { dirname, isAbsolute, join } from "node:path";
 import {
   type Assumption,
+  besidesVisitors,
   clarifyProject,
   closestStarter,
   type DraftedSamples,
@@ -29,6 +30,7 @@ import {
   readDescription,
   readEdit,
   STARTER_TEXTS,
+  visitorsMayLook,
   visitorsQuestion,
   websiteDraftProblem,
 } from "@smithable/ai";
@@ -43,7 +45,7 @@ import {
   YamlEditor,
 } from "@smithable/core";
 import { summarize } from "@smithable/index";
-import { confirm, providersFor, usageLine } from "./ask.js";
+import { confirm, providersFor, unsaidLocations, usageLine } from "./ask.js";
 import { type ContentDraft, readDraft, stashDraft, writeDraft } from "./content-draft.js";
 import { askIn, PageError, siteNameOf } from "./from-page.js";
 import {
@@ -68,6 +70,7 @@ import {
   publicNote,
   publicRecords,
   starterFor,
+  withOpenButtons,
 } from "./new-access.js";
 import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
 import {
@@ -91,11 +94,13 @@ import {
   withTimeZone,
 } from "./new-files.js";
 import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
-import { missingAssumption, photosAssumption } from "./new-promises.js";
+import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-promises.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
+import { formAsAnswered } from "./new-visitor-form.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
+import { withBuildSetup } from "./project-mutation.js";
 import type { SiteReadPage } from "./site-bundle.js";
 import { sampleSiteFocus } from "./site-facts.js";
 import { readSite } from "./site-fetch.js";
@@ -106,6 +111,7 @@ import {
   projectSitePersonal,
   replaceSitePersonalText,
 } from "./site-personal.js";
+import { markBuild, recoverBuild } from "./stale-work.js";
 import {
   OFFERED_STARTERS,
   STARTER_ASSETS,
@@ -165,16 +171,18 @@ export {
  */
 function knownStart(
   description: string,
+  mayLook = false,
 ): { name: string; edit: Exclude<Edit, { kind: "rewrite" }> } | undefined {
   for (const name of Object.keys(STARTER_TEXTS)) {
     const files = STARTERS[name];
     if (!files) continue;
-    const edit = readEdit(name, description, {
+    const own = {
       spec: files["smithable.yml"] ?? "",
       auth: files["smithable.auth.yml"],
       content: files["smithable.content.yml"],
       ux: files["smithable.ux.yml"],
-    });
+    };
+    const edit = readEdit(name, description, own, mayLook);
     if (edit.kind !== "rewrite") return { name, edit };
   }
   return undefined;
@@ -228,6 +236,8 @@ export async function create(
   io: Io,
   starter: string | undefined,
   options: GenerationBudget & {
+    /** When staging a replacement, read the current project. */
+    policyDir?: string;
     describe?: string;
     answers?: string;
     yes?: boolean;
@@ -287,6 +297,8 @@ export async function create(
      */
     starterOnly?: string;
     unattended?: boolean;
+    /** Who sends the forms the description names, where it was read before this (openQuestions). */
+    teamSendsForm?: boolean | undefined;
     onStage?: (stage: "preparing" | "drafting" | "building") => void;
     /** Where a local model's call is, while one runs; nothing once it ends (T2913). */
     onModelProgress?: (progress?: ModelProgress) => void;
@@ -322,13 +334,14 @@ export async function create(
     io.err("Full website content requires the hosted owner's recorded instruction.\n");
     return 1;
   }
+  const policyDir = options.policyDir ?? dir;
   const previewProviders =
     options.keepPreview &&
     options.describe &&
     !options.from &&
     !options.websiteInput &&
     !hostedLevel()
-      ? providersFor()
+      ? providersFor(process.env, policyDir)
       : undefined;
   const hasPreviewModel = (previewProviders?.length ?? 0) > 0;
   const cache = previewProviders
@@ -443,17 +456,35 @@ export async function create(
         : privacy.model.description,
     };
   }
+  const asking = !options.unattended && !options.yes && !options.answers;
   // A starter's own description, or a small edit of it, needs no model: it is the starter, with
   // the edit's operations applied. From here on it is treated as that starter.
   // Also when that starter is named with it (the hosted form passes the one `clarify` picked,
-  // which is this one). Another starter named, or answers to questions, are for the model.
+  // which is this one). Another starter named, or answers to other questions, are for the model.
   let prepared: Record<string, string> | undefined;
   let edited: string | undefined;
+  // Our own question's answer settles only what visitors see, below: it is still that starter.
+  const told =
+    options.describe && options.answers
+      ? answeredWith(options.describe, options.answers)
+      : options.describe;
+  const besides = told && besidesVisitors(told);
   const read =
-    !saved && options.describe && !options.from && !options.answers
-      ? knownStart(options.describe)
+    !saved && told && !options.from && (besides || !options.answers)
+      ? knownStart(besides || told, visitorsMayLook(told))
       : undefined;
-  const known = read && (starter === undefined || starter === read.name) ? read : undefined;
+  let known = read && (starter === undefined || starter === read.name) ? read : undefined;
+  // An edit is asked what visitors see, as any description is; the starter's own is not.
+  if (known?.edit.kind === "edit" && told) {
+    edited = told;
+    const questions = besides ? [] : withVisitors([], known.name);
+    if (asking && !options.starterOnly && process.stdin.isTTY && questions.length) {
+      const answers = await askQuestions(io, questions);
+      if (answers === undefined) return 1;
+      edited = describedWith(told, answers);
+      known = knownStart(told, visitorsMayLook(edited)) ?? known;
+    }
+  }
   if (known) {
     starter = known.name;
     if (known.edit.kind === "same")
@@ -468,7 +499,7 @@ export async function create(
         "smithable.ux.yml": known.edit.files.ux ?? "",
       };
       io.out(
-        `The ${known.name} starter with what your description changes, read without a model:\n${known.edit.steps
+        `The ${known.name} starter with what your description changes, read without a model:\n${known.edit.steps.length ? "" : "  nothing: as you answered, it stays open to visitors.\n"}${known.edit.steps
           .map(
             (s) =>
               `  ${s.op} ${Object.values(s.args)
@@ -477,16 +508,14 @@ export async function create(
           )
           .join("")}${known.edit.notes.map((n) => `${n}\n`).join("")}`,
       );
-      edited = options.describe;
     }
+    if (besides) edited = told;
     options = { ...options, describe: undefined };
   }
   // The kind of app the no-model reader settled, as the questions step and Studio take it; else
   // the starter that shares the most words. A model, when there is one, still picks below.
-  const focus =
-    privacy?.model.contentMode === "sample" && !options.websiteOwnerDescription
-      ? sampleSiteFocus(privacy.model.facts)
-      : undefined;
+  const siteModel = options.websiteOwnerDescription ? undefined : privacy?.model;
+  const focus = siteModel?.contentMode === "sample" ? sampleSiteFocus(siteModel.facts) : undefined;
   const purpose = focus?.action
     ? {
         book: "Visitors can ask about booking the service.",
@@ -495,8 +524,9 @@ export async function create(
         shop: "Visitors can browse products for sale.",
       }[focus.action.intent]
     : "";
-  const selection = focus
-    ? `A public website for a local business.${focus.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""} ${purpose}`
+  // A site is weighed by what it is for, never by its prompt text: that holds our own instructions.
+  const selection = siteModel
+    ? `A public website for a local business.${focus?.offering?.subject ? ` Main ${focus.offering.kind}: ${focus.offering.subject}.` : ""}${purpose ? ` ${purpose}` : ""}`
     : options.describe;
   let name = saved?.name ?? starter ?? (selection ? pickedStarter(selection) : "crm");
   if (starter === undefined && selection) name = starterFor(selection, name).name;
@@ -509,7 +539,9 @@ export async function create(
   let description = saved?.description ?? options.describe;
   const rawAvailable =
     description && !saved && !options.starterOnly
-      ? withProgress(previewProviders ?? providersFor(), io, { tell: options.onModelProgress })
+      ? withProgress(previewProviders ?? providersFor(process.env, policyDir), io, {
+          tell: options.onModelProgress,
+        })
       : [];
   const available = privacy
     ? websitePrivateProviders(
@@ -562,10 +594,12 @@ export async function create(
   // (docs/design/first-build.md). --yes asks nothing; --answers answers in order, unasked. Either
   // way the model still picks the starter when none was named: skipping the questions is not
   // skipping the choice (the word match knows only English).
-  const asking = !options.unattended && !options.yes && !options.answers;
   let accessAnswer: AccessChoice | undefined;
+  // The starter as picked, before the description's reading weighed it: what an answer goes by.
+  let picked = saved || starter ? name : selection ? pickedStarter(selection) : name;
   // The answers without the description: a site's own text is never read for one (T4951).
   let answeredAlone = options.answers ? answeredWith("", options.answers) : undefined;
+  let teamSendsForm = options.teamSendsForm === true;
   if (
     description &&
     !saved &&
@@ -581,10 +615,10 @@ export async function create(
     if (budgetFailed()) return 1;
     // A model that failed is said, so a slow local model is not mistaken for no questions.
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
-    if (asked.starter && starter === undefined) name = asked.starter;
+    if (asked.starter && starter === undefined) name = picked = asked.starter;
+    if (asked.teamSendsForm) teamSendsForm = true;
     // Who it is for weighed against a public starter, whoever picked it (T767).
-    if (starter === undefined)
-      name = starterFor(focus ? (selection ?? description) : description, name).name;
+    if (starter === undefined) name = starterFor(selection ?? description, name).name;
     let questions =
       website?.contentMode === "full"
         ? asked.questions
@@ -600,8 +634,8 @@ export async function create(
     // Who sees whose records, asked here when the description names a team (T2505): never
     // guessed, and without a model. Only the choice made here opens them, never the words.
     const access = accessQuestion(description);
-    // Only at a terminal: --answers come without their questions, so they could not answer it.
-    if (asking && process.stdin.isTTY) questions = withVisitors(questions, description, name);
+    // Only at a terminal: a list to answer with "a; b" has no questions, so could not answer it.
+    if (asking && process.stdin.isTTY) questions = withVisitors(questions, picked);
     if (asking && access) questions.push(access);
     if (asking && questions.length) {
       const answers = await askQuestions(io, questions);
@@ -613,16 +647,17 @@ export async function create(
     }
   }
   if (description && options.answers && !saved) {
-    const given = answersGiven(options.answers);
     // Among --answers, one of the access question's choices, exactly (T2505, T3269).
-    accessAnswer ??= given.map(accessChoice).find((c) => c !== undefined);
+    accessAnswer ??= answersGiven(options.answers)
+      .map((given) => accessChoice(given.answer))
+      .find((c) => c !== undefined);
     description = answeredWith(description, options.answers);
   }
   // What was answered counts in the choice of starter too: a public one is weighed again.
   if (description && !saved && !website && starter === undefined && (asking || options.answers))
     name =
       providers.length && !options.starterOnly
-        ? starterFor(description, name).name
+        ? starterFor(description, picked).name
         : describedStarter(description);
   if (website?.contentMode === "sample" && description)
     description = replaceSitePersonalText(description, website.personalMap, { context: "text" });
@@ -640,8 +675,12 @@ export async function create(
   };
   // Prepared dependencies (node_modules, possibly a link, and the lockfile they were installed
   // from, as hosted workspaces provide) do not count: the install then has little to do.
-  if (lstatSync(join(dir, BUILDING), { throwIfNoEntry: false })) {
-    io.err(foundAside(join(dir, BUILDING)));
+  const previous = join(dir, BUILDING);
+  if (
+    lstatSync(previous, { throwIfNoEntry: false }) &&
+    !withBuildSetup(dir, () => recoverBuild(previous))
+  ) {
+    io.err(foundAside(previous));
     return 1;
   }
   if (existsSync(dir) && readdirSync(dir).some((f) => !PREPARED.includes(f))) {
@@ -662,9 +701,10 @@ export async function create(
   if (description && !saved) {
     // Said as what the person got and what not (Fable M647): the starter unchanged, not an app made
     // from the description; in Studio too, as the first of the draft's assumptions.
+    const unsaid = options.starterOnly ? undefined : unsaidLocations(process.env, policyDir);
     const unchanged = options.starterOnly
       ? `${options.starterOnly}, so this is the ${name} starter unchanged, not an app made from your description.`
-      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model (docs.smithable.ai/ai.html).`;
+      : `No model is set up, so this is the ${name} starter unchanged, not an app made from your description. To have it drafted, set up a model that fits ai.policy and SMITHABLE_AI_POLICY (docs.smithable.ai/ai.html).${unsaid ? ` ${unsaid}` : ""}`;
     io.out(starterOnly ? `${unchanged}\n` : `Starting from the ${name} starter.\n`);
     // What a public starter means, said before the draft; without one, what was done is said with
     // the assumptions below.
@@ -707,6 +747,7 @@ export async function create(
             fullWebsiteImport,
             requireHeroTarget: Boolean(focus?.action),
             starter: { name, files },
+            teamSendsForm,
             // The bench's harness switches (backlog Experiments 7); unset, the draft is made as always.
             ...(/^\d+$/.test(process.env.SMITHABLE_REPAIRS ?? "")
               ? { repairs: Number(process.env.SMITHABLE_REPAIRS) }
@@ -720,7 +761,7 @@ export async function create(
     if (outcome.usage.length || outcome.kind !== "failed") io.out(`${usageLine(outcome.usage)}\n`);
     if (budgetFailed()) return 1;
     if (outcome.kind === "failed") {
-      const next = nextModelHint(providers);
+      const next = nextModelHint(providers, process.env, policyDir);
       io.err(
         `${outcome.message}\n${next ? `${next}\n` : ""}Without a model, start from a starter: smithable new ${dir} --starter ${name}\n`,
       );
@@ -766,8 +807,18 @@ export async function create(
   const given = website ? (answeredAlone ?? "") : (description ?? edited ?? answeredAlone);
   const kept = keptPrivate(files, given);
   files = kept.files;
+  // The form the owner said visitors may send, where the draft gave none; the buttons lead to it.
+  const form = draft && description && !website ? formAsAnswered(files, description) : { files };
+  files = form.files;
+  if (given !== undefined && !website) files = withOpenButtons(files);
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
-  else if (kept.assumption) io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
+  else if (kept.assumption) {
+    // No draft to say it with: an edited starter's, told before the build all the same.
+    io.out(`${kept.assumption.question} ${kept.assumption.chosen}\n`);
+    options.onDraft?.(files, [kept.assumption]);
+    options.onAssumptions?.([kept.assumption]);
+  }
+  if (draft && form.assumption) draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
   if (draft && description) {
     if (!website) {
       // And each person's records their own, where the draft made everyone's shared (T857).
@@ -859,7 +910,7 @@ export async function create(
         draft.assumptions = [{ ...made, chosen: `${made.chosen} ${exported.said}` }, ...rest];
     }
     // Last, on the files as they are now: closing the app above may have taken something away.
-    const missing = website ? undefined : missingAssumption(files, description);
+    const missing = website ? undefined : missingAssumption(files, description, teamSendsForm);
     if (missing) draft.assumptions = [...(draft.assumptions ?? []), missing];
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
@@ -1110,6 +1161,13 @@ export async function create(
       website.authoritativeName ? named(rewritten, website.authoritativeName) : rewritten,
       website,
     );
+    // From the final texts: names are replaced in them, and a rewrite may have changed a title.
+    const textOnly = starterOnly ? undefined : textOnlyAssumption(repaired);
+    if (textOnly) {
+      io.out(`${textOnly.chosen}\n`);
+      websiteAssumptions = [...(websiteAssumptions ?? []), textOnly];
+      options.onAssumptions?.([textOnly]);
+    }
   }
   const site =
     options.measureLook && options.from && sourcePages
@@ -1220,7 +1278,7 @@ export async function create(
         );
         return 0;
       }
-      return build(at, io, {
+      return build(at, saidOf(io, at, dir), {
         shown: dir,
         dropMissing: Boolean(options.describe && !website),
         sampleData,
@@ -1286,11 +1344,21 @@ export async function buildAside(
 ): Promise<number> {
   const at = join(dir, BUILDING);
   mkdirSync(dir, { recursive: true });
-  if (lstatSync(at, { throwIfNoEntry: false })) {
-    err(foundAside(at));
-    return 1;
-  }
-  mkdirSync(at);
+  const ready = withBuildSetup(dir, () => {
+    if (!recoverBuild(at)) {
+      err(foundAside(at));
+      return false;
+    }
+    mkdirSync(at);
+    try {
+      markBuild(at);
+    } catch (error) {
+      rmSync(at, { recursive: true, force: true });
+      throw error;
+    }
+    return true;
+  });
+  if (!ready) return 1;
   // Each copied entry: what its copy was, and what the project's own was (never its contents).
   const copied = new Map<string, { copy: string; was: string }>();
   // Only the prepared entries this build moved go back, and never over something there now.
@@ -1346,7 +1414,7 @@ export async function buildAside(
             filter: (path) => copyable(path),
           });
       }
-      for (const path of entriesIn(at, "", PREPARED))
+      for (const path of entriesIn(at, "", [...PREPARED, BUILDING]))
         copied.set(path, { copy: stamp(join(at, path)), was: stamp(join(dir, path)) });
       code = await run(at);
     } catch (error) {
@@ -1418,7 +1486,7 @@ function moveIn(
   const walk = (at: string) => {
     for (const name of readdirSync(join(from, at))) {
       const path = at ? `${at}/${name}` : name;
-      if (path === MOVING) continue;
+      if (path === MOVING || path === BUILDING) continue;
       const [source, target] = [join(from, path), join(to, path)];
       if (!inside(path)) {
         changed(path);
@@ -1556,7 +1624,7 @@ export async function buildDraft(
       dir,
       io.err,
       (at) =>
-        build(at, io, {
+        build(at, saidOf(io, at, dir), {
           shown: dir,
           dropMissing: draft.described && !draft.website,
           ...(draft.website ? { website: draft.website } : {}),
@@ -1611,25 +1679,38 @@ async function themeFromSite(dir: string, look: PageLook): Promise<(() => void) 
  * a program (--json) or a person. A model that fails or is missing means no questions, so a
  * caller never has to tell a failure from a description that says enough.
  */
-export async function clarify(io: Io, description: string, json: boolean): Promise<number> {
-  // A starter's own description, or a small edit of it: nothing to ask, and no model to ask it.
+export async function clarify(
+  io: Io,
+  description: string,
+  json: boolean,
+  dir: string,
+): Promise<number> {
+  // A starter's own description asks nothing; a small edit of it only our own question. Neither
+  // needs a model.
   const known = knownStart(description);
   const asked = known
     ? { starter: known.name, questions: [], usage: [] }
     : await clarifyProject({
         description,
         starters: starterSummaries(),
-        providers: providersFor(),
+        providers: providersFor(process.env, dir),
         askIn: askIn(description),
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
-  const questions = withLanguage(asked.questions, description);
+  // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.
+  const questions =
+    known?.edit.kind === "same"
+      ? []
+      : withVisitors(
+          known ? [] : withLanguage(asked.questions, description),
+          asked.starter ?? pickedStarter(description),
+        );
   const result = {
     ...(asked.starter ? { starter: asked.starter } : {}),
     questions,
   };
   if (json) io.out(`${JSON.stringify(result)}\n`);
   else {
-    io.out(`Starter: ${asked.starter ?? "(the closest by words)"}\n`);
+    io.out(`Starter: ${asked.starter ?? `${pickedStarter(description)} (the closest by words)`}\n`);
     io.out(
       questions.length
         ? questions
@@ -1648,30 +1729,57 @@ export async function clarify(io: Io, description: string, json: boolean): Promi
 
 /**
  * The questions with our own on what visitors see, the only one that lets them see records
- * (T4951): asked where the starter shows some and the description does not say they stay private.
+ * (T4951): asked wherever the starter picked shows some, whatever the description says of it, as a
+ * reading can be wrong and the answer wins over it (T4980).
  */
 function withVisitors<Q extends { question: string; options: string[] }>(
   questions: Q[],
-  description: string,
-  starter: string,
+  picked: string,
 ) {
   const ours = visitorsQuestion();
-  return readDescription(description).visitors === "nothing" ||
-    !publicRecords(starter).length ||
-    questions.some((q) => q.question === ours.question)
+  return !publicRecords(picked).length || questions.some((q) => q.question === ours.question)
     ? questions
     : [...questions, ours];
 }
 
-const answersGiven = (answers: string) => answers.split(";").map((a) => a.trim());
-
-/** A description with `--answers` folded in: in order, their questions not known here. */
-export function answeredWith(description: string, answers = ""): string {
-  return describedWith(
-    description,
-    answersGiven(answers).map((answer, i) => ({ question: `(${i + 1})`, answer })),
+/**
+ * What `--answers` holds: each question with its answer, as a JSON list of `{ question, answer }`
+ * (T4967), or the answers alone, "a; b; c", numbered since their questions are not known here.
+ */
+function answersGiven(answers: string): { question: string; answer: string }[] {
+  const pairs = answers.trimStart().startsWith("[") ? answerPairs(answers) : undefined;
+  return (
+    pairs ??
+    answers.split(";").map((answer, i) => ({ question: `(${i + 1})`, answer: answer.trim() }))
   );
 }
+
+/** The JSON form; undefined for anything else, so that words that only look like it stay words. */
+function answerPairs(text: string): { question: string; answer: string }[] | undefined {
+  try {
+    const list: unknown = JSON.parse(text);
+    if (!Array.isArray(list)) return undefined;
+    const pairs = list.flatMap((entry) =>
+      typeof entry?.question === "string" && typeof entry?.answer === "string"
+        ? [{ question: entry.question, answer: entry.answer.trim() }]
+        : [],
+    );
+    return pairs.length === list.length ? pairs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A description with `--answers` folded in, each answer with its question where that is given. */
+export function answeredWith(description: string, answers = ""): string {
+  return describedWith(description, answersGiven(answers));
+}
+
+/** What a build made aside says, naming its files where the person will find them. */
+export const saidOf = (io: Io, at: string, dir: string): Io => ({
+  out: (text) => io.out(text.split(at).join(dir)),
+  err: (text) => io.err(text.split(at).join(dir)),
+});
 
 /** The kind of app the description says it is, else the closest starter. */
 function pickedStarter(description: string): string {
@@ -1699,12 +1807,17 @@ export function describedStarter(description: string): string {
 export async function openQuestions(
   description: string,
   /** Where a local model's call is, while it reads the description (T2913). */
-  tell?: (progress?: ModelProgress) => void,
+  tell: ((progress?: ModelProgress) => void) | undefined,
+  dir: string,
 ): Promise<{
   starter?: string;
+  /** The starter before the description's reading weighed it: what the answers go by (T4980). */
+  picked?: string;
   /** Said with the starter when anyone can read its records without signing in (T767). */
   note?: string;
   questions: { about?: string; question: string; options: string[] }[];
+  /** The forms the description names are the team's own to send, as the model read it. */
+  teamSendsForm?: true;
   /** Whether a model was asked: its call takes a few seconds. */
   asked: boolean;
 }> {
@@ -1712,31 +1825,44 @@ export async function openQuestions(
   if (known) {
     // Its own description is the starter as it is; an edited one opens nothing by its words.
     const note = publicNote(known.name, known.edit.kind === "same" ? undefined : description);
-    return { starter: known.name, ...(note ? { note } : {}), questions: [], asked: false };
+    const questions = known.edit.kind === "same" ? [] : withVisitors([], known.name);
+    return {
+      starter: known.name,
+      picked: known.name,
+      ...(note ? { note } : {}),
+      questions,
+      asked: false,
+    };
   }
   const reading = readDescription(description);
   if (reading.read && reading.kind && OFFERED_STARTERS[reading.kind]) {
     const chosen = starterFor(description, reading.kind);
     return {
       starter: chosen.name,
+      picked: reading.kind,
       ...(chosen.note ? { note: chosen.note } : {}),
-      questions: withVisitors(reading.questions, description, chosen.name),
+      questions: withVisitors(reading.questions, reading.kind),
       asked: false,
     };
   }
   const answer = await clarifyProject({
     description,
     starters: starterSummaries(),
-    providers: withProgress(providersFor(), { out: () => {}, err: () => {} }, { tell }),
+    providers: withProgress(
+      providersFor(process.env, dir),
+      { out: () => {}, err: () => {} },
+      { tell },
+    ),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
   return {
     ...(chosen ? { starter: chosen.name, ...(chosen.note ? { note: chosen.note } : {}) } : {}),
+    ...(answer.starter ? { picked: answer.starter } : {}),
+    ...(answer.teamSendsForm ? { teamSendsForm: true as const } : {}),
     questions: withVisitors(
       withLanguage(answer.questions, description),
-      description,
-      chosen?.name ?? describedStarter(description),
+      answer.starter ?? pickedStarter(description),
     ),
     asked: true,
   };

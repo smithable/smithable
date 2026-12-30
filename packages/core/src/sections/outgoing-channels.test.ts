@@ -113,13 +113,13 @@ test("to is a channel, a list of channels or a target; the IR keeps to and adds 
     via: "phone",
   });
   expect(ir.map((o) => outgoingText(o))).toEqual([
-    "When a sale is added: mails every staff.",
-    "When a sale is added: pushes to every staff.",
-    "When a sale is added: mails and pushes to every staff.",
+    "When a sale is added: mails all staff.",
+    "When a sale is added: pushes to all staff.",
+    "When a sale is added: mails and pushes to all staff.",
     "When a sale is added: mails, pushes to and texts its owner.",
-    "When “Ready” runs on a sale: texts phone.",
-    "When “Ready” runs on a sale: pushes to and texts taker.",
-    "When a sale is added: tells kitchen.",
+    "When “Ready” runs on a sale: texts the number on the sale.",
+    "When “Ready” runs on a sale: pushes to and texts the taker.",
+    "When a sale is added: tells the service “Kitchen”.",
     "When “Import sales” runs: mails and pushes to every admin.",
   ]);
 });
@@ -240,6 +240,61 @@ test("a visitor-typed phone number is not texted, as a typed address is not mail
     ),
   ]);
   expect(warnings("")).toEqual([]);
+});
+
+test("a text to a number on the record warns when a timer or a payment sends it: it never goes", () => {
+  const spec = SPEC.replace("name: Kiosk", "name: Kiosk\n  currency: EUR")
+    .replace("sales: Sale[]", "sales: Sale[]\n      visit: datetime")
+    .replace("number: int", "number: int\n      total: money\n      due: datetime");
+  const told = (when: string, to: string, recipient: string) =>
+    validateSpec(
+      {
+        path: "smithable.yml",
+        text: `${spec}  reminder:
+    on: Sale
+    at: 1 hour before due
+  visiting:
+    on: Customer
+    at: 1 day before visit
+payments:
+  salePayment:
+    on: Sale
+    amount: total
+    when: { status: placed }
+outgoing:
+  told:
+    when: ${when}
+    to: ${to}
+    recipient: ${recipient}
+`,
+      },
+      { roles: ["admin", "staff"] },
+    ).diagnostics.filter((d) => d.severity === "error" || d.code === "text-never-sent");
+  for (const [when, recipient, who] of [
+    ["reminder", "phone", 'the timer "reminder"'],
+    ["reminder", "customer.phone", 'the timer "reminder"'],
+    ["visiting", "sales.phone", 'the timer "visiting"'],
+    ["salePayment", "phone", 'the payment "salePayment"'],
+    ["salePayment", "customer.phone", 'the payment "salePayment"'],
+  ] as const)
+    expect(told(when, "sms", recipient)).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        code: "text-never-sent",
+        message: expect.stringMatching(
+          new RegExp(`^Outgoing "told" never sends its text: .*${who}.*\\(${recipient}\\)`),
+        ),
+        hint: expect.stringContaining("who gave their own number"),
+      }),
+    ]);
+  // A person's own number is texted, and an address on the record mailed.
+  for (const when of ["reminder", "salePayment"]) {
+    for (const recipient of ["owner", "staff", "taker"])
+      expect(told(when, "sms", recipient)).toEqual([]);
+    expect(told(when, "mail", "customer.email")).toEqual([]);
+  }
+  // Someone signed in may press the button or make the change.
+  for (const when of ["ready", "Sale changed"]) expect(told(when, "sms", "phone")).toEqual([]);
 });
 
 test("a push's or a text's subject that names a person warns: it shows on a locked screen", () => {

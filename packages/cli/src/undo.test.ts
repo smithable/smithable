@@ -3,13 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { OWN_TIMES, SIGN_IN_ROWS } from "@smithable/adapter-tanstack";
+import { validateAuth, validateSpec } from "@smithable/core";
 import { afterEach, expect, test } from "vitest";
-import { databasePath, snapshotDatabase } from "./database.js";
+import { databasePath, snapshotDatabase, snapshotRows } from "./database.js";
 import { git } from "./git.js";
+import { insertImport, prepareImport } from "./import.js";
 import { syncMedia } from "./media-cache.js";
 import type { Outcome } from "./op.js";
 import { withProjectMutation } from "./project-mutation.js";
-import { redo } from "./redo.js";
+import { canRedo, redo } from "./redo.js";
+import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import {
   numberedChanges,
@@ -113,6 +117,47 @@ function snapshotHistory() {
   return { dir, path, sql, head: git(dir, ["rev-parse", "HEAD"]).out.trim() };
 }
 
+test("a yes to an undo is none once a record that would go holds another value", async () => {
+  const { dir, sql, head } = snapshotHistory();
+  sql("INSERT INTO customers VALUES (3, 'new')");
+  let preview: UndoPreview | undefined;
+  const onPreview = (value: UndoPreview) => {
+    preview = value;
+  };
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { check: true, onPreview })).toBe(0);
+  const { confirmation, warning } = preview as UndoPreview;
+  expect(await undoLatest(dir, io, { check: true, onPreview })).toBe(0);
+  expect(preview?.confirmation).toBe(confirmation);
+  sql("UPDATE customers SET name = 'other' WHERE id = 3");
+  expect(await undoLatest(dir, io, { confirmation, onPreview })).toBe(1);
+  expect(preview?.warning).toBe(warning);
+  expect(git(dir, ["rev-parse", "HEAD"]).out.trim()).toBe(head);
+  expect(await undoLatest(dir, io, { confirmation: preview?.confirmation })).toBe(0);
+});
+
+test("what is held of an import's rows changes with an edit that leaves their times as they were", () => {
+  const dir = tempDir("smithable-held-import-");
+  const path = databasePath(dir);
+  mkdirSync(dirname(path), { recursive: true });
+  const sql = (text: string) => {
+    const db = new DatabaseSync(path);
+    db.exec(text);
+    db.close();
+  };
+  sql("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, created_at, updated_at)");
+  snapshotDatabase(dir, "before");
+  sql("INSERT INTO customers VALUES (1, 'imported', 5, 5), (2, 'entered', 6, 6)");
+  const read = () =>
+    snapshotRows(dir, "before", { table: "customers", at: 5 }, SIGN_IN_ROWS, undefined, OWN_TIMES);
+  const first = read();
+  expect(first.tables).toEqual([{ table: "customers", added: 1, changed: 0 }]);
+  expect(read()).toEqual(first);
+  sql("UPDATE customers SET name = 'edited' WHERE id = 1");
+  expect(read().tables).toEqual(first.tables);
+  expect(read().held).not.toBe(first.held);
+});
+
 test("latest undo previews new records by key and refuses without current confirmation", async () => {
   const { dir, path, sql, head } = snapshotHistory();
   sql(`DELETE FROM customers WHERE id = 2;
@@ -208,6 +253,137 @@ test("latest undo counts records edited since, and says when a reshaped table hi
   expect(quiet.stderr).toBe("");
 });
 
+test("what the change's own migration wrote is not taken for edits made since", async () => {
+  const project = snapshotHistory();
+  const { dir, sql } = project;
+  const first = "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);";
+  // A choice with another name, and a kind of record with another name, one record of it made here.
+  const second = `UPDATE customers SET name = 'shipped' WHERE name = 'deleted';
+--> statement-breakpoint
+ALTER TABLE gifts RENAME TO donations;
+--> statement-breakpoint
+INSERT INTO donations VALUES (3);`;
+  const listed = (text: string, when: number) =>
+    `INSERT INTO __drizzle_migrations VALUES ('${createHash("sha256").update(text).digest("hex")}', ${when});`;
+  sql(`CREATE TABLE gifts (id INTEGER PRIMARY KEY);
+       INSERT INTO gifts VALUES (1), (2);
+       CREATE TABLE __drizzle_migrations (hash TEXT NOT NULL, created_at NUMERIC);
+       ${listed(first, 1)}`);
+  snapshotDatabase(dir, "before");
+  mkdirSync(join(dir, "drizzle/meta"), { recursive: true });
+  writeFileSync(join(dir, "drizzle/0000_first.sql"), first);
+  writeFileSync(join(dir, "drizzle/0001_second.sql"), second);
+  writeFileSync(
+    join(dir, "drizzle/meta/_journal.json"),
+    JSON.stringify({ entries: [{ tag: "0000_first" }, { tag: "0001_second" }] }),
+  );
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: before"]);
+  sql(`${second}\n${listed(second, 2)}`);
+  const look = async () => {
+    let preview: UndoPreview | undefined;
+    const onPreview = (value: UndoPreview) => {
+      preview = value;
+    };
+    expect(await undoLatest(dir, captureIo(), { check: true, onPreview })).toBe(0);
+    return preview?.tables;
+  };
+  expect(await look()).toBeUndefined();
+  sql("UPDATE customers SET name = 'edited' WHERE id = 1; INSERT INTO donations VALUES (4)");
+  expect(await look()).toEqual([
+    { table: "customers", added: 0, changed: 1 },
+    { table: "donations", added: 1, changed: 0 },
+  ]);
+  // A migration that is not the project's cannot be run again: it is asked, as for any difference.
+  sql("INSERT INTO __drizzle_migrations VALUES ('unknown', 3)");
+  expect(await look()).toEqual([
+    { table: "customers", added: 0, changed: 2 },
+    { table: "donations", added: 4, changed: 0 },
+  ]);
+});
+
+/** A project whose newest change imported two customers beside one there before. */
+function importHistory(trailer = true) {
+  const project = snapshotHistory();
+  const { dir, sql } = project;
+  const { ir } = validateSpec({ path: "smithable.yml", text: base });
+  const { auth } = validateAuth({
+    path: "smithable.auth.yml",
+    text: "smithableAuth: 0.1\nsignIn: none\n",
+  });
+  if (!ir || !auth) throw new Error("the fixture does not read");
+  sql(`DROP TABLE customers;
+       CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT, notes TEXT,
+         created_at INTEGER, updated_at INTEGER);
+       INSERT INTO customers VALUES (1, 'kept', NULL, NULL, 5, 5);`);
+  snapshotDatabase(dir, "before");
+  const prepared = prepareImport(
+    dir,
+    {
+      kind: "import-records",
+      model: "Customer",
+      source: { text: "name\nAcme\nNordvik\n" },
+      map: {},
+      dryRun: false,
+    },
+    ir,
+  );
+  expect(prepared.refusals).toEqual([]);
+  insertImport(dir, prepared, ir, auth, null, 1000);
+  const imported = trailer ? '\nSmithable-Imported: {"table":"customers","at":1000}' : "";
+  git(dir, [
+    "commit",
+    "--amend",
+    "-qm",
+    `smithable: Import customers\n\nSmithable-Snapshot: before${imported}`,
+  ]);
+  return project;
+}
+
+test("undo straight after an import asks nothing, and takes its records back", async () => {
+  const { dir, path } = importHistory();
+  const io = captureIo();
+  expect(await undoLatest(dir, io), io.stderr).toBe(0);
+  expect(io.stderr).toBe("");
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    expect(db.prepare("SELECT name FROM customers").all()).toEqual([{ name: "kept" }]);
+  } finally {
+    db.close();
+  }
+});
+
+test.each([
+  {
+    since: "a record added",
+    text: "INSERT INTO customers VALUES (9, 'new', NULL, NULL, 2000, 2000)",
+    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  },
+  {
+    since: "an imported record edited",
+    text: "UPDATE customers SET name = 'Acme AB', updated_at = 2000 WHERE name = 'Acme'",
+    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+  },
+  {
+    since: "a record from before edited",
+    text: "UPDATE customers SET name = 'renamed', updated_at = 2000 WHERE id = 1",
+    says: "It puts back the earlier values of 1 record edited since (customers: 1).",
+  },
+])("undo of an import asks about $since since, and only that", async ({ text, says }) => {
+  const { dir, sql } = importHistory();
+  sql(text);
+  const outcome: Outcome = {};
+  expect(await undoLatest(dir, captureIo(), { outcome })).toBe(1);
+  expect(outcome).toEqual({ needsConfirm: true, summary: says });
+});
+
+test("undo of an import that did not say which records are its own asks about them all", async () => {
+  const { dir } = importHistory(false);
+  const io = captureIo();
+  expect(await undoLatest(dir, io)).toBe(1);
+  expect(io.stderr).toContain("Undo also drops 2 records");
+});
+
 test("the changes that can be undone, newest first, without the start of history", () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
   dirs.push(dir);
@@ -249,6 +425,17 @@ test.each(["undo", "redo"] as const)(
   },
 );
 
+test("redo is not offered after undoing a change that recorded no operation", async () => {
+  const { dir } = history([base, withPhone]);
+  dirs.push(dir);
+  git(dir, ["commit", "--amend", "-qm", "smithable: Change 1\n\nSmithable-Snapshot: none"]);
+  expect(await undoLatest(dir, captureIo())).toBe(0);
+  expect(canRedo(dir)).toBe(false);
+  const io = captureIo();
+  expect(await redo(dir, io)).toBe(1);
+  expect(io.stderr).toContain("This change cannot be redone");
+});
+
 test("an earlier change a later one depends on is refused with the validator's words", async () => {
   const { dir, shas } = history([base, withOrder, withOrderPage]);
   dirs.push(dir);
@@ -267,7 +454,7 @@ test("an earlier change nothing depends on is safe; one that drops a column says
   dirs.push(dir);
   const io = captureIo();
   expect(await undoChange(dir, io, shas[0]?.slice(0, 8) ?? "", { check: true })).toBe(0);
-  expect(io.stdout).toContain('Safe to undo "Change 1". It deletes the Customer.phone column');
+  expect(io.stdout).toContain('Can undo "Change 1". It deletes the Customer.phone column');
   // Undone forward, the loss asks as any change's does.
   const outcome: Outcome = {};
   expect(await undoChange(dir, io, shas[0] ?? "", { outcome })).toBe(1);
@@ -370,11 +557,11 @@ test("a guarded picker undo refuses an intervening source edit and another newes
   dirs.push(dir);
   const before = git(dir, ["rev-parse", "HEAD"]).out;
   const io = captureIo();
-  expect(undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
+  expect(await undo(dir, io, { change: shas[0] ?? "", revision: projectRevision(dir) })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
   const revision = projectRevision(dir);
   writeFileSync(join(dir, "smithable.yml"), `${withOrder}\n# Someone else's edit\n`);
-  expect(undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
+  expect(await undo(dir, io, { change: shas[1] ?? "", revision })).toBe(1);
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(before);
 });
 
@@ -386,7 +573,7 @@ test("a guarded picker undo returns its post-undo revision while holding the loc
   const io = captureIo();
   let returned: string | undefined;
   expect(
-    undo(dir, io, {
+    await undo(dir, io, {
       change: shas[0] ?? "",
       revision: projectRevision(dir),
       onResult: (value) => {
@@ -438,7 +625,7 @@ test("the look picker's guarded undo asks, not drops, when records were added si
       preview = value;
     },
   };
-  expect(undo(dir, io, guard, flags)).toBe(1);
+  expect(await undo(dir, io, guard, flags)).toBe(1);
   expect(preview).toMatchObject({ added: 1 });
   expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(head);
 });

@@ -12,6 +12,7 @@ Nothing is offered until the app says so. The status starter already has this in
 api:
   models: [Component, Incident]
   actions: [resolve]
+  assistants: true
 ```
 
 For your own app, the operation sets it:
@@ -28,7 +29,7 @@ Keys are made in the running app, by an administrator, on the users page (the st
 
 ![The Keys part of the team page: a key for "Uptime monitor" with the role Staff, shown once with a Copy button](api/keys.webp)
 
-Give a key the smallest role that does the job. Here **Staff** may report and resolve incidents but not manage the team. A key owns nothing: where its role reads a kind it lists every record, where it does not it lists what anyone may read (with the public condition, when there is one), and where nothing is public the answer is `403`, not an empty list. What a key creates has no owner (so `mine=true` finds nothing for a key); a key can never make keys or manage people (whatever its role), and stops working when it is revoked, when its end date passes, or when the administrator who made it is removed. Every key made or revoked is in the app's activity log, by name, never the key itself.
+Give a key the smallest role that does the job. Here **Staff** may report and resolve incidents but not manage the team. A key owns nothing: where its role reads a kind it lists every record, where it does not it lists what anyone may read (with the public condition, when there is one), and where nothing is public the answer is `403`, not an empty list. What a key creates has no owner (so `mine=true` finds nothing for a key). Nor is it a person in an action: one that says who runs it (`ME()` or `not ME()` anywhere in it), like an approval someone else than the asker must give, is for people in the app. It is not offered to other programs, whatever `actions` names, and `smithable validate` says which ones that is. Also, a key can never make keys or manage people (whatever its role), and stops working when it is revoked, when its end date passes, or when the administrator who made it is removed. Every key made or revoked is in the app's activity log, by name, never the key itself.
 
 ## 3. Call the API
 
@@ -42,16 +43,16 @@ curl -s https://status.example.com/api/v1/components?limit=2 -H "Authorization: 
 ```json
 {
   "items": [
-    { "id": 3, "name": "Mobile app", "status": "operational", "description": "The app for iOS and Android.", "createdAt": "2026-10-04T06:53:17.287Z", "updatedAt": "2026-10-04T06:53:17.287Z" },
-    { "id": 2, "name": "Payments", "status": "degraded", "description": "Card payments at checkout.", "createdAt": "2026-10-04T06:53:17.287Z", "updatedAt": "2026-10-04T06:53:17.287Z" }
+    { "id": 6, "name": "Delivery tracking", "status": "operational", "description": "Parcel tracking on the order page and the tracking links in our emails. The data comes from the carriers a few times an hour.", "createdAt": "2026-12-29T07:38:33.140+00:00", "updatedAt": "2026-12-29T07:38:33.140+00:00" },
+    { "id": 5, "name": "Order emails", "status": "operational", "description": "Order confirmations, receipts and shipping notices sent by email after each order.", "createdAt": "2026-12-29T07:38:33.140+00:00", "updatedAt": "2026-12-29T07:38:33.140+00:00" }
   ],
   "page": 1,
-  "pages": 2,
-  "total": 3
+  "pages": 3,
+  "total": 6
 }
 ```
 
-A record's lists (`incidents` on a component, `updates` on an incident) are not fields of the record: they are the other model's records that refer to it, so they are read from that side, `GET /api/v1/incidents?component=3`, a page at a time like any list. A list comes a page at a time: `limit` (at most 100) and `page`. Fields have the names they have in the spec; amounts come as decimal texts (`"12.50"`) and times as ISO texts in UTC.
+A record's lists (`incidents` on a component, `updates` on an incident) are not fields of the record: they are the other model's records that refer to it, so they are read from that side, `GET /api/v1/incidents?component=3`, a page at a time like any list. A list comes a page at a time: `limit` (at most 100) and `page`. A page is counted from the start of the list as it is at that moment, so reading page by page while records are added, removed or changed can miss a record or give it twice. Tell repeats by `id`. To get up to 10,000 records in one read, take the [CSV](#as-a-spreadsheet). Fields have the names they have in the spec; amounts come as decimal texts (`"12.50"`). A record's times come as ISO texts: in UTC, or, when the app has a time zone (`app.timezone`), with that zone's offset (`2026-10-04T12:30:00+03:00`).
 
 **Report an incident** (a monitoring tool would do this):
 
@@ -62,19 +63,19 @@ curl -s -X POST https://status.example.com/api/v1/incidents \
 ```
 
 ```json
-{ "id": 3, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00.000Z", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
+{ "id": 6, "title": "Checkout is slow", "status": "investigating", "component": 1, "detectedAt": "2026-10-04T09:30:00+00:00", "resolvedAt": null, "summary": null, "createdAt": "…", "updatedAt": "…" }
 ```
 
-It answers `201` with the new record. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/3` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
+It answers `201` with the new record, its computed fields included; where the key's role may not read it, with its id and the fields you gave. A reference (`component`) is the other record's id. `PATCH /api/v1/incidents/6` changes only the fields it is given, and `DELETE` removes the record, each as the key's role may.
 
 **Run an action:** the same button a person presses, with the same checks.
 
 ```sh
-curl -s -X POST https://status.example.com/api/v1/incidents/3/actions/resolve -H "Authorization: Bearer $KEY"
+curl -s -X POST https://status.example.com/api/v1/incidents/6/actions/resolve -H "Authorization: Bearer $KEY"
 ```
 
 ```json
-{ "id": 3, "title": "Checkout is slow", "status": "resolved", "resolvedAt": "2026-10-04T06:54:25.856Z", "…": "…" }
+{ "id": 6, "title": "Checkout is slow", "status": "resolved", "resolvedAt": "2026-12-29T07:38:42.860+00:00", "…": "…" }
 ```
 
 **Run an action on several records:** a custom action on rows (its input names a list, like `customers: Customer[]`), offered in `actions`, runs on the ids given, with whatever else it asks for beside them. It answers with what the action returns, and Activity has one line for the run.
@@ -125,7 +126,7 @@ curl -s -X POST https://crm.example.com/api/v1/customers -H "Authorization: Bear
 # {"results":[{"id":41},{"error":"name: …"}],"undo":"/api/v1/customers/imports/7"}
 ```
 
-An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead.
+An item that was added, but where the app's own code after a new record failed, has its id and a `warning`: do not send it again. An empty list is refused. For a day, `DELETE` on the `undo` address takes the records it added back, once, and only with the key that added them: a kind of record with a trash moves them there, and one without deletes those nobody has changed since. The app's own [Import](import.md) reads a spreadsheet's file instead. There is also an import on the project's side, which runs none of the app's code and sends nothing: see [which one to use](import.md#which-one-to-use).
 
 ### The trash
 
@@ -154,6 +155,7 @@ A refusal is a JSON problem (`application/problem+json`) in the app's own words,
 | No key for what needs one, or a revoked, expired or wrong key | 401 | `{"status": 401, "title": "A valid key is needed: Authorization: Bearer <key>."}` |
 | Resolving an incident that is already resolved | 409 | `{"status": 409, "title": "This cannot be done now."}` |
 | A field the record does not have | 400 | `{"status": 400, "title": "There is no field \"colour\" to set. Fields: title, status, component, detectedAt, resolvedAt, summary."}` |
+| A field the app fills itself (`by: app`) | 400 | the field, that the app sets it, and the fields that can be given |
 | A value that does not fit (a missing title, an unknown status) | 422 | the fields and what is wrong with each, under `errors` |
 | What the key's role may not do | 403 | `{"status": 403, "title": "You are not allowed to do this."}` |
 | A record that is not there, or not one the key may read | 404 | `{"status": 404, "title": "No such incident, or not one this key may read."}` |
@@ -188,7 +190,7 @@ The tools are the same seven for every app, whatever its size, with `delete` whe
 | `change` | Change fields of a record |
 | `run` | One of the app's standard actions on a record |
 | `describe` | What a kind of record means: its fields, rules and actions |
-| `people` | People by name, for a key whose role may set a field that refers to a user: two letters or more, at most ten, each as `{ id, name }` |
+| `people` | People by name, for a key whose role may add a record with a field that refers to a user, or change every such record: two letters or more, at most ten, each as `{ id, name }` |
 
 The same lookup is `GET /api/v1/users?name=ma` for programs, for the same keys: give the `id` it returns as the value of a field that refers to a user (an attendee, an account manager). Other keys get a 404, and nobody gets a list of everyone.
 

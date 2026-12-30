@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { applyProposal, proposeFor } from "./ask.js";
+import { applyProposal, goBackFirst, proposalOutcome, proposeFor } from "./ask.js";
 import { buildOffer, buildRest } from "./build-work.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { askRoutes } from "./studio-routes-ask.js";
@@ -33,6 +33,7 @@ vi.mock("./ask.js", () => ({
   proposalOutcome: vi.fn(),
   providersFor: vi.fn(() => []),
   applyProposal: vi.fn(),
+  goBackFirst: vi.fn(async () => true),
   usageLine: vi.fn(() => ""),
 }));
 
@@ -258,4 +259,58 @@ test("once the part is in, what is left of its plan is offered on the app as it 
   vi.mocked(buildOffer).mockReturnValue(undefined);
   expect((await take()).applied).not.toHaveProperty("rest");
   expect(ctx.pending.standard).toBeUndefined();
+});
+
+test("a proposal that waits for the question about an interrupted change stays the latest one", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  revision.now = "r1";
+  vi.mocked(proposeFor).mockImplementation(async () => ({
+    kind: "change",
+    usage: [],
+    ...keep,
+  }));
+  const cutOff = { digest: "d1", question: "An earlier change was interrupted." };
+  vi.mocked(applyProposal).mockImplementationOnce(
+    async (_dir, _io, _request, _change, _base, more) => {
+      expect(more?.cutOffApart).toBe(true);
+      if (more?.outcome) more.outcome.cutOff = cutOff;
+      return 1;
+    },
+  );
+  const { id } = await call("/api/ask", { request: "Add a place" });
+  expect(await call("/api/ask/apply", { id })).toMatchObject({ ok: false, cutOff, retry: true });
+  expect(ctx.pending.standard).toMatchObject({ id });
+  vi.mocked(applyProposal).mockImplementationOnce(async () => 0);
+  expect(await call("/api/ask/apply", { id })).toMatchObject({ ok: true });
+});
+
+test("a plan to build waits for that question too: no coder starts, and the plan stays", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  revision.now = "r1";
+  vi.mocked(proposeFor).mockImplementation(async () => ({
+    kind: "plan",
+    cannot: [{ wants: "the route", why: "Nothing works out a route." }],
+    work: [{ does: "It.", place: "hooks", at: "hooks" }],
+    risks: [],
+    usage: [],
+  }));
+  vi.mocked(buildOffer).mockReturnValue({ adds: [], estimate: "Too few." });
+  vi.mocked(buildRest).mockClear();
+  vi.mocked(proposalOutcome).mockClear();
+  const cutOff = { digest: "d1", question: "An earlier change was interrupted." };
+  vi.mocked(goBackFirst).mockImplementationOnce(async (_dir, _io, flags) => {
+    expect(flags?.cutOffApart).toBe(true);
+    if (flags?.outcome) flags.outcome.cutOff = cutOff;
+    return 1;
+  });
+  const { id } = await call("/api/ask", { request: "Plan the route" });
+  expect(await call("/api/ask/build", { id })).toMatchObject({ ok: false, cutOff });
+  expect(buildRest).not.toHaveBeenCalled();
+  expect(proposalOutcome).not.toHaveBeenCalled();
+  expect(ctx.pending.standard).toMatchObject({ id });
+  vi.mocked(buildRest).mockResolvedValueOnce(0);
+  expect(await call("/api/ask/build", { id })).toMatchObject({ ok: true });
+  expect(buildRest).toHaveBeenCalledOnce();
 });

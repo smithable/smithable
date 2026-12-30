@@ -10,7 +10,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { useState } from "react";
-import { SHOW_CODE, useCodeModeOn } from "../code-jump";
+import { SHOW_CODE, shownName, useCodeModeOn } from "../code-jump";
 
 /** What the question may be about: a page, a kind of record or an action, with what it takes. */
 interface Subject {
@@ -43,17 +43,18 @@ const VERDICT_WORDS = {
   conditional: "It depends on the record",
 };
 
-export function subjectsOf(ir: SpecIR): Subject[] {
+export function subjectsOf(ir: SpecIR, codeMode: boolean): Subject[] {
+  const name = shownName(codeMode);
   return [
     ...ir.pages.map((p) => ({
       key: `page:${p.id}`,
-      label: `the ${p.id} page`,
+      label: `the ${name(p.id)} page`,
       resource: { kind: "page", page: p.id } as const,
       verbs: ["open"] as AccessVerb[],
     })),
     ...ir.models.map((m) => ({
       key: `model:${m.name}`,
-      label: `${m.name} records`,
+      label: `${name(m.name)} records`,
       resource: { kind: "model", model: m.name } as const,
       verbs: [
         "read",
@@ -65,7 +66,7 @@ export function subjectsOf(ir: SpecIR): Subject[] {
     })),
     ...ir.actions.map((a) => ({
       key: `action:${a.name}`,
-      label: `the action ${a.name}`,
+      label: `the action ${name(a.name)}`,
       resource: { kind: "action", action: a.name } as const,
       verbs: ["run"] as AccessVerb[],
     })),
@@ -78,7 +79,7 @@ const showInCode = (file: string, path: string) =>
 
 export function WhyAccess({ ir, auth }: { ir: SpecIR; auth: AuthIR }) {
   const codeMode = useCodeModeOn();
-  const subjects = subjectsOf(ir);
+  const subjects = subjectsOf(ir, codeMode);
   const firstRole = auth.roles.find((r) => r.name !== "admin")?.name ?? "";
   const [chosen, setAs] = useState(firstRole);
   // A role removed since it was chosen: the first role there is (a visitor stays a visitor).
@@ -117,7 +118,7 @@ export function WhyAccess({ ir, auth }: { ir: SpecIR; auth: AuthIR }) {
             <option value="">a visitor (not signed in)</option>
             {auth.roles.map((r) => (
               <option key={r.name} value={r.name}>
-                {r.name}
+                {shownName(codeMode)(r.name)}
               </option>
             ))}
           </select>

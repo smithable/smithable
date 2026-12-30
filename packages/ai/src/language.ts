@@ -2,24 +2,12 @@
 // description that named a town (Mariehamn), and asked and drafted in Spanish. The languages the
 // app kit has words in are told apart the same way, so a first build can set the app's language.
 
-import type { Language } from "@smithable/core";
-
-/** Short words that any sentence about an app has a few of, per language the kit has words in. */
-const SHORT_WORDS: Record<Language, Set<string>> = {
-  en: new Set(
-    "a an the and or but of to for in on at by with from as is are be can may should will who what when where which that this these those our we us you your they their it its my me i people only each all some see sign list want need things others".split(
-      " ",
-    ),
-  ),
-  sv: new Set(
-    "och att det en ett är som för på med av till inte om har de den jag vi kan ska skall vill man sig från eller när där sina våra alla varje bara också så här vara blir finns ser över under efter mellan hos än mycket ingen inga några någon vem vad vilka vilken dem deras oss min mitt mina våra er sin sitt".split(
-      " ",
-    ),
-  ),
-};
+import { LANGUAGE_DATA, LANGUAGES, type Language } from "@smithable/core";
 
 /** Each language by its English name, for prompts and messages. */
-export const LANGUAGE_NAMES: Record<Language, string> = { en: "English", sv: "Swedish" };
+export const LANGUAGE_NAMES = Object.fromEntries(
+  LANGUAGES.map((code) => [code, LANGUAGE_DATA[code].name]),
+) as Record<Language, string>;
 const NAMES = LANGUAGE_NAMES;
 
 /** The language a description is written in, when a sixth of its words or more are that language's short ones; else undefined. */
@@ -27,8 +15,9 @@ export function writtenIn(text: string): Language | undefined {
   const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
   if (words.length < 5) return undefined;
   let best: { language: Language; share: number } | undefined;
-  for (const [language, set] of Object.entries(SHORT_WORDS) as [Language, Set<string>][]) {
-    const share = words.filter((w) => set.has(w)).length / words.length;
+  for (const language of LANGUAGES) {
+    const short = LANGUAGE_DATA[language].shortWords;
+    const share = words.filter((w) => short.includes(w)).length / words.length;
     if (share >= 0.15 && (!best || share > best.share)) best = { language, share };
   }
   return best?.language;
@@ -91,11 +80,8 @@ export function textLanguage(description: string): Language | undefined {
   return writtenIn(own.slice(frame.length + 1)) ?? kit;
 }
 
-/** A language's names as a description may write them: in English, in itself, in Finnish. */
-const SAID: Record<Language, string> = {
-  en: "english|engelska|englanti",
-  sv: "swedish|svenska|svensk|ruotsi|ruotsiksi",
-};
+/** Any language's name as a description may write it, for a pattern. */
+const ANY_LANGUAGE = LANGUAGES.flatMap((code) => LANGUAGE_DATA[code].said).join("|");
 
 /**
  * The other languages a description asks the app to be in besides `main` (languages.md §6
@@ -103,16 +89,15 @@ const SAID: Record<Language, string> = {
  * engelska", "both English and Swedish"), so a word like "Swedish customers" adds none.
  */
 export function otherLanguages(description: string, main: Language): Language[] {
-  const any = Object.values(SAID).join("|");
   const pair = new RegExp(
-    `\\b(${any})\\s*(?:,|and|och|ja|&|\\+)\\s*(?:also\\s+|även\\s+|också\\s+)?(${any})\\b`,
+    `\\b(${ANY_LANGUAGE})\\s*(?:,|and|och|ja|&|\\+)\\s*(?:also\\s+|även\\s+|också\\s+)?(${ANY_LANGUAGE})\\b`,
     "giu",
   );
   const named = new Set<Language>();
   for (const m of description.toLowerCase().matchAll(pair))
     for (const word of [m[1], m[2]])
-      for (const [code, names] of Object.entries(SAID) as [Language, string][])
-        if (names.split("|").includes(word ?? "")) named.add(code);
+      for (const code of LANGUAGES)
+        if (LANGUAGE_DATA[code].said.includes(word ?? "")) named.add(code);
   return named.has(main) || named.size > 1 ? [...named].filter((code) => code !== main) : [];
 }
 

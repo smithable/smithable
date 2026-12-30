@@ -5,12 +5,12 @@ import { checkKeys, mapEntries, type ParseContext, readNameList, readString } fr
 import type { OnboardingStep, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import {
   onboardingOperations,
   settingsOperations,
   usersOperations,
 } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { fieldEffect } from "./shared.js";
 
 export const settings: PagePattern<"settings"> = {
@@ -126,18 +126,18 @@ function readOnboarding(
   const model = parsed.models?.find((m) => m.name === modelName);
   const steps: OnboardingStep[] = [];
   for (const step of mapEntries(ctx, stepsEntry.value, `the steps of ${onboardingWhere}`) ?? []) {
-    const fields = readNameList(
-      ctx,
-      step.value,
-      `step "${step.key}" of ${onboardingWhere}`,
-    ).flatMap(({ name, at }) => {
+    const stepWhere = `step "${step.key}" of ${onboardingWhere}`;
+    const listed = new Set<string>();
+    const fields = readNameList(ctx, step.value, stepWhere).flatMap(({ name, at }) => {
       const field = model?.fields.find((f) => f.name === name);
       if (model && !field) {
         ctx.error(
           at,
           "unknown-field",
           `${modelName} has no field named "${name}".`,
-          didYouMean(
+          ...missingIn(
+            modelName,
+            "field",
             name,
             model.fields.map((f) => f.name),
           ),
@@ -152,6 +152,11 @@ function readOnboarding(
         );
         return [];
       }
+      if (listed.has(name)) {
+        ctx.error(at, "duplicate-field", `"${name}" is listed twice in ${stepWhere}.`);
+        return [];
+      }
+      listed.add(name);
       return [name];
     });
     steps.push({ name: step.key, fields });

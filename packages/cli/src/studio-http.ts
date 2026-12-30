@@ -1,4 +1,6 @@
 import type { Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { networkInterfaces } from "node:os";
 
 /** The most a request to Studio may carry: a change with a picture it brings (base64) fits. */
 export const BODY_MAX = 20_000_000;
@@ -34,6 +36,43 @@ export function studioRequestUrl(
   const url = URL.parse(target ?? "/", "http://localhost");
   if (!url) json({ ok: false, output: "Invalid request target." }, 400);
   return url;
+}
+
+/** Every address of this machine by itself, and all IPv6 ones together. */
+export const eachAddress = (): string[] => [
+  "::",
+  ...Object.entries(networkInterfaces()).flatMap(([name, found]) =>
+    (found ?? []).map((at) =>
+      "scopeid" in at && at.scopeid ? `${at.address}%${name}` : at.address,
+    ),
+  ),
+];
+
+/**
+ * Studio answers on each of these addresses by itself, beside the one it listens on already: a port
+ * asked for at one address goes before the port on all. Where the system gives it to nobody then,
+ * or has no such address, there is nothing to do. These only add, so no address stops Studio: the
+ * answer names those it does not have for another reason.
+ */
+export async function listenAlsoOn(
+  server: Server,
+  port: number,
+  hosts: string[],
+): Promise<string[]> {
+  const without: string[] = [];
+  for (const host of hosts) {
+    const also = createNetServer((socket) => server.emit("connection", socket));
+    await new Promise<void>((resolve) => {
+      also.on("error", ({ code = "" }: NodeJS.ErrnoException) => {
+        if (!["EADDRINUSE", "EADDRNOTAVAIL", "EAFNOSUPPORT"].includes(code))
+          without.push(`${host} (${code})`);
+        resolve();
+      });
+      also.listen({ port, host, ipv6Only: true }, resolve);
+    });
+    if (also.listening) server.once("close", () => also.close());
+  }
+  return without;
 }
 
 export async function closeStudioServer(

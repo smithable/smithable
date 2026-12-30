@@ -1,7 +1,10 @@
 // The dashboard's operations (../page-operations.ts): its period and its tiles.
+
 import { conditionArgs } from "../../condition.js";
 import type { YamlValue } from "../../edit.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch, plainMissingIn, takenIn } from "../../plain.js";
+import { nearOrNames } from "../../suggest.js";
 import { FIELD_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
 import { addToMainMenu, sectionsPath } from "./shared.js";
 
@@ -43,7 +46,7 @@ const setPeriod: Operation<{
   destructive: () => false,
   apply({ spec }, { page, field, byModel }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     if (p.pattern.kind !== "dashboard") throw new OperationError(`${page} is not a dashboard.`);
     const path = ["pages", page, "period"];
     if (field === "none") {
@@ -203,7 +206,12 @@ const addTile: Operation<{
         `Page "${page}" is a ${existing.pattern.kind} page, not a dashboard.`,
       );
     } else if (existing.pattern.items.some((i) => i.name === tile)) {
-      throw new OperationError(`The ${page} dashboard already has a tile named "${tile}".`);
+      throw takenIn(
+        page,
+        "tile",
+        tile,
+        `The ${page} dashboard already has a tile named "${tile}".`,
+      );
     } else {
       spec.add(["pages", page, "dashboard"], tile, value);
     }
@@ -266,7 +274,7 @@ const setChart: Operation<{
   destructive: () => false,
   apply({ spec }, { page, chart, ...set }, ir) {
     const p = ir.pages.find((x) => x.id === page);
-    if (!p) throw new OperationError(`There is no page named "${page}".`);
+    if (!p) throw noSuch("page", page, ir);
     const tile =
       p.pattern.kind === "dashboard"
         ? p.pattern.items.find((i) => i.name === chart && i.kind === "chart")
@@ -277,10 +285,21 @@ const setChart: Operation<{
       : section
         ? [...sectionsPath(p), chart, "chart"]
         : undefined;
-    if (!at)
+    if (!at) {
+      const charts = [
+        ...(p.pattern.kind === "dashboard"
+          ? p.pattern.items.filter((i) => i.kind === "chart").map((i) => i.name)
+          : []),
+        ...p.sections.filter((s) => s.chart).map((s) => s.name),
+      ];
       throw new OperationError(
         `The ${page} page has no chart named "${chart}": a tile with by, or a chart section.`,
+        {
+          hint: nearOrNames(chart, charts, `charts of ${page}`),
+          plain: plainMissingIn(page, "chart", chart, charts),
+        },
       );
+    }
     const given = CHART_KEYS.filter((k) => set[k] !== undefined);
     if (!given.length) throw new OperationError("Say what to change: by, period, view or series.");
     for (const key of given) {

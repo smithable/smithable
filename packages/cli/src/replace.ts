@@ -3,6 +3,7 @@
 // preview starts again. Every app of a stack profile has the same packages, so what is installed
 // stays. Studio allows it once, and only when it was started as replaceable.
 
+import { randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -18,10 +19,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Assumption, Usage } from "@smithable/ai";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
+import { BETA } from "./beta.js";
+import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
-import { ensureRepository } from "./git.js";
+import { ensureRepository, gitUnusable } from "./git.js";
 import type { Io } from "./io.js";
 import { MAKING } from "./making-mark.js";
 import { SPEC_FILES } from "./managed.js";
@@ -39,7 +42,8 @@ import {
 import { publicExports } from "./new-access.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
-import { markChanged, removeTree, writeTreeFile } from "./tree-files.js";
+import { scratchPrefix } from "./stale-work.js";
+import { removeTree, removeWhole, writeTreeFile } from "./tree-files.js";
 import type { WebsiteGenerationInput, WebsiteGenerationOptions } from "./website-input.js";
 
 export interface Replacement {
@@ -51,6 +55,8 @@ export interface Replacement {
   instructions?: string;
   starter?: string;
   answers?: string;
+  /** Who sends the forms the description names, as the questions step read it. */
+  teamSendsForm?: boolean;
   /** The app's name as the person typed it, and their address as its administrator. */
   name?: string;
   admin?: string;
@@ -59,6 +65,8 @@ export interface Replacement {
   /** Drafting was cut off too often (T4956): the closest starter, with no model asked. */
   interrupted?: boolean;
 }
+
+const NO_HISTORY = "The new app is in place, but Git could not start its history.\n";
 
 /** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
 export function starterNotice(dir: string, text: string): string {
@@ -137,8 +145,14 @@ function installed(dir: string): string {
 
 /** Studio's own settings for the preview, which belong to the workspace, not to the app. */
 const PREVIEW_CONFIG = join("data", ".smithable", "preview.vite.config.mjs");
+/**
+ * The hosted service's facts, which belong to the workspace too: the service writes them before the
+ * app comes in, and Studio reads from them where to publish and that records stay test data (T5325).
+ */
+const HOST_FACTS = join(BETA);
 const stays = (path: string) =>
   path === PREVIEW_CONFIG ||
+  path === HOST_FACTS ||
   path === MAKING ||
   ["node_modules", ".git"].includes(path.split(sep)[0] ?? "");
 
@@ -194,6 +208,7 @@ function syncHere(from: string, dir: string): string[] {
     const target = join(dir, path);
     if (existsSync(target) && statSync(target).isFile() && readFileSync(target).equals(source))
       continue;
+    stopIfAlone(target);
     // A file of the old app where the new one has a folder: it is not wanted, so it goes now.
     for (let up = dirname(target); up.startsWith(dir) && up !== dir; up = dirname(up))
       if (existsSync(up) && statSync(up).isFile()) rmSync(up, { force: true });
@@ -203,15 +218,21 @@ function syncHere(from: string, dir: string): string[] {
     // path can leave it dropped (the two events are handled out of order), so a picture the
     // replacement rewrote answered 404 until a restart (a demo's mark, 2026-10-11). A rename
     // over a file is one change to the watcher, and atomic. Only a folder in the way goes first.
-    if (existsSync(target) && !statSync(target).isFile())
-      rmSync(target, { recursive: true, force: true });
-    writeFileSync(`${target}.incoming`, source, { mode: statSync(join(from, path)).mode });
-    renameSync(`${target}.incoming`, target);
+    if (existsSync(target) && !statSync(target).isFile()) removeWhole(target);
+    const incoming = `${target}.${randomUUID()}.incoming`;
+    try {
+      writeFileSync(incoming, source, { mode: statSync(join(from, path)).mode });
+      stopIfAlone(target);
+      renameSync(incoming, target);
+    } finally {
+      rmSync(incoming, { force: true });
+    }
     changed.push(path);
   }
   for (const path of before) {
     if (wanted.has(path)) continue;
     const target = join(dir, path);
+    stopIfAlone(target);
     // Still a file: one the writes turned into a folder is the new app's now.
     if (existsSync(target) && statSync(target).isFile()) rmSync(target, { force: true });
     changed.push(path);
@@ -224,21 +245,14 @@ function syncHere(from: string, dir: string): string[] {
       const path = join(under, entry.name);
       if (stays(path) || !entry.isDirectory() || !prune(path)) empty = false;
     }
-    if (empty && under) rmSync(join(dir, under), { recursive: true, force: true });
+    if (empty && under) {
+      stopIfAlone(join(dir, under));
+      removeWhole(join(dir, under));
+    }
     return empty;
   };
   prune("");
   return changed.map((path) => path.split(sep).join("/"));
-}
-
-/**
- * Has a running preview open the database again: its file was replaced, and the server side
- * still holds the old one. The module that opens it is marked as changed, so the dev server
- * loads the app's server side anew. The connection it had stays open on the file that is gone
- * until the preview's process ends: one, for a replacement.
- */
-export function reopenDatabase(dir: string): void {
-  markChanged(join(dir, "src", "db", "index.ts"));
 }
 
 type Arrival = (paths: Set<string>) => Promise<number>;
@@ -285,6 +299,13 @@ export async function replaceProject(
     return 2;
   }
   const arrive = (write: Arrival) => (control ? control.arrive(write) : write(new Set()));
+  // Asked before a model is called or a file written: what arrives takes the old history away,
+  // damaged or not. A generation job asks for itself.
+  const unusable = control ? undefined : gitUnusable(dir);
+  if (unusable) {
+    io.err(unusable);
+    return 1;
+  }
   if (to.from) {
     const from = resolve(to.from);
     if (!existsSync(join(from, "smithable.yml")) || !existsSync(join(from, "package.json"))) {
@@ -333,7 +354,8 @@ export async function replaceProject(
         for (const path of writes?.changedPaths() ?? []) paths.add(path);
       }
       // A history of its own from here (the starter's was not the person's): a commit to publish.
-      if (!control) ensureRepository(dir);
+      const lost = control ? undefined : ensureRepository(dir);
+      if (lost) io.err(NO_HISTORY);
       reopenDatabase(dir);
       return 0;
     });
@@ -368,7 +390,7 @@ export async function replaceProject(
   const fresh = () => {
     unmark();
     if (beside) rmSync(beside, { recursive: true, force: true });
-    beside = mkdtempSync(join(tmpdir(), "smithable-staged-"));
+    beside = mkdtempSync(join(tmpdir(), scratchPrefix("smithable-staged-")));
     unmark = ownFolder(beside);
     symlinkSync(join(resolve(dir), "node_modules"), join(beside, "node_modules"));
     // The project's lock is the project's file: read as one, never through a link it put there.
@@ -406,8 +428,10 @@ export async function replaceProject(
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
         ...options,
+        policyDir: dir,
         describe: to.describe,
         answers: to.answers,
+        teamSendsForm: to.teamSendsForm,
         instructions: to.instructions,
         ...(control
           ? {
@@ -482,6 +506,7 @@ export async function replaceProject(
         // The starter as it is, kept as private as the description asks (T778), never plain.
         made = await create(beside, starterIo, starter, {
           ...options,
+          policyDir: dir,
           // What was closed to visitors is said here too, as with a draft (T4951).
           onDraft: (files, assumptions) => progress("building", files, assumptions),
           // What was answered keeps the starter as private as it would the draft (T4951).
@@ -534,7 +559,8 @@ export async function replaceProject(
       // app's preview never answer there, cause not found (T2548); the old history still goes.
       if (!control) {
         removeTree(join(dir, ".git"));
-        if (!projectUser()) ensureRepository(dir);
+        const lost = projectUser() ? undefined : ensureRepository(dir);
+        if (lost) io.err(NO_HISTORY);
       }
       reopenDatabase(dir);
       return 0;

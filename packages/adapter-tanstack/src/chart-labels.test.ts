@@ -1,9 +1,14 @@
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 // A tiny JSX runtime: the kit's chart, rendered to a tree of plain elements, with no React here.
 type El = { type: string; props: Record<string, unknown> };
 const jsx = (type: unknown, props: Record<string, unknown>): unknown =>
   typeof type === "function" ? type(props) : { type, props };
+vi.mock("react", () => ({
+  useEffect: () => undefined,
+  useRef: () => ({ current: null }),
+  useState: (initial: unknown) => [initial, () => undefined],
+}));
 vi.mock("react/jsx-runtime", () => ({ jsx, jsxs: jsx, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: jsx, Fragment: "fragment" }));
 vi.mock("@tanstack/react-router", () => ({ Link: () => null }));
@@ -23,6 +28,17 @@ const kit = (await import(path)) as {
   ) => { i: number; at: number; text: string }[];
 };
 
+const barsPath: string = "../templates/src/kit/Dashboard.tsx";
+const { BarChart } = (await import(barsPath)) as {
+  BarChart: (props: Record<string, unknown>) => El;
+};
+
+// This year is the charts' own, whenever the tests run.
+beforeEach(
+  () => void vi.useFakeTimers({ now: new Date("2026-04-15T12:00:00Z"), toFake: ["Date"] }),
+);
+afterEach(() => void vi.useRealTimers());
+
 /** Every element of a rendered tree with this tag, in order. */
 const all = (node: unknown, type: string): El[] => {
   if (Array.isArray(node)) return node.flatMap((n) => all(n, type));
@@ -41,9 +57,11 @@ const text = (node: unknown): string =>
 
 const app = { currency: "EUR" };
 const W = 320;
-/** The names under the drawing: where each sits and what it says. */
-const labels = (chart: El) =>
-  all(chart, "text").map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
+/** The names under the drawing, or the years on the line under them: where each sits, what it says. */
+const labels = (chart: El, line: "names" | "years" = "names") =>
+  all(chart, "text")
+    .filter((t) => Number(t.props.y) > 180 === (line === "years"))
+    .map((t) => ({ at: Number(t.props.x), text: text(t.props.children) }));
 /** None reaches past the drawing's edges or into the next one, at the width the kit allows. */
 const apart = (shown: { at: number; text: string }[]) => {
   const spans = shown.map((l) => {
@@ -271,4 +289,252 @@ test("a split chart of averages with no number says so; an average of 0 is drawn
   expect(all(zero, "svg")).toHaveLength(1);
   expect(all(zero, "p")).toEqual([]);
   expect(all(zero, "td").map((t) => text(t.props.children))).toEqual(["", "0", "—"]);
+});
+
+test("a pie and a donut read without colour: a line between slices, and each number in the key", () => {
+  const chart = (view: string, values: number[]) =>
+    kit.Chart({
+      view,
+      label: "By method",
+      kind: "int",
+      app,
+      buckets: values.map((value, i) => ({ key: `m${i}`, value })),
+      labels: { m0: "Drip", m1: "Soak", m2: "Spin", m3: "Mist" },
+    });
+  // The drawing's marks, in the order they are painted.
+  const marks = (el: El) =>
+    [all(el, "svg")[0]?.props.children].flat(3).filter((m): m is El => Boolean(m));
+  for (const [view, from, to] of [
+    ["pie", 50, 100],
+    ["donut", 74, 98],
+  ] as const) {
+    const drawn = chart(view, [1, 0, 1, 2]);
+    // Every slice, then over them a line in the card's colour where each one starts.
+    expect(marks(drawn).map((m) => m.type)).toEqual([
+      ...["path", "path", "path"],
+      ...["line", "line", "line"],
+    ]);
+    const lines = all(drawn, "line").map((l) => l.props);
+    expect(lines.map((l) => l.transform)).toEqual(
+      [0, 90, 180].map((turn) => `rotate(${turn} 50 50)`),
+    );
+    for (const l of lines)
+      expect(l).toMatchObject({ x1: from, x2: to, y1: 50, y2: 50, className: "stroke-card" });
+    // The key: each slice's name and number, in the slices' order.
+    expect(all(drawn, "li").map((li) => text(li))).toEqual(["Drip1", "Spin1", "Mist2"]);
+    // One slice alone has no neighbour.
+    expect(all(chart(view, [3]), "line")).toEqual([]);
+    expect(all(chart(view, [3]), "circle")).toHaveLength(1);
+  }
+});
+
+test("a line beside a very small slice leaves the slice to be seen", () => {
+  for (const [view, r] of [
+    ["pie", 25],
+    ["donut", 36],
+  ] as const) {
+    const drawn = kit.Chart({
+      view,
+      label: "By method",
+      kind: "int",
+      app,
+      buckets: [1, 100, 149].map((value, i) => ({ key: `m${i}`, value })),
+      labels: {},
+    });
+    const [first = 0, second = 0, third] = all(drawn, "line").map(
+      (l) => l.props.strokeWidth as number,
+    );
+    // The small slice is 0.4 %: its two lines together take at most half of it.
+    const arc = (2 * Math.PI * r * 0.4) / 100;
+    expect((first + second) / 2).toBeLessThanOrEqual(arc / 2 + 1e-9);
+    expect(third).toBe(1.5);
+  }
+});
+
+test("pie and donut sectors meet at the same endpoints, including at the closing seam", () => {
+  const chart = (view: string) =>
+    kit.Chart({
+      view,
+      label: "Shares",
+      kind: "int",
+      app,
+      buckets: [
+        { key: "a", value: 1 },
+        { key: "b", value: 1 },
+      ],
+    });
+  expect(all(chart("pie"), "path").map((path) => path.props.d)).toEqual([
+    "M 50 50 L 100 50 A 50 50 0 0 1 0 50 Z",
+    "M 50 50 L 0 50 A 50 50 0 0 1 100 50 Z",
+  ]);
+  expect(all(chart("donut"), "path").map((path) => path.props.d)).toEqual([
+    "M 74 50 L 98 50 A 48 48 0 0 1 2 50 L 26 50 A 24 24 0 0 0 74 50 Z",
+    "M 26 50 L 2 50 A 48 48 0 0 1 98 50 L 74 50 A 24 24 0 0 0 26 50 Z",
+  ]);
+});
+
+test.each(["pie", "donut"])(
+  "a %s uses the full table when more than five slices would show",
+  (view) => {
+    const chart = (values: (number | null)[]) =>
+      kit.Chart({
+        view,
+        label: "By method",
+        kind: "int",
+        app,
+        buckets: values.map((value, i) => ({ key: `m${i}`, value })),
+      });
+    const five = chart([1, 0, 2, 3, 4, 5, null]);
+    expect(all(five, "path").map((mark) => mark.props.fill)).toEqual(
+      [1, 2, 3, 4, 5].map((i) => `var(--chart-${i})`),
+    );
+    const crowded = chart([1, 2, 3, 4, 5, 6, 0, null]);
+    expect(all(crowded, "svg")).toEqual([]);
+    expect(all(crowded, "p").map(text)).toEqual([
+      "There are too many categories to draw as slices.",
+    ]);
+    expect(all(crowded, "details")[0]?.props.open).toBe(true);
+    expect(all(crowded, "th").map(text)).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7"]);
+    expect(all(crowded, "td").map(text)).toEqual(["1", "2", "3", "4", "5", "6", "0", "—"]);
+    for (const values of [
+      [0, 0],
+      [1, 2, 3, 4, 5, 6, -1],
+    ]) {
+      const unavailable = chart(values);
+      expect(all(unavailable, "svg")).toEqual([]);
+      expect(all(unavailable, "p").map(text)).toEqual([
+        "These numbers are not shares of a whole, so they are not drawn.",
+      ]);
+    }
+  },
+);
+
+test.each([
+  {
+    values: [-10_000, -5_000, 10_000, 0, null],
+    bottom: ["0%", "25%", "50%", "50%", "50%"],
+    heights: ["50%", "25%", "50%", "0%", "0%"],
+  },
+  { values: [-10_000, -5_000], bottom: ["0%", "50%"], heights: ["100%", "50%"] },
+])("plain bars use a common zero baseline for $values", ({ values, bottom, heights }) => {
+  const drawn = BarChart({
+    label: "Volumes",
+    kind: "int",
+    app,
+    bars: values.map((value, i) => ({ key: `m${i}`, value })),
+  });
+  const marks = all(drawn, "span").filter(
+    (mark) => (mark.props.style as { height?: string } | undefined)?.height,
+  );
+  expect(marks.map((mark) => mark.props.style)).toEqual(
+    heights.map((height, i) => ({ height, bottom: bottom[i] })),
+  );
+  const expected = values.map((value) =>
+    value === null ? "—" : new Intl.NumberFormat("en-US").format(value).replace("-", "−"),
+  );
+  expect(marks.map(text)).toEqual(expected);
+  expect(all(drawn, "td").map(text)).toEqual(expected);
+});
+
+test("a twelve-month money chart uses whole compact labels and keeps exact amounts", () => {
+  const amounts = [1_234_050, -980_000, 45_000, 0, null, 1_875_025];
+  const drawn = BarChart({
+    label: "Invoicing",
+    kind: "money",
+    app,
+    period: "month",
+    bars: [...amounts, ...amounts].map((value, i) => ({
+      key: `2026-${String(i + 1).padStart(2, "0")}`,
+      value,
+    })),
+  });
+  const figures = all(drawn, "span").filter((span) => span.props["data-part"] === "bar-figure");
+  const short = ["12.3K", "−9.8K", "450", "0", "—", "18.8K"];
+  const exact = ["€12,340.50", "−€9,800.00", "€450.00", "€0.00", "—", "€18,750.25"];
+  expect(figures.map(text)).toEqual([...short, ...short]);
+  expect(figures.map((figure) => figure.props.title)).toEqual([...exact, ...exact]);
+  expect(figures.map((figure) => figure.props["aria-label"])).toEqual([...exact, ...exact]);
+  expect(all(drawn, "h2").map(text)).toEqual(["Invoicing"]);
+  expect(all(drawn, "span").map(text)).toContain("EUR");
+  const widths = all(drawn, "span").filter(
+    (span) => span.props["aria-hidden"] && String(span.props.className).includes("invisible"),
+  );
+  expect(widths.map(text)).toEqual([...short, ...short]);
+  expect(widths.every((span) => String(span.props.className).includes("min-w-8"))).toBe(true);
+  expect(all(drawn, "div").find((div) => div.props.dir === "rtl")).toBeDefined();
+  expect(all(drawn, "ol")[0]?.props.dir).toBe("ltr");
+  expect(figures.every((figure) => !String(figure.props.className).includes("truncate"))).toBe(
+    true,
+  );
+  expect(all(drawn, "td").map(text)).toEqual([...exact, ...exact]);
+});
+
+test("a week or a month of another year says its year, on a line of its own under the marks", () => {
+  const months = ["2025-11", "2025-12", "2026-01"].map((key, i) => ({ key, value: i + 1 }));
+  const line = kit.Chart({
+    view: "line",
+    label: "Monthly",
+    kind: "int",
+    app,
+    buckets: months,
+    period: "month",
+  });
+  expect(labels(line).map((l) => l.text)).toEqual(["Nov", "Dec", "Jan"]);
+  expect(labels(line, "years").map((l) => l.text)).toEqual(["2025", "2025"]);
+  expect(all(line, "svg")[0]?.props.viewBox).toBe("0 0 320 190");
+  // The whole name on hover and in the table.
+  expect(all(line, "title").map((t) => text(t.props.children))).toEqual([
+    "Nov 2025: 1",
+    "Dec 2025: 2",
+    "Jan: 3",
+  ]);
+  expect(all(line, "th").map((t) => text(t.props.children))).toEqual([
+    "Nov 2025",
+    "Dec 2025",
+    "Jan",
+  ]);
+  // Eight weeks, the narrowest: the year is whole under each, and the names are as they were.
+  const weeks = [16, 23, 30].map((day) => ({ key: `2027-08-${day}`, value: 1, parts: { a: 1 } }));
+  const split = kit.Chart({
+    view: "stackedBar",
+    label: "Weekly",
+    kind: "int",
+    app,
+    buckets: [
+      ...weeks,
+      ...["06", "13", "20", "27"].map((d) => ({ ...weeks[0], key: `2027-09-${d}` })),
+    ],
+    period: "week",
+    series: ["a"],
+    seriesLabels: { a: "Small" },
+  });
+  expect(labels(split, "years").map((l) => l.text)).toEqual(Array(7).fill("2027"));
+  apart(labels(split, "years"));
+  expect(all(split, "title").map((t) => text(t.props.children))[0]).toBe("16 Aug 2027, Small: 1");
+  // Bars: every one has the line when one does, so all stand on the same height.
+  const under = (bars: { key: string; value: number }[], period: string) =>
+    all(BarChart({ label: "Bars", kind: "int", app, bars, period }), "li").map((li) =>
+      text(
+        all(li, "span")
+          .filter((s) => s.props.title)
+          .at(-1)?.props.children,
+      ),
+    );
+  expect(under(months, "month")).toEqual(["Nov2025", "Dec2025", "Jan\u00a0"]);
+  expect(under(months.slice(2), "month")).toEqual(["Jan"]);
+  expect(under([{ key: "2025-Q4", value: 1 }], "quarter")).toEqual(["Q4 2025"]);
+});
+
+test("a long name in a pie's key breaks, and its number keeps its width", () => {
+  const drawn = kit.Chart({
+    view: "pie",
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: [{ key: "m0", value: 3 }],
+    labels: { m0: "a".repeat(60) },
+  });
+  const [, name, number] = all(all(drawn, "li")[0] as El, "span");
+  expect(name?.props.className).toBe("min-w-0 wrap-anywhere");
+  expect(number?.props.className).toContain("shrink-0");
 });

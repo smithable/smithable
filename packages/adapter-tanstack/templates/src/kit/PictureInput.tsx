@@ -3,13 +3,16 @@
 // the file again (src/kit/uploads.ts). A wider picture is also sent 480 and 960 wide, for small
 // screens and cards. The form keeps the picture as JSON text, as its other values are text, and
 // stores { file, alt, width, height, smaller } on the record.
+
 import { ChevronLeft, ChevronRight, ImagePlus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label } from "#/components/ui/input";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { versioned } from "./file-address";
+import { stripFocus } from "./focus";
 import type { FieldControlProps } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface PictureValue {
@@ -45,6 +48,19 @@ function toWebp(bitmap: ImageBitmap, width: number, height: number): Promise<Blo
 }
 
 /**
+ * A picture as the address it is shown from until its record is saved, and never stored or sent: a
+ * data: one, which the app's policy lets in (src/kit/security.ts); a blob: one it does not.
+ */
+function shownAt(webp: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(w.pictureNotRead));
+    reader.readAsDataURL(webp);
+  });
+}
+
+/**
  * Sends a chosen picture for a field: scaled down to at most MAX_SIDE on the long side, then a copy
  * at each of WIDTHS narrower than that, under the receipt the picture was given. A copy that fails
  * is left out; the picture is then shown at its own size.
@@ -53,8 +69,10 @@ async function sendPicture(
   model: string,
   field: string,
   file: File,
-): Promise<{ stored: Omit<PictureValue, "alt">; webp: Blob }> {
-  const bitmap = await createImageBitmap(file);
+): Promise<{ stored: Omit<PictureValue, "alt">; shown: string }> {
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error(w.pictureNotRead);
+  });
   try {
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
     const webp = await toWebp(
@@ -90,7 +108,7 @@ async function sendPicture(
         // Left out: the picture is shown at its own size.
       }
     }
-    return { stored: smaller.length ? { ...stored, smaller } : stored, webp };
+    return { stored: smaller.length ? { ...stored, smaller } : stored, shown: await shownAt(webp) };
   } finally {
     bitmap.close();
   }
@@ -114,6 +132,7 @@ export function PictureInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string }) {
   const picture = parse(value);
@@ -142,14 +161,13 @@ export function PictureInput({
     setFailure(undefined);
     const described = parse(latest.current)?.alt;
     try {
-      const { stored, webp } = await sendPicture(model, field, file);
-      if (preview) URL.revokeObjectURL(preview);
-      setPreview(URL.createObjectURL(webp));
+      const { stored, shown } = await sendPicture(model, field, file);
+      setPreview(shown);
       // The old picture's description is not the new one's; one typed meanwhile is.
       const alt = parse(latest.current)?.alt ?? "";
       set(JSON.stringify({ ...stored, alt: alt === described ? "" : alt }));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+      setFailure(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
     } finally {
       setBusy(false);
       working?.(false);
@@ -162,6 +180,12 @@ export function PictureInput({
     (picture && record !== undefined
       ? versioned(`/files/${model}/${record}/${field}`, picture)
       : undefined);
+  // What a person reaches is the button: it is the field's control, named by its words and the label.
+  const button = {
+    id,
+    "aria-labelledby": `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
     <div className="space-y-3" {...aria}>
       {picture ? (
@@ -169,6 +193,7 @@ export function PictureInput({
           {src ? (
             <AiMarked generated={picture.generated} kind={picture.kind} className="shrink-0">
               <img
+                data-photo="plain"
                 src={src}
                 alt={picture.alt}
                 width={picture.width}
@@ -193,6 +218,7 @@ export function PictureInput({
             />
             <div className="flex gap-2">
               <Button
+                {...button}
                 type="button"
                 variant="outline"
                 disabled={busy}
@@ -200,7 +226,14 @@ export function PictureInput({
               >
                 {w.replace}
               </Button>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => set("")}>
+              <Button
+                id={`${id}-remove`}
+                type="button"
+                variant="ghost"
+                aria-labelledby={`${id}-remove ${id}-label`}
+                disabled={busy}
+                onClick={() => set("")}
+              >
                 <X aria-hidden className="size-4" /> {w.remove}
               </Button>
             </div>
@@ -208,6 +241,7 @@ export function PictureInput({
         </div>
       ) : (
         <Button
+          {...button}
           type="button"
           variant="outline"
           disabled={busy}
@@ -218,14 +252,18 @@ export function PictureInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         accept="image/*"
         className="sr-only"
         tabIndex={-1}
-        onChange={(e) => choose(e.target.files?.[0])}
+        onChange={(e) => {
+          void choose(e.target.files?.[0]);
+          // Emptied, so the same picture can be chosen again.
+          e.target.value = "";
+        }}
       />
       {failure && (
         <p role="alert" className="text-sm text-destructive">
@@ -270,6 +308,7 @@ export function PicturesInput({
   set: _set,
   working,
   timeZone: _timeZone,
+  "aria-describedby": describedBy,
   ...aria
 }: FieldControlProps & { model: string; field: string; max: number }) {
   const pictures = parseList(value);
@@ -278,6 +317,7 @@ export function PicturesInput({
   const [stored] = useState(() => new Map(parseList(value).map((p, i) => [p.file, i])));
   const [previews] = useState(() => new Map<string, string>());
   // Every change is made to the latest list, which a picture may join before it is drawn.
+  const root = useRef<HTMLDivElement>(null);
   const latest = useRef(pictures);
   const seen = useRef(value);
   if (seen.current !== value) {
@@ -316,14 +356,12 @@ export function PicturesInput({
           break;
         }
         try {
-          const { stored: saved, webp } = await sendPicture(model, field, file);
-          previews.set(saved.file, URL.createObjectURL(webp));
+          const { stored: saved, shown } = await sendPicture(model, field, file);
+          previews.set(saved.file, shown);
           set([...latest.current, { ...saved, alt: "" }]);
         } catch (error) {
           // The others go on; the ones left out are named.
-          failed.push(
-            `${file.name}: ${error instanceof Error ? error.message : w.pictureNotAdded}`,
-          );
+          failed.push(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
         }
       }
       if (full) failed.push(w.atMostPictures(max));
@@ -344,15 +382,15 @@ export function PicturesInput({
     setFailure(undefined);
     const described = latest.current.find((p) => p.file === old)?.alt;
     try {
-      const { stored: saved, webp } = await sendPicture(model, field, file);
-      previews.set(saved.file, URL.createObjectURL(webp));
+      const { stored: saved, shown } = await sendPicture(model, field, file);
+      previews.set(saved.file, shown);
       set(
         latest.current.map((p) =>
           p.file === old ? { ...saved, alt: p.alt === described ? "" : p.alt } : p,
         ),
       );
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.pictureNotAdded);
+      setFailure(`${file.name}: ${refusalText(error, w.pictureNotAdded)}`);
     } finally {
       setBusy(false);
       working?.(false);
@@ -365,8 +403,16 @@ export function PicturesInput({
     (record !== undefined && stored.has(p.file)
       ? versioned(`/files/${model}/${record}/${field}/${stored.get(p.file)}`, p)
       : undefined);
+  // The field's control is the button that adds, named by its words and the label; with no room for
+  // more there is none, and the list is the field.
+  const full = pictures.length >= max;
+  const named = {
+    id,
+    "aria-labelledby": full ? `${id}-label` : `${id} ${id}-label`,
+    "aria-describedby": describedBy,
+  };
   return (
-    <div className="space-y-3" {...aria}>
+    <div ref={root} className="space-y-3" {...aria} {...(full && { role: "group", ...named })}>
       {pictures.length > 0 && (
         <ol className="grid gap-4 sm:grid-cols-2">
           {pictures.map((p, i) => (
@@ -388,6 +434,7 @@ export function PicturesInput({
                   <a href={src(p)} target="_blank" rel="noreferrer">
                     <AiMarked generated={p.generated} kind={p.kind}>
                       <img
+                        data-photo="plain"
                         src={src(p)}
                         alt={p.alt}
                         width={p.width}
@@ -423,7 +470,11 @@ export function PicturesInput({
                   variant="outline"
                   disabled={busy || i === 0}
                   aria-label={w.movePictureEarlier(i + 1)}
-                  onClick={() => move(i, i - 1)}
+                  data-part="earlier"
+                  onClick={() => {
+                    move(i, i - 1);
+                    stripFocus(root.current, i - 1, "earlier");
+                  }}
                 >
                   <ChevronLeft aria-hidden className="size-4" />
                 </Button>
@@ -432,7 +483,11 @@ export function PicturesInput({
                   variant="outline"
                   disabled={busy || i === pictures.length - 1}
                   aria-label={w.movePictureLater(i + 1)}
-                  onClick={() => move(i, i + 1)}
+                  data-part="later"
+                  onClick={() => {
+                    move(i, i + 1);
+                    stripFocus(root.current, i + 1, "later");
+                  }}
                 >
                   <ChevronRight aria-hidden className="size-4" />
                 </Button>
@@ -456,7 +511,11 @@ export function PicturesInput({
                   variant="ghost"
                   disabled={busy}
                   aria-label={w.removePicture(i + 1)}
-                  onClick={() => set(latest.current.filter((_, j) => j !== i))}
+                  data-part="remove"
+                  onClick={() => {
+                    set(latest.current.filter((_, j) => j !== i));
+                    stripFocus(root.current, i);
+                  }}
                 >
                   <X aria-hidden className="size-4" /> {w.remove}
                 </Button>
@@ -465,8 +524,9 @@ export function PicturesInput({
           ))}
         </ol>
       )}
-      {pictures.length < max && (
+      {!full && (
         <Button
+          {...named}
           type="button"
           variant="outline"
           disabled={busy}
@@ -478,9 +538,9 @@ export function PicturesInput({
       )}
       <input
         ref={fileInput}
-        id={id}
         name={name}
         type="file"
+        aria-hidden
         disabled={busy}
         accept="image/*"
         multiple

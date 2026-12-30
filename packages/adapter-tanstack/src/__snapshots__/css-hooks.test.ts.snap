@@ -84,6 +84,7 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Dashboard.tsx": [
     "data-kit="tile"",
+    "data-part="bar-figure"",
     "data-part="due"",
     "data-part="overdue"",
     "data-part="recent"",
@@ -104,6 +105,11 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="amount"",
     "data-part="radios"",
   ],
+  "src/kit/FileInput.tsx": [
+    "data-part="earlier"",
+    "data-part="later"",
+    "data-part="remove"",
+  ],
   "src/kit/Film.tsx": [
     "data-part="film"",
     "data-part="film-pause"",
@@ -116,8 +122,15 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="open-side"",
     "data-part="saved-tabs"",
   ],
+  "src/kit/HeroPlace.tsx": [
+    "data-part="hero-text"",
+    "data-part="header"",
+    "data-part="cue"",
+  ],
   "src/kit/ImportDialog.tsx": [
     "data-kit="import-columns"",
+    "data-kit="import-stopped"",
+    "data-kit="import-unfollowed"",
     "data-kit="import-mail"",
   ],
   "src/kit/InlineRows.tsx": [
@@ -125,6 +138,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="sum"",
     "data-part={row ? "row" : "new-row"}",
     "data-field={f.name}",
+    "data-part="row-closed"",
   ],
   "src/kit/Keys.tsx": [
     "data-part="using-a-key"",
@@ -146,6 +160,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="footer"",
     "data-part="footer-name"",
     "data-part={footer?.text === undefined ? "footer-name" : undefined}",
+    "data-part="built-with"",
     "data-kit="section"",
     "data-section=texts?.split(".").at(-1)",
     "data-part="eyebrow"",
@@ -153,10 +168,13 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="second-button"",
     "data-part="hero-text"",
     "data-part="facts"",
+    "data-part="hero-words"",
     "data-part="tile"",
+    "data-part="cue"",
     "data-part="stage"",
-    "data-part="door"",
     "data-part="day"",
+    "data-part="door"",
+    "data-part="times"",
     "data-part="figure"",
     "data-part={forward(plan.name) ? "highlight" : undefined}",
     "data-part="call-to-action"",
@@ -210,11 +228,14 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="row"",
     "data-part="cover"",
     "data-part="description"",
+    "data-part="card-contact"",
+    "data-part="phone-fields"",
+    "data-field={field.name}",
+    "data-part="card-fields"",
     "data-part="row-actions"",
     "data-part="header"",
     "data-part="select-all"",
     "data-part="cell"",
-    "data-field={field.name}",
     "data-part="totals"",
     "data-part="totals-line"",
     "data-part="export"",
@@ -250,9 +271,18 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/PictureInput.tsx": [
     "data-part="picture"",
+    "data-part="earlier"",
+    "data-part="later"",
+    "data-part="remove"",
   ],
   "src/kit/PushChoices.tsx": [
     "data-kit="push-choices"",
+  ],
+  "src/kit/Reading.tsx": [
+    "data-kit="reading"",
+    "data-part="part"",
+    "data-part="words"",
+    "data-part="dark"",
   ],
   "src/kit/RecordPayments.tsx": [
     "data-kit="record-payments"",
@@ -264,9 +294,12 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/Reserve.tsx": [
     "data-kit="place-closed"",
     "data-kit="reserve"",
+    "data-part="booking"",
   ],
   "src/kit/Review.tsx": [
     "data-kit="review"",
+    "data-part="review-title"",
+    "data-part=review-title]"",
     "data-part="decided"",
     "data-part="waiting"",
     "data-part="review-notice"",
@@ -290,6 +323,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="code"",
     "data-part="email"",
   ],
+  "src/kit/SkipLink.tsx": [
+    "data-part="skip"",
+  ],
   "src/kit/Slots.tsx": [
     "data-kit="slots"",
     "data-part="time"",
@@ -297,6 +333,9 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/SmsChoices.tsx": [
     "data-kit="sms-choices"",
+  ],
+  "src/kit/SoundInput.tsx": [
+    "data-part="sound"",
   ],
   "src/kit/SplitDialog.tsx": [
     "data-kit="split-button"",
@@ -318,6 +357,10 @@ exports[`every kit component's hooks, as they are 1`] = `
   "src/kit/Users.tsx": [
     "data-kit="users"",
     "data-part="uses"",
+  ],
+  "src/kit/WordShade.tsx": [
+    "data-part='second-button']");",
+    "data-part="word-shade"",
   ],
 }
 `;

@@ -1,0 +1,8 @@
+id: formula-dates
+title: A formula that compared a date and time with NOW() was always false, and TODAY() gave the day in UTC, not in the app's time zone.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/formula.ts]
+migration: none

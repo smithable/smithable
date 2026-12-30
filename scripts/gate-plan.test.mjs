@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   changeEnds,
+  GENERATED_SNAPSHOTS,
   patchId,
   plan,
   SNAPSHOT,
@@ -223,6 +224,49 @@ test("a branch that merged main has the same patch id locally and on the merged 
   }
 });
 
+test("CI selection follows added, edited, and removed split snapshots", () => {
+  const { dir, git, write, commit } = repository();
+  const script = fileURLToPath(new URL("gate-plan.mjs", import.meta.url));
+  const snapshot = (path, examples) =>
+    write(`${GENERATED_SNAPSHOTS}/${path}.snap`, `${JSON.stringify({ path, examples })}\n`);
+  try {
+    for (const example of ["booking", "invoicing", "kiosk", "support"])
+      write(`examples/${example}/smithable.yml`, "x\n");
+    snapshot(
+      "package.json",
+      Object.fromEntries(
+        ["booking", "crm", "invoicing", "kiosk", "support"].map((name) => [
+          name,
+          { zone: "generated", hash: "package" },
+        ]),
+      ),
+    );
+    snapshot("edit.ts", { booking: { zone: "generated", hash: "old" } });
+    snapshot("remove.ts", { invoicing: { zone: "generated", hash: "remove" } });
+    commit("reviewed outputs");
+    const base = git("rev-parse", "HEAD");
+    snapshot("edit.ts", { booking: { zone: "generated", hash: "new" } });
+    rmSync(join(dir, GENERATED_SNAPSHOTS, "remove.ts.snap"));
+    snapshot("add.ts", { crm: { zone: "generated", hash: "new" } });
+    commit("change three outputs");
+    const out = execFileSync("node", [script, "apps=none studio=no visual=no why=none"], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        GATE_CHANGED: "packages/adapter-tanstack/src/generate.ts",
+        GATE_BASE: base,
+        GATE_HEAD: git("rev-parse", "HEAD"),
+        GATE_ALL_APPS: "",
+        GATE_FAILED_FILE: "",
+      },
+      encoding: "utf8",
+    });
+    assert.match(out, /^apps=booking crm invoicing /);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("--check-snapshot stops with exit 3 until the snapshot's test has passed on the files", () => {
   const { dir, write, commit } = repository();
   try {
@@ -280,7 +324,7 @@ test("test files alone run no browser check, and vitest only the changed ones", 
   const snap = "packages/look-editor/src/__snapshots__/a.test.ts.snap";
   assert.match(run([snap], { today }), /visual=yes why=row 8/);
   // Not run by lint, so not a test file here: today's rows decide.
-  for (const path of ["scripts/release-review-browser.test.mjs", "scripts/claude-route.test.mjs"])
+  for (const path of ["scripts/release-review-browser.test.mjs", "scripts/staged-upgrade.test.mjs"])
     assert.doesNotMatch(run([path], { today }), /row 8/, path);
   assert.deepEqual(testsAlone(["packages/core/src/a.test.ts", "scripts/verify.test.mjs", ""]), [
     "packages/core/src/a.test.ts",

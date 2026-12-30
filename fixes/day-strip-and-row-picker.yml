@@ -1,0 +1,10 @@
+id: day-strip-and-row-picker
+title: On a phone the chosen day could be out of sight, and the picker of free times did not work fully in a list edited in place.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit:
+    - src/kit/InlineRows.tsx
+    - src/kit/Slots.tsx
+migration: none

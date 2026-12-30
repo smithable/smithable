@@ -101,7 +101,7 @@ esac
 `,
   );
   chmodSync(join(work, ".githooks", "commit-msg"), 0o755);
-  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh"])
+  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh", "push-branch.sh"])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const publishBase = noPush
@@ -112,6 +112,26 @@ esac
   assert.equal(r.status, 0, r.stderr);
   return { work, run, ghLog: env.GH_LOG };
 }
+
+test("the HTTPS push still runs and obeys the pre-push secret scan", () => {
+  const { run } = scratch();
+  const setup = run(`
+    git remote set-url --push origin git@github.com:fixture/repo.git &&
+    git config url."file://${"$"}(realpath ../origin.git)".insteadOf https://github.com/fixture/repo.git &&
+    printf '\\nnew line\\n' >> code.ts &&
+    git commit -qam change &&
+    bash scripts/mark-verified.sh --lint`);
+  assert.equal(setup.status, 0, setup.stdout + setup.stderr);
+  const refused = run("bash scripts/push-branch.sh", { FAKE_LEAK: "1" });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /secret scan found something/);
+  const pushed = run(
+    "bash scripts/push-branch.sh && git --git-dir=../origin.git rev-parse refs/heads/c/x && git rev-parse HEAD",
+  );
+  assert.equal(pushed.status, 0, pushed.stdout + pushed.stderr);
+  const [remoteHead, localHead] = pushed.stdout.trim().split("\n");
+  assert.equal(remoteHead, localHead);
+});
 
 test("lint marker reports working-tree differences without exposing paths and the hook checks the commit (T4016)", () => {
   for (const kind of ["clean", "ignored", "untracked", "tracked"]) {
@@ -359,11 +379,14 @@ test("the walks' files are what their entries import, without the support they s
     });
   assert.deepEqual(files("scripts/test-apps.mjs").sort(), [
     "scripts/ask-dictation-harness.mjs",
+    "scripts/feature-pairs.mjs",
     "scripts/held-route.mjs",
     "scripts/hero-contrast.mjs",
     "scripts/sign-in-checks.mjs",
+    "scripts/spec-coverage.mjs",
     "scripts/test-apps-commit.mjs",
     "scripts/test-apps-first-load.mjs",
+    "scripts/test-apps-sweep.mjs",
     "scripts/test-apps.mjs",
     "scripts/upgrade-flow.mjs",
     "scripts/whole-in-window.mjs",

@@ -13,10 +13,19 @@ declare class HandedOut {
 /** Who is asking, as the app handed it out: a viewer that cannot be changed. */
 export type Caller = Readonly<Viewer> & HandedOut;
 
-/** Work that no request asked for (a timer, a job): each run is its own, as each request is. */
-const runs = new AsyncLocalStorage<object>();
+/**
+ * Work that no request asked for (a timer, a job): each run is its own, as each request is.
+ * `app` is who it runs as, when that is the app itself.
+ */
+const runs = new AsyncLocalStorage<{ app?: Viewer }>();
 /** The request or the run this is part of, to tell it from every other. */
 export const current = (): object | undefined => currentRequest() ?? runs.getStore();
+/** The app itself, while a timer or a job of its own runs; undefined in a request. */
+export const ownWork = (): Viewer | undefined =>
+  currentRequest() ? undefined : runs.getStore()?.app;
+/** A new run as the viewer. */
+const runAs = <T>(viewer: Viewer | null, run: () => T): T =>
+  runs.run(viewer?.system ? { app: viewer } : {}, run);
 
 /** A test's callers, which count in every request the test makes. */
 const TEST = {};
@@ -38,9 +47,46 @@ export function handOut(viewer: Viewer | null): Caller | null {
   return made.get(viewer) === within ? (viewer as Caller) : make(viewer, within);
 }
 
-/** Runs your own code as the viewer: within the current request, else as a run of its own. */
-export function asCaller<T>(viewer: Viewer | null, run: (caller: Caller | null) => T): T {
-  return current() ? run(handOut(viewer)) : runs.run({}, () => run(handOut(viewer)));
+/** What a custom action's `touches` lets it write: a model whole, or by update these fields. */
+export interface Contract {
+  action: string;
+  writes: Readonly<Record<string, true | readonly string[]>>;
+}
+/** The contract of the action that runs, if it has one. */
+const contracts = new AsyncLocalStorage<Contract | undefined>();
+
+/**
+ * Runs your own code as the viewer: within the current request, else as a run of its own. An
+ * action's contract holds until it has run, whatever file its code is in; a hook that follows
+ * comes through here again, without one.
+ */
+export function asCaller<T>(
+  viewer: Viewer | null,
+  run: (caller: Caller | null) => T,
+  contract?: Contract,
+): T {
+  return contracts.run(contract, () =>
+    current() ? run(handOut(viewer)) : runAs(viewer, () => run(handOut(viewer))),
+  );
+}
+
+/** The values, when the action that runs may write them by its contract; anything else is refused. */
+export function contracted<V extends object>(
+  model: string,
+  how: "create" | "update" | "remove",
+  values: V,
+): V {
+  const contract = contracts.getStore();
+  const may = contract?.writes[model];
+  if (!contract || may === true) return values;
+  // Read once: what is checked is what is written.
+  const given = Object.entries(values).filter(([, value]) => value !== undefined);
+  const beyond = given.map(([key]) => key).filter((key) => !may?.includes(key));
+  if (may && how === "update" && typeof values !== "function" && !beyond.length)
+    return Object.fromEntries(given) as V;
+  throw new Error(
+    `The action ${contract.action} may not ${how} ${model}${beyond.length && may && how === "update" ? `.${beyond.join(", ")}` : ""}: its touches ${may ? `name only ${may.map((f) => `${model}.${f}`).join(", ")}` : `do not name it under writes`}.`,
+  );
 }
 
 /**
@@ -50,7 +96,9 @@ export function asCaller<T>(viewer: Viewer | null, run: (caller: Caller | null) 
  */
 export function asApp<T>(job: string, run: (caller: Caller) => T): T {
   const viewer: Viewer = { id: `timer:${job}`, name: "", email: "", role: "", system: true };
-  return outsideTrace(() => runs.run({}, () => run(handOut(viewer) as Caller)));
+  return outsideTrace(() =>
+    contracts.run(undefined, () => runAs(viewer, () => run(handOut(viewer) as Caller))),
+  );
 }
 
 /** The steps of one `together` (together.server.ts): over, or refused by what went wrong. */
@@ -97,6 +145,9 @@ export function accepted(caller: Caller | null): Viewer | null {
       : "This caller was not handed out by the app. Pass on the one your code was given, or currentCaller(), never a copy.",
   );
 }
+
+/** Whether this is a caller handed to your own code, which decides by itself whom a record names. */
+export const ownCode = (viewer: Viewer | null): boolean => viewer !== null && made.has(viewer);
 
 /** A caller for a test (src/kit/testing.ts); never outside a test run: the build fixes the mode. */
 export function testCaller(viewer: Viewer): Caller {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openSmith, toolbarAction } from "./studio-form-checks.mjs";
+import { focusReturned, openSmith, toolbarAction } from "./studio-form-checks.mjs";
 
 export async function checkStudioOverlays(browser, base) {
   const page = await browser.newPage({
@@ -15,7 +15,7 @@ export async function checkStudioOverlays(browser, base) {
       const move = dialog.getByRole("button", { name: `Move ${title}`, exact: true });
       await move.press("Enter");
       await dialog.getByRole("button", { name: choice, exact: true }).press("Enter");
-      assert.equal(await move.evaluate((button) => document.activeElement === button), true);
+      await focusReturned(move, `Move ${title} did not get focus back`);
     };
     await (await changeButton()).press("Enter");
     await changes.waitFor();
@@ -32,10 +32,7 @@ export async function checkStudioOverlays(browser, base) {
     assert.ok(dragged.x > 100 && dragged.y > 100, "drag did not move the panel");
     await changes.getByRole("button", { name: "Close", exact: true }).press("Enter");
     await changes.waitFor({ state: "detached" });
-    assert.equal(
-      await (await changeButton()).evaluate((button) => document.activeElement === button),
-      true,
-    );
+    await focusReturned(await changeButton(), "Changes did not get focus back");
     await page.reload();
     await (await changeButton()).press("Enter");
     await changes.waitFor();
@@ -68,12 +65,12 @@ export async function checkStudioOverlays(browser, base) {
     const smith = page.getByRole("complementary", { name: "Smith", exact: true });
     await panelPosition(smith, "Smith", "Top left");
     assert.ok((await smith.boundingBox()).x <= 16);
-    await face.click();
+    await smith.getByRole("button", { name: "Close Smith", exact: true }).click();
     await face.click();
     assert.ok((await smith.boundingBox()).x <= 16);
     await panelPosition(smith, "Smith", "Reset position");
     assert.ok((await smith.boundingBox()).x > 300);
-    await face.click();
+    await smith.getByRole("button", { name: "Close Smith", exact: true }).click();
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/?guide=off`);
@@ -108,7 +105,7 @@ export async function checkStudioOverlays(browser, base) {
     await help.getByRole("heading", { name: "Keep the preview in view", exact: true }).waitFor();
     await help.getByRole("button", { name: "Close", exact: true }).click();
     const more = header.getByRole("button", { name: "More", exact: true });
-    assert.equal(await more.evaluate((button) => document.activeElement === button), true);
+    await focusReturned(more, "Help did not return focus to More");
     await (await toolbarAction(page, "Help")).click();
     await browse.click();
     assert.equal(

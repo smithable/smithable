@@ -17,8 +17,15 @@ const daemon = vi.hoisted(() => ({
   trace: [] as unknown[],
   offline: false,
   refusal: "",
+  warning: "",
+  /** What the check says an earlier change's undo does to the records, by its id. */
+  loses: {} as Record<string, string>,
+  /** The changes whose check does not come through, or refuses, by their id. */
+  unchecked: {} as Record<string, "error" | "refused">,
   check: vi.fn(),
   undo: vi.fn(),
+  token: vi.fn(),
+  redo: vi.fn(),
 }));
 vi.mock("../api", () => ({
   api: {
@@ -28,10 +35,34 @@ vi.mock("../api", () => ({
     },
     undoCheck: async (id: string) => {
       daemon.check(id);
-      return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
+      if (daemon.refusal) return { ok: false, output: daemon.refusal };
+      if (daemon.unchecked[id] === "error") throw new Error("The connection was lost.");
+      if (daemon.unchecked[id]) return { ok: false, output: "The connection was lost." };
+      return {
+        ok: true,
+        output: "",
+        ...(daemon.loses[id]
+          ? {
+              summary: daemon.loses[id],
+              undoPreview: { warning: daemon.loses[id], confirmation: `for ${id}` },
+            }
+          : {}),
+        ...(daemon.warning
+          ? {
+              undoPreview: { warning: daemon.warning, confirmation: "shown" },
+            }
+          : {}),
+      };
     },
-    undoChange: async (id: string) => {
+    redo: async (digest?: string) => {
+      daemon.redo(digest);
+      return digest === "seen"
+        ? { ok: true, output: "" }
+        : { ok: false, output: "", confirmation: { digest: "seen", impact: "this deletes notes" } };
+    },
+    undoChange: async (id: string, _confirm?: boolean, token?: string) => {
       daemon.undo(id);
+      daemon.token(token);
       return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
     },
   },
@@ -71,9 +102,18 @@ const settled = () => new Promise((done) => setTimeout(done, 0));
 
 beforeEach(() => {
   kept.values = [];
-  Object.assign(daemon, { trace: before, offline: false, refusal: "" });
+  Object.assign(daemon, {
+    trace: before,
+    offline: false,
+    refusal: "",
+    warning: "",
+    loses: {},
+    unchecked: {},
+  });
+  daemon.token.mockClear();
   daemon.check.mockClear();
   daemon.undo.mockClear();
+  daemon.redo.mockClear();
 });
 
 test("asked again right after its undo, with the old history still shown, a change is undone already", async () => {
@@ -99,6 +139,19 @@ test("a confirmation goes by the history it was made from, not by the older one 
   flow(before).interrupt("yes");
   await settled();
   expect(daemon.undo).toHaveBeenCalledWith(id(91));
+});
+
+test("Builder shows the data-loss guidance with its own confirmation buttons", async () => {
+  daemon.warning =
+    "This change is still in place. If you continue, these will come back empty (12 prices on order lines). Continue only if you can leave those values as described.";
+  flow(before).take("undo #92");
+  await settled();
+  expect(said(before)).toContain(daemon.warning);
+  expect(said(before)).toMatch(/\bYes\b.*\bNo\b/);
+  expect(daemon.undo).not.toHaveBeenCalled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).toHaveBeenCalledWith(id(92));
 });
 
 test("a change undone elsewhere while its confirmation waited is said by number, though the old history is shown", async () => {
@@ -160,3 +213,67 @@ test("a refusal that names a change made after the history was read calls it ano
   expect(said(before)).toContain("Undo another change first.");
   expect(said(before)).not.toContain(id(94));
 });
+
+test("a redo that takes values away is asked first, and yes answers what was shown", async () => {
+  flow(after).take("redo");
+  await settled();
+  expect(said(after)).toContain("Redo? this deletes notes");
+  flow(after).interrupt("no");
+  await settled();
+  expect(said(after)).toContain("Nothing redone.");
+  expect(daemon.redo).toHaveBeenCalledTimes(1);
+  flow(after).take("redo");
+  await settled();
+  flow(after).interrupt("yes");
+  await settled();
+  expect(daemon.redo).toHaveBeenLastCalledWith("seen");
+  expect(said(after)).toContain("Done: the last undo is taken back.");
+});
+
+test("an earlier change's undo says what it does to the records, and never that they stay as they are", async () => {
+  const says = "It asks first: this converts Customer.score to a different type.";
+  daemon.loses = { [id(91)]: says };
+  flow(before).take("undo #91");
+  await settled();
+  expect(said(before)).toContain(says);
+  expect(said(before)).not.toContain("the records stay as they are now");
+  expect(daemon.undo).not.toHaveBeenCalled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo).toHaveBeenCalledWith(id(91));
+});
+
+test("of several changes undone at once, one that changes records is asked about for itself", async () => {
+  daemon.loses = { [id(91)]: "It asks first: this converts Customer.score to a different type." };
+  flow(before).take("undo #91 to #92");
+  await settled();
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo.mock.calls).toEqual([[id(92)]]);
+  expect(said(before)).toContain("this converts Customer.score to a different type.");
+  flow(before).interrupt("yes");
+  await settled();
+  expect(daemon.undo.mock.calls).toEqual([[id(92)], [id(91)]]);
+  // Each yes goes with what was shown for that change.
+  expect(daemon.token.mock.calls).toEqual([[undefined], [`for ${id(91)}`]]);
+});
+
+test.each(["error", "refused"] as const)(
+  "of several changes undone at once, a check that does not come through (%s) stops the rest",
+  async (how) => {
+    flow(before).take("undo #91 to #92");
+    await settled();
+    daemon.unchecked = { [id(91)]: how };
+    flow(before).interrupt("yes");
+    await settled();
+    expect(daemon.undo.mock.calls).toEqual([[id(92)]]);
+    expect(said(before)).toMatch(/Undid: #92.*Not undone: The connection was lost\./);
+    // Asked for again, it is checked anew before anything is undone.
+    daemon.unchecked = {};
+    daemon.check.mockClear();
+    flow(before).take("undo #91");
+    await settled();
+    expect(daemon.check).toHaveBeenCalledWith(id(91));
+    expect(daemon.undo).toHaveBeenCalledTimes(1);
+  },
+);

@@ -1,0 +1,106 @@
+smithable: 0.1
+
+app:
+  name: Rules
+  currency: EUR
+  timezone: Europe/Mariehamn
+
+# Rules the app's own generated tests must follow (T5496): scripts/typecheck-app.sh runs them.
+models:
+  # One record an address, and what belongs to it.
+  Member: { ownedBy: email, trash: true, fields: { name: string!, email: { type: email, unique: app } } }
+  Entry: { ownedBy: member, fields: { note: string!, member: Member! } }
+  # One an address, made by visitors who pay for it.
+  Place: { ownedBy: email, fields: { name: string!, email: { type: email, required: true, unique: app }, total: money!, paid: bool } }
+  # One a person, with no name of its own, shown to all in one state only.
+  Profile: { ownedBy: person, fields: { person: { type: User, required: true, unique: app }, about: text, state: { type: draft | shown, required: true } } }
+  Skill: { fields: { name: string!, profile: Profile! } }
+  # A room's time, taken once.
+  Room:
+    schedule: { hours: { mon-fri: "09:00-17:00" } }
+    fields: { name: string!, minutes: { type: int!, min: 15, max: 240 } }
+  Stay:
+    occupies: { resource: room, starts: startsAt, duration: room.minutes }
+    fields: { note: string, room: Room!, startsAt: datetime! }
+  # Conditions on whose a record is, on another person and on another record.
+  Sheet: { ownedBy: worker, fields: { note: string!, status: draft | approved, worker: User, checker: User, area: Area } }
+  Area: { fields: { name: string! } }
+  # An address owner that may be none, and what a formula may leave empty (T5811).
+  Letter: { ownedBy: reply, fields: { name: string!, main: email!, reply: email, second: email, site: url, tel: phone, due: datetime, sent: datetime, day: date, other: date, tone: { type: warm | plain, default: none }, mood: { type: warm | plain, default: none } } }
+  Answer: { ownedBy: to, fields: { body: string!, letter: Letter!, to: email } }
+  # Paid for: what a payment's formula may leave empty, and a required date and time (T6143).
+  Bill: { fields: { name: string!, total: money!, state: open | paid, due: datetime, sent: datetime, day: date, other: date, start: datetime! } }
+  # Paid for by what its lines add up to, and what a payer may not change once it is (payments.md §4.8).
+  Order: { trash: true, fields: { name: string!, note: string, state: { type: open | paid, default: open }, fee: money, seats: { type: int!, default: 1 }, lines: "Line[]", total: { type: money, formula: SUM(lines.cost) + fee * seats }, shop: Shop } }
+  Line: { trash: true, fields: { name: string!, note: string, price: money!, count: { type: int!, default: 1 }, extras: "Extra[]", cost: { type: money, formula: price * count + SUM(extras.price) }, order: Order!, freight: money, parcel: Parcel } }
+  Extra: { trash: true, fields: { name: string!, price: money!, line: Line! } }
+  # The same lines added up by another record paid for apart, and a record that paid ones only name.
+  Parcel: { fields: { name: string!, state: { type: open | paid, default: open }, lines: "Line[]", total: { type: money, formula: SUM(lines.freight) } } }
+  Shop: { trash: true, fields: { name: string! } }
+  # A conversation a mail's reply adds to, in an app without a ux file: our side is the first choice (T6145).
+  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]" } }
+  Message: { fields: { request: Request!, from: email, body: text!, direction: in | out } }
+  Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
+
+actions:
+  again: { on: Stay, copy: { startsAt: } }
+  showProfile: { on: Profile, when: { state: draft }, set: { state: shown } }
+  checkProfile: { on: Profile, when: { state: draft, person: not ME() }, set: { state: shown } }
+  approve: { on: Sheet, when: { status: draft, worker: not ME() }, set: { status: approved } }
+  withdraw: { on: Sheet, when: { worker: ME(), status: draft }, set: { note: Withdrawn }, add: { Remark: { body: Withdrawn } } }
+  take: { on: Sheet, when: { worker: none, status: draft }, set: { worker: ME() } }
+  handOver: { on: Sheet, when: { status: draft }, set: { worker: } }
+  settle: { on: Sheet, when: { status: draft, worker: any }, set: { status: approved } }
+  check: { on: Sheet, when: { checker: none }, set: { checker: ME() } }
+  passOn: { on: Sheet, when: { checker: ME() }, set: { status: approved } }
+  recheck: { on: Sheet, when: { checker: not ME() }, set: { checker: ME() } }
+  sort: { on: Sheet, when: { status: draft, area: none }, set: { area: } }
+  close: { on: Sheet, when: { area: any }, set: { status: approved } }
+  redirect: { on: Letter, set: { reply: (second) } }
+  tidy: { on: Letter, set: { site: (site), tel: (tel), second: (second), sent: (due), other: 'DATEADD((day), 1, "day")', mood: (tone) } }
+  keepMain: { on: Letter, set: { main: 'IF(name = "None", "", main)' } }
+  answerLetter: { on: Letter, add: { Answer: { body: Thanks, to: (second) } } }
+  reprice: { on: Bill, set: { total: 1 } }
+  joinOrders: { merge: Order }
+  joinShops: { merge: Shop }
+  splitOrder: { split: Order, move: lines, copy: [name] }
+  read: { on: Remark, when: { sheet: any, seen: false }, set: { seen: true } }
+
+payments:
+  billPaid: { on: Bill, amount: total, when: { state: open }, paid: { set: { state: paid, sent: (due), other: (day), start: 'IF(name = "No start", (due), (start))' } } }
+  orderPaid: { on: Order, amount: total, when: { state: open }, paid: { set: { state: paid } } }
+  parcelPaid: { on: Parcel, amount: total, when: { state: open }, paid: { set: { state: paid } } }
+  placePayment: { on: Place, amount: total, when: created, paid: { set: { paid: true } } }
+
+incoming:
+  letterCame: { create: Letter, set: { name: "{name}", main: "{main}", due: "{due}", day: "{day}", tone: "{tone}", sent: (due), second: (main) }, id: "{id}" }
+  support:
+    mail: true
+    create: Request
+    fields: { from: email, subject: title, body: body }
+    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in } }
+
+pages:
+  requests: { crud: Request }
+  members: { crud: Member }
+  entries: { crud: Entry }
+  places: { crud: Place }
+  profiles: { crud: Profile }
+  skills: { crud: Skill }
+  rooms: { crud: Room }
+  stays: { crud: Stay }
+  sheets: { crud: Sheet }
+  areas: { crud: Area }
+  remarks: { crud: Remark }
+  letters: { crud: Letter }
+  bills: { crud: Bill }
+  orders: { crud: Order }
+  lines: { crud: Line }
+  extras: { crud: Extra }
+  parcels: { crud: Parcel }
+  shops: { crud: Shop }
+  answers: { crud: Answer }
+  # The users page for a role that is neither everyone's first nor an administrator, and tiles over
+  # rooms, which a guest neither reads nor makes.
+  team: { users: manage }
+  numbers: { dashboard: { rooms: { count: Room }, areas: { list: Area }, sheets: { count: Sheet } } }

@@ -1,15 +1,52 @@
 smithable: 0.1
-app: { name: Import Desk }
+app: { name: Import Desk, currency: EUR }
 models:
   Customer:
     fields: { name: string! }
   Invoice:
     fields: { total: money, status: draft | sent, issuedOn: date }
+  # Shapes no example has, one model each, so the types of what they generate are checked here (T5494).
+  Report: { ownedBy: email, fields: { title: string!, email: email! } }
+  Job: { fields: { title: string!, dueOn: date!, callAt: datetime } }
+  Order:
+    fields: { title: string!, customer: Contact!, status: open | sent, lines: 'Line[]' }
+  Line: { fields: { order: Order!, text: string! } }
+  Contact:
+    fields: { name: string!, email: email!, number: { type: int!, sequence: true } }
+  Parcel:
+    namedBy: [number, contact]
+    fields: { number: int!, contact: Contact!, note: string }
+  Delivery: { fields: { parcel: Parcel!, startsAt: datetime!, endsAt: datetime! } }
+  Notice:
+    trash: true
+    fields: { title: string!, email: email!, status: draft | sent }
+  Gift:
+    namedBy: [parcel, day]
+    fields: { parcel: Parcel!, day: date!, amount: { type: money!, min: 1, max: 10000 } }
+  # Addresses a formula, a call or a payment may leave empty (T5811).
+  Card: { fields: { name: string!, second: email, reply: email, site: url, tel: phone, fee: money, due: datetime, sent: datetime, day: date, other: date, at: datetime!, size: int, kind: { type: a | b, default: none } } }
+  Fee: { fields: { name: string!, amount: { type: money!, min: 1, max: 10000 } } }
+# What the payer reads: a name of parts, a reference's reference, a text with no placeholder.
+payments:
+  giftPaid: { on: Gift, when: created, amount: amount, description: "{title}: {parcel.contact}, {parcel}" }
+  feePaid: { on: Fee, when: created, amount: amount, description: One fee }
+  cardPaid: { on: Card, when: created, amount: fee, description: One card, paid: { set: { reply: (second), sent: (due), other: (day) } } }
+incoming:
+  cardCame: { create: Card, set: { name: "{name}", reply: "{email}", site: "{site}", due: "{due}", day: "{day}", at: "{at}", size: "{size}", kind: "{kind}" }, id: "{id}" }
 actions:
+  useSecond:
+    on: Card
+    set: { reply: (second), sent: (due), at: (day), other: (day), tel: (tel), site: 'IF(name = "x", "https://x.example", "https://y.example")' }
+  sendOrder: { on: Order, when: { status: open }, set: { status: sent }, confirm: true }
+  mergeContacts: { merge: Contact }
+  sendNotice: { on: Notice, when: { status: draft }, set: { status: sent } }
   importRows:
     custom: true
     input: { customer: 'Customer!', label: 'string!', notes: text }
     intent: Parse the supplied rows for a customer.
+outgoing:
+  orderSent: { when: sendOrder, to: mail, recipient: customer.email, show: none }
+  noticeSent: { when: sendNotice, to: mail, recipient: email, show: none }
 pages:
   customers: { crud: Customer, actions: [importRows] }
   invoices: { crud: Invoice }
@@ -18,3 +55,28 @@ pages:
     dashboard:
       monthly: { average: Invoice.total, by: issuedOn }
       perStatus: { average: Invoice.total, by: status }
+  reports: { crud: Report }
+  jobs: { crud: Job }
+  due: { dashboard: { due: { list: Job, when: dueOn, within: 2 weeks } } }
+  orders:
+    crud: Order
+    actions: [sendOrder]
+    document: { show: [title], lines: { list: lines, show: [text] } }
+  lines: { crud: Line }
+  contacts: { crud: Contact, actions: [mergeContacts] }
+  parcels: { crud: Parcel }
+  # Its records have no page of their own, and are named by one with a name of parts.
+  calendar: { calendar: { model: Delivery, starts: startsAt, ends: endsAt, title: parcel } }
+  # Records drawn as a table and as calendars in a page's sections: no example has them (T5795).
+  planning:
+    sections:
+      jobs: { records: Job, view: table }
+      sent: { records: Invoice, view: table, filters: [status] }
+      week: { records: Delivery, view: calendar, starts: startsAt }
+      # The new form of a job takes either date.
+      due: { records: Job, view: calendar, starts: dueOn }
+      calls: { records: Job, view: calendar, starts: callAt }
+  notices: { crud: Notice, actions: [sendNotice] }
+  gifts: { crud: Gift }
+  fees: { crud: Fee }
+  cards: { crud: Card, actions: [useSecond] }

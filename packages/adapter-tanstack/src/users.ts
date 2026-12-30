@@ -1,15 +1,40 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
   type AuthIR,
+  type FieldIR,
   GRANT_KEYS,
   humanize,
+  type ModelIR,
   type RoleGrants,
   type SpecIR,
   USER_MODEL,
 } from "@smithable/core";
 import { hasSignIn, roleLabels } from "./auth.js";
+import { liveListWith, windowedLists } from "./data.js";
+import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { hasKeys } from "./keys.js";
-import { creatorOwned, HEADER, literal, type Texts, tableRef } from "./shared.js";
+import { creatorOwned, HEADER, literal, names, type Texts, tableRef } from "./shared.js";
+
+/**
+ * Whether records that name a person must name someone as they are now: a field required by a
+ * condition (a closed case's assignee), read as the record's own checks read it, in the trash too.
+ */
+function heldBy(model: ModelIR, field: FieldIR, ir: SpecIR, t: Texts) {
+  const condition = field.requiredWhen ?? {};
+  const computed = model.fields.filter((f) => f.formula && f.name in condition);
+  const lists = computed.length
+    ? aggregatedLists(model).map((list) => liveListWith(model, list, ir))
+    : [];
+  const row = computed.length
+    ? `{ ...r, ${computed.map((f) => `${f.name}: ${formulasName(model)}.${f.name}(r)`).join(", ")} }`
+    : "r";
+  return {
+    code: (q: string) =>
+      `${q}.query.${names(model, t).tableKey}.findMany({ where: (t, { eq }) => eq(t.${field.name}Id, userId)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync().some((r) => fits(${literal(condition)}, ${row}))`,
+    formulas: computed.length ? model : undefined,
+    windowed: computed.length > 0 && windowedLists(model, ir),
+  };
+}
 
 /**
  * Every column that names a person: each reference to a user, and a record's owner. Removing a
@@ -26,13 +51,14 @@ function userUses(ir: SpecIR, auth: AuthIR, t: Texts) {
               column: `${f.name}Id`,
               field: (t.field(model, f).label ?? humanize(f.name)).toLowerCase() as string | null,
               required: f.required,
+              ...(f.requiredWhen ? { held: heldBy(model, f, ir, t) } : {}),
             },
           ]
         : [],
     );
     const owner =
       hasSignIn(auth) && creatorOwned(model)
-        ? [{ column: "ownerId", field: null, required: false }]
+        ? [{ column: "ownerId", field: null, required: false, held: undefined }]
         : [];
     return [...refs, ...owner].map((use) => ({
       ...use,
@@ -41,6 +67,14 @@ function userUses(ir: SpecIR, auth: AuthIR, t: Texts) {
       noun,
     }));
   });
+}
+
+/** Whether giving a person's records to someone can meet a unique value they already have. */
+function heldOnce(ir: SpecIR, auth: AuthIR, t: Texts): boolean {
+  const held = new Set(userUses(ir, auth, t).map((u) => u.model));
+  return ir.models.some(
+    (m) => held.has(m.name) && (m.unique?.length || m.fields.some((f) => f.unique || f.sequence)),
+  );
 }
 
 /** The users page's id (there is one). */
@@ -95,6 +129,8 @@ export function grantable(auth: AuthIR): Record<string, string[]> {
 export function usersServerModule(ir: SpecIR, auth: AuthIR, t: Texts, sampled = false): string {
   const roles = auth.roles.map((r) => r.name);
   const uses = userUses(ir, auth, t);
+  const held = uses.flatMap((u) => u.held ?? []);
+  const worked = [...new Set(held.flatMap((h) => h.formulas ?? []))];
   return `${HEADER}// Who has access: the users and the open invitations, and what an administrator does with them.
 // Server-only. The users page's server functions pass the viewer; nothing here trusts the client.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -102,12 +138,12 @@ import { getRequestUrl } from "@tanstack/react-start/server";
 import { ${hasKeys(ir, auth) ? "and, asc, count, eq, isNull" : "asc, count, eq"} } from "drizzle-orm";
 import { db } from "#/db";
 import { ${hasKeys(ir, auth) ? "apiKey, invitation, user" : "invitation, user"} } from "#/db/schema";${uses.length ? '\nimport * as schema from "#/db/schema";' : ""}
-import { app } from "#/generated/app";
+import { app } from "#/generated/app";${worked.map((m) => `\nimport { ${formulasName(m)} } from "${formulasModule(m)}";`).join("")}
 import { pageAccess } from "#/generated/pages";${sampled ? '\nimport { SAMPLE_PEOPLE } from "#/generated/people";' : ""}
 import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
-import { sendMail } from "#/kit/mail";
+import { sendMail } from "#/kit/mail";${held.length ? '\nimport { fits } from "#/kit/model";' : ""}${held.some((h) => h.windowed) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 import { w } from "#/kit/words";
 
 export const ROLES = ${literal(roles)} as const;
@@ -204,7 +240,7 @@ export async function invite(
   mayGrant(by, role);
   const address = email.trim().toLowerCase();
   if (db.select({ id: user.id }).from(user).where(eq(user.email, address)).get())
-    throw new Error(\`\${address} already has access.\`);
+    throw new Error(w.teamRefused.hasAccess(address));
   // A new invitation replaces an open one to the address: that one must be the manager's to take.
   const replaced = db.select({ role: invitation.role }).from(invitation).where(eq(invitation.email, address)).get();
   if (replaced) mayGrant(by, replaced.role);
@@ -249,7 +285,7 @@ export async function resendInvitation(
       audit(tx, by, { action: "invitation sent again", model: "User", details: { email: sent.email, role: sent.role } });
     return sent;
   });
-  if (!renewed) throw new Error("This invitation no longer exists.");
+  if (!renewed) throw new Error(w.teamRefused.invitationGone);
   await sendInvitation(by, row(renewed, origin));
 }
 
@@ -267,23 +303,23 @@ export async function withdrawInvitation(viewer: Viewer | null, invitationId: st
 /** Gives a user another role; never your own, and the last administrator stays one. */
 export async function setRole(viewer: Viewer | null, userId: string, role: Role): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot change your own role.");
+  if (userId === by.id) throw new Error(w.teamRefused.ownRole);
   const target = db.select({ role: user.role, name: user.name, verified: user.emailVerified }).from(user).where(eq(user.id, userId)).get();
-  if (!target) throw new Error("This user no longer exists.");
-  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
-  if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
-    throw new Error(\`\${target.name}'s address is not confirmed yet: they get another role once they sign in with a code sent to it.\`);
+  if (!target) throw new Error(w.teamRefused.userGone);
   // Both ends: the role they have, and the one they get.
   mayGrant(by, target.role);
   mayGrant(by, role);
+  // An address not yet confirmed keeps the role everyone starts with: its owner may be someone else.
+  if (!target.verified && role !== ${JSON.stringify(auth.defaultRole)})
+    throw new Error(w.teamRefused.unconfirmed(target.name));
   db.transaction((tx) => {
     // The role as it is in this transaction: a change made meanwhile is what this one replaces.
     const was = tx.select({ role: user.role }).from(user).where(eq(user.id, userId)).get();
-    if (!was) throw new Error("This user no longer exists.");
-    if (was.role !== target.role) throw new Error("Their role changed meanwhile: look again and choose.");
+    if (!was) throw new Error(w.teamRefused.userGone);
+    if (was.role !== target.role) throw new Error(w.teamRefused.roleChanged);
     // Counted in the same transaction, so two demotions at once cannot leave none.
     if (was.role === "admin" && role !== "admin" && admins(tx) === 1)
-      throw new Error("The last administrator stays an administrator.");
+      throw new Error(w.teamRefused.lastAdminStays);
     tx.update(user).set({ role }).where(eq(user.id, userId)).run();
     // What touches security keeps its values: who, what they were and what they became.
     audit(tx, by, { action: "role changed", model: "User", details: { user: userId, from: target.role, to: role } });
@@ -325,7 +361,7 @@ export function usesOf(viewer: Viewer | null, userId: string): UserUse[] {
 ${uses
   .map(
     (u) =>
-      `    { model: ${JSON.stringify(u.model)}, field: ${JSON.stringify(u.field)}, noun: ${literal(u.noun)}, required: ${u.required}, count: db.select({ n: count() }).from(${u.table}).where(eq(${u.table}.${u.column}, userId)).get()?.n ?? 0 },`,
+      `    { model: ${JSON.stringify(u.model)}, field: ${JSON.stringify(u.field)}, noun: ${literal(u.noun)}, required: ${u.held?.code("db") ?? u.required}, count: db.select({ n: count() }).from(${u.table}).where(eq(${u.table}.${u.column}, userId)).get()?.n ?? 0 },`,
   )
   .join("\n")}
   ];
@@ -336,17 +372,17 @@ ${uses
  * Removes a user: they can no longer sign in and their sessions end. What names them (a
  * reference, the records that are theirs, in the trash too) goes to the heir, another member,
  * in the same transaction; without one, what may be empty is cleared and a required reference
- * (a record they are the account manager of, say) refuses the removal. Never yourself or the
+ * (a record they are the account manager of, say) refuses the removal${held.length ? ", also one required as the\n * record is now" : ""}. Never yourself or the
  * last administrator.
  */
 export async function removeUser(viewer: Viewer | null, userId: string, heirId?: string): Promise<void> {
   const by = manager(viewer);
-  if (userId === by.id) throw new Error("You cannot remove yourself.");
+  if (userId === by.id) throw new Error(w.teamRefused.yourself);
   // Only an administrator gives what names them to someone: another manager could name themselves
   // and so take records their role does not reach.
   if (heirId && by.role !== "admin") throw new AccessDenied(true);
-  const heir = heirId ? db.select({ id: user.id }).from(user).where(eq(user.id, heirId)).get() : undefined;
-  if (heirId && (!heir || heirId === userId)) throw new Error("Choose someone on the team to give them to.");
+  const heir = heirId ? db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, heirId)).get() : undefined;
+  if (heirId && (!heir || heirId === userId)) throw new Error(w.teamRefused.chooseHeir);
   const target = db
     .select({ role: user.role, name: user.name, email: user.email })
     .from(user)
@@ -355,8 +391,8 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
   if (!target) return;
   mayGrant(by, target.role);
   if (target.role === "admin" && admins() === 1)
-    throw new Error("The last administrator cannot be removed.");
-  try {
+    throw new Error(w.teamRefused.lastAdmin);
+  ${heldOnce(ir, auth, t) ? 'let giving = "";\n  ' : ""}try {
     db.transaction((tx) => {${
       hasKeys(ir, auth)
         ? `
@@ -369,11 +405,17 @@ export async function removeUser(viewer: Viewer | null, userId: string, heirId?:
         .all())
         audit(tx, by, { action: "key revoked", details: { name: key.name, role: key.role, why: "its maker was removed" } });`
         : ""
+    }${
+      held.length
+        ? `
+      if (!heir && ${held.length > 1 ? `(${held.map((h) => h.code("tx")).join(" ||\n        ")})` : held[0]?.code("tx")})
+        throw new Error(w.teamRefused.stillNamed(target.name));`
+        : ""
     }
 ${uses
   .map(
     (u) => `
-      {
+      {${heldOnce(ir, auth, t) ? `\n        giving = ${JSON.stringify(u.noun[1])};` : ""}
         const moved = ${u.required ? "heir ? " : ""}tx.update(${u.table}).set({ ${u.column}: ${u.required ? "heir.id" : "heir?.id ?? null"} }).where(eq(${u.table}.${u.column}, userId)).returning({ id: ${u.table}.id }).all()${u.required ? " : []" : ""};
         if (moved.length) audit(tx, by, { action: heir ? "records reassigned" : "records cleared", model: ${JSON.stringify(u.model)}, details: { column: ${JSON.stringify(u.column)}, user: userId, to: heir?.id ?? null, records: moved.map((r) => r.id) } });
       }`,
@@ -387,7 +429,13 @@ ${uses
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes("FOREIGN KEY constraint failed"))
-      throw new Error(\`\${target.name} is still named in records: choose someone to give them to.\`);
+      throw new Error(w.teamRefused.stillNamed(target.name));${
+        heldOnce(ir, auth, t)
+          ? `
+    if (heir && error instanceof Error && error.message.includes("UNIQUE constraint failed"))
+      throw new Error(w.teamRefused.twice(heir.name, giving));`
+          : ""
+      }
     throw error;
   }
 }
@@ -416,17 +464,19 @@ export function usersTestSource(ir: SpecIR, auth: AuthIR): string {
   const domain = auth.signIn.allowedDomains?.[0] ?? "example.com";
   const other = auth.roles.map((r) => r.name).find((r) => r !== "admin");
   const closed = !auth.signIn.selfSignUp;
+  const codes = auth.signIn.providers.includes("email");
   // Open sign-up with a role to invite to beside the default: an unproven sign-in can then hold
   // an invitation back, and the library's clean-up at the proof is pinned (T809).
   const withheld = !closed && Boolean(other) && other !== auth.defaultRole;
   return `${HEADER}// Invitations and user management: who gets in, with which role, and what an administrator may
 // not do to their own account. Against the test database, like access.test.ts.
-import { eq } from "drizzle-orm";
+${codes ? 'import { EMAIL_OTP_ERROR_CODES } from "better-auth/client/plugins";\n' : ""}import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { db } from "#/db";
 import { ${withheld ? "account, " : ""}auditLog, invitation, ${withheld ? "session, " : ""}user } from "#/db/schema";
 import { AccessDenied } from "#/kit/access";
 ${other ? 'import { forgetInLog } from "#/kit/audit.server";\n' : ""}import { outbox } from "#/kit/mail";
+${codes ? 'import { signInRefusal } from "#/kit/refusal";\n' : ""}import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
 import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
@@ -452,7 +502,7 @@ test("an invited address signs up with the invited role, and the invitation is u
   expect(invited.link).toMatch(new RegExp(\`^\${ORIGIN}/sign-in\\\\?invite=[A-Za-z0-9_-]+$\`));
   const mail = outbox().at(-1);
   expect(outbox().length).toBe(before + 1);
-  expect(mail).toMatchObject({ to: "users-test-invited@${domain}", subject: ${JSON.stringify(`Invitation to ${ir.app.name}`)} });
+  expect(mail).toMatchObject({ to: "users-test-invited@${domain}", subject: w.invitationSubject(${JSON.stringify(ir.app.name)}) });
   expect(mail?.text).toContain(invited.link);
   const listed = await listUsers(admin, ORIGIN);
   expect(listed.invitations.map((i) => i.email)).toContain("users-test-invited@${domain}");
@@ -468,7 +518,7 @@ ${
   closed
     ? `
 test("with sign-up closed, an address nobody invited is refused", async () => {
-  await expect(signUp("users-test-stranger@${domain}")).rejects.toThrow(/invited/);
+  await expect(signUp("users-test-stranger@${domain}")).rejects.toThrow(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));
   expect(db.select().from(user).where(eq(user.email, "users-test-stranger@${domain}")).get()).toBeUndefined();
 });
 `
@@ -557,7 +607,7 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
   const id = "users-test-unconfirmed";
   db.insert(user).values({ id, email: "users-test-unconfirmed@${domain}", name: "unconfirmed", emailVerified: false, role: ${JSON.stringify(auth.defaultRole)} }).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBe(true);
-  await expect(setRole(admin, id, "admin")).rejects.toThrow("not confirmed");
+  await expect(setRole(admin, id, "admin")).rejects.toThrow(w.teamRefused.unconfirmed("unconfirmed"));
   db.update(user).set({ emailVerified: true }).where(eq(user.id, id)).run();
   expect((await listUsers(admin, ORIGIN)).users.find((u) => u.id === id)?.unproven).toBeUndefined();
   await setRole(admin, id, "admin");
@@ -567,7 +617,33 @@ test("an address its provider has not confirmed is shown so, and keeps the role 
 `
     : ""
 }
-test("a role the ${usersPage(ir)} page does not give, and a key whatever its role, is refused every change to who has access", async () => {
+${
+  codes
+    ? `test("a code that is refused is refused in the app's words, whatever the sign-in library calls it", async () => {
+  // Every reason the library has for a code: an upgrade that adds one fails here, not on the page.
+  expect(Object.keys(w.signInRefused)).toEqual(expect.arrayContaining(Object.keys(EMAIL_OTP_ERROR_CODES)));
+  const said = (email: string, otp: string) =>
+    auth.api.signInEmailOTP({ body: { email, otp } }).then(
+      () => "let in",
+      (error) => signInRefusal({ status: error.statusCode, ...error.body }, "no words"),
+    );
+  const code = (email: string) => auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+  const { INVALID_OTP, TOO_MANY_ATTEMPTS } = w.signInRefused;
+  const email = "users-test-code@${domain}";
+  const otp = await code(email);
+  for (let i = 0; i < 5; i++) expect(await said(email, "wrong")).toBe(INVALID_OTP);
+  expect(await said(email, otp)).toBe(TOO_MANY_ATTEMPTS);${
+    closed
+      ? `
+  // Why someone is not let in is the app's own to say.
+  expect(await said(email, await code(email))).toBe(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));`
+      : ""
+  }
+});
+
+`
+    : ""
+}test("a role the ${usersPage(ir)} page does not give, and a key whatever its role, is refused every change to who has access", async () => {
   const rule = pageAccess[${JSON.stringify(usersPage(ir))}];
   const pending = await invite(admin, "users-test-target@${domain}", ${JSON.stringify(other ?? "admin")}, ORIGIN);
   const outsiders = [
@@ -623,8 +699,8 @@ test("only the page's roles manage users; an administrator cannot change or remo
   const outsider = await signUp("users-test-outsider@${domain}").catch(() => undefined);
   if (outsider && outsider.role !== "admin")
     await expect(listUsers(outsider, ORIGIN)).rejects.toThrow(AccessDenied);
-  await expect(setRole(admin, admin.id, ${JSON.stringify(other ?? "admin")})).rejects.toThrow(/own role/);
-  await expect(removeUser(admin, admin.id)).rejects.toThrow(/yourself/);
+  await expect(setRole(admin, admin.id, ${JSON.stringify(other ?? "admin")})).rejects.toThrow(w.teamRefused.ownRole);
+  await expect(removeUser(admin, admin.id)).rejects.toThrow(w.teamRefused.yourself);
 ${
   other
     ? `
@@ -653,7 +729,7 @@ ${
     closed
       ? `
   // A withdrawn invitation lets nobody in.
-  await expect(signUp("users-test-pending@${domain}")).rejects.toThrow(/invited/);`
+  await expect(signUp("users-test-pending@${domain}")).rejects.toThrow(w.notLetIn.notInvited(${JSON.stringify(ir.app.name)}));`
       : ""
   }
 });

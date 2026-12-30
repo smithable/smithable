@@ -59,7 +59,9 @@ function Lines({ app, part }: { app: AppUi; part: DocumentPart }) {
   return (
     <address className="text-sm not-italic">
       {facts(app, part).map((fact) => (
-        <div key={fact.name}>{fact.value}</div>
+        <div key={fact.name} className="whitespace-pre-line">
+          {fact.value}
+        </div>
       ))}
     </address>
   );
@@ -103,7 +105,7 @@ export function RecordDocument({
   return (
     <article
       data-kit="document"
-      className="mx-auto max-w-3xl space-y-8 bg-background p-8 text-foreground"
+      className="mx-auto max-w-3xl space-y-8 bg-background p-4 text-foreground sm:p-8"
     >
       <div data-print="hide" className="flex justify-end">
         <Button type="button" onClick={() => window.print()}>
@@ -118,12 +120,12 @@ export function RecordDocument({
             <p className="text-sm font-semibold">{app.name}</p>
           )}
         </section>
-        <h1 className="text-3xl font-semibold">{title}</h1>
+        <h1 className="text-3xl">{title}</h1>
       </header>
       <div className="flex flex-wrap items-start justify-between gap-6">
         {to && (
           <section>
-            <h2 className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">
+            <h2 className="mb-1 text-xs font-normal uppercase tracking-wide text-muted-foreground">
               {words.to ?? w.document.to}
             </h2>
             <Lines app={app} part={to} />
@@ -134,46 +136,54 @@ export function RecordDocument({
       {lines && (
         <section>
           {words.lines && <h2 className="mb-2 font-semibold">{words.lines}</h2>}
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b">
-                {columns.map((c) => (
-                  <th
-                    key={c.name}
-                    scope="col"
-                    className={cn(
-                      "py-2 font-medium",
-                      NUMERIC.has(c.kind) ? "text-right" : "text-left",
-                    )}
-                  >
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {lines.rows.map((row) => (
-                <tr key={row.id} className="border-b">
-                  {columns.map((c) => {
-                    const value = c.get(row);
-                    return (
-                      <td
-                        key={c.name}
-                        className={cn(
-                          "py-2 align-top",
-                          NUMERIC.has(c.kind) ? "text-right tabular-nums" : "text-left",
-                        )}
-                      >
-                        {value === null || value === undefined || value === ""
-                          ? ""
-                          : formatValue(c, value, app)}
-                      </td>
-                    );
-                  })}
+          {/* A table wider than the screen scrolls here, not the page (T6570). */}
+          <section
+            aria-label={words.lines || title}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the keyboard.
+            tabIndex={0}
+            className="overflow-x-auto print:overflow-visible"
+          >
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b">
+                  {columns.map((c) => (
+                    <th
+                      key={c.name}
+                      scope="col"
+                      className={cn(
+                        "py-2 pe-3 font-medium last:pe-0",
+                        NUMERIC.has(c.kind) ? "text-right" : "text-left",
+                      )}
+                    >
+                      {c.label}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {lines.rows.map((row) => (
+                  <tr key={row.id} className="border-b">
+                    {columns.map((c) => {
+                      const value = c.get(row);
+                      return (
+                        <td
+                          key={c.name}
+                          className={cn(
+                            "py-2 pe-3 align-top last:pe-0",
+                            NUMERIC.has(c.kind) ? "text-right tabular-nums" : "text-left",
+                          )}
+                        >
+                          {value === null || value === undefined || value === ""
+                            ? ""
+                            : formatValue(c, value, app)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         </section>
       )}
       {totals.length > 0 && (

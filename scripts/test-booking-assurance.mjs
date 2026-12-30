@@ -518,9 +518,17 @@ if (process.argv.includes("--calibrate")) {
         winner = person.email === alice.email ? alice : bob;
         other = winner === alice ? bob : alice;
         await choose(winner, choice);
-        await winner.page.getByRole("dialog").getByText("You're booked", { exact: true }).waitFor();
+        await winner.page
+          .getByRole("dialog")
+          .locator("[data-kit=reserve]")
+          .getByText("You're booked", { exact: true })
+          .waitFor();
         await choose(other, choice);
-        await other.page.getByRole("dialog").getByText("No mats left", { exact: true }).waitFor();
+        await other.page
+          .getByRole("dialog")
+          .locator("[data-kit=reserve]")
+          .getByText("No mats left", { exact: true })
+          .waitFor();
         assert.equal(live().length, 1);
         assert.ok([alice.email, bob.email].includes(person.email));
         evidence.winner = person.email;
@@ -605,7 +613,8 @@ if (process.argv.includes("--calibrate")) {
           [anonymous, "visitor file"],
           [other.context, "other file"],
         ])
-          await denied(await context.request.get(address, { maxRedirects: 0 }), label);
+          for (const headers of [{}, { Range: "bytes=0-3" }])
+            await denied(await context.request.get(address, { maxRedirects: 0, headers }), label);
         await withObserver(async (context) =>
           denied(await context.request.get(address, { maxRedirects: 0 }), "restricted file"),
         );
@@ -935,14 +944,21 @@ if (process.argv.includes("--calibrate")) {
           await release?.();
         }
         await until(() => live().length === 0, "owner cancellation committed");
-        await panel.getByText(/^1 of 1 place left$/).waitFor();
+        await panel
+          .locator("[data-kit=reserve]")
+          .getByText(/^1 of 1 place left$/)
+          .waitFor();
         await panel.getByRole("button", { name: "Book a mat", exact: true }).click();
         await until(() => live().length === 1, "rebooking committed");
         [booking] = live();
         assert.equal(sql(`SELECT COUNT(*) n FROM bookings WHERE id=${cancelledId}`)[0].n, 0);
         assert.notEqual(booking.id, cancelledId);
         await choose(winner, choice);
-        await winner.page.getByRole("dialog").getByText("You're booked", { exact: true }).waitFor();
+        await winner.page
+          .getByRole("dialog")
+          .locator("[data-kit=reserve]")
+          .getByText("You're booked", { exact: true })
+          .waitFor();
       },
     );
     await check(

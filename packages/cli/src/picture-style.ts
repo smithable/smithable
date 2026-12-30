@@ -23,7 +23,7 @@ import {
   type PictureKind,
   YamlEditor,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
+import { asProject, stopIfAlone } from "./as-project.js";
 import { databasePath } from "./database.js";
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { inkWashTreatment } from "./picture-recolour.js";
@@ -36,7 +36,7 @@ const TIMEOUT = 20_000;
 const INDEX_TIMEOUT = 8_000;
 const MAX_PICTURE = 2_000_000;
 /** A project's own picture is read up to what Studio serves and the ink-wash worker takes (T1123). */
-const OWN_PICTURE = 32 * 1024 * 1024;
+export const OWN_PICTURE = 32 * 1024 * 1024;
 
 /** A style in the library's index: its id, whether an image model makes it, its words. */
 export interface LibraryStyle {
@@ -754,10 +754,14 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
       return undefined;
     if (!Buffer.from(swap.from).equals(readFileSync(stored))) return undefined;
     const file = `${m[1]}/${short(swap.to)}.webp`;
-    if (!plainFile(join(uploads, file))) writeFileSync(join(uploads, file), swap.to);
+    if (!plainFile(join(uploads, file))) {
+      stopIfAlone(dir);
+      writeFileSync(join(uploads, file), swap.to);
+    }
     const { generated: _, ...rest } = p;
     return { ...rest, file, ...webpSize(swap.to), ...(swap.generated ? { generated: true } : {}) };
   };
+  stopIfAlone(dir);
   mkdirSync(uploads, { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
   let changed = 0;
@@ -793,6 +797,7 @@ function reseedPicturesHere(dir: string, swaps: PlacedStyle["swaps"]): number {
           changed++;
         }
       }
+    stopIfAlone(dir);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

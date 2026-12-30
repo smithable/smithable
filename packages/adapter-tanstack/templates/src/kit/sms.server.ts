@@ -13,9 +13,11 @@ import { db } from "#/db";
 import { notificationChoices, outgoingSms, userPhones } from "#/db/schema";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
+import { log } from "./log.server";
 import { pauseAfter } from "./outgoing";
 import { type Happening, linkTo, type Recipient, sendSoon } from "./outgoing.server";
 import { BadInput } from "./refusal";
+import { timerMessage } from "./timer-work.server";
 import { dataDir } from "./visitor";
 import { w } from "./words";
 
@@ -28,9 +30,9 @@ const PER_NUMBER = 10;
 type Writer = Pick<typeof db, "insert" | "select">;
 
 const state = globalThis as {
-  smithableSmsLane?: (now: number) => Promise<number>;
-  smithableSmsAgain?: (id: number) => boolean;
-  smithableSmsSending?: boolean;
+  appSmsLane?: (now: number) => Promise<number>;
+  appSmsAgain?: (id: number) => boolean;
+  appSmsSending?: boolean;
 };
 
 /** A number as the provider takes it: + and 7 to 15 digits; spaces, dashes and brackets dropped. */
@@ -95,6 +97,7 @@ export function queueSms(
       }
     }
     if (!number || seen.has(number)) continue;
+    if (happening.claimRecipient && !happening.claimRecipient("sms", number)) continue;
     seen.add(number);
     // A person with an account gets the link; a number on a record the title line alone, since
     // the page would ask them to sign in.
@@ -102,24 +105,27 @@ export function queueSms(
       userId && happening.link
         ? `${happening.subject} ${linkTo(happening.link)}`
         : happening.subject;
-    tx.insert(outgoingSms)
-      .values({
-        entry: happening.entry,
-        model: happening.model,
-        recordId: happening.record,
-        ...(userId ? { userId } : {}),
-        to: number,
-        text: text.slice(0, 600),
-      })
-      .run();
-    queued = true;
+    const destination = number;
+    const fresh = timerMessage(["sms", destination, happening.model, happening.record], () => {
+      tx.insert(outgoingSms)
+        .values({
+          entry: happening.entry,
+          model: happening.model,
+          recordId: happening.record,
+          ...(userId ? { userId } : {}),
+          to: destination,
+          text: text.slice(0, 600),
+        })
+        .run();
+    });
+    queued ||= fresh;
   }
   if (queued) sendSoon();
 }
 
-/** The SMS provider as the app is set up now (SMS_PROVIDER), for the privacy page; none unset. */
+/** The SMS provider as the app is set up now: a supported one, else none, never the setting's own text. */
 export function smsProvider(): string | null {
-  return process.env.SMS_PROVIDER || null;
+  return process.env.SMS_PROVIDER === "46elks" ? "46elks" : null;
 }
 
 /** Sends one text through the provider, or writes it when there are no settings. */
@@ -139,8 +145,16 @@ async function deliver(
     renameSync(join(outbox, `.${name}.tmp`), join(outbox, name));
     return "sent";
   }
-  if (SMS_PROVIDER !== "46elks") return { error: w.smsNoProvider(SMS_PROVIDER), retry: false };
-  if (!SMS_KEY || !SMS_SECRET || !SMS_FROM) return { error: w.smsNoSettings, retry: false };
+  // For the operator, who reads the log: the settings by name, never a value.
+  if (SMS_PROVIDER !== "46elks") {
+    log.warn("Text not sent: SMS_PROVIDER names a provider that is not supported (46elks is)");
+    return { error: w.smsNoProvider, retry: false };
+  }
+  if (!SMS_KEY || !SMS_SECRET || !SMS_FROM) {
+    const missing = Object.entries({ SMS_KEY, SMS_SECRET, SMS_FROM }).filter(([, value]) => !value);
+    log.warn("Text not sent: settings are missing", { missing: missing.map(([name]) => name) });
+    return { error: w.smsNoSettings, retry: false };
+  }
   let answer: Response;
   try {
     answer = await fetch("https://api.46elks.com/a1/sms", {
@@ -166,8 +180,8 @@ async function deliver(
 
 /** The texts due: each under the day's caps, for the app and for its number. */
 async function sendTexts(now: number): Promise<number> {
-  if (state.smithableSmsSending) return 0;
-  state.smithableSmsSending = true;
+  if (state.appSmsSending) return 0;
+  state.appSmsSending = true;
   try {
     const due = db
       .select()
@@ -185,7 +199,7 @@ async function sendTexts(now: number): Promise<number> {
     for (const row of due) await sendOne(row, now);
     return due.length;
   } finally {
-    state.smithableSmsSending = false;
+    state.appSmsSending = false;
   }
 }
 
@@ -273,10 +287,10 @@ async function sendOne(row: typeof outgoingSms.$inferSelect, now: number): Promi
   });
 }
 
-state.smithableSmsLane = sendTexts;
+state.appSmsLane = sendTexts;
 // Send again: a new row, so the one given up (perhaps billed, when unknown) still counts in the
 // day's caps. Not a code: a code is asked for again under the person's name.
-state.smithableSmsAgain = (id) => {
+state.appSmsAgain = (id) => {
   const row = db
     .select()
     .from(outgoingSms)

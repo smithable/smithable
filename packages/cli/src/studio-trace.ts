@@ -6,7 +6,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
-import { git, ownRepository, trailer } from "./git.js";
+import { git, history, standing, trailer } from "./git.js";
 import { milestones } from "./milestones.js";
 
 /** One entry of the change trace (ARCHITECTURE §9.7), from the project's Git history. */
@@ -59,12 +59,11 @@ const ENGINES = {
 /** The trace as last read, by the head it was read at: Studio asks for it on every poll. */
 let traced: { dir: string; head: string; entries: TraceEntry[] } | undefined;
 
-export function trace(dir: string): TraceEntry[] {
+export function trace(dir: string, { own, head } = standing(dir)): TraceEntry[] {
   // Only the app's own history: a repository around it is someone else's.
-  if (!ownRepository(dir)) return [];
-  const named = milestones(dir);
+  if (!own) return [];
   // A milestone named or taken away moves no head: the names are part of what was read.
-  const head = git(dir, ["rev-parse", "HEAD"]);
+  const named = milestones(dir, own);
   const at = head.ok ? `${head.out} ${JSON.stringify([...named])}` : undefined;
   if (at && traced?.dir === dir && traced.head === at) return traced.entries;
   const entries = readTrace(dir, named);
@@ -119,9 +118,7 @@ export function editWords(
 
 function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
   // Each commit's fields, then (after \x1d) the files it changed, one a line.
-  const log = git(dir, ["log", "--name-only", "--format=%x1e%H%x1f%s%x1f%aI%x1f%b%x1d"]);
-  if (!log.ok) return [];
-  const records = log.out.split("\x1e").filter((e) => e.trim());
+  const records = history(dir, ["--name-only", "--format=%x1e%H%x1f%s%x1f%aI%x1f%b%x1d"]);
   const entries = records.map((r) => r.split("\x1d")[0] ?? "");
   const files = new Map(
     records.map((r) => {
@@ -171,7 +168,8 @@ function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
           tier: keyof typeof ENGINES;
           model: string;
           tokens: number;
-          cost: number;
+          /** Left out when unknown. */
+          cost?: number;
           currency?: "EUR" | "USD";
         })
       : undefined;

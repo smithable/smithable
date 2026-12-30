@@ -1,5 +1,6 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7): a split, one
 // record of a model made two (docs/design/intents.md §4).
+
 import {
   type AuthIR,
   actionAccess,
@@ -11,7 +12,8 @@ import {
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
-import { checksLoaded, hasLocks } from "./data.js";
+import { paidFor } from "./data/paid.js";
+import { checksLoaded, closedBy, closesOnDelete, hasLocks } from "./data.js";
 import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
@@ -27,9 +29,11 @@ import {
   ownerKey,
   ownerOf,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   shownTitleKey,
   type Texts,
+  withOwner,
 } from "./shared.js";
 
 /** The list a split moves records of: its field, the records' model, and their reference back. */
@@ -81,7 +85,7 @@ async function writer() {
 }
 
 /** Splits the ${inert(n.label.toLowerCase())}: the picked records go to a new one, whose id it returns. */
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.number().int(), picked: z.array(z.number().int()).min(1).max(1000) }))
   .handler(async ({ data }) => ${a.run}(await writer(), data.id, data.picked));
 ${
@@ -120,9 +124,14 @@ export function splitActionServer(
     checksLoaded(child)
       ? `  const loaded = new Map(await Promise.all(${ids}.map(async (c) => { const row = await ${cn.data}.get(viewer, c); if (!row) throw new AccessDenied(viewer !== null); return [c, row as Record<string, unknown>] as const; })));\n`
       : "";
+  // Records are neither taken out of a closed list nor put into one (closed-lines.md).
+  const inList = closedBy(ir, child).length > 0;
+  const guarded = closesOnDelete(ir, model);
+  // A new record paid since stays, for whoever may not delete it then (data/paid.ts).
+  const kept = model.trash && Object.values(paidFor(ir, model)).some(Boolean);
   const move = (to: string, from: string, ids: string) =>
-    `for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
-        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
+    `${inList ? `keepMoves(tx, { moved: ${ids}.map((c) => ({ model: ${JSON.stringify(child.name)}, key: ${JSON.stringify(backKey)}, id: c })) }, ${to});\n      ` : ""}for (const c of tx.select().from(${cn.table}).where(and(inArray(${cn.table}.id, ${ids}), eq(${cn.table}.${backKey}, ${from}))).all())
+        tx.update(${cn.table}).set(${cn.data}.checkUpdate(tx, viewer, c.id, { ${backKey}: ${to} } as never, c${checksLoaded(child) ? ", loaded.get(c.id)" : ""}${hasLocks(child, ir) ? `, ${JSON.stringify(action.name)}, [${JSON.stringify(backKey)}]` : ""}${asksGrant(child, ir, auth) ? ", true" : ""})).where(eq(${cn.table}.id, c.id)).run();`;
   const signedIn = hasSignIn(auth);
   const copied = (action.split?.copy ?? []).map((name) =>
     dataKey(model.fields.find((f) => f.name === name) as FieldIR),
@@ -167,7 +176,7 @@ export async function ${a.undo}(viewer: Viewer | null, id: number) {
     .map((c) => c.id);
 ${load("back")}  try {
     db.transaction((tx) => {
-      ${move("split.from", "id", "back")}
+      ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}${kept ? `\n      keepPaid(tx, viewer, ${JSON.stringify(model.name)}, [id]);` : ""}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
       audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
     });
@@ -177,7 +186,17 @@ ${load("back")}  try {
   return { original: split.from, stayed: split.moved.length - back.length };
 }
 `;
-  return `${HEADER}import { and, eq, inArray${child.trash ? ", isNull" : ""}${numbered ? ", max" : ""}${model.trash ? ", sql" : ""} } from "drizzle-orm";
+  const orm = [
+    ...new Set([
+      "and",
+      "eq",
+      "inArray",
+      ...(child.trash ? ["isNull"] : []),
+      ...sequenceDrizzle([model], auth),
+      ...(model.trash ? ["sql"] : []),
+    ]),
+  ].sort();
+  return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";
@@ -185,7 +204,7 @@ import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from
 import { refusal } from "#/kit/log.server";
 ${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}import { w } from "#/kit/words";
 import { afterChange } from "#/generated/hooks";
-import { ${n.schema} } from "${n.module}.schema";
+${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].length ? `import { ${[...(inList ? ["keepMoves"] : []), ...(guarded && model.trash ? ["keepWhole"] : [])].join(", ")} } from "#/generated/closed.server";\n` : ""}${kept ? 'import { keepPaid } from "#/generated/paid.guard.server";\n' : ""}import { ${n.schema} } from "${n.module}.schema";
 import { ${model.trash || cn.data === n.data ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${cn.data === n.data ? `import { ${n.ui} } from "${n.module}";\n` : `import { ${cn.access}, ${cn.data} } from "${cn.module}.server";\nimport { ${cn.ui} } from "${cn.module}";\n`}import { ${a.access} } from "./${kebab(action.name)}";
 
@@ -221,7 +240,7 @@ ${load("chosen")}  let created: typeof ${n.table}.$inferSelect;
     const values = ${n.schema}.parse({ ${copied.map((k) => `${k}: shown.${k}`).join(", ")} });
     created = db.transaction((tx) => {
       // Made as any new record is (A 153): its rules, its numbers counting up.
-      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
+      const made = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, ${withOwner(signedIn, model, n, "values", addressFrom(model, "row"))})${ownerInsert(signedIn, model, n, "values", addressFrom(model, "row"))}${numbered} }).returning().get();
       // Only those still on it: one moved meanwhile stays where it went.
       ${move("made.id", "id", "chosen")}
       // What moved, so the split can be undone (by ids, never values).

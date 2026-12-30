@@ -22,6 +22,7 @@ import {
   recognitionOf,
 } from "./dictation";
 import { Shown } from "./Inspector";
+import { refusalText } from "./refusal";
 import { browserOf } from "./speech-words";
 import { w } from "./words";
 
@@ -256,8 +257,7 @@ function AskPanel({
       heard.current = [];
       setQuestion("");
     } catch (error) {
-      const failed = error instanceof Error ? error.message : String(error);
-      keep(asker, { question: q, failed });
+      keep(asker, { question: q, failed: refusalText(error, w.tryAgain) });
     } finally {
       setBusy(false);
     }
@@ -283,9 +283,11 @@ function AskPanel({
   const tries = !asked.length && starters?.who === who ? starters.questions : [];
   useClearOfControls(open);
   const closePanel = () => setOpen(false);
+  const launcher = useRef<HTMLButtonElement>(null);
   return (
     <>
       <ChatLauncher
+        ref={launcher}
         data-kit="ask-launch"
         aria-expanded={open}
         name={name}
@@ -301,6 +303,7 @@ function AskPanel({
           data-kit="ask-panel"
           label={name}
           onClose={closePanel}
+          returnFocus={() => launcher.current?.focus()}
           header={
             <ChatHeader title={<AskLabel name={name} />}>
               {ai && (

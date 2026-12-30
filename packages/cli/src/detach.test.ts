@@ -1,12 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { kitSources } from "@smithable/adapter-tanstack";
 import { checkStyleRule, withStyleRule } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
-import { detach } from "./detach.js";
+import { databasePath, snapshotDatabase } from "./database.js";
+import { detach, detachedText } from "./detach.js";
+import { git } from "./git.js";
 import { smithableEditor } from "./preview-editor.js";
 import { captureIo } from "./test-io.js";
+import { undoLatest } from "./undo.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -34,6 +38,77 @@ test("detach keeps applied style rules and drops Smithable's markers around them
   expect(readFileSync(join(dir, "README.md"), "utf8")).not.toMatch(/style rules?/i);
 });
 
+test("detach moves the content file of every language with the other spec files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
+  dirs.push(dir);
+  const specs = {
+    "smithable.yml": "smithable: 0.1\napp:\n  name: Shop\n",
+    "smithable.auth.yml": "smithableAuth: 0.1\nsignIn: none\n",
+    "smithable.content.yml": "smithableContent: 0.1\nlanguages: [sv]\n",
+    "smithable.content.sv.yml": "smithableContent: 0.1\n",
+  };
+  for (const [name, text] of Object.entries(specs)) writeFileSync(join(dir, name), text);
+  mkdirSync(join(dir, ".smithable"));
+  writeFileSync(join(dir, ".smithable", "files.json"), '{"files":[]}');
+  const io = captureIo();
+  expect(detach(dir, io), io.stderr).toBe(0);
+  expect(readdirSync(join(dir, "docs", "smithable")).sort()).toEqual(Object.keys(specs).sort());
+  expect(readdirSync(dir).filter((f) => f.startsWith("smithable"))).toEqual([]);
+});
+
+test("taking a detach back keeps the deployment key and can still undo a database change", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
+  dirs.push(dir);
+  const spec = join(dir, "smithable.yml");
+  const before = "smithable: 0.1\napp: { name: Shop }\n";
+  writeFileSync(spec, before);
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  writeFileSync(join(dir, ".gitignore"), "data/\n");
+  writeFileSync(join(dir, "README.md"), "# Shop\n");
+  mkdirSync(join(dir, ".smithable"));
+  writeFileSync(join(dir, ".smithable", "files.json"), '{"files":[]}');
+  expect(git(dir, ["init", "-q"]).ok).toBe(true);
+  expect(git(dir, ["config", "user.name", "Fixture"]).ok).toBe(true);
+  expect(git(dir, ["config", "user.email", "fixture@example.test"]).ok).toBe(true);
+  expect(git(dir, ["add", "."]).ok).toBe(true);
+  expect(git(dir, ["commit", "-qm", "smithable: start of history"]).ok).toBe(true);
+
+  const dbPath = databasePath(dir);
+  mkdirSync(dirname(dbPath), { recursive: true });
+  {
+    using db = new DatabaseSync(dbPath);
+    db.exec(
+      "CREATE TABLE ratings (id INTEGER PRIMARY KEY, score INTEGER); INSERT INTO ratings VALUES (1, 2)",
+    );
+  }
+  expect(snapshotDatabase(dir, "before")).toBe(true);
+  const key = join(dir, "data", ".smithable", "auth-secret");
+  writeFileSync(key, "fixture-deployment-key", { mode: 0o600 });
+  writeFileSync(spec, before.replace("Shop", "Store"));
+  expect(
+    git(dir, [
+      "commit",
+      "-qam",
+      'smithable: Rename app\n\nSmithable-Op: {"op":"editSpec","args":{}}\nSmithable-Snapshot: before',
+    ]).ok,
+  ).toBe(true);
+  {
+    using db = new DatabaseSync(dbPath);
+    db.exec("UPDATE ratings SET score = 3");
+  }
+
+  const io = captureIo();
+  expect(detach(dir, io), io.stderr).toBe(0);
+  expect(git(dir, ["checkout", "--", "."]).ok).toBe(true);
+  expect(git(dir, ["clean", "-fd", "--", "docs/smithable"]).ok).toBe(true);
+  const back = captureIo();
+  expect(await undoLatest(dir, back, { yes: true }), back.stderr).toBe(0);
+  expect(readFileSync(spec, "utf8")).toBe(before);
+  expect(readFileSync(key, "utf8")).toBe("fixture-deployment-key");
+  using db = new DatabaseSync(dbPath, { readOnly: true });
+  expect(db.prepare("SELECT score FROM ratings WHERE id = 1").get()).toEqual({ score: 2 });
+});
+
 test("only Studio preview loads the background bridge and detach keeps plain Landing source", () => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
   dirs.push(dir);
@@ -46,7 +121,7 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   mkdirSync(join(dir, ".smithable"));
   writeFileSync(
     join(dir, ".smithable", "files.json"),
-    JSON.stringify({ files: [{ path, sha256: "fixture" }] }),
+    JSON.stringify({ files: [{ path, sha256: "0".repeat(64) }] }),
   );
   mkdirSync(join(dir, "src", "kit"), { recursive: true });
   writeFileSync(landing, source);
@@ -82,5 +157,15 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   expect(detached).toContain("return HeroView(translated(props));");
   expect(detached).not.toMatch(
     /data-sm-background|"section-background"|sectionBackgrounds|usePreviewBackground/,
+  );
+});
+
+test("detaching changes the notice key and the hosted push choice only in their declarations", () => {
+  const title = 'const title = "smithable:notice-sound";';
+  const sound = 'const SOUND = "smithable:notice-sound";';
+  const choice =
+    '  const mine = process.env.SMITHABLE_HOSTED_LEVEL === "strict" ? [] : offered(viewer);';
+  expect(detachedText([title, sound, choice].join("\n"))).toEqual(
+    [title, 'const SOUND = "app:notice-sound";', "  const mine = offered(viewer);"].join("\n"),
   );
 });

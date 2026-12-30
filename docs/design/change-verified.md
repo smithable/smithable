@@ -146,14 +146,19 @@ interface Consequence {
   records, a choice value moved, a rename (no values lost), a required field over empty values
   (`requiredButEmpty`, still refused). The host counts with the queries `dataImpact` runs.
 - **access**: who gains or loses what, from the access rules before and after (the reading
-  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices".
+  `explain-access.md` and `answerQuestion` use): "Members can no longer see invoices". A public
+  condition that changed is said with both conditions, and records that are given a value it names
+  are said by the value they had. A line that lets visitors read records they did not (`asks`)
+  is in the question before the change, as a loss is: on the command line, to an agent and in Studio.
 - **kept**: a rule the owner keeps checked ([keep-checking.md](keep-checking.md) §6) that the
   change turns an answer of, moves to a moment nobody answered, or can no longer be checked; it
   names the `rule`.
 - **custom-code**: the files in `src/custom/**` that use what changes (`customUsers`, widened
   from three operations to every effect through the index's `findImplementation`).
 - **outside**: what undo cannot take back: mail or calls that start or stop firing, a timer
-  newly due, an integration's settings; always `undo: none`.
+  newly due, an integration's settings; always `undo: none`. What a mail or a call carries is
+  named when a change alters it, though the entry itself is untouched (a field added, renamed,
+  given another type or removed): "The mail bookingMade to the record's owner will list Note."
 - **media**: each place that loses a stored file (media-storage.md §2), from the operation's
   `lostMedia`: the photo library keeps the file, so `undo: full`.
 
@@ -162,13 +167,37 @@ host adds counts and outside. A destructive change still asks once, now with thi
 
 ### 4.1 A plan is tied to its base
 
-A proposal (Studio's preview, `smithable ask`, the wizard's batch) carries `base` and a hash of
-its operation list. When either moves (another change landed, the person edited a step), the
-consequences are made again and the preview says "The app changed since this plan was made;
-this is what it will do now." Apply sends both; the host refuses when the project moved, as
-theme Apply does, and the person confirms the refreshed plan with one click. The counts are
-made again at Apply in any case (records change without a commit); when a destructive count
-grew, the confirmation is asked again. This is A 232.
+A proposal (Studio's preview, `smithable ask`, the wizard's batch) is kept by the host and
+applied by its id, never sent back by the page. When another change has landed since, the host
+refuses the Apply, as theme Apply does, the consequences are made again and the preview says "The
+app changed since this plan was made; this is what it will do now." The person confirms the
+refreshed plan with one click. A change from a form that loses something is agreed to by a digest
+of what was shown. Records change without a commit, so a proposal that takes something away is held
+to them as well, whether it has one step or several: when it is shown, the host reads one short text
+of every record of the app and of who has which role, at one moment and before it counts anything,
+and reads it again at Apply, just before the first step. When the two differ, the consequences are
+worked out anew and the confirmation is asked again, in the terminal too. A question asked again has
+a name of its own, and only an Apply that carries it answers it. When the records cannot be read,
+nothing is applied. A proposal that takes nothing away reads no records for this. When one of several
+steps no longer fits the app, Apply begins none of them and names that step: each step is applied on
+its own, so the ones before it would stay.
+
+A proposal of one step says what the same change says in a form. One of several steps says what the
+whole of it does to the app as it is now: how many have a value in what goes or changes, who holds a
+role that goes, and where a published app may not start. What a later step does to the values an
+earlier one leaves is not said, because nothing can count it yet.
+
+A form's change, and a batch edited in the wizard before it is applied, are held to the records in
+the same way: the same short text, read before anything is counted, is part of the digest the yes
+answers. So a value replaced by another, or two people who changed roles, is asked about again though
+every count is as it was. The questions about going back, after a change that was cut off and before
+an undo, are held to the records that would go: what they hold is read at the same moment as the
+numbers in the question ([undo-sign-in.md](undo-sign-in.md) §4).
+
+Two things are accepted. It asks again also when the record that changed is one the change does
+not touch. And what is entered between the comparison at Apply and the migration, or between two
+steps, some seconds, goes with the change though nobody was asked; undo brings it back.
+This is A 232.
 
 ## 5. Where it shows
 
@@ -177,7 +206,10 @@ grew, the confirmation is asked again. This is A 232.
 2. **Studio.** One line under the preview, in a fixed order: applied or not; data; then a failed
    or inconclusive check if any, else the deepest check not run, leaving `outside` out unless
    something would fire: "Change applied. Data preserved. Browser flow not tested." The line
-   opens the details (each check with state, reason and evidence; the consequences). The
+   opens the details (each check with state, reason and evidence; the consequences). Those are
+   Code mode's words. Without it the same is said to an owner, by what a check finds and never
+   by its name, a file or a command: "Saved. Your records were kept. The app has not been
+   tested after this change.", and "Not checked: whether the app's own tests pass." The
    proposal preview shows the consequences above Apply, and a stale plan as §4.1. "Test it"
    runs the next depth on the same revision.
 3. **MCP.** The same object as the tool result's structured content, the text beside it as now,

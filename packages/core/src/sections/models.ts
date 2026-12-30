@@ -7,6 +7,7 @@ import {
   type ParseContext,
   readBoolean,
   readString,
+  TAKEN_NAME,
 } from "../context.js";
 import "../formula.js";
 import { type ModelIR, SCALAR_TYPES, USER_MODEL } from "../ir.js";
@@ -18,7 +19,14 @@ import "../suggest.js";
 import "./field-type.js";
 import { modelOperations, renameInFormulas, renameValuesInFormulas } from "./model-operations.js";
 import { nameCircle } from "./name-parts.js";
-import { FIELD_NAME_PATTERN, MODEL_NAME_PATTERN, nameRule } from "./names.js";
+import {
+  FIELD_NAME_PATTERN,
+  MODEL_NAME_PATTERN,
+  nameRule,
+  OBJECT_NAMES,
+  ownFieldProblem,
+  ownModelProblem,
+} from "./names.js";
 import {
   checkSchedules,
   followSchedules,
@@ -32,7 +40,7 @@ import { textSchema } from "./text-schema.js";
 
 export { deadlineText, readDeadline } from "./models/capacity.js";
 export { readField } from "./models/fields.js";
-export { checkModelFormulas } from "./models/formulas.js";
+export { checkExampleValue, checkModelFormulas } from "./models/formulas.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
@@ -40,7 +48,7 @@ import { deadlineText, readCapacity } from "./models/capacity.js";
 import { RESERVED_FIELDS, readField, ruleConditions } from "./models/fields.js";
 import { checkFormulas } from "./models/formulas.js";
 import { followNameParts, readNamedBy } from "./models/named-by.js";
-import { checkRelations, type RelationNodes } from "./models/relations.js";
+import { checkOwners, checkRelations, type RelationNodes } from "./models/relations.js";
 import { followReview, readReview } from "./models/review.js";
 import { followThread, readThread } from "./models/thread.js";
 import { followUnique, readUniqueTogether } from "./models/unique.js";
@@ -81,9 +89,9 @@ const fieldSchema: JsonSchema = {
           additionalProperties: conditionValueSchema,
         },
         by: {
-          enum: ["app"],
+          enum: ["app", "person"],
           description:
-            "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it.",
+            "app: the form never shows it; its default (a value, or ME()), an action, an incoming entry or code fills it. person: the one who adds the record picks it.",
         },
         sequence: {
           type: "boolean",
@@ -93,7 +101,7 @@ const fieldSchema: JsonSchema = {
         locked: {
           type: ["boolean", "object"],
           description:
-            "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it.",
+            "true: set when the record is made, never changed after; or a condition, e.g. { status: closed }: read-only while the record fits it. An action's set may still change it. On a list, a condition only: while the record fits it, no record is added to the list, changed, moved or deleted.",
           additionalProperties: conditionValueSchema,
         },
         unique: {
@@ -141,7 +149,8 @@ export const modelsSection: SpecSection<"models"> = {
   key: "models",
   required: false,
   operations: modelOperations,
-  follow(spec, effect, ir) {
+  // Every model by name and type, a plugin's without what only the plugin can change.
+  follow(spec, effect, _, ir) {
     const scheduled = followSchedules(spec, effect, ir.models);
     if (scheduled) return scheduled;
     // Formulas (and their examples) and an owner field follow a renamed field.
@@ -282,7 +291,10 @@ export const modelsSection: SpecSection<"models"> = {
           type: "object",
           description: "What a record holds: each field's name and its type.",
           minProperties: 1,
-          propertyNames: { pattern: FIELD_NAME_PATTERN.source, not: { enum: RESERVED_FIELDS } },
+          propertyNames: {
+            pattern: FIELD_NAME_PATTERN.source,
+            not: { enum: [...RESERVED_FIELDS, ...OBJECT_NAMES] },
+          },
           additionalProperties: fieldSchema,
         },
         ownedBy: {
@@ -416,10 +428,15 @@ export const modelsSection: SpecSection<"models"> = {
   parse(ctx, node) {
     if (node === undefined) return [];
     const models: ModelIR[] = [];
-    const relationNodes: RelationNodes = new Map();
-    const namedByEntries: [ModelIR, Entry][] = [];
     ctx.define("model", USER_MODEL);
-    for (const { key, keyNode, value } of mapEntries(ctx, node, `"models"`) ?? []) {
+    const entries = mapEntries(ctx, node, `"models"`) ?? [];
+    const shared: Shared = {
+      names: new Set([USER_MODEL, ...entries.map((e) => e.key)]),
+      relationNodes: new Map(),
+      namedBy: [],
+      unread: new Set(),
+    };
+    for (const { key, keyNode, value } of entries) {
       if (key === USER_MODEL) {
         ctx.error(
           keyNode,
@@ -433,12 +450,21 @@ export const modelsSection: SpecSection<"models"> = {
         ctx.error(keyNode, "invalid-name", nameRule("model", key));
         continue;
       }
+      const problem = ownModelProblem(
+        key,
+        "every",
+        entries.map((e) => e.key),
+      );
+      if (problem) ctx.error(keyNode, TAKEN_NAME, problem);
       ctx.define("model", key);
-      models.push(readModel(ctx, key, keyNode, value, relationNodes, namedByEntries));
+      models.push(readModel(ctx, key, keyNode, value, shared));
     }
-    checkRelations(ctx, models, relationNodes);
-    for (const [model, entry] of namedByEntries) readNamedBy(ctx, model, models, entry);
-    for (const [model, entry] of namedByEntries) {
+    checkRelations(ctx, models, shared.relationNodes, shared.unread);
+    // From here to the end of the spec a check may look at any model's fields.
+    ctx.unreadField = shared.unread.size > 0;
+    checkOwners(ctx, models);
+    for (const [model, entry] of shared.namedBy) readNamedBy(ctx, model, models, entry);
+    for (const [model, entry] of shared.namedBy) {
       const circle = nameCircle(model, models);
       if (circle)
         ctx.error(
@@ -453,14 +479,23 @@ export const modelsSection: SpecSection<"models"> = {
   },
 };
 
+/** What the models, read one by one, leave for the checks that need them all. */
+interface Shared {
+  /** Every model's name, for a type that names one. */
+  names: ReadonlySet<string>;
+  relationNodes: RelationNodes;
+  /** Each model's `namedBy`: a part may be one reference away. */
+  namedBy: [ModelIR, Entry][];
+  /** The models with a field that could not be read, or whose type names no model. */
+  unread: Set<string>;
+}
+
 function readModel(
   ctx: ParseContext,
   name: string,
   keyNode: ParsedNode,
   node: ParsedNode | null,
-  relationNodes: RelationNodes,
-  /** Each model's `namedBy`, read once every model is known: a part may be one reference away. */
-  namedByEntries: [ModelIR, Entry][],
+  shared: Shared,
 ): ModelIR {
   const model: ModelIR = { name, fields: [] };
   ctx.mark(`model:${name}`, keyNode);
@@ -536,15 +571,29 @@ function readModel(
   const pending: ((model: ModelIR) => void)[] = [];
   for (const entry of fieldEntries) {
     const field = readField(ctx, name, entry, pending);
-    if (!field) continue;
+    if (!field) {
+      shared.unread.add(name);
+      continue;
+    }
+    // Kept even when refused, so what refers to it finds it: the error alone stops the build.
     model.fields.push(field);
+    ctx.mark(`field:${name}.${field.name}`, entry.keyNode);
+    const problem = ownFieldProblem(
+      field.name,
+      model,
+      fieldEntries.map((e) => e.key),
+    );
+    if (problem) ctx.error(entry.keyNode, TAKEN_NAME, problem);
     // A name that looks like data an app should not hold, or hold with great care.
     const sensitive = sensitiveKind(field);
     if (sensitive)
       ctx.warning(entry.keyNode, sensitive, sensitiveMessage(sensitive, name, field.name));
-    if (field.type.kind === "relation")
-      relationNodes.set(`${name}.${field.name}`, entry.value ?? entry.keyNode);
+    if (field.type.kind === "relation") {
+      shared.relationNodes.set(`${name}.${field.name}`, entry.value ?? entry.keyNode);
+      if (!shared.names.has(field.type.model)) shared.unread.add(name);
+    }
   }
+  ctx.unreadField = shared.unread.has(name);
   for (const read of pending) read(model);
   const review = known.find((e) => e.key === "review");
   if (review) readReview(ctx, model, review);
@@ -552,7 +601,8 @@ function readModel(
   if (unique) readUniqueTogether(ctx, model, unique);
   const thread = known.find((e) => e.key === "thread");
   if (thread) readThread(ctx, model, thread);
+  ctx.unreadField = false;
   const namedBy = known.find((e) => e.key === "namedBy");
-  if (namedBy) namedByEntries.push([model, namedBy]);
+  if (namedBy) shared.namedBy.push([model, namedBy]);
   return model;
 }

@@ -15,6 +15,10 @@
        take the clicks of a control that lies under it (T4177). */
     pointer-events: none;
   }
+
+  [data-chat="corner"][hidden] {
+    display: none;
+  }
   [data-chat="corner"] > * {
     pointer-events: auto;
   }
@@ -120,11 +124,11 @@
     position: fixed;
     z-index: 31;
     right: 1rem;
-    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
     width: min(26.75rem, calc(100vw - 2rem));
-    height: min(42.5rem, calc(100dvh - 6.5rem - env(safe-area-inset-bottom)));
+    height: min(42.5rem, calc(100dvh - 2.5rem - env(safe-area-inset-bottom)));
   }
-  /* A phone: the whole width that is free, above the launcher, the keyboard and the safe areas. */
+  /* A phone: the whole width that is free of the keyboard and the safe areas. */
   @media (max-width: 40rem) {
     [data-chat="panel"][data-place="floating"] {
       left: max(0.5rem, env(safe-area-inset-left));
@@ -135,8 +139,7 @@
   }
   @media (max-height: 32rem) {
     [data-chat="panel"][data-place="floating"] {
-      height: calc(100dvh - 5.25rem - env(safe-area-inset-bottom));
-      bottom: calc(4.5rem + env(safe-area-inset-bottom));
+      height: calc(100dvh - 1.5rem - env(safe-area-inset-bottom));
     }
   }
   [data-chat="header"] {

@@ -1,6 +1,6 @@
 // What a website's generation knows: its context, prepared from the input.
 
-import { completeJson, type Provider, writtenIn } from "@smithable/ai";
+import { completeJson, type Provider, type Usage, writtenIn } from "@smithable/ai";
 import { LANGUAGES, type Language } from "@smithable/core";
 import {
   IMAGE_INFERENCE_SCHEMA,
@@ -14,6 +14,7 @@ import {
   replaceSitePersonalText,
   type SitePersonalMap,
 } from "./site-personal.js";
+import { unmarked } from "./site-text-boundaries.js";
 import type { WebsiteGenerationInput } from "./website-input.js";
 import type { sourceLayout } from "./website-layout.js";
 import { websitePrivateProviders } from "./website-providers.js";
@@ -49,6 +50,7 @@ export async function prepareWebsiteContext(
   instructions = "",
   ownerDescription = false,
   layout: ReturnType<typeof sourceLayout> = [],
+  usage: Usage[] = [],
 ): Promise<WebsiteContext> {
   const projection = projectSitePersonal(input, {
     contentMode: input.options?.contentMode ?? "sample",
@@ -58,7 +60,7 @@ export async function prepareWebsiteContext(
   const personalMap = projection.personalMap;
   providers = websitePrivateProviders(providers, personalMap, full);
   const safeInstructions = full ? instructions : replaceSitePersonalText(instructions, personalMap);
-  const sourcePages = full ? input.sourceCorpus.pages.map((page) => page.text) : [];
+  const sourcePages = full ? input.sourceCorpus.pages.map((page) => unmarked(page.text)) : [];
   const sourceText = sourcePages.join("\n\n");
   const languageTag = full ? LANGUAGES.find((code) => code === input.facts.language) : undefined;
   const homeLanguage = full && !languageTag ? writtenIn(sourcePages[0] ?? "") : undefined;
@@ -139,7 +141,7 @@ export async function prepareWebsiteContext(
             additionalProperties: false,
           },
         },
-        [],
+        usage,
       );
       interpretations = validateImageInference(
         (response as { interpretations?: unknown }).interpretations,

@@ -6,8 +6,73 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
+
+// The kit's site frame is drawn with stand-ins for React and the parts around it.
+vi.mock("react", () => ({
+  createContext: (value: unknown) => ({ value }),
+  useState: (initial?: unknown) => [initial, () => {}],
+  useRef: (current: unknown) => ({ current }),
+  useId: () => "id",
+  useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+  useEffect: () => {},
+}));
+const element = vi.hoisted(() => (type: unknown, props: Record<string, unknown>) => ({
+  type,
+  props,
+}));
+vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
+vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
+vi.mock("@tanstack/react-router", () => ({ Link: "a", useRouter: () => ({ invalidate() {} }) }));
+vi.mock("lucide-react", () =>
+  Object.fromEntries(
+    "ArrowLeft Check ChevronDown Clock Mail MapPin Menu Phone X".split(" ").map((n) => [n, "svg"]),
+  ),
+);
+vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
+vi.mock("#/components/ui/button", () => ({ buttonVariants: () => "" }));
+vi.mock("#/components/ui/card", () => ({ Card: "section" }));
+vi.mock("#/lib/utils", () => ({ cn: () => "" }));
+vi.mock("../templates/src/kit/AppearancePicker.tsx", () => ({ AppearancePicker: "button" }));
+vi.mock("../templates/src/kit/drawn-path.ts", () => ({ useDrawnPath: () => "/about" }));
+vi.mock("../templates/src/kit/ModelTable.tsx", () => ({
+  ModelTable: "table",
+  PicturePlaceholder: "span",
+}));
+
+/** The link in the header of a page in the site's frame, as the generated root works it out for a
+ * viewer who may open every page of the workspace. */
+function siteHeader(root = "") {
+  const way = /sitePageRoutes\.some\(.*?\n\s*<LandingLayout .*? link=\{(.*?)\} site=/.exec(root);
+  const link = new Function("viewer", "workspacePages", "allows", "w", `return ${way?.[1]};`);
+  const words = { signIn: "Sign in", workspace: "Workspace" };
+  return (viewer: object | null): { to: string; label: string } | undefined =>
+    link(
+      viewer,
+      [{ to: root.match(/const workspacePages = \[\s*\{ to: "([^"]+)"/)?.[1] }],
+      () => true,
+      words,
+    );
+}
+
+/** The kit's site frame, drawn with these props. */
+async function siteFrame(props: Record<string, unknown>) {
+  const path: string = "../templates/src/kit/Landing.tsx";
+  const { LandingLayout } = (await import(path)) as {
+    LandingLayout: (props: Record<string, unknown>) => unknown;
+  };
+  return LandingLayout({ children: null, ...props });
+}
+
+/** Every link in what was drawn: the header's, and any the footer has. */
+function links(node: unknown): { to: unknown; label: unknown }[] {
+  if (Array.isArray(node)) return node.flatMap(links);
+  if (!node || typeof node !== "object") return [];
+  const { type, props } = node as { type: unknown; props: Record<string, unknown> };
+  const own = type === "a" && props.to ? [{ to: props.to, label: props.children }] : [];
+  return [...own, ...links(props.children)];
+}
 
 // Pages as a list of sections (docs/design/page-sections.md): a page of sections alone is laid
 // out as a landing page's parts are, in the frame the root gives it; a page of a kind with parts
@@ -77,6 +142,166 @@ pages:
   expect(file("src/generated/pages.ts")).toContain("about: {");
 });
 
+describe("a records section's view", () => {
+  const spec = `smithable: 0.1
+app: { name: Studio, timezone: Europe/Mariehamn }
+models:
+  ClassType: { fields: { name: string!, durationMinutes: int! } }
+  Session: { fields: { classType: ClassType!, startsAt: datetime!, status: open | full, note: string } }
+pages:
+  planning:
+    sections:
+      story: { text: }
+      types: { records: ClassType, view: table, limit: 4 }
+      week: { records: Session, view: calendar, where: { status: open } }
+      later: { records: Session, view: calendar }
+  sessions: { crud: Session, search: [note], filters: [status] }
+`;
+  const page = (
+    text = spec,
+    access = "signIn: { providers: [google] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all, read: all } }\ndefaultRole: member\nadmins: [o@studio.ax]\npublic: { pages: [planning], read: [ClassType, Session] }\n",
+    looks = "",
+  ) => {
+    const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const signIn = validateAuth(
+      { path: "smithable.auth.yml", text: `smithableAuth: 0.1\n${access}` },
+      ir as SpecIR,
+    );
+    expect(signIn.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { ux, diagnostics: said } = validateUx(
+      { path: "smithable.ux.yml", text: `smithableUx: 0.1\n${looks}` },
+      ir as SpecIR,
+    );
+    expect(said.filter((d) => d.severity === "error")).toEqual([]);
+    const files = generateApp(ir as SpecIR, {
+      smithableVersion: "0.0.0",
+      auth: signIn.auth as AuthIR,
+      ux,
+    });
+    return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  };
+  const route = "src/routes/planning/index.tsx";
+
+  test("a table is the app's own, with the cards' rows and the list page's columns", () => {
+    const planning = page()(route);
+    expect(planning).toContain('"types": await classTypeData.list(viewer, undefined, 4)');
+    expect(planning).toContain('{data["types"].length > 0 && (\n            <ModelTable');
+    expect(planning).toContain("ui={classTypeUi}");
+    expect(planning).not.toContain('cards={data["types"]');
+    const sessions = page(
+      spec.replace("records: ClassType, view: table, limit: 4", "records: Session, view: table"),
+      undefined,
+      "pages: { sessions: { table: { columns: [startsAt, status] } } }\n",
+    )(route);
+    expect(sessions).toMatch(/columns=\{\[\s*"startsAt",\s*"status"\s*\]\}/);
+  });
+
+  test("a table keeps the search box and the filters, and opens records visitors may open", () => {
+    const planning = page(
+      spec.replace(
+        "records: ClassType, view: table, limit: 4",
+        "records: Session, view: table, search: true, filters: [status]",
+      ),
+      "signIn: none\npublic: { pages: [planning, sessions], read: [ClassType, Session] }\n",
+    )(route);
+    expect(planning).toContain("door={{");
+    expect(planning).toContain("href={(row) => `/sessions/$" + "{row.id}`}");
+  });
+
+  test("a calendar reads only the range shown, through the model's data function", () => {
+    const planning = page()(route);
+    expect(planning).toContain("const getPlanningWeekRange = createServerFn()");
+    expect(planning).toContain(
+      'sessionData.list(viewer, and(and(gte(schema.sessions.startsAt, new Date(data.from)), lt(schema.sessions.startsAt, new Date(data.to))), eq(schema.sessions.status, "open")))',
+    );
+    // The whole list is never read, and the rows of the other sections are as they were.
+    expect(planning).not.toContain('"week": await sessionData.list');
+    expect(planning).toContain("...(await getPlanningRows())");
+    expect(planning).toContain('items={data["week"].items}');
+    expect(planning).toContain("resetScroll: false");
+  });
+
+  test("the first calendar keeps the bare address, the next one its section's name", () => {
+    const planning = page()(route);
+    expect(planning).toContain('"week": shaped(s.week, /^\\d{4}-W\\d{2}$/)');
+    expect(planning).toContain('"later.week": shaped(s["later.week"], /^\\d{4}-W\\d{2}$/)');
+    expect(planning).toContain('"open": _open, "later.open": _open1, ...period');
+  });
+
+  test("a section named calendar does not take the name of the kit's own function", () => {
+    const planning = page(spec.replace("week: { records", "calendar: { records"))(route);
+    expect(planning).toContain("const calendarShown = calendarRange({");
+  });
+
+  test("a model with a calendar page looks as it does there", () => {
+    const planning = page(
+      `${spec}  schedule: { calendar: { model: Session, duration: classType.durationMinutes, title: classType } }\n`,
+    )(route);
+    expect(planning).toContain("minutes.get(row.classTypeId)");
+  });
+
+  test("visitors who may not read the records get the page without them", () => {
+    const planning = page(
+      undefined,
+      "signIn: { providers: [google] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all, read: all } }\ndefaultRole: member\nadmins: [o@studio.ax]\npublic: { pages: [planning], read: [ClassType] }\n",
+    )(route);
+    expect(planning).toContain(".catch(unlessRefused);\n    if (!rows) return null;");
+    expect(planning).toContain('{data["week"] && (');
+  });
+
+  test("a landing page draws both views as a page of sections does", () => {
+    const planning = page(
+      spec.replace("    sections:\n      story: { text: }\n", "    landing:\n      hero:\n"),
+    )(route);
+    expect(planning).toContain("LandingLayout");
+    expect(planning).toContain('{data["types"].length > 0 && (\n            <ModelTable');
+    expect(planning).toContain('items={data["week"].items}');
+    expect(planning).toContain('"later.week": shaped(s["later.week"], /^\\d{4}-W\\d{2}$/)');
+    expect(planning).not.toContain('"week": await sessionData.list');
+    // In the section's own frame and heading, with no card.
+    expect(planning).not.toContain("cards={");
+  });
+
+  test("calendars placed by different dates each start a new record with their own", () => {
+    const text = spec
+      .replace("startsAt: datetime!,", "startsAt: datetime!, endsAt: datetime!, held: date,")
+      .replace("view: calendar, where: { status: open }", "view: calendar, starts: startsAt")
+      .replace(
+        "later: { records: Session, view: calendar }",
+        "later: { records: Session, view: calendar, starts: endsAt }\n      days: { records: Session, view: calendar, starts: held }",
+      );
+    const file = page(text);
+    expect(file(route)).toContain('to: "/sessions/new", search: { startsAt: start }');
+    expect(file(route)).toContain('to: "/sessions/new", search: { endsAt: start }');
+    expect(file(route)).toContain('to: "/sessions/new", search: { held: start.slice(0, 10) }');
+    const form = file("src/routes/sessions/new.tsx");
+    expect(form).toContain(
+      "optional({ startsAt: text(s.startsAt, 40), endsAt: text(s.endsAt, 40), held: text(s.held, 40) })",
+    );
+    expect(form).toContain(
+      "...(search.endsAt ? { endsAt: instantOf(search.endsAt, shownZone(app.timeZone)) } : {})",
+    );
+    expect(form).toContain("...(search.held ? { held: search.held } : {})");
+    // Two calendar pages of one model as well.
+    const pages = page(
+      `${spec.slice(0, spec.indexOf("pages:"))}pages:\n  planning: { calendar: { model: Session, starts: startsAt } }\n  ends: { calendar: { model: Session, starts: endsAt } }\n  sessions: { crud: Session }\n`.replace(
+        "startsAt: datetime!,",
+        "startsAt: datetime!, endsAt: datetime!,",
+      ),
+    );
+    expect(pages("src/routes/ends/index.tsx")).toContain("search: { endsAt: start }");
+    expect(pages("src/routes/sessions/new.tsx")).toContain("endsAt: text(s.endsAt, 40)");
+  });
+
+  test("the kit's calendar is in an app that draws one, and in no other", () => {
+    expect(page()("src/kit/Calendar.tsx")).not.toBe("");
+    expect(page(spec.replaceAll("view: calendar", "view: cards"))("src/kit/Calendar.tsx")).toBe("");
+    // A new record can start at the hour chosen there.
+    expect(page()("src/routes/sessions/new.tsx")).toContain("startsAt: text(s.startsAt, 40)");
+  });
+});
+
 test("a page's frame: site for everyone, with the workspace for one who may open it; none bare", () => {
   const ir = validateSpec({
     path: "smithable.yml",
@@ -126,6 +351,16 @@ navigation:
   expect(root).toContain('{ to: "/sessions", access: pageAccess["sessions"] }');
   expect(root).not.toContain('{ to: "/board"');
   expect(root).toContain("onSignOut={viewer ? signOut : undefined}");
+  // A guest may open the schedule, a page of the workspace once it has no frame of its own: the
+  // header still asks them to sign in, and Workspace is for those signed in (T3902).
+  const unframed = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth,
+    ux: ux && { ...ux, pages: { ...ux.pages, schedule: {} } },
+  }).find((f) => f.path === "src/routes/__root.tsx")?.content;
+  const header = siteHeader(unframed);
+  expect(header(null)).toEqual({ to: "/sign-in", label: "Sign in" });
+  expect(header({ id: "1" })).toEqual({ to: "/schedule", label: "Workspace" });
   // The members' page is in the site's menu for those who may open it.
   expect(file("src/generated/site.ts")).toContain('access: pageAccess["mine"]');
 });
@@ -161,6 +396,37 @@ siteNavigation:
     /label: "Studio",\s*items: \[\s*\{ to: "\/prices"[^}]*\},\s*\{[^}]*to: "\/mine"/,
   );
   expect(site).toContain('import { pageAccess, pageUi } from "#/generated/pages";');
+});
+
+// The frame leaves out a link to signing in when the look file says so (Landing.tsx), so a guest
+// sees neither Sign in nor Workspace only while signing in is the one way they are offered (T3902).
+test("with Sign in hidden from visitors, a guest's header offers no other way in", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Quay }\nmodels:\n  Session: { fields: { startsAt: datetime } }\npages:\n  about: { sections: { story: { text: } } }\n  sessions: { crud: Session }\nnavigation:\n  main: [sessions]\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all }\npublic: { pages: [about, sessions], read: [Session] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\nheader: { signIn: false }\npages:\n  about: { frame: site }\n",
+    },
+    ir,
+  ).ux;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, ux });
+  const file = (path: string) => files.find((f) => f.path === path)?.content;
+  expect(file("src/generated/site.ts")).toContain('hidden: ["signIn"]');
+  const header = siteHeader(file("src/routes/__root.tsx"));
+  const offered = async (hidden: string[]) =>
+    links(await siteFrame({ appName: "Quay", link: header(null), site: { hidden } }));
+  expect(await offered(["signIn"])).toEqual([]);
+  expect(await offered([])).toContainEqual({ to: "/sign-in", label: "Sign in" });
 });
 
 test("the site's frame says what its top bar leaves out, and nothing when all is shown (T3868)", () => {

@@ -34,6 +34,26 @@ describe("smithable.ux.yml", () => {
     expect(codes("smithableUx: 0.1\ntheme: { area: plumbing }\n")).toEqual(["invalid-value"]);
   });
 
+  test("a form's section without a name or fields is reported at the section", () => {
+    const at = (section: string) =>
+      validateUx(
+        {
+          path: "smithable.ux.yml",
+          text: `smithableUx: 0.1\npages:\n  customers:\n    form:\n      sections:\n        - ${section}\n`,
+        },
+        ir,
+      ).diagnostics.map((d) => [d.line, d.column, d.message]);
+    expect(at("fields: [name]")).toEqual([
+      [6, 11, '"name" of a section of page "customers" must be a non-empty text.'],
+    ]);
+    expect(at("name: what")).toEqual([
+      [6, 11, 'the fields of section "what" of page "customers" must be a list, like [a, b].'],
+    ]);
+    expect(at("what")).toEqual([
+      [6, 11, 'a section of page "customers" must be a mapping of keys to values.'],
+    ]);
+  });
+
   test("setTheme sets the area and none removes it", () => {
     const set = applyOperation({ spec: crm, ux: "smithableUx: 0.1\n" }, "setTheme", {
       area: "food",
@@ -187,7 +207,7 @@ pages:
     table: { columns: [name, segment, email] }
     form: { fieldOrder: [name, email] }
 tones:
-  Order.status: { shipped: success, canceled: danger }
+  Order.status: { shipped: success, cancelled: danger }
 `,
       },
       ir,
@@ -204,7 +224,7 @@ tones:
         customers: { columns: ["name", "segment", "email"], fieldOrder: ["name", "email"] },
       },
       assistant: { voice: "plain", dictation: false },
-      tones: { "Order.status": { shipped: "success", canceled: "danger" } },
+      tones: { "Order.status": { shipped: "success", cancelled: "danger" } },
     });
   });
 
@@ -236,7 +256,7 @@ pages:
 tones:
   Order.stat: { shipped: success }
   Order.number: { a: success }
-  Order.status: { shiped: success, canceled: red }
+  Order.status: { shiped: success, cancelled: red }
 `),
     ).toEqual([
       "unknown-preset",
@@ -290,7 +310,7 @@ describe("ux operations", () => {
 
 test("renaming or removing a field updates the search, table columns and form order that name it", () => {
   const ux =
-    "smithableUx: 0.1\npages:\n  customers:\n    table: { columns: [name, email] }\n    form: { fieldOrder: [email, name] }\n";
+    "smithableUx: 0.1\npages:\n  customers:\n    table: { columns: [name, email], phone: { fields: [email] } }\n    form: { fieldOrder: [email, name] }\n";
   const renamed = applyOperation({ spec: crm, ux }, "renameField", {
     model: "Customer",
     from: "email",
@@ -299,6 +319,7 @@ test("renaming or removing a field updates the search, table columns and form or
   if (!renamed.ok) throw new Error(renamed.message);
   expect(renamed.files.spec).toContain("    search: [name, mail]\n");
   expect(renamed.files.ux).toContain("columns: [name, mail]");
+  expect(renamed.files.ux).toContain("phone: { fields: [mail] }");
   expect(renamed.files.ux).toContain("fieldOrder: [mail, name]");
   const removed = applyOperation({ spec: crm, ux }, "removeField", {
     model: "Customer",
@@ -307,6 +328,44 @@ test("renaming or removing a field updates the search, table columns and form or
   if (!removed.ok) throw new Error(removed.message);
   expect(removed.files.spec).toContain("    search: [name]\n");
   expect(removed.files.ux).toContain("columns: [name]");
+  expect(removed.files.ux).toContain("phone: { fields: [] }");
+});
+
+test("phone cards set ordered fields and an independent mark and can inherit both again", () => {
+  const ux = `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      columns: [name, email, segment]
+      mark: initials
+`;
+  const files = { spec: crm, ux };
+  const page = "customers";
+  const set = applyOperation(files, "setPhoneCards", {
+    page,
+    fields: ["phone", "email"],
+    mark: "none",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.spec).toBe(crm);
+  const look = validateUx({ path: "smithable.ux.yml", text: set.files.ux ?? "" }, ir);
+  expect(look.ux?.pages.customers).toMatchObject({
+    columns: ["name", "email", "segment"],
+    mark: "initials",
+    phone: { fields: ["phone", "email"], mark: "none" },
+  });
+  const clear = applyOperation(set.files, "setPhoneCards", { page, fields: [] });
+  if (!clear.ok) throw new Error(clear.message);
+  expect(clear.files.ux).toContain("fields: []");
+  expect(clear.files.ux).toContain("mark: none");
+  const reset = applyOperation(clear.files, "setPhoneCards", {
+    page,
+    inheritFields: true,
+    mark: "inherit",
+  });
+  expect(reset.ok && reset.files.ux).toBe(ux);
+  expect(applyOperation(files, "setPhoneCards", { page, fields: ["missing"] }).ok).toBe(false);
+  expect(applyOperation(files, "setPhoneCards", { page, mark: "picture" }).ok).toBe(false);
 });
 
 test("setTone colors a choice value; the tone follows renames and goes with its field or value", () => {
@@ -584,4 +643,53 @@ test("a records card's line names a field shown as words or a number (T1945)", (
     );
     expect(r.ux?.pages.home?.looks?.team?.line).toBeUndefined();
   }
+});
+
+test("a records card's line is a date, or a start and an end (T3591)", () => {
+  const spec =
+    "smithable: 0.1\napp: { name: Status }\nmodels:\n  Work: { fields: { title: string!, day: date, startsAt: datetime, endsAt: datetime } }\npages:\n  home: { route: /, landing: { planned: { records: Work } } }\n  works: { crud: Work }\n";
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = (line: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home: { sections: { planned: { line: ${line} } } }\n`,
+      },
+      ir,
+    );
+  const lineOf = (line: string) => read(line).ux?.pages.home?.looks?.planned?.line;
+  expect(lineOf("startsAt")).toBe("startsAt");
+  expect(lineOf("[startsAt, endsAt]")).toEqual(["startsAt", "endsAt"]);
+  // Not a date with a date-time, a text, the same field twice, three fields, a list of one, or a
+  // field there is not.
+  for (const refused of [
+    "[day, startsAt]",
+    "[title, startsAt]",
+    "[startsAt, startsAt]",
+    "[startsAt, endsAt, day]",
+    "[startsAt]",
+    "[startsAt, nothing]",
+  ]) {
+    expect(read(refused).diagnostics.some((d) => d.severity === "error")).toBe(true);
+    expect(lineOf(refused)).toBeUndefined();
+  }
+  const set = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "setSectionLook", {
+    page: "home",
+    section: "planned",
+    key: "line",
+    value: "startsAt endsAt",
+  });
+  if (!set.ok) throw new Error(set.message);
+  const after = (operation: string, args: Record<string, string>) => {
+    const r = applyOperation(set.files, operation, { model: "Work", ...args });
+    if (!r.ok) throw new Error(r.message);
+    const next = validateSpec({ path: "smithable.yml", text: r.files.spec }).ir;
+    if (!next) throw new Error("invalid spec");
+    return validateUx({ path: "smithable.ux.yml", text: r.files.ux ?? "" }, next).ux?.pages.home
+      ?.looks?.planned?.line;
+  };
+  // Renamed with its field; when one goes, the other is shown alone.
+  expect(after("renameField", { from: "endsAt", to: "until" })).toEqual(["startsAt", "until"]);
+  expect(after("removeField", { field: "endsAt" })).toBe("startsAt");
 });

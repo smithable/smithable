@@ -1,5 +1,6 @@
 // The four theme presets, as delivered by the design system (docs/design/delivery/02-tokens).
-// OKLCH values are authoritative. Do not edit by hand: replace them with a new delivery.
+// OKLCH values are authoritative. Do not edit by hand: replace them with a new delivery. One change
+// since: Modern's lines (border) are paler than a field's edge (docs/design/quiet-edges.md, T6100).
 
 export const PRESET_TOKENS = {
   modern: {
@@ -10,7 +11,7 @@ export const PRESET_TOKENS = {
       primary: "oklch(0.510573 0.230053 276.9656)",
       muted: "oklch(0.945373 0.011590 264.5097)",
       "muted-foreground": "oklch(0.486990 0.040478 261.7727)",
-      border: "oklch(0.608320 0.037767 263.4399)",
+      border: "oklch(0.873521 0.009830 273.3413)",
       accent: "oklch(0.933674 0.032471 281.9576)",
       sidebar: "oklch(1.000000 0.000000 89.8756)",
       "card-foreground": "oklch(0.244862 0.038771 264.3540)",
@@ -40,7 +41,7 @@ export const PRESET_TOKENS = {
       primary: "oklch(0.785298 0.104135 274.7134)",
       muted: "oklch(0.316145 0.041249 261.3162)",
       "muted-foreground": "oklch(0.798846 0.035640 261.9366)",
-      border: "oklch(0.602795 0.045880 259.5915)",
+      border: "oklch(0.442177 0.024278 267.0134)",
       accent: "oklch(0.355372 0.067178 272.4771)",
       sidebar: "oklch(0.227222 0.031160 264.8059)",
       "card-foreground": "oklch(0.961159 0.018238 269.0896)",

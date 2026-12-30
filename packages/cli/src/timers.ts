@@ -1,6 +1,6 @@
 import { timerText } from "@smithable/core";
 import { exec, type Io } from "./io.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable timers`: the app's timers, each in its sentence (docs/design/timed-actions.md §5).
@@ -9,9 +9,13 @@ import { loadSpec } from "./validate.js";
  * served), which is how a test sees a reminder land in the outbox.
  */
 export function timers(dir: string, io: Io, args: string[], at?: string): number {
-  const { ir } = loadSpec(dir, io);
+  if (args[0] !== undefined && args[0] !== "run") {
+    io.err(`timers takes run <name>, or nothing to list them, not "${args[0]}".\n`);
+    return 2;
+  }
+  const { ir } = askSpec(dir, io);
   if (!ir) return 1;
-  if (args[0] !== "run") {
+  if (args[0] === undefined) {
     if (!ir.timers.length) io.out("The app has no timers.\n");
     for (const t of ir.timers) io.out(`${t.name}: ${timerText(t)}\n`);
     return 0;
@@ -40,7 +44,12 @@ const server = await createServer({
 });
 try {
   const timers = await server.ssrLoadModule("/src/generated/timers.server.ts");
-  await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  // How many of its runs failed; an app generated before it was counted says nothing.
+  const failed = await timers.runTimer(${JSON.stringify(timer.name)}, new Date(${JSON.stringify(when.toISOString())}));
+  if (failed) {
+    console.error(${JSON.stringify(`The timer ${timer.name} failed: `)} + (failed === 1 ? "one run" : failed + " runs") + " did not go through, as said above.");
+    process.exitCode = 1;
+  }
 } finally {
   await server.close();
 }`;

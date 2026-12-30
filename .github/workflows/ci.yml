@@ -15,8 +15,8 @@
 # request that scripts/lane-scope.mjs finds nothing against then runs the short checks alone (the job
 # `after-merge` says so), and a push to main runs them again with every long check: the browser walks, the
 # example apps and the site. One such run goes at a time; a newer push takes the place of the one that waits
-# and covers its commits. With the variable off a push to main starts nothing: a merge is of a pull request
-# that was checked, or of plain documents. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
+# and covers its commits. With the variable off a push to main runs the short checks alone, one run at a time in the
+# same way: two changes that only clash together show within minutes of the merge, and a release knows which commit passed. Main itself gets the full check once a day, in the evening (17:11 UTC, about 19:00 Mariehamn),
 # which is also where two changes that only clash together show (a pull request is no longer run
 # again when it is merely behind main), and an administrator's merge past the check. It is
 # skipped when main's
@@ -62,19 +62,18 @@ on:
     # later in Mariehamn; the times are looked at again in March.
     - cron: "11 18 * * *"
   workflow_dispatch:
-  # Plain documents too: every commit of main is then in some run. While the wide lane is off such a run skips
-  # every job (a trigger cannot ask a variable).
+  # Plain documents too: every commit of main is then in some run.
   push:
     branches: [main]
+# Only one run may wait for a place, and a newer one takes it. A run started again (T5066) has a place of its own, or
+# the next merge would cancel it, and it the run of a merge that waits. A pull request's runs keep their one place.
 concurrency:
-  group: ci-${{ github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name != 'pull_request' && github.run_attempt > 1 && format('rerun-{0}', github.run_id) || github.event_name == 'push' && 'after-merge' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   scope:
-    # A push to main runs only while the wide lane is on. A pull request always does, whatever started its run.
-    if: github.event_name != 'push' || vars.WIDE_LANE == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions: { contents: read, actions: read }
     outputs:
       full: ${{ steps.scope.outputs.full }}
@@ -85,9 +84,24 @@ jobs:
       changed: ${{ steps.scope.outputs.changed }}
       lane: ${{ steps.scope.outputs.lane }}
       covers: ${{ steps.covers.outputs.range }}
+      main: ${{ steps.main.outputs.commit }}
     steps:
+      # A fetch has hung in silence until its job's limit, with git's own low-speed limit set. So a checkout
+      # of the whole history, here and in every job below, has a limit and one more try (T6295).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
         with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
+        with: { fetch-depth: 0 }
+      # A pull request's run is of its merge with main: the first parent is main as it was then.
+      - name: The commit of main this is built with
+        id: main
+        if: github.event_name == 'pull_request'
+        run: if git rev-parse -q --verify 'HEAD^2' >/dev/null; then echo "commit=$(git rev-parse 'HEAD^1')" >> "$GITHUB_OUTPUT"; fi
       - name: Full check or short run
         id: scope
         env:
@@ -101,15 +115,14 @@ jobs:
         run: |
           engine='^(packages/|apps/|examples/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/|\.github/actions/)'
           # The scripts the full job runs: the gate, its checks and what they import, and the site's.
-          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|vad-assets)\.mjs)$"
+          engine="$engine|^scripts/(gate\.sh|mark-verified\.sh|(test-[^/]*|studio-[^/]*|[^/]*-checks)\.mjs|(embed|first-look-browser|picture-picker-browser|fake-model|fake-coder|patience|ports|gate-plan|gate-ports|walk-record|full-groups|upgrade-flow|dev-app|build-docs|commands-page|operations-page|theme-lab-export|theme-lab-kit-fingerprint|vad-assets)\.mjs)$"
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             # Only when main's head has no other full run (scheduled, or started by hand or by a merged
             # pull request labelled release-fix) whose full job passed or is still going. A run that
             # skipped its full job is no check: it ended green without one. A failed one is not
             # retried here, as with the scheduled runs. A run that cannot be read (a GitHub API
             # error), and a run that is going but has no full job (yet or at all), is no check
-            # either, and the full runs. Nor is a push's run: the daily one scans the whole history
-            # and asks for the release.
+            # either, and the full runs. Nor is a push's run: the daily one scans the whole history.
             have=0
             for id in $(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 20 \
               --json databaseId,event,status,conclusion \
@@ -144,7 +157,8 @@ jobs:
                 --jq '[.jobs[] | select(.name == "full-result") | .conclusion] | first // ""') || result=
               if [ "$result" = failure ]; then
                 echo "main is still $GITHUB_SHA, whose last scheduled run failed" | tee -a "$GITHUB_STEP_SUMMARY"
-                exit 1
+                echo "repeat=true" >> "$GITHUB_OUTPUT"
+                exit 0
               fi
             fi
           fi
@@ -156,6 +170,8 @@ jobs:
             # Studio's smoke test is in no part of the full check. After a merge it always runs: the push can cover
             # merges whose own run was replaced, so its changed files do not say whether one of them skipped it.
             if [ "$GITHUB_EVENT_NAME" = push ]; then studio=true; fi
+            # The pull request ran the long checks itself while the lane is closed: the short ones alone, here.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$WIDE_LANE" != true ]; then full=false; studio=false; why="push, the wide lane is closed: the short checks alone"; fi
           elif ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             full=true; studio=true; speech=true; why="no base to compare with"
           else
@@ -198,7 +214,10 @@ jobs:
           # The wide lane: main's own copies decide, never the pull request's, and only a plain "true" is one.
           lane=false
           if [ "$WIDE_LANE" = true ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$full" != true ] && [ "$FORK" = false ] && [ -n "$changed" ]; then
-            rules=$(mktemp -d)
+            rules=
+            trap 'if [ -n "$rules" ]; then rm -rf -- "$rules"; fi' EXIT
+            trap 'exit 130' INT TERM HUP
+            rules=$(mktemp -d "${TMPDIR:-/tmp}/smithable-ci-lane.XXXXXXXXXX")
             if git show HEAD^1:scripts/lane-scope.mjs > "$rules/lane-scope.mjs" && git show HEAD^1:scripts/sensitive-read.mjs > "$rules/sensitive-read.mjs" \
               && git show HEAD^1:scripts/sensitive-paths.txt > "$rules/sensitive-paths.txt" \
               && says=$(node "$rules/lane-scope.mjs" <<< "$changed"); then :; else says="it could not be judged"; fi
@@ -208,8 +227,14 @@ jobs:
           { echo "full=$full"; echo "basics=$basics"; echo "engine=$engine"; echo "studio=$studio"; echo "speech=$speech"; echo "lane=$lane"; } >> "$GITHUB_OUTPUT"
           echo "Full check: $full ($why)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # Keep the run red without making a failed plan indistinguishable from this report
+      # in the jobs API. scripts/main-state.mjs reads this step's name.
+      - name: Repeat scheduled full failure on ${{ github.sha }}
+        if: github.event_name == 'schedule' && steps.scope.outputs.repeat == 'true'
+        run: exit 1
+
       # Which of main's commits this run covers (T4838): from the last one a full run has tested. No reason to
-      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has five
+      # stop the run when it cannot be told, nor to hold it up: every check waits for this job, which has ten
       # minutes. The script takes one at most, and is stopped here if it does not end by itself. Its answer goes to
       # a file: the runner's `timeout` stops the script alone, and what that had started would hold a pipe open.
       - name: The commits this run covers
@@ -237,10 +262,17 @@ jobs:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions: { contents: read, actions: read } # actions: main's daily scan
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }   # the whole history
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }   # the whole history
       # Secrets in the tree or the history (the test scripts' placeholders are allowlisted). A pull request,
       # and a push to main, is scanned from the commit whose whole history main's daily run has scanned
@@ -274,10 +306,17 @@ jobs:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: { contents: read, pull-requests: read } # the fix-file rule's labels as they are now
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
       # A kit, template or generator change says which built apps it reaches (fixes/README.md).
@@ -317,10 +356,17 @@ jobs:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }
       # The scan's own tests (scripts/secret-scan.test.mjs) leave out what needs the scanner where it is not.
       - run: docker pull "$(grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+' .github/workflows/ci.yml | head -n 1)"
@@ -331,10 +377,17 @@ jobs:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
       - run: pnpm build
@@ -363,15 +416,46 @@ jobs:
           || contains(needs.scope.outputs.changed, '.github/workflows/ci.yml'))
         run: scripts/typecheck-app.sh
         timeout-minutes: 8
+      # Smithable's own code rules with the real scanner, over sample faults and ordinary code: when a pull
+      # request touches them or the code that runs them, and in main's full run. Only our rules: no set is
+      # fetched. The image by its digest, under the name the scan asks for; a version changed in one of the
+      # two places alone stops here, and so does an installed scanner, which the scan would take instead.
+      - name: The code rules find their faults
+        if: >-
+          github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+          || github.event_name == 'pull_request'
+        env:
+          CHANGED: ${{ needs.scope.outputs.changed }}
+          SCANNER: semgrep/semgrep:1.178.0
+          DIGEST: sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
+        run: |
+          # Whole paths from their start; no list means that it could not be told, or is very long.
+          touches='^(packages/cli/src/(code-rules|security)\.ts|scripts/code-rules/.+|scripts/test-code-rules\.mjs|\.github/workflows/ci\.yml)$'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$CHANGED" ] && ! grep -qE "$touches" <<< "$CHANGED"; then
+            echo "Not run: this pull request does not touch the code rules or what runs them."; exit 0
+          fi
+          grep -qF "image: \"$SCANNER\"" packages/cli/src/security.ts || { echo "::error::packages/cli/src/security.ts names another scanner than $SCANNER: change both, and the digest."; exit 1; }
+          if command -v semgrep; then echo "::error::This runner has a scanner of its own, which would run in place of the pinned one."; exit 1; fi
+          docker pull -q "${SCANNER%:*}@$DIGEST"
+          docker tag "${SCANNER%:*}@$DIGEST" "$SCANNER"
+          node scripts/test-code-rules.mjs
+        timeout-minutes: 8
 
   units:
     needs: scope
     if: needs.scope.outputs.basics == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
       - run: pnpm build
@@ -393,15 +477,23 @@ jobs:
           echo "Results: $RESULTS"
           for r in $RESULTS; do [ "$r" = success ] || { echo "A short check ended $r."; exit 1; }; done
 
-  # The long checks begin here. Before the merge unless the pull request is in the wide lane; on main always.
+  # The long checks begin here. Before the merge unless the pull request is in the wide lane; on main always,
+  # but for a push while the lane is closed.
   site:
     needs: scope
-    if: needs.scope.outputs.basics == 'true' && needs.scope.outputs.lane != 'true'
+    if: needs.scope.outputs.basics == 'true' && (github.event_name != 'push' || needs.scope.outputs.full == 'true') && needs.scope.outputs.lane != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions: { contents: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
       - run: pnpm site
@@ -466,15 +558,23 @@ jobs:
     needs: scope
     if: ${{ needs.scope.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Room for a first checkout that hangs (T6295).
+    timeout-minutes: 10
     permissions: { contents: read }
     outputs:
       apps: ${{ steps.plan.outputs.apps }}
       studio: ${{ steps.plan.outputs.studio }}
     steps:
+      # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
+      # the history. Main's runs stay shallow: they run everything. A hung checkout gets one more try.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        # A pull request's plan compares with its merge base (scripts/gate-plan.mjs), which takes
-        # the history. Main's runs stay shallow: they run everything.
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 3
         with: { fetch-depth: "${{ github.event_name == 'pull_request' && '0' || '1' }}" }
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with: { node-version-file: .node-version }
@@ -530,17 +630,50 @@ jobs:
       - name: The example apps
         run: node scripts/test-apps-parallel.mjs ${{ matrix.group }}
         env:
+          # Retried groups join the groups that passed on the first attempt.
+          SPEC_RUN: "${{ github.run_id }}"
           TEST_APPS_CONCURRENCY: "2"
           # An app's install is not frozen: its steps add a library (setPackage) and install again, which a
           # frozen install refuses; pnpm freezes by default when CI is set, and not on the machine.
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
+      # GitHub can hold one artifact for minutes while others upload in a second, so a lost upload is tried
+      # again under a new name. The last try has no continue-on-error: with all three lost the job is red.
+      - name: Record the spec checks that passed in these apps
+        id: spec1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          name: spec-checks-${{ strategy.job-index }}
+          path: test-results/spec/*.json
+          if-no-files-found: error
+      - name: Record them again if that upload was lost
+        id: spec2
+        if: steps.spec1.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          name: spec-checks-${{ strategy.job-index }}-try2
+          path: test-results/spec/*.json
+          if-no-files-found: error
+      - name: Record them a third time if both were lost
+        if: steps.spec2.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        timeout-minutes: 2
+        with:
+          name: spec-checks-${{ strategy.job-index }}-try3
+          path: test-results/spec/*.json
+          if-no-files-found: error
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: full-apps-failure-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/smithable-*/failure.png
+          path: |
+            ${{ runner.temp }}/smithable-*/failure.png
+            ${{ runner.temp }}/smithable-failure-*.png
           if-no-files-found: ignore
 
   full-studio:
@@ -566,6 +699,16 @@ jobs:
           npm_config_frozen_lockfile: "false"
           pnpm_config_frozen_lockfile: "false"
           TMPDIR: ${{ runner.temp }}
+      # Figures to read by hand, which no check reads: a lost upload does not turn a passed burst red.
+      - name: Save burst timings
+        if: ${{ !cancelled() && matrix.part == 'burst' }}
+        timeout-minutes: 2
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: studio-burst-timings
+          path: ${{ runner.temp }}/studio-burst/timings.ndjson
+          if-no-files-found: ignore
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -573,7 +716,7 @@ jobs:
           path: ${{ runner.temp }}/smithable-studio-*/failure.png
           if-no-files-found: ignore
 
-  # What release and `check` need, and what scope's duplicate check reads: green when the plan and
+  # What `check` needs, and what scope's duplicate check reads: green when the plan and
   # every part it planned passed (a part it did not plan is skipped). Skipped (not run) when scope
   # found nothing to run, and for a fork's pull request.
   full-result:
@@ -603,36 +746,6 @@ jobs:
             [ "$SITE_RESULT" = success ] || { echo "The site was required and ended $SITE_RESULT."; exit 1; }
           fi
 
-  # Twice a day a main that passed everything goes to the beta (Johan, 2026-10-11): the cloud's
-  # Release images run builds this commit, and skips it when neither repository has moved since
-  # its last release. A scheduled run skipped because main had not moved asks nothing (the run
-  # before it did); the cloud's own daily schedule stays the fallback. CLOUD_RELEASE_TOKEN: a
-  # fine-grained token for smithable/smithable-cloud alone, with Actions read and write.
-  release:
-    needs: [short-result, full-result]
-    if: github.event_name == 'schedule' && needs.short-result.result == 'success' && needs.full-result.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    # A lapsed token must not turn main's scheduled run red (scope then fails the next runs on an
-    # unchanged main): the job shows yellow with a line in the summary, and the fallbacks release.
-    continue-on-error: true
-    steps:
-      - name: Start the cloud's release of this commit
-        env:
-          GH_TOKEN: ${{ secrets.CLOUD_RELEASE_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "No CLOUD_RELEASE_TOKEN secret: the cloud releases on its own schedule." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          # --ref: without it gh first reads the default branch, which the Actions-only token may not.
-          if ! gh workflow run images.yml --repo smithable/smithable-cloud --ref main -f oss_ref="$GITHUB_SHA" -f if_new=true; then
-            echo "::warning::Could not start smithable-cloud's Release images: is CLOUD_RELEASE_TOKEN lapsed? The cloud's own schedule still releases." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          echo "Asked smithable-cloud's Release images to release $GITHUB_SHA if anything is new." | tee -a "$GITHUB_STEP_SUMMARY"
-
   # The required status: green when the short checks passed and every other job it needs passed, or was
   # skipped for a reason the scope job gave.
   # Not green for a pull request from a fork that changes the engine: its full check never runs
@@ -649,6 +762,9 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
+      # For scripts/main-state.mjs, which reads the name.
+      - name: Built with main ${{ needs.scope.outputs.main }}
+        run: "true"
       - name: Every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}

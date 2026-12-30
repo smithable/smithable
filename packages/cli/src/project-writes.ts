@@ -1,6 +1,6 @@
-import { lstatSync } from "node:fs";
-import { isAbsolute, relative, sep } from "node:path";
-import { git, uncommitted } from "./git.js";
+import { lstatSync, rmSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { git, indexFollows, uncommitted } from "./git.js";
 import type { Io } from "./io.js";
 import { readTree } from "./secrets.js";
 import { changeTree, type TreeChange } from "./tree-files.js";
@@ -20,6 +20,15 @@ function same(one: File, two: File): boolean {
   return one === null || two === null
     ? one === two
     : one.mode === two.mode && one.data.equals(two.data);
+}
+
+/** Whether the file is still as it was written; one that can no longer be read is not. */
+function holds(path: string, written: File): boolean {
+  try {
+    return same(read(path), written);
+  } catch {
+    return false;
+  }
 }
 
 /** Tracks a locked writer's outputs so its Git checkpoint and rollback can stay on those paths. */
@@ -44,6 +53,11 @@ export class ProjectWrites {
 
   get changed(): boolean {
     return [...this.files.values()].some(({ before, after }) => !same(before, after));
+  }
+
+  /** Whether every file it wrote is as it was before, looked at now; one that cannot be read is not. */
+  get undone(): boolean {
+    return [...this.files].every(([path, { before }]) => holds(path, before));
   }
 
   changedPaths(): string[] {
@@ -115,6 +129,66 @@ export class ProjectWrites {
       return restored;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Commits what was written, as it was written, and the files of `asNow` as they are now. What
+   * anyone else wrote or staged meanwhile stays as it is, uncommitted; in a file written here
+   * too, that is their later edit of it, and the version of it they staged. `behind`: committed,
+   * but why the project's index is not.
+   */
+  commitWritten(message: string, asNow: string[]): { ok: boolean; out: string; behind?: string } {
+    const gitDir = git(this.dir, ["rev-parse", "--absolute-git-dir"]);
+    if (!gitDir.ok) return gitDir;
+    // An index of its own: the project's may hold what someone staged meanwhile. Named after the
+    // process, so what a killed one leaves (Git's lock on it) stops no later change.
+    const index = join(gitDir.out, `smithable-commit-${process.pid}.index`);
+    const env = { GIT_LITERAL_PATHSPECS: "1", GIT_INDEX_FILE: index };
+    try {
+      const start = git(this.dir, ["read-tree", "HEAD"], env);
+      if (!start.ok) return start;
+      const listed = (args: string[]) => git(this.dir, args, env).out.split("\0").filter(Boolean);
+      const differing = new Set([
+        ...listed(["diff", "--name-only", "--no-renames", "-z", "HEAD"]),
+        ...listed(["ls-files", "--others", "--exclude-standard", "-z"]),
+      ]);
+      const asWritten = new Set(asNow.filter((name) => differing.has(name)));
+      const edited: [string, File][] = [];
+      for (const [path, { before, after }] of this.files) {
+        const name = this.relativePath(path);
+        if (same(before, after) || asNow.includes(name)) continue;
+        if (!holds(path, after)) edited.push([name, after]);
+        else if (differing.has(name)) asWritten.add(name);
+      }
+      if (asWritten.size) {
+        const added = git(this.dir, ["add", "-A", "--", ...asWritten], env);
+        if (!added.ok) return added;
+      }
+      for (const [name, file] of edited) {
+        if (git(this.dir, ["check-ignore", "-q", "--", name], { GIT_INDEX_FILE: index }).ok)
+          continue;
+        const blob =
+          file &&
+          git(this.dir, ["hash-object", "-w", "--stdin", "--path", name], undefined, file.data);
+        if (blob && !blob.ok) return blob;
+        const mode = file && file.mode & 0o111 ? "100755" : "100644";
+        const put = git(
+          this.dir,
+          blob
+            ? ["update-index", "--add", "--cacheinfo", `${mode},${blob.out.split("\n")[0]},${name}`]
+            : ["update-index", "--force-remove", "--", name],
+          env,
+        );
+        if (!put.ok) return put;
+      }
+      const result = git(this.dir, ["commit", "-q", "-m", message], env);
+      // The project's index follows for these files alone.
+      const names = [...asWritten, ...edited.map(([name]) => name)];
+      const behind = result.ok && names.length ? indexFollows(this.dir, names) : undefined;
+      return { ...result, behind };
+    } finally {
+      rmSync(index, { force: true });
     }
   }
 

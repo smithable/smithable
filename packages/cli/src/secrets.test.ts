@@ -221,7 +221,7 @@ test("only the sites whose child writes in it have a writable scratch folder, an
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && f !== "secrets.ts")
     .filter((f) => readFileSync(join(here, f), "utf8").includes("scratchDir("));
   const writable = sites.filter((f) =>
-    /scratchDir\([^)]*, true\)/.test(readFileSync(join(here, f), "utf8")),
+    /scratchDir\((?:[^()]|\([^()]*\))*?,\s*true\)/.test(readFileSync(join(here, f), "utf8")),
   );
   expect(writable.sort()).toEqual([
     "backup.ts",

@@ -68,7 +68,7 @@ test("a part must be a field a name can show, one reference deep, with no circle
   ]);
   expect(
     codes(spec.replace("namedBy: [classType, startsAt]", "namedBy: classType.colour")),
-  ).toEqual([expect.stringContaining('ClassType has no field "colour"')]);
+  ).toEqual([expect.stringContaining('ClassType has no field named "colour"')]);
   expect(
     codes(spec.replace("namedBy: [classType, startsAt]", "namedBy: [classType, classType]")),
   ).toEqual([expect.stringContaining("names classType twice")]);

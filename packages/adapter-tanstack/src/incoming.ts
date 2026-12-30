@@ -11,7 +11,8 @@ import {
   type ModelIR,
   type SpecIR,
 } from "@smithable/core";
-import { formulaCompiler } from "./formulas.js";
+import { emptyAsNone, formulaCompiler } from "./formulas.js";
+import { momentImports } from "./moments.js";
 import {
   dataKey,
   HEADER,
@@ -69,35 +70,44 @@ export const MAIL_THREADS_TABLE = `export const mailThreads = sqliteTable(
   (t) => [index("mail_threads_message").on(t.messageId), index("mail_threads_record").on(t.model, t.recordId)],
 );`;
 
+/** What makes a template's text a stored value, by name: a route holds those it uses. */
+const COERCES = {
+  number: "Number(text)",
+  whole: "Math.trunc(Number(text))",
+  cents: "Math.round(Number(text) * 100)",
+  moment: "new Date(text)",
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
-function coerced(field: FieldIR, text: string): string {
-  if (field.type.kind !== "scalar") return text;
+function coerced(field: FieldIR, text: string, used: Set<string>): string {
+  const by = (name: keyof typeof COERCES) => {
+    used.add(name);
+    return `${name}(${text})`;
+  };
+  if (field.type.kind !== "scalar") return emptyAsNone(field, text) ?? text;
   switch (field.type.name) {
     case "int":
-      return `whole(${text})`;
+      return by("whole");
     case "decimal":
-      return `number(${text})`;
+      return by("number");
     case "money":
-      return `cents(${text})`;
+      return by("cents");
     case "bool":
       return `${text} === "true"`;
     case "datetime":
-      return `new Date(${text})`;
+      return by("moment");
     default:
-      return text;
+      return emptyAsNone(field, text) ?? text;
   }
 }
 
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
-function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR): string {
-  const compiler = formulaCompiler(model, ir);
+function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR, used: Set<string>): string {
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
-  const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
   if ("template" in v)
-    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`)},`;
-  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value)},`;
-  const code = compiler.stored(field, compiler.compile(v.formula, model as never, "row"));
-  return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
+    return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`, used)},`;
+  if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
+  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row", true)},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
@@ -133,6 +143,10 @@ function signedCode(text: string): string {
   return `\`${code}\``;
 }
 
+/** Whether an entry gives a field the app fills (`by: app`), which the form's schema leaves out. */
+const fillsApp = (model: ModelIR, fields: (string | undefined)[]) =>
+  model.fields.some((f) => f.byApp && !f.sequence && fields.includes(f.name));
+
 /**
  * The id a call is known by for a day, as code. A signed call's is what is signed, since the signed
  * text always takes the body: the value `id` names in it, or, where that is missing or not named,
@@ -153,20 +167,22 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const header = (
     incoming.header ?? (incoming.signed ? "X-Signature-256" : "Authorization")
   ).toLowerCase();
-  const usesNumbers = incoming.set.some((v) => {
-    if (!("template" in v)) return false;
-    const field = model?.fields.find((f) => f.name === v.field);
-    return field?.type.kind === "scalar" && ["int", "decimal", "money"].includes(field.type.name);
-  });
   // A mail's parts go to the fields "fields" names; attachments are saved as uploads are.
   const mailFields = incoming.mail ?? {};
   const attachmentsField = mailFields.attachments
     ? model?.fields.find((f) => f.name === mailFields.attachments)
     : undefined;
   const mailLines = incoming.mail && model ? mailLinesOf(incoming.mail, model) : [];
-  const lines = [...incoming.set.map((v) => valueCode(model as ModelIR, ir, v)), ...mailLines];
+  const given = [...incoming.set.map((v) => v.field), ...Object.values(mailFields)];
+  const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
+  // The parts a template's text is made a value with (COERCES), in the entry and in a reply.
+  const used = new Set<string>();
+  const lines = [
+    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used)),
+    ...mailLines,
+  ];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
-  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t) : undefined;
+  const reply = incoming.reply && model && n ? replyParts(incoming, model, ir, t, used) : undefined;
   const replyMail = incoming.reply?.mail ?? {};
   const saves = Boolean(attachmentsField || reply?.files);
   const usesFill =
@@ -180,7 +196,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   // A formula on the record reads fields of an empty one: only when one does.
   const readsRow = lines.some((l) => /\brow\b/.test(l));
   const usesF = [...lines, ...(reply?.code ? [reply.code] : [])].some((l) => l.includes("F."));
-  return `${HEADER}// Incoming call "${incoming.name}" (smithable.yml incoming): another service calls this address
+  return `${HEADER}// Incoming call "${incoming.name}" (the spec's incoming): another service calls this address
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
@@ -192,10 +208,10 @@ import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport
 ${
   n && model
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${n.schema} } from "#/generated/${kebab(model.name)}.schema";`
+import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
 }${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
-
+${momentImports([...lines, reply?.code ?? ""].join("\n"))}
 const NAME = ${JSON.stringify(incoming.name)};
 const DAY = 86_400_000;
 /** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
@@ -262,10 +278,13 @@ const mailKey = (mail: Mail) =>
       ? `
 /**
  * "Ada <ada@example.com>" → ada@example.com: the address itself, never text in the name before it
- * (a quoted name or a comment is set aside first). A From of more than one address gives none.
+ * (a quoted name or a comment is set aside first). A From of more than one address gives none,
+ * and neither does one longer than any address and name are.
  */
 const address = (v: unknown) => {
-  const plain = text(v).replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
+  const from = text(v);
+  if (from.length > 2_000) return "";
+  const plain = from.replace(/"(?:[^"\\\\]|\\\\.)*"/g, '""').replace(/\\([^()]*\\)/g, " ");
   if (plain.includes(",") || (plain.match(/</g) ?? []).length > 1) return "";
   return (/<([^<>]+)>\\s*$/.exec(plain)?.[1] ?? (plain.includes("<") ? "" : plain)).trim();
 };`
@@ -273,9 +292,36 @@ const address = (v: unknown) => {
   }${
     mailFields.body || replyMail.body
       ? `
-/** The mail's text, or its HTML without the tags when it has no text. */
-const bodyOf = (mail: Mail) =>
-  text(mail.text) || text(mail.html).replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();`
+/** How much of a mail's HTML is read for its text; what comes after is left out. */
+const HTML_READ = 200_000;
+/** What HTML says, without its tags, scripts and styles: one pass, however it is written. */
+const said = (html: string) => {
+  const read = html.slice(0, HTML_READ);
+  const whole = read.length === html.length;
+  // The kinds of which no more ends are left: not looked for again.
+  const none = new Set<string>();
+  let out = "";
+  let at = 0;
+  for (let open = read.indexOf("<"); open >= 0; open = read.indexOf("<", at)) {
+    const close = read.indexOf(">", open);
+    // No tag ends any more: the rest is text, or a tag the limit cut.
+    if (close < 0) return out + read.slice(at, whole ? undefined : open);
+    out += read.slice(at, open) + " ";
+    at = close + 1;
+    const kind = /^<(script|style)\\b/i.exec(read.slice(open, open + 8))?.[1]?.toLowerCase();
+    if (!kind || none.has(kind)) continue;
+    // Its end as a browser reads it: the end tag, with whatever stands before its bracket.
+    const end = kind === "script" ? /<\\/script(?=[\\s/>])/gi : /<\\/style(?=[\\s/>])/gi;
+    end.lastIndex = at;
+    const shut = end.exec(read) ? read.indexOf(">", end.lastIndex) : -1;
+    if (shut >= 0) at = shut + 1;
+    else if (whole) none.add(kind);
+    else return out;
+  }
+  return out + read.slice(at);
+};
+/** The mail's text, or what its HTML says when it has no text. */
+const bodyOf = (mail: Mail) => text(mail.text) || said(text(mail.html)).replace(/\\s+/g, " ").trim();`
       : ""
   }${
     saves
@@ -322,14 +368,13 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
       : ""
   }${reply?.helpers ?? ""}`
     : ""
-}${
-  usesNumbers
-    ? `
-const number = (text: string) => (text.trim() === "" ? null : Number(text));
-const whole = (text: string) => (text.trim() === "" ? null : Math.trunc(Number(text)));
-const cents = (text: string) => (text.trim() === "" ? null : Math.round(Number(text) * 100));`
-    : ""
-}
+}${Object.entries(COERCES)
+  .filter(([name]) => used.has(name))
+  .map(
+    ([name, value]) =>
+      `\nconst ${name} = (text: string) => (text.trim() === "" ? null : ${value});`,
+  )
+  .join("")}
 
 export const Route = createFileRoute("/incoming/${incoming.name}")({
   server: {
@@ -450,7 +495,7 @@ ${reply?.block ?? ""}${
     : ""
 }        `
             : ""
-        }const parsed = ${n.schema}.safeParse({
+        }const parsed = ${checks}.safeParse({
 ${lines.map((l) => `          ${l}`).join("\n")}
         });
         if (!parsed.success) {
@@ -512,7 +557,7 @@ ${
  * referring to it, what `then` changes on it, and the mail's id kept in the thread. An automatic
  * mail joins but tells nobody and changes nothing.
  */
-function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) {
+function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, used: Set<string>) {
   const reply = incoming.reply as NonNullable<IncomingIR["reply"]>;
   const model = modelNamed(ir, reply.create);
   const on = names(owner, t);
@@ -523,10 +568,16 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts) 
     : undefined;
   const lines = [
     `${dataKey(ref)}: thread,`,
-    ...reply.set.map((v) => valueCode(model, ir, v)),
+    ...reply.set.map((v) => valueCode(model, ir, v, used)),
     ...mailLinesOf(reply.mail, model),
   ];
-  const update = reply.update.map((v) => valueCode(owner, ir, v));
+  const update = reply.update.map((v) => valueCode(owner, ir, v, used));
+  const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
+  const joins = fillsApp(model, given) ? rn.settable : rn.schema;
+  const updatesApp = fillsApp(
+    owner,
+    reply.update.map((v) => v.field),
+  );
   const outgoing = ir.outgoing.length > 0;
   const code = [...lines, ...update].join("\n");
   const block = `        // A mail of a record's thread: by the ids it answers, else by the [app #id] tag.
@@ -569,7 +620,7 @@ ${
 `
     : ""
 }        if (thread !== undefined) {
-${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${rn.schema}.safeParse({
+${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\brow\b/.test(l)) ? "          const row = {} as Record<string, unknown>;\n" : ""}          const joining = ${joins}.safeParse({
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
@@ -599,8 +650,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
               // joins the thread but changes nothing.
               const row = automatic ? null : await ${on.data}.get(caller, to);
               if (row && fromKnown)
-                await ${on.data}.update(caller, to, ${on.schema}.parse({
-                  ...row,
+                await ${on.data}.update(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                  ...row,"}
 ${update.map((l) => `                  ${l}`).join("\n")}
                 }));`
                   : ""
@@ -634,7 +684,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
   const replyFrom = reply.mail.from;
   const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${rn.schema} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
+import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
 /** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
  * layer's refusal passes it on as it is (T2408). */
@@ -679,7 +729,8 @@ function keeper(mailId: string) {
     if (!kept) db.insert(mailThreads).values({ model: ${JSON.stringify(owner.name)}, recordId: record, messageId: mailId, received: true, sender: from }).run();
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
-  return { imports, helpers, block, files, code };
+  const checks = update.length ? [updatesApp ? on.settable : on.schema] : [];
+  return { imports, helpers, block, files, code, checks };
 }
 
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */

@@ -269,8 +269,10 @@ export function parseFormula(source: string): Expr {
       throw new FormulaError(
         `Unknown function ${name}.`,
         at,
-        didYouMean(name, [...FUNCTIONS, ...AGGREGATES]) ??
-          `Available: ${[...new Set([...FUNCTIONS, ...AGGREGATES])].join(", ")}.`,
+        name === "SUMIF"
+          ? `Give each related record a computed field, like open: { type: money, formula: 'IF(status = "open", amount, 0)' }, and use SUM(lines.open). To count, use COUNTIF.`
+          : (didYouMean(name, [...FUNCTIONS, ...AGGREGATES]) ??
+              `Available: ${[...new Set([...FUNCTIONS, ...AGGREGATES])].join(", ")}.`),
       );
     }
     return { kind: "call", name: name as FunctionName, args };
@@ -320,6 +322,15 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
         return "bool";
       case "field": {
         if (e.name.includes(".")) {
+          const head = fieldNamed(model, e.name.split(".")[0] as string);
+          // Through one reference there is nothing to total: the value is kept here instead.
+          if (head?.type.kind === "relation" && !head.type.many) {
+            throw new FormulaError(
+              `"${e.name}" is a field of a related record, which a formula cannot read.`,
+              0,
+              `A formula reads this record's own fields: keep the value in a field of ${model.name}, filled when the record is made, and use that.`,
+            );
+          }
           throw new FormulaError(
             `"${e.name}" refers to related records. Use it inside SUM, COUNT, COUNTIF, AVG, MIN, MAX, LAST or FIRST.`,
             0,
@@ -328,7 +339,7 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
         const field = fieldNamed(model, e.name);
         if (!field) {
           throw new FormulaError(
-            `${model.name} has no field "${e.name}".`,
+            `${model.name} has no field named "${e.name}".`,
             0,
             didYouMean(
               e.name,
@@ -381,7 +392,7 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
           const field = fieldNamed(target, e.field);
           if (!field) {
             throw new FormulaError(
-              `${target.name} has no field "${e.field}".`,
+              `${target.name} has no field named "${e.field}".`,
               0,
               didYouMean(
                 e.field,

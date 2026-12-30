@@ -17,7 +17,7 @@ import * as local from "./tool-steps.js";
 export interface Steps {
   createMigration(migration?: MigrationPlan): Promise<boolean | undefined>;
   routeTree(): Promise<boolean>;
-  applyMigrations(): Promise<boolean | undefined>;
+  applyMigrations(migration?: MigrationPlan): Promise<boolean | undefined>;
   /** Read only: is every journal entry in the database (undefined: not known). */
   verifyMigrations(): Promise<boolean | undefined>;
 }
@@ -134,7 +134,9 @@ class Worker {
   /** One step in the worker; undefined when it could not be asked or did not answer properly. */
   ask(step: Step, migration?: MigrationPlan): Promise<Answer | undefined> {
     const asked = this.queue.then(async () => {
-      for (let attempt = 0; attempt < STARTS; attempt++) {
+      // Not again where a yes holds for records: whether the first try applied anything is not known.
+      const starts = migration?.agreed ? 1 : STARTS;
+      for (let attempt = 0; attempt < starts; attempt++) {
         if (!this.start()) return undefined;
         const answer = await this.once(step, migration);
         if (answer) {
@@ -210,9 +212,9 @@ export function stopWorkers(): void {
 export function stepsFor(dir: string, say: local.Say): Steps {
   if (!loadsNoProjectCode())
     return {
-      createMigration: (migration) => local.createMigration(dir, migration),
+      createMigration: (migration) => local.createMigration(dir, say, migration),
       routeTree: () => local.routeTree(dir, say),
-      applyMigrations: async () => local.applyMigrations(dir, say),
+      applyMigrations: async (migration) => local.applyMigrations(dir, say, migration),
       verifyMigrations: async () => local.verifyMigrations(dir, say),
     };
   const worker = workerFor(dir);
@@ -228,7 +230,7 @@ export function stepsFor(dir: string, say: local.Say): Steps {
   return {
     createMigration: (migration) => ask("createMigration", migration),
     routeTree: async () => (await ask("routeTree")) === true,
-    applyMigrations: () => ask("applyMigrations"),
+    applyMigrations: (migration) => ask("applyMigrations", migration),
     verifyMigrations: () => ask("verifyMigrations"),
   };
 }

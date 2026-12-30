@@ -14,7 +14,8 @@
 # pull request, and when every changed file is on it, none that a page of the site links to is
 # removed, and the commits hold no secret (Gitleaks, as CI runs it; needs Docker), it merges the
 # pull request itself, as the administrator. Anything else waits for its check as before.
-# Conflicts only in generated files (the embedded templates *.gen.ts, Vitest snapshots) it
+# Conflicts only in generated files (the embedded templates *.gen.ts, Vitest snapshots) and in the
+# kit's size numbers (T5778, scripts/kit-size-merge.mjs) it
 # resolves itself when it runs in the pull request's own worktree, clean: those are build outputs,
 # and two branches that touch the kit clash in them every time (#448 was rebased three times in a
 # day for them, 2026-10-08). It merges main into the branch taking main's side of each, runs the
@@ -22,7 +23,7 @@
 # "Merged main: generated files refreshed" and pushes plainly (no session force-pushes; a rebase
 # that finished left REBASE_HEAD behind and was taken for unfinished, #1369 on 2026-11-24), then
 # waits for the new head's checks like any other; CI's units catch a stale snapshot. Any other
-# conflict is refused: merge main into it by hand.
+# conflict is refused: merge main into it by hand. A refreshed split snapshot requires a new read.
 # The lock ~/repos/.merge-lock (or $MERGE_LOCK), shared with every session and smithable-cloud's
 # merge-green, is held only while this script changes something: the plain documents' scan and
 # merge, the merge of a change of the dependencies, the merge of main for generated files and its
@@ -45,6 +46,10 @@
 # A pull request in the wide lane (docs/ci.md) has only the short checks before the merge: `check` stands for those, and the
 # merge is refused when the lane has closed since, or when no reader of that head has recorded that a revert takes the
 # whole change back.
+# While main is broken only its mend merges, plain documents too, and a pull request whose files main has changed since
+# its green run was built brings main in first (T5511, scripts/main-state.mjs).
+# With the files that nearly every wide change rewrites, one change at a time is on its way (T5984): who has the turn is
+# kept by a script outside the repository, and a change without it is refused.
 # Usage: scripts/merge-green.sh <pr-number> [--repo owner/name] [--deferred-review DR<number>]
 # or with [--head <full sha>]: that commit is merged or nothing. Another head is refused at the start and before the
 # merge, plain documents too, and a branch in conflict or behind main is refused instead of brought up to date.
@@ -88,12 +93,18 @@ release() {
 # A run that is stopped leaves nothing armed: GitHub would otherwise merge at green with nobody
 # asking (cloud #625, 2026-11-25).
 watcher=""
+counted=
+rules=
+sensitive_dir=
 on_exit() {
   # A second signal, here, would cut the release short.
   trap '' INT TERM HUP
   if [ -n "$watcher" ]; then kill "$watcher" 2>/dev/null || true; fi
   busy_unmark
   release
+  rm -f -- ${counted:+"$counted"}
+  rm -f -- ${rules:+"$rules"}
+  if [ -n "$sensitive_dir" ]; then rm -rf -- "$sensitive_dir"; fi
 }
 trap on_exit EXIT
 # Stopped by a signal, the script still releases the lock (bash runs the EXIT trap only on exit).
@@ -228,6 +239,25 @@ refuse() {
   echo "Not merging #$pr: $1"
   exit 1
 }
+# Whether it has the turn on the files that one change at a time may be on its way with (T5984). As with the record of
+# merges, the script is the maintainers' own: without it nothing is asked. One that gives no answer refuses.
+my_turn() {
+  local script=${MERGE_TURN:-$HOME/repos/.session-scripts/merge-queue.sh} why
+  [ -x "$script" ] || return 0
+  why=$(timeout -k 5 180 "$script" turn may "$nwo" "$pr" 2>&1) && return 0
+  refuse "${why:-whether it has the turn on the shared files could not be asked}."
+}
+# Whether main may take it now (T5511): not while main is broken, unless it is the mend, and not when main has changed a
+# file of it since its green run was built. scripts/main-state.mjs judges and says why. Asked last, since main moves.
+main_ready() {
+  local why
+  my_turn
+  why=$(node "$(dirname "$0")/main-state.mjs" "$nwo" "$pr" "$@" 2>&1) && return 0
+  why=${why:-the state of main could not be judged}
+  # Kept, so that what this costs can be counted. A line that cannot be written stops nothing: the merge is refused either way.
+  printf '%s %s#%s %s %s\n' "$(date -u +%FT%TZ)" "$nwo" "$pr" "${SESSION:--}" "$(tr '\n' ' ' <<< "$why")" >> "${reads%/*}/held.log" 2>/dev/null || true
+  refuse "$why."
+}
 # With --head, anything but that commit is refused.
 asked_head() {
   [ -z "$want" ] || [ "$1" = "$want" ] || refuse "its head is ${1:-(unknown)}, not the $want this merge was asked for."
@@ -264,20 +294,19 @@ plain_docs() {
 [ -z "$want" ] || asked_head "$(head_sha)"
 if plain_docs; then
   asked_head "$head"
+  main_ready "$head" --docs
   take_lock
   [ "$(gh pr view "$pr" --json mergeable -q .mergeable)" = CONFLICTING ] && refuse "it has conflicts: merge main into it."
   docker info >/dev/null 2>&1 || refuse "plain documents merge after a scan for secrets, which needs Docker running."
-  rules=$(mktemp)
+  rules=$(mktemp "${TMPDIR:-/tmp}/smithable-merge-rules.XXXXXXXXXX")
   git show origin/main:.github/gitleaks.toml > "$rules"
   # The repository's objects are in the main checkout's .git, whichever worktree this runs in. -m: without it git
   # leaves out what a merge commit itself brings in (T4642).
   if ! docker run --rm -v "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"):/repo:ro" \
     -v "$rules:/cfg.toml:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --config /cfg.toml \
     --log-opts="-m $base..$head"; then
-    rm -f "$rules"
     refuse "the scan found a secret in its commits (above), or could not run."
   fi
-  rm -f "$rules"
   # The head that was read is the head that is merged.
   gh pr merge "$pr" "${repo[@]}" --admin --merge --match-head-commit "$head" >/dev/null
   merged || refuse "GitHub did not merge it."
@@ -290,7 +319,7 @@ fi
 # snapshot tests then put the branch's lines back.
 merge_generated() {
   [ ${#repo[@]} -eq 0 ] || return 1
-  local branch start f files=() tests=() t
+  local branch start f files=() tests=() t sizes= sides=()
   branch=$(gh pr view "$pr" --json headRefName -q .headRefName)
   [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || { echo "#$pr: run this in its own worktree, on $branch, to merge main into it."; return 1; }
   local holder
@@ -310,6 +339,12 @@ merge_generated() {
     for f in "${files[@]}"; do
       case "$f" in
         *.gen.ts) ;;
+        packages/adapter-tanstack/src/kit-size.test.ts)
+          # One that a side does not have fails below, as a generated file does.
+          mapfile -t sides < <(git rev-parse -q --verify ":1:$f"; git rev-parse -q --verify ":2:$f"; git rev-parse -q --verify ":3:$f")
+          sizes=$f; tests+=("$f") ;;
+        packages/adapter-tanstack/src/__snapshots__/generated/*.snap)
+          split_snapshot_merge=1; tests+=("packages/adapter-tanstack/src/generate.test.ts") ;;
         */__snapshots__/*.snap) tests+=("$(dirname "$(dirname "$f")")/$(basename "$f" .snap)") ;;
         *) git reset -q --hard "$start"; echo "#$pr: a conflict beyond the generated files: $f"; return 1 ;;
       esac
@@ -320,12 +355,24 @@ merge_generated() {
   fi
   [ -n "$(git rev-parse -q --verify MERGE_HEAD)" ] || { git reset -q --hard "$start"; echo "#$pr: main is already in it, yet GitHub sees conflicts."; return 1; }
   pnpm build >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: the build failed after merging main."; return 1; }
-  for t in $(printf '%s\n' ${tests[@]+"${tests[@]}"} | sort -u); do
-    # -u goes last: before a name it takes the name as its value, and every file runs.
-    pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
-  done
-  mapfile -t files < <(git diff --name-only -- ':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/*.snap')
-  [ ${#files[@]} -eq 0 ] || git add -- "${files[@]}" ||
+  # The numbers follow from the merged kit, which is embedded now.
+  if [ -n "$sizes" ]; then
+    { node "$(dirname "$0")/kit-size-merge.mjs" "$sizes" "${sides[@]}" && git add -- "$sizes"; } ||
+      { git reset -q --hard "$start"; echo "#$pr: the kit's size numbers could not be merged."; return 1; }
+  fi
+  if [ ${#tests[@]} -gt 0 ]; then
+    mapfile -t tests < <(printf '%s\n' "${tests[@]}" | sort -u)
+    for t in "${tests[@]}"; do
+      # -u goes last: before a name it takes the name as its value, and every file runs.
+      pnpm exec vitest run "$t" -u >/dev/null 2>&1 || { git reset -q --hard "$start"; echo "#$pr: $t failed after merging main."; return 1; }
+    done
+  fi
+  local generated=(':(glob)**/*.gen.ts' ':(glob)**/__snapshots__/**/*.snap')
+  mapfile -d '' -t files < <(
+    git diff --name-only -z -- "${generated[@]}"
+    git ls-files --others --exclude-standard -z -- "${generated[@]}"
+  )
+  [ ${#files[@]} -eq 0 ] || git add -A -- "${files[@]}" ||
     { git reset -q --hard "$start"; echo "#$pr: the regenerated files could not be staged."; return 1; }
   # Signed as the branch's own last commit that is no merge (a plain merge names nobody): its model and its task.
   local by task
@@ -395,13 +442,39 @@ open_findings() {
       if (bad) print "Fix it (a new head, read again), or record why not: ~/repos/.session-scripts/read-record.sh --weighed <owner/name> <pr> <sha> <reader@date> \"finding and reason\""
       exit bad }' "$reads/$1"
 }
+# Which reads still count (T4975): what a merge brings in is the head against its merge base with main, and that one moves
+# when main takes in commits the head already holds. A read that saw another change than the merge would bring in now is left
+# out of $counted, by the script beside the readers' own, outside the repository; without it, or without its answer, refused.
+# The sensitive list is asked again each time: its approver can be the one left out, or main can have changed the list.
+standing_reads() {
+  local why
+  why=$(timeout -k 5 300 "${READ_BASE:-$HOME/repos/.session-scripts/read-base.mjs}" "$nwo" "$pr" "$read_head" 2>&1 >"$counted") || refuse "head $read_head: ${why:-which reads of it still count could not be asked}."
+  [ -s "$counted" ] || refuse "head $read_head: which reads of it still count was answered with nothing."
+  [ -z "$why" ] || echo "#$pr: $why"
+  sensitive_read
+}
+# On the whole record, also of a read that no longer counts.
+no_findings() {
+  local found
+  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
+}
+# Right before the merge: no finding, every read that was counted still there (grep's 1: no line of them is missing), and
+# all of it said of one and the same record.
+last_look() {
+  local now rc=0
+  now=$(cat "$reads/$read_head" 2>/dev/null) || now=""
+  no_findings
+  grep -qvxFf <(printf '%s\n' "$now") "$counted" || rc=$?
+  [ "$rc" = 1 ] && [ "$now" = "$(cat "$reads/$read_head" 2>/dev/null)" ] || refuse "head $read_head: its record of reads changed while it was judged. Merge again."
+}
 need_read() {
   read_head=$(head_sha)
   asked_head "$read_head"
   has_read "$read_head" || refuse "no second reviewer has read head ${read_head:-(unknown)} (no record in $reads). Get a read: run ~/repos/.session-scripts/review-pr.sh --pr $pr in the pull request's worktree, or have another session read it and record it with ~/repos/.session-scripts/read-record.sh (it takes the reader's verdict). A newer push, or an update of the branch, needs a new read."
-  local found
-  found=$(open_findings "$read_head") || refuse "head $read_head: $found"
-  sensitive_read
+  no_findings
+  # Made here and not at the start: an auto-merge somebody armed is off by now.
+  [ -n "$counted" ] || counted=$(mktemp "${TMPDIR:-/tmp}/smithable-merge-reads.XXXXXXXXXX")
+  standing_reads
 }
 # Whether commit $1 (parents $2, comma-separated) only merges main in: its second parent is on main and git, merging
 # the two by itself, gets the same files. Who made or signed it proves nothing: GitHub signs its conflict editor's
@@ -418,28 +491,31 @@ plain_merge() {
 # one: see scripts/sensitive-read.mjs. No list on the base branch: nothing is listed. A list that cannot be read, or
 # the pull request's files or commits that cannot, refuse: in doubt it is sensitive.
 sensitive_read() {
-  local d list why branch total seen sha parents msg
-  d=$(mktemp -d)
-  list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName)" 2>&1) ||
-    { case "$list" in *"Not Found"*|*404*) rm -rf "$d"; return 0 ;; esac; rm -rf "$d"; refuse "the sensitive list could not be read: $list"; }
+  local d into list why branch total seen sha parents msg rc=0
+  into=$(gh pr view "$pr" "${repo[@]}" --json baseRefName -q .baseRefName 2>/dev/null) && [ -n "$into" ] || refuse "the branch it goes into could not be read."
+  [ -n "$sensitive_dir" ] || sensitive_dir=$(mktemp -d "${TMPDIR:-/tmp}/smithable-merge-sensitive.XXXXXXXXXX")
+  d=$(mktemp -d "$sensitive_dir/read.XXXXXXXXXX")
+  # Only GitHub's own answer that there is no such file means no list, and only where the branch's files can be read: it
+  # says the same of a file it may not show.
+  list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$into" 2>"$d/said") ||
+    { why=$(cat "$d/said"); [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null && return 0; refuse "the sensitive list could not be read: $why"; }
   printf '%s\n' "$list" > "$d/list"
-  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's files could not be listed."; }
-  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { rm -rf "$d"; refuse "the pull request's commits could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { refuse "the pull request's files could not be listed."; }
+  gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { refuse "the pull request's commits could not be listed."; }
   # GitHub lists at most 250 commits and 3000 files of a pull request, and lists them for whatever head it has at
   # that moment: the counts and the head must be the read's own, or a commit or a listed path could be missing.
   seen="$(tail -n 1 "$d/commits" | cut -d' ' -f1) $(grep -c '' "$d/commits") $(grep -c '^+' "$d/files")"
   total=$(gh api "repos/$nwo/pulls/$pr" --jq '"\(.head.sha) \(.commits) \(.changed_files)"' 2>/dev/null) || total=""
-  [ "$seen" = "$total" ] && [ "${total%% *}" = "$read_head" ] || { rm -rf "$d"; refuse "the pull request's commits and files could not all be listed for head $read_head (head, commits, files: listed $seen, GitHub has ${total:-nothing readable}), so whether it is sensitive and who wrote it is not known."; }
+  [ "$seen" = "$total" ] && [ "${total%% *}" = "$read_head" ] || { refuse "the pull request's commits and files could not all be listed for head $read_head (head, commits, files: listed $seen, GitHub has ${total:-nothing readable}), so whether it is sensitive and who wrote it is not known."; }
   cut -c2- "$d/files" > "$d/paths"
   # One JSON string per commit, so each is judged on its own; a plain merge of main holds nobody's work.
   while read -r sha parents msg; do
     plain_merge "$sha" "$parents" || printf '%s\n' "$msg"
   done < "$d/commits" > "$d/msgs"
-  branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { rm -rf "$d"; refuse "the pull request's branch could not be read."; }
-  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$reads/$read_head" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || true
-  # Only the check's own `ok` is a pass: no output, or any other, refuses.
-  if [ "$why" != "ok" ]; then rm -rf "$d"; refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
-  rm -rf "$d"
+  branch=$(gh pr view "$pr" "${repo[@]}" --json headRefName -q .headRefName 2>/dev/null) || { refuse "the pull request's branch could not be read."; }
+  why=$(node "$(dirname "$0")/sensitive-read.mjs" "$d/list" "$counted" "$d/msgs" "${reads%/*}/reader-families" "$branch" < "$d/paths" 2>&1) || rc=$?
+  # Only the check's own `ok` is a pass: no output, any other, or a check that failed after it refuses.
+  if [ "$rc" != 0 ] || [ "$why" != "ok" ]; then refuse "head $read_head: ${why:-the sensitive-list check printed nothing}"; fi
 }
 # The two files that say which packages are installed (T4712, see the top). Which main commit a green run was merged with
 # is not in GitHub's answers, so the branch's own last commit from main counts: at or before that one, never after it.
@@ -534,7 +610,7 @@ lane_open() {
   awk -F '[ ]' -v repo="$nwo" -v head="$read_head" '$1 != repo || $3 != head || $4 == "weighed" || $4 == "merge-green" { next }
     $6 == "revert=whole" && NF == 6 { whole[$4] = 1 }
     $6 ~ /^verdict=(approve|none|low)$/ { passed[$4] = 1 }
-    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$reads/$read_head" ||
+    END { for (reader in whole) if (reader in passed) exit 0; exit 1 }' "$counted" ||
     refuse "only the short checks have run on it, and no reader who passed head $read_head has recorded that a revert takes the whole change back, generated apps included. Ask the reader for it (~/repos/.session-scripts/read-record.sh --revert-whole, the reader's word alone), or run its whole CI run with the label full-ci."
 }
 for attempt in 1 2 3 4 5 6 7 8; do
@@ -554,9 +630,12 @@ for attempt in 1 2 3 4 5 6 7 8; do
     take_lock
     landed_unsaid or-refuse
     before=$(head_sha)
+    split_snapshot_merge=
     merge_generated || refuse "it has conflicts: merge main into it."
     own_merge=$(git rev-parse HEAD)
     drop_lock
+    [ -z "$split_snapshot_merge" ] ||
+      refuse "split snapshots were refreshed on $own_merge. Get an independent read and green checks on that head, then merge again."
     carry_read "$before" "$(head_sha)" "$own_merge"
     continue
   fi
@@ -656,7 +735,8 @@ for attempt in 1 2 3 4 5 6 7 8; do
   fi
   # Green: merged now, unless another merge put it behind meanwhile. Without --admin, gh refuses
   # while GitHub blocks it, which it can for some seconds after the last check: tried for two minutes.
-  for _ in $(seq 24); do
+  # Each try asks everything again, some twenty questions: a quarter of a minute apart (the shared API limit, T1972).
+  for _ in $(seq 8); do
     merged && done_merged
     full_run
     # Asked again: a run of the walk can have been started, or have failed, while the rest was waited for.
@@ -670,11 +750,15 @@ for attempt in 1 2 3 4 5 6 7 8; do
       if [ "$waited" -gt 0 ]; then drop_lock; continue; fi
       current_dependencies
     fi
+    # Main can have moved while the checks were waited for.
+    standing_reads
     lane_open
+    main_ready "$read_head"
+    last_look
     gh pr merge "$pr" "${repo[@]}" --merge --match-head-commit "$read_head" >/dev/null 2>&1 || true
     merged && done_merged
     [ -z "$dependent" ] || drop_lock
-    sleep 5
+    sleep 15
   done
   landed_unsaid
   # A pull request opened with two labels starts several runs on one head, and the newest cancels the

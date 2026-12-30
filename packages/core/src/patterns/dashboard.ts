@@ -8,10 +8,10 @@ import type { ChartPeriod, ChartView, DashboardItem, FieldIR, SpecIR } from "../
 import { capitalize } from "../naming.js";
 import type { Effect, Refusal } from "../operation.js";
 import type { PagePattern } from "../patterns.js";
+import { missingIn } from "../plain.js";
 import type { JsonSchema } from "../section.js";
 import { FIELD_NAME_PATTERN } from "../sections/names.js";
 import { dashboardOperations } from "../sections/page-operations.js";
-import { didYouMean } from "../suggest.js";
 import { DATES, fieldEffect } from "./shared.js";
 
 const NUMBER_TYPES = ["int", "decimal", "money"];
@@ -334,7 +334,9 @@ export function readTile(
         at,
         "unknown-field",
         `${modelName} has no field named "${field}".`,
-        didYouMean(
+        ...missingIn(
+          modelName,
+          "field",
           field,
           model.fields.map((f) => f.name),
         ),
@@ -402,7 +404,9 @@ export function readTile(
             option,
             "unknown-field",
             `${through.name} has no field named "${second}".`,
-            didYouMean(
+            ...missingIn(
+              through.name,
+              "field",
               second,
               through.fields.filter((f) => f.type.kind === "choice").map((f) => f.name),
             ),

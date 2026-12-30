@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
+import { formForVisitors } from "./access.js";
 import { applyOperation } from "./apply.js";
 import { validateAuth } from "./auth.js";
-import type { SpecIR } from "./ir.js";
+import type { PageIR, SpecIR } from "./ir.js";
 import { validateSpec } from "./spec.js";
 import { newVisitorWarnings, verificationBefore } from "./verification.js";
-import { closedRecords, visitorWarnings } from "./visitor-warnings.js";
+import { closedRecords, missedRecords, visitorWarnings } from "./visitor-warnings.js";
 
 const spec = `smithable: 0.1
 app: { name: Joinery }
@@ -85,4 +86,25 @@ test("a change says before Apply what it leaves wrong for visitors, and not what
     "member can now open the projects page.",
   ]);
   expect(v.consequences[0]).toMatchObject({ about: "access", undo: "full" });
+});
+
+test("a page visitors only add to is their form, not an empty list; other records it shows are still named", () => {
+  const {
+    ir,
+    auth: access,
+    diagnostics,
+  } = read(auth("public: { pages: [projects, mine], create: [Project] }\n"));
+  expect(formForVisitors(ir.pages.find((p) => p.id === "projects") as PageIR, access)).toBe(true);
+  expect(visitorWarnings(ir, access, diagnostics)).toEqual([]);
+  // What Smith asks about a page he opens is as before: the records themselves are closed.
+  expect(closedRecords(ir, access)).toEqual([{ page: "projects", models: ["Project"] }]);
+  // Read, or not added to, it is no form.
+  for (const open of ["read: [Project], create: [Project]", "read: []"]) {
+    const other = read(auth(`public: { pages: [projects], ${open} }\n`));
+    const page = other.ir.pages.find((p) => p.id === "projects") as PageIR;
+    expect(formForVisitors(page, other.auth)).toBe(false);
+  }
+  // A landing page showing the same records still misses them.
+  const home = read(auth("public: { pages: [home], create: [Project, Message] }\n"));
+  expect(missedRecords(home.ir, home.auth)).toEqual([{ page: "home", models: ["Project"] }]);
 });

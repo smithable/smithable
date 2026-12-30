@@ -4,15 +4,18 @@
 // line resolves without a model, and the mascot's expression for it.
 import {
   type AuthIR,
+  article,
   type ContentIR,
   emptyContent,
   humanize,
+  listed,
+  lowerLabel,
   pageAccess,
   pageModel,
   plural,
   type SpecIR,
 } from "@smithable/core";
-import { grantWords, list, wordsFor } from "./summary.js";
+import { grantWords, pagesNamed, pageTitle, wordsFor } from "./summary.js";
 
 /** One part of the presentation, in Smith's words. */
 export interface Part {
@@ -77,6 +80,7 @@ function pageNames(ir: SpecIR, content: ContentIR, pages: SpecIR["pages"]): Map<
 export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyContent()): Part[] {
   const parts: Part[] = [];
   const name = ir.app.name;
+  const { many, modelNamed } = wordsFor(ir, content);
   const kinds = (names: string[]) => names.map((m) => humanize(plural(m)).toLowerCase());
 
   // 1. The app.
@@ -85,7 +89,7 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     text: ir.app.description
       ? `This is ${name}. ${ir.app.description.replace(/\.?$/, ".")}`
       : ir.models.length
-        ? `This is ${name}, an app with ${list(kinds(ir.models.map((m) => m.name)))}.`
+        ? `This is ${name}, an app with ${listed(kinds(ir.models.map((m) => m.name)))}.`
         : `This is ${name}.`,
     concepts: ["app"],
     expression: "happy",
@@ -97,7 +101,7 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     const open = ordered.filter((p) => !auth || auth.public.pages.includes(p.id));
     const closed = ordered.filter((p) => !open.includes(p));
     const said = pageNames(ir, content, ordered);
-    const words = (pages: typeof ordered) => list(pages.map((p) => said.get(p.id) ?? ""));
+    const words = (pages: typeof ordered) => listed(pages.map((p) => said.get(p.id) ?? ""));
     const text =
       open.length && closed.length
         ? `It has ${words(open)} for everyone, and for those who sign in: ${words(closed)}.`
@@ -118,14 +122,14 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
       parts.push({
         part: "roles",
         text: `Nobody signs in: everything is on the public pages${
-          auth.public.read.length ? `, where anyone reads ${list(kinds(auth.public.read))}` : ""
+          auth.public.read.length ? `, where anyone reads ${listed(kinds(auth.public.read))}` : ""
         }.`,
         concepts: ["signIn"],
         expression: "pointing",
       });
     } else {
       const roles = auth.roles.filter((r) => r.name !== "admin");
-      const how = list(
+      const how = listed(
         auth.signIn.providers.map((p) =>
           p === "email" ? "a code sent to their email" : humanize(p),
         ),
@@ -140,12 +144,12 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
         if (!d) return "";
         // Several sentences ("Reception. Runs the day.") are kept as written, in parentheses.
         if (/[.!?] /.test(d)) return ` (${d})`;
-        return /^(A|An|The) /.test(d)
-          ? `, ${d.charAt(0).toLowerCase()}${d.slice(1)}`
-          : `, which ${d.charAt(0).toLowerCase()}${d.slice(1)}`;
+        // Only the first word changes, and an abbreviation there stays.
+        const [first = "", ...rest] = d.split(" ");
+        const after = [lowerLabel(first), ...rest].join(" ");
+        return /^(A|An|The) /.test(d) ? `, ${after}` : `, which ${after}`;
       };
-      const article = (name: string) => (/^[aeiou]/i.test(name) ? "an" : "a");
-      const each = roles.map((r) => `${article(r.name)} ${r.name} role${what(r)}`);
+      const each = roles.map((r) => `${article(r.name)} role${what(r)}`);
       const named =
         roles.length === 1
           ? `There is an admin role, which can do everything, and ${each[0]}.`
@@ -165,10 +169,10 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
   if (auth && auth.signIn !== "none") {
     const open = [
       ...(auth.public.pages.length
-        ? [`see ${list(auth.public.pages.map((p) => pageWords(ir, content, p)))}`]
+        ? [`see ${listed(auth.public.pages.map((p) => pageWords(ir, content, p)))}`]
         : []),
-      ...(auth.public.read.length ? [`read ${list(kinds(auth.public.read))}`] : []),
-      ...(auth.public.create.length ? [`add ${list(kinds(auth.public.create))}`] : []),
+      ...(auth.public.read.length ? [`read ${listed(kinds(auth.public.read))}`] : []),
+      ...(auth.public.create.length ? [`add ${listed(kinds(auth.public.create))}`] : []),
     ];
     const rest = ir.pages.filter((p) => !auth.public.pages.includes(p.id)).length
       ? " Everything else needs an account."
@@ -176,7 +180,7 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
     parts.push({
       part: "visitors",
       text: open.length
-        ? `Anyone on the internet can ${list(open)}.${rest}`
+        ? `Anyone on the internet can ${listed(open)}.${rest}`
         : "Nothing is open without signing in.",
       concepts: ["public"],
       expression: "waiting",
@@ -209,9 +213,15 @@ export function present(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyCon
         ? "Everyone who signs in sees all records and changes the ones they own"
         : "Everyone who signs in sees only their own records";
     const roles = others.map((r) => {
-      const granted = grantWords(r);
+      const granted = grantWords(r, {
+        pages: (ids) => pagesNamed(ids.map((id) => pageTitle(ir, content, id))),
+        kinds: (n) => {
+          const model = modelNamed(n);
+          return model ? many(model) : n;
+        },
+      });
       const said = granted === "only their own records" ? [] : granted.split("; ");
-      return `the ${r.name} role ${list(perRole ? [...said, ...own(r)] : said.length ? said : [granted])}`;
+      return `the ${r.name} role ${listed(perRole ? [...said, ...own(r)] : said.length ? said : [granted])}`;
     });
     const lead = perRole
       ? roles.join("; ").replace(/^t/, "T")
@@ -261,7 +271,7 @@ function whoUses(auth?: AuthIR): string {
     .filter((r) => r.name !== "admin")
     .map((r) => humanize(r.name).toLowerCase());
   const signers = roles.length
-    ? `people sign in as ${list(roles, "or")}`
+    ? `people sign in as ${listed(roles, "or")}`
     : "admins sign in to run it";
   return auth.public.pages.length
     ? `Anyone can see its public pages; ${signers}.`
@@ -329,7 +339,7 @@ export function walk(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConten
           : open
             ? ", open to everyone"
             : roles.length
-              ? `, for those who sign in as ${list(roles, "or")}`
+              ? `, for those who sign in as ${listed(roles, "or")}`
               : ", for admins";
     return { path: page.route, name, tail };
   });

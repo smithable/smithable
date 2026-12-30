@@ -37,7 +37,7 @@ test("a picture field: a JSON column, the form's own control, and the files rout
     'input: bindPicture("instructor", "portrait")',
   );
   expect(file("src/generated/instructor.schema.ts")).toContain(
-    'portrait: z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^instructor\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish()',
+    'portrait: z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.webp$/), width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() }).nullish()',
   );
   expect(file("src/generated/uploads.ts")).toContain(
     '"instructor": {\n    "portrait": { kind: "picture", data: instructorData, access: instructorAccess, key: "portrait" },',
@@ -63,6 +63,23 @@ test("a picture field: a JSON column, the form's own control, and the files rout
   expect(file("src/db/seed.ts")).toContain(
     'portrait: samplePicture("instructor", 0, "A picture of',
   );
+});
+
+test("a stored picture's folder may be the model's name from before it was renamed", () => {
+  const schema = file("src/generated/instructor.schema.ts");
+  const [, pattern] =
+    /portrait: z\.object\(\{ file: z\.string\(\)\.regex\(\/(.+?)\/\)/.exec(schema) ?? [];
+  const stored = new RegExp(pattern ?? "(?!)");
+  const name = "0123456789abcdef01234567.webp";
+  expect(stored.test(`instructor/${name}`)).toBe(true);
+  expect(stored.test(`teacher/${name}`)).toBe(true);
+  for (const elsewhere of [`../${name}`, `a/../b/${name}`, `/${name}`, name, `teacher/${name}/x`])
+    expect(stored.test(elsewhere)).toBe(false);
+  // Whose picture it is, the upload's receipt says, for a new record and for a change.
+  const data = file("src/generated/instructor.server.ts");
+  expect(data).toContain('acceptFiles(viewer, "instructor", "portrait"');
+  expect(data).toContain("values = checkFiles(viewer, values);");
+  expect(data).toMatch(/const updated = checkFiles\(viewer, .*, before\);/);
 });
 
 test("without a picture field none of it is generated", () => {
@@ -138,7 +155,10 @@ pages:
   expect(route).toContain(
     'data.f?.price ? inRange(schema.items.price, data.f?.price, "number", 100) : undefined',
   );
-  expect(route).toContain('eq(schema.items.available, data.f?.available === "true")');
+  // No finds the records left empty too.
+  expect(route).toContain(
+    'data.f?.available === "true" ? eq(schema.items.available, true) : data.f?.available === "false" ? or(eq(schema.items.available, false), isNull(schema.items.available)) : undefined',
+  );
   expect(route).toContain(
     'data.f?.owner === "mine" && viewer ? eq(schema.items.ownerId, viewer.id)',
   );
@@ -265,6 +285,7 @@ pages:
   );
   // The form asks the other plain fields with the landing's form, the link hidden.
   expect(page).toContain("schema={keptSchema.omit({ projectId: true })}");
+  expect(page).toContain("\n            ownDetails\n");
   expect(page).toContain("options={{ projectId: null }}");
   // get leaves out what is in the trash, for every reader.
   const trashed = validateSpec({
@@ -330,11 +351,13 @@ pages:
   // list reads (its search, its choice filters: no price range here).
   const landing = at("src/routes/welcome/index.tsx");
   expect(landing).toContain('to: "/",');
-  expect(landing).toContain('search: { label: "Search items", placeholder: "Search by title" }');
+  expect(landing).toContain(
+    'search: { label: w.searchThe(itemUi.pluralLabel), placeholder: w.searchBy(["Title"]) }',
+  );
   expect(landing).toContain('name: "category"');
   expect(landing).not.toContain('name: "price"');
   expect(landing).toContain("href: `/${row.id}`,");
-  expect(landing).toContain(".slice(0, 8)");
+  expect(landing).toMatch(/"latest": await itemData\.list\(viewer, [^\n]*\b8\),/);
 });
 
 test("mine: a page of only the viewer's own records, the owner condition always on, no Mine toggle", () => {
@@ -460,6 +483,38 @@ test("a document field: a JSON column, the document input, the uploads map, the 
     text: "smithable: 0.1\napp: { name: Office }\nmodels:\n  Invoice:\n    fields: { number: string!, contract: file unique }\npages:\n  invoices: { crud: Invoice }\n",
   });
   expect(bad.diagnostics.map((d) => d.code)).toContain("invalid-field");
+});
+
+test("a sound field: stored as a document is, with its own input and player, and its own kinds (T5064)", () => {
+  const app = (fields: string) => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Tour }\nmodels:\n  Stop:\n    fields: { name: string!, ${fields} }\npages:\n  stops: { crud: Stop }\n`,
+    }).ir as SpecIR;
+    const files = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+    return (path: string) => files.find((f) => f.path === path)?.content;
+  };
+  const at = app("voice: sound");
+  expect(at("src/db/schema.ts")).toContain('voice: text({ mode: "json" }).$type<StoredFile>()');
+  expect(at("src/generated/stop.ts")).toContain('input: bindSound("stop", "voice")');
+  expect(at("src/generated/stop.ts")).toContain("stored: Sound");
+  expect(at("src/generated/stop.ts")).not.toContain("#/kit/FileInput");
+  expect(at("src/generated/uploads.ts")).toContain(
+    '"voice": { kind: "file", sound: true, data: stopData',
+  );
+  expect(at("src/generated/stop.server.ts")).toContain("deleteFile(row.voice,");
+  expect(at("src/generated/stop.schema.ts")).toContain("generated: z.literal(true).optional()");
+  expect(at("src/kit/SoundInput.tsx")).toContain("<audio");
+  // An app without one gets no player, and its document's field says nothing of sounds.
+  const plain = app("paper: file");
+  expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
+  expect(plain("src/generated/uploads.ts")).not.toContain("sound: true");
+  // The two store the same, so that a field changed from one to the other loses nothing at a save.
+  const rule = (code?: string) => /(?:voice|paper): (z\.object.*)/.exec(code ?? "")?.[1];
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBeDefined();
+  expect(rule(plain("src/generated/stop.schema.ts"))).toBe(
+    rule(at("src/generated/stop.schema.ts")),
+  );
 });
 
 test("a required picture's sample rows are inserted only with their picture", () => {

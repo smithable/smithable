@@ -182,3 +182,25 @@ test("setBusiness sets some, clears one with an empty text, and wants one", () =
   expect(after).toContain("name: Calm Ab");
   expect(applyOperation(files, "setBusiness", {})).toMatchObject({ ok: false });
 });
+
+test("setBusiness says which contact sections go on showing a text of their own", () => {
+  const files = {
+    spec,
+    content: `smithableContent: 0.1\n${firm}pages:
+  home:
+    contact: { phone: "999" }
+    visit: { phone: "456", email: visit@calm.example }
+`,
+  };
+  const said = (args: Record<string, string>) => {
+    const done = applyOperation(files, "setBusiness", args);
+    if (!done.ok) throw new Error(done.message);
+    expect(done.files.content).toContain('phone: "999"');
+    return done.description;
+  };
+  expect(said({ phone: "456" })).toBe(
+    'The firm\'s details: phone "456"; not shown everywhere: pages.home.contact.phone keeps its own "999"',
+  );
+  expect(said({ hours: "Always" })).toBe('The firm\'s details: hours "Always"');
+  expect(said({ phone: "" })).toBe("The firm's details: no phone");
+});

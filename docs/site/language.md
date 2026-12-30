@@ -48,7 +48,7 @@ Call ClassType records "Passtyp" and "Passtyper". Undo with: smithable undo
 …
 ```
 
-Each writes `label` and `pluralLabel` into the content file, and renames the list pages that carried the old name. `smithable validate` now says only `smithable.yml is valid: 6 models, 10 pages.`
+Each writes `label` and `pluralLabel` into the content file, and renames the list pages that carried the old name. `smithable validate` now says only `smithable.yml is valid: 6 models, 14 pages.`
 
 The app builds its phrases around these names so that they read right in Swedish whatever the word's gender: **Lägg till pass**, **Inga bokningar ännu**.
 

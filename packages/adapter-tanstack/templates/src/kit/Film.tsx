@@ -90,12 +90,14 @@ function FilmPlayer({
       aria-hidden
       tabIndex={-1}
       data-part="film"
+      data-photo={framed ? "full" : "tone"}
       data-playing={playing ? "" : undefined}
       onPlaying={() => setPlaying(true)}
       onError={() => setFailed(true)}
       className={cn(
-        "absolute inset-0 size-full object-cover transition-opacity duration-500 print:hidden",
-        framed ? "rounded-[inherit]" : "-z-10",
+        "absolute inset-0 size-full object-cover transition-opacity duration-(--motion-slow) print:hidden",
+        // Over the picture and under the wash, also where it comes after the words (Landing.tsx).
+        framed ? "rounded-[inherit]" : "-z-10 [[data-placed]_&]:-z-15",
         playing ? "opacity-100" : "opacity-0",
       )}
     />
@@ -133,7 +135,7 @@ function FilmPlayer({
             }
           }}
           className={cn(
-            "absolute bottom-3 z-30 flex size-10 items-center justify-center rounded-full bg-black/70 text-white outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
+            "absolute bottom-3 z-30 flex size-10 items-center justify-center rounded-full bg-black/70 text-white focus-visible:outline-hidden hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
             // Clear of the picture's mark (bottom right) and of the shortcuts over the hero's foot.
             framed ? "left-3" : "right-3 [[data-shortcuts]_&]:bottom-16",
           )}

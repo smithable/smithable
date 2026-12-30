@@ -1,28 +1,19 @@
 import {
   type AuthIR,
+  closedLists,
   emptyContent,
   emptyUx,
+  isSound,
   isUpload,
   kebab,
-  partSections,
   type SpecIR,
   storesFiles,
   translationMap,
-  type UxIR,
   withBusiness,
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
-import {
-  actionInputModule,
-  actionModule,
-  actionRoute,
-  actionStub,
-  customActionServer,
-  queryContract,
-  queryStub,
-  standardActionModule,
-  standardActionServer,
-} from "./actions.js";
+import { paidModule } from "./data/paid.js";
+import "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
   authModule,
@@ -31,20 +22,21 @@ import {
   SIGN_IN_KIT,
   signInRoute,
   userChoicesModule,
-  viewerModule,
 } from "./auth.js";
-import { calculatorFiles } from "./calculators.js";
+import "./calculators.js";
 import { cardModule, cardRoute, cardServerFnModule } from "./card.js";
+import { closedModule } from "./data/closed.js";
+import { neededModels, neededModule } from "./data/needed.js";
 import { dataModule, isMarkdown, modelModule, modelSchemaModule, trashModule } from "./data.js";
 import { doorModule, doorRoutes, peopleModule, samplePeople } from "./dev-door.js";
-import { examplesTest } from "./examples.js";
+import "./examples.js";
 import { formulasModuleSource, formulasTestSource, hasFormulas } from "./formulas.js";
 import { hooksModule, hooksStub } from "./hooks.js";
-import { ICON_SIZES, iconRoute } from "./icons.js";
+import "./icons.js";
 import { importFunctions, importModels, importModule } from "./import-module.js";
-import { incomingRoute, incomingStub } from "./incoming.js";
+import "./incoming.js";
 import { hasKeys, keysModule, keysTestSource } from "./keys.js";
-import { mergeActionModule, mergeActionServer } from "./merge.js";
+import "./merge.js";
 import { named, nameModule } from "./names.js";
 import { closesModule, closing } from "./occupies.js";
 import {
@@ -52,33 +44,27 @@ import {
   linkEntries,
   linkedModels,
   liveModels,
-  liveRoute,
-  outgoingModule,
   payEntries,
   pushEntries,
   smsEntries,
   viewEntries,
 } from "./outgoing.js";
-import { publicArticles } from "./pages/articles.js";
-import { CUSTOM_PROPS, customPageStub, customSectionStub } from "./pages/custom.js";
-import { activityModule, hasInspector } from "./pages/data.js";
-import { documentReader, viewRoute } from "./pages/document.js";
-import { PAGE_GENERATORS, pageRoutes } from "./pages/index.js";
-import { siteModule } from "./pages/landing.js";
+import "./pages/articles.js";
+import "./pages/calendar.js";
+import "./pages/custom.js";
+import { hasInspector } from "./pages/data.js";
+import { documentReader } from "./pages/document.js";
+import "./pages/index.js";
+import "./pages/landing.js";
 import "./pages/legal.js";
-import { indexRoute, pagesModule, robotsRoute, rootRoute, sitemapRoute } from "./pages/root.js";
-import {
-  payLinkRoute,
-  paymentRoutes,
-  paymentsFunctions,
-  paymentsServerModule,
-} from "./payments.js";
-import { manifest, pushModule, SERVICE_WORKER, smsModule } from "./push.js";
+import "./pages/root.js";
+import "./payments.js";
+import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
-import { schemaModule, seedModule } from "./schema.js";
+import { schemaModule, seedModule, tableClash } from "./schema.js";
 import {
   dataKey,
-  dropUnused,
+  dropUnusedImports,
   type GenContext,
   type GeneratedFile,
   type GenerateOptions,
@@ -91,15 +77,15 @@ import {
   texts,
   userFields,
 } from "./shared.js";
-import { smokeTests } from "./smoke.js";
-import { splitActionModule, splitActionServer } from "./split.js";
+import "./smoke.js";
+import "./split.js";
 import "./stack.js";
 import "./stack-pins.js";
-import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "./looks.js";
+import "./looks.js";
 import { TEMPLATES } from "./templates.gen.js";
-import { themeCss, themeOf } from "./themes.js";
-import { timersModule, timersTestModule } from "./timers.js";
-import { callerModule, recordsModule, togetherModule, useModule } from "./use.js";
+import "./themes.js";
+import "./timers.js";
+import { recordsModule, useFile } from "./use.js";
 import { rolesModule, usersServerModule, usersTestSource } from "./users.js";
 
 export { favicon } from "./generate/app-files.js";
@@ -109,11 +95,20 @@ export { starterSources } from "./generate/starters.js";
 
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
-import { appIcons, appModule, favicon, packageJson, smithableLock } from "./generate/app-files.js";
+import "./generate/app-files.js";
+import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
-import { readme } from "./generate/readme.js";
-import { CUSTOM_STYLES } from "./generate/starters.js";
+import "./generate/readme.js";
+import "./generate/starters.js";
+import { custom, generated } from "./generate/file.js";
+import { actions } from "./generate/sections/actions.js";
+import { app } from "./generate/sections/app.js";
+import { incoming } from "./generate/sections/incoming.js";
+import { pages } from "./generate/sections/pages.js";
+import { plugins } from "./generate/sections/plugins.js";
+import { queries } from "./generate/sections/queries.js";
+import { timers } from "./generate/sections/timers.js";
 
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
@@ -214,7 +209,9 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   ) {
     for (const file of files) {
       if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
-        file.content = file.content.replace(
+        file.content = edit(
+          file.path,
+          file.content,
           /^ *\/\* inverse-header \*\/[\s\S]*?\/\* end-inverse-header \*\/\n/m,
           "",
         );
@@ -242,17 +239,9 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   // and keeps what its body names, so the app's type-check stays clean.
   for (const file of files)
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
-      file.content = dropUnused(file.content, [
-        "personOf",
-        "addressOf",
-        "addressOwner",
-        "fits",
-        "AccessDenied",
-        "and",
-        "inArray",
-      ]);
+      file.content = dropUnusedImports(file.content);
   if (content?.languages?.length) translatedApp(files, ctx);
-  if (hasOutbox(ir)) outboxStart(files);
+  files.push(clocksModule(files));
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
@@ -274,6 +263,10 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     }
     seen.add(file.path);
   }
+  // The same for two tables: the module would not build, whoever's they are.
+  const schema = files.find((f) => f.path === "src/db/schema.ts");
+  const clash = schema && tableClash(schema.content, ir.models);
+  if (clash) throw new Error(clash);
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
@@ -374,30 +367,40 @@ const personTime = createMiddleware().server(({ request, next }) =>
 
 /**
  * Server functions are what`;
-  start.content = start.content
-    .split("/**\n * Server functions are what")
-    .join(middleware)
-    .split("requestMiddleware: [trace,")
-    .join("requestMiddleware: [trace, personTime,")
-    .split('import { traced } from "#/kit/trace.server";')
-    .join(`import { inPersonTime } from "#/kit/person-time.server";
-${start.content.includes('from "#/lib/auth"') ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`);
+  const signsIn = start.content.includes('from "#/lib/auth"');
+  for (const [from, to] of [
+    ["/**\n * Server functions are what", middleware],
+    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    [
+      'import { traced } from "#/kit/trace.server";',
+      `import { inPersonTime } from "#/kit/person-time.server";
+${signsIn ? "" : 'import { auth } from "#/lib/auth";\n'}import { traced } from "#/kit/trace.server";`,
+    ],
+  ] as const)
+    start.content = edit(start.path, start.content, from, to);
 }
 
+/** The modules that start a clock of their own when they are loaded. */
+const CLOCKS = [
+  "src/generated/hooks.ts",
+  "src/generated/timers.server.ts",
+  "src/kit/audit.server.ts",
+  "src/kit/outgoing.server.ts",
+  "src/kit/payments.server.ts",
+  "src/kit/receipts.server.ts",
+];
+
 /**
- * The outbox starts with its module, which only a page that sends would load. The host asks for the
- * app's health by itself, so what was queued before a restart goes out without a visitor.
+ * Every clock the app has, in one module: /health loads it and the server asks for /health when it
+ * starts, so timers run and what was queued before a restart goes out without a visitor.
  */
-function outboxStart(files: { path: string; content: string }[]): void {
-  const health = files.find((f) => f.path === "src/routes/health.ts");
-  if (!health) return;
-  health.content = health.content
-    .split('import { db } from "#/db";\n')
-    .join('import { db } from "#/db";\nimport { log } from "#/kit/log.server";\n')
-    .split("        return Response.json")
-    .join(`        // Starts the outbox after a restart; whether it could is not the app's health.
-        import("#/kit/outgoing.server").catch((error) => log.error("The outbox did not start", { error }));
-        return Response.json`);
+function clocksModule(files: GeneratedFile[]): GeneratedFile {
+  const own = CLOCKS.filter((path) => files.some((f) => f.path === path));
+  return generated(
+    "src/generated/clocks.server.ts",
+    `${HEADER}// Each of these starts its own clock when it is loaded; src/routes/health.ts loads them all.
+${own.map((path) => `import "#/${path.slice("src/".length).replace(/\.ts$/, "")}";\n`).join("")}`,
+  );
 }
 
 /**
@@ -512,6 +515,10 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
     // The recipients are the group's (above), never none; the mail and the push are sent inside
     // its language. A `continue` would now be inside the callback.
     [
+      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) continue;\n/,
+      "    if (!groups.size && $2$1",
+    ],
+    [
       "    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.\n    const to = entry.to(tx, record);\n    if (!to.length) continue;\n",
       "",
     ],
@@ -594,7 +601,7 @@ function uploadsModule(ir: SpecIR, t: Texts): string {
       .filter(isUpload)
       .map(
         (f) =>
-          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
+          `    ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}"${isSound(f) ? ", sound: true" : ""}, data: ${n.data}, access: ${n.access}, key: ${JSON.stringify(dataKey(f))}${model.window ? ", windowed: true" : ""} },`,
       );
     return `  ${JSON.stringify(kebab(model.name))}: {\n${fields.join("\n")}\n  },`;
   });
@@ -604,6 +611,8 @@ ${models.map((m) => `import { ${names(m, t).access}, ${names(m, t).data} } from 
 
 export interface UploadField {
   kind: "picture" | "file";
+  /** It takes sounds, and no documents. */
+  sound?: true;
   data: { get(viewer: Viewer | null, id: number): Promise<unknown>; uses(file: string): boolean };
   access: ModelAccess;
   /** The field's key in a record. */
@@ -632,159 +641,11 @@ export {
   texts,
 } from "./shared.js";
 
-const generated = (path: string, content: string): GeneratedFile => ({
-  path,
-  content,
-  zone: "generated",
-});
-
-/** Created once; its code belongs to the project from then on. */
-const custom = (path: string, content: string): GeneratedFile => ({
-  path,
-  content,
-  zone: "custom",
-});
-
 /** Each part of the spec's files, in the order of the spec's sections. */
 const SECTION_GENERATORS: SectionGenerator[] = [
-  {
-    // The app as a whole: its package, theme, lock, README, root route, pages and smoke tests.
-    key: "app",
-    // Each look plugin's stylesheet, only in apps whose looks use it (looks.ts).
-    kit: [
-      ...Object.entries(LOOK_FILES).map(([name, file]) => ({
-        files: [file],
-        used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
-          usedLookPlugins(ux, options.themes).includes(name),
-      })),
-      // The footer's fade, with a field that moves (looks.ts).
-      {
-        files: [FOOT_FILE],
-        used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
-          footFades(ux, options.themes),
-      },
-    ],
-    files: ({ ir, t, auth, ux, options }) => [
-      generated("package.json", packageJson(ir, options.packages)),
-      generated("src/theme.css", themeCss(ux, options.themes)),
-      generated("src/looks.css", looksCss(ux, options.themes)),
-      // The app's own styles, on the kit's data-* hooks (see the README); created once.
-      custom("src/custom/styles.css", CUSTOM_STYLES),
-      generated("smithable.lock", smithableLock(ir, options)),
-      generated("README.md", readme(ir, false, auth, Object.keys(options.packages ?? {}))),
-      generated("public/favicon.svg", favicon(ir, options)),
-      // Browser push (notifications.md §4): the worker, the manifest and the server functions.
-      ...(pushEntries(ir, auth).length
-        ? [
-            generated("public/sw.js", SERVICE_WORKER),
-            generated("public/manifest.webmanifest", manifest(ir, options.content)),
-            generated("src/generated/push.ts", pushModule(ir, auth)),
-            // ".png.ts": no model's module is named so (a model Icons has icons.ts).
-            generated("src/generated/icons.png.ts", appIcons(ir, options)),
-            ...Object.keys(ICON_SIZES).map((path) =>
-              generated(`src/routes${path.replace(".png", "[.]png")}.ts`, iconRoute(path)),
-            ),
-          ]
-        : []),
-      // Texts (notifications.md §5): the server functions of the person's number and choices.
-      ...(smsEntries(ir, auth).length
-        ? [generated("src/generated/sms.ts", smsModule(ir, auth))]
-        : []),
-      // Payments (payments.md §4): the app's part of the flow, its pages, the provider's address.
-      ...(ir.payments.length
-        ? [
-            generated(
-              "src/generated/payments.server.ts",
-              paymentsServerModule(ir, options.paymentProvider ?? "fake"),
-            ),
-            generated(
-              "src/generated/payments.ts",
-              paymentsFunctions(ir, t, payEntries(ir, options.content).length > 0),
-            ),
-            ...paymentRoutes(options.paymentProvider ?? "fake").map((r) =>
-              generated(r.path, r.content),
-            ),
-          ]
-        : []),
-      generated("src/generated/app.ts", appModule(ir)),
-      // Always: a page or section of your own keeps its file after it leaves the spec.
-      generated("src/generated/custom.ts", CUSTOM_PROPS),
-      generated("src/generated/pages.ts", pagesModule(ir, t, auth)),
-      // The public site's menu and contact details, for its landing pages and public blogs.
-      ...(hasSite(ir, auth, ux)
-        ? [generated("src/generated/site.ts", siteModule(ir, t, auth, ux))]
-        : []),
-      generated("src/lib/viewer.server.ts", viewerModule(auth)),
-      generated("src/generated/use/caller.server.ts", callerModule()),
-      // A custom incoming call's stub names it, also before there is a model to change.
-      ...(ir.models.length || ir.incoming.some((i) => i.custom)
-        ? [generated("src/generated/use/together.server.ts", togetherModule(ir, t))]
-        : []),
-      // The activity's lines as people read them, for the Activity page and a dashboard's latest
-      // changes: the log is kept wherever people sign in.
-      ...(hasSignIn(auth)
-        ? [
-            generated(
-              "src/generated/activity.server.ts",
-              activityModule({ ir, t }, hasKeys(ir, auth)),
-            ),
-          ]
-        : []),
-      ...(ir.outgoing.length
-        ? [
-            generated(
-              "src/generated/outgoing.server.ts",
-              outgoingModule(ir, t, ux, options.content),
-            ),
-          ]
-        : []),
-      ...(liveModels(ir, auth).length
-        ? [generated("src/routes/events.ts", liveRoute(ir, t, liveModels(ir, auth)))]
-        : []),
-      generated(
-        "src/routes/__root.tsx",
-        rootRoute(
-          ir,
-          t,
-          auth,
-          ux,
-          options.analytics,
-          options.content?.consent,
-          options.content?.assistant,
-          themeOf(ux, options.themes).modes,
-          [
-            ...(viewEntries(ir, options.content).length ? ["/d"] : []),
-            ...(payEntries(ir, options.content).length ? ["/p"] : []),
-          ],
-        ),
-      ),
-      ...(viewEntries(ir, options.content).length
-        ? [
-            generated(
-              "src/routes/d.$token.tsx",
-              viewRoute(ir, t, auth, [
-                ...new Set(viewEntries(ir, options.content).map((o) => o.when.model)),
-              ]),
-            ),
-          ]
-        : []),
-      // A pay link's page (payments.md §4.1), for whoever holds the link.
-      ...(payEntries(ir, options.content).length
-        ? [generated("src/routes/p.$token.tsx", payLinkRoute())]
-        : []),
-      generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth)),
-      ...(auth.public.pages.length
-        ? [generated("src/routes/sitemap[.]xml.ts", sitemapRoute(ir, auth, t))]
-        : []),
-      generated("tests/smoke.spec.ts", smokeTests(ir, t, auth)),
-      ...(ir.pages.some((p) => p.route === "/")
-        ? []
-        : [generated("src/routes/index.tsx", indexRoute(ir, ux, auth))]),
-    ],
-  },
+  app,
   {
     // Sign-in (smithable.auth.yml): its kit and files only when the app has sign-in.
-    key: "auth",
     kit: [
       {
         files: SIGN_IN_KIT,
@@ -861,7 +722,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     },
   },
   {
-    key: "models",
     // The reservation block, for a model with a capacity (docs/design/booking.md), and Markdown
     // fields' editor and formatter: each only in apps that use it.
     kit: [
@@ -891,7 +751,12 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
-        files: ["src/kit/outgoing.ts", "src/kit/outgoing.server.ts", "src/kit/call.server.ts"],
+        files: [
+          "src/kit/outgoing.ts",
+          "src/kit/outgoing.server.ts",
+          "src/kit/call.server.ts",
+          "src/kit/timer-work.server.ts",
+        ],
         used: ({ ir }) => hasOutbox(ir),
       },
       {
@@ -977,6 +842,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
       },
       {
+        // A record's parts, or a list's records, read one at a time (docs/design/reading-view.md).
+        files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
+        used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead || p.listRead),
+      },
+      {
         // One person's time (appointments.md §4): the free-time arithmetic and the form's picker.
         files: ["src/kit/slots.ts", "src/kit/Slots.tsx"],
         used: ({ ir }) => ir.models.some((m) => m.occupies),
@@ -1014,7 +884,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // The trash (docs/design/trash.md): its page, the notice's Undo, a trashed record's banner.
-        files: ["src/kit/Trash.tsx"],
+        files: ["src/kit/Trash.tsx", "src/kit/trash.server.ts"],
         used: ({ ir }) => ir.models.some((m) => m.trash),
       },
       {
@@ -1088,9 +958,16 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         ],
         used: ({ ir }) => hasUploads(ir),
       },
+      {
+        files: ["src/kit/SoundInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(isSound)),
+      },
     ],
     files: ({ ir, t, auth, ux, options }) => [
-      generated("src/db/schema.ts", schemaModule(ir, auth, ux, options.content)),
+      generated(
+        "src/db/schema.ts",
+        schemaModule(ir, auth, ux, options.content, options.keepsPayments),
+      ),
       generated("src/db/seed.ts", seedModule(ir, options)),
       ...(hasUploads(ir) ? [generated("src/generated/uploads.ts", uploadsModule(ir, t))] : []),
       // Files reviewed before others see them (docs/design/file-review.md).
@@ -1103,6 +980,15 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       // The daily emptying of the trash, in the order the models point to each other.
       ...(ir.models.some((m) => m.trash)
         ? [generated("src/generated/trash.server.ts", trashModule(ir, t))]
+        : []),
+      ...(neededModels(ir).length
+        ? [generated("src/generated/needed.server.ts", neededModule(ir, t))]
+        : []),
+      ...(ir.payments.length
+        ? [generated("src/generated/paid.guard.server.ts", paidModule(ir, options.auth))]
+        : []),
+      ...(closedLists(ir).length
+        ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]
         : []),
       ...(ir.models.length
         ? [
@@ -1142,10 +1028,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
             `${base}.server.ts`,
             dataModule(model, t, ir, auth, ux, linkedModels(ir, options.content)),
           ),
-          generated(
-            `${useModule(model).replace("#/", "src/")}.ts`,
-            recordsModule(model, ir, t, auth),
-          ),
+          generated(useFile(model), recordsModule(model, ir, t, auth)),
           // A record as its document, read by its page and by a mail that sends it (record-documents.md §5).
           ...ir.pages
             .filter(
@@ -1161,7 +1044,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           // Import from a file, and a JSON list in the API (A 238).
           ...(importing
             ? [
-                generated(`${base}.import.server.ts`, importModule(ir, model, t)),
+                generated(`${base}.import.server.ts`, importModule(ir, model, t, auth)),
                 generated(`${base}.import.ts`, importFunctions(model)),
               ]
             : []),
@@ -1173,86 +1056,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       }),
     ],
   },
+  actions,
+  incoming,
   {
-    key: "actions",
-    files: ({ ir, t, auth, options }) => {
-      // The models whose records may hold links: a merge or split that trashes one ends them.
-      const sending = linkedModels(ir, options.content);
-      // A standard action is generated whole; a custom one gets a stub to implement, once.
-      return ir.actions.flatMap((action) =>
-        action.custom
-          ? [
-              generated(
-                `src/generated/actions/${kebab(action.name)}.ts`,
-                actionModule(action, ir, auth, t),
-              ),
-              generated(
-                `src/generated/actions/${kebab(action.name)}.input.ts`,
-                actionInputModule(action),
-              ),
-              generated(
-                `src/generated/actions/${kebab(action.name)}.server.ts`,
-                customActionServer(action, ir, t, auth),
-              ),
-              custom(`src/custom/actions/${kebab(action.name)}.ts`, actionStub(action)),
-              // Its examples, as the test the app runs its code by (intents.md §6).
-              ...(action.examples?.length
-                ? [
-                    generated(
-                      `src/generated/actions/${kebab(action.name)}.test.ts`,
-                      examplesTest(action, ir, auth) as string,
-                    ),
-                  ]
-                : []),
-            ]
-          : action.split
-            ? [
-                generated(
-                  `src/generated/actions/${kebab(action.name)}.ts`,
-                  splitActionModule(action, ir, auth, t),
-                ),
-                generated(
-                  `src/generated/actions/${kebab(action.name)}.server.ts`,
-                  splitActionServer(action, ir, auth, t, sending),
-                ),
-              ]
-            : action.merge
-              ? [
-                  generated(
-                    `src/generated/actions/${kebab(action.name)}.ts`,
-                    mergeActionModule(action, ir, auth, t),
-                  ),
-                  generated(
-                    `src/generated/actions/${kebab(action.name)}.server.ts`,
-                    mergeActionServer(action, ir, auth, t, sending),
-                  ),
-                ]
-              : [
-                  generated(
-                    `src/generated/actions/${kebab(action.name)}.ts`,
-                    standardActionModule(action, ir, auth, t),
-                  ),
-                  generated(
-                    `src/generated/actions/${kebab(action.name)}.server.ts`,
-                    standardActionServer(action, ir, auth, t),
-                  ),
-                ],
-      );
-    },
-  },
-  {
-    key: "incoming",
-    // An address other services call; a custom one gets a stub to implement, once.
-    files: ({ ir, t }) =>
-      ir.incoming.flatMap((incoming) => [
-        generated(`src/routes/incoming/${incoming.name}.ts`, incomingRoute(incoming, ir, t)),
-        ...(incoming.custom
-          ? [custom(`src/custom/incoming/${kebab(incoming.name)}.ts`, incomingStub(incoming))]
-          : []),
-      ]),
-  },
-  {
-    key: "door",
     // The development door the host makes sample users act through (docs/design/sample-users.md §4).
     files: ({ ir, t, auth, options }) => [
       generated(
@@ -1264,158 +1070,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       ).map(([path, source]) => generated(path, source)),
     ],
   },
-  {
-    key: "timers",
-    // What the app does on a clock (docs/design/timed-actions.md): the minute's tick.
-    kit: [{ files: ["src/kit/clock.ts"], used: ({ ir }) => ir.timers.length > 0 }],
-    files: ({ ir, t }) =>
-      ir.timers.length
-        ? [
-            generated("src/generated/timers.server.ts", timersModule(ir, t)),
-            generated("src/generated/timers.test.ts", timersTestModule()),
-          ]
-        : [],
-  },
-  {
-    key: "queries",
-    files: ({ ir, t }) =>
-      ir.queries.flatMap((query) => [
-        generated(`src/generated/queries/${kebab(query.name)}.ts`, queryContract(query, ir, t)),
-        custom(`src/custom/queries/${kebab(query.name)}.ts`, queryStub(query, ir, t)),
-      ]),
-  },
-  {
-    key: "pages",
-    // A page pattern's kit files, only when a page uses the pattern.
-    kit: [
-      // A chart in a section of any page draws as a dashboard's does.
-      {
-        files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],
-        used: ({ ir }: GenContext) => ir.pages.some((p) => p.sections.some((s) => s.chart)),
-      },
-      // Lines, pies and donuts: only in an app that draws one.
-      {
-        files: ["src/kit/Chart.tsx"],
-        used: ({ ir }: GenContext) =>
-          ir.pages.some(
-            (p) =>
-              p.sections.some((s) => s.chart?.view) ||
-              (p.pattern.kind === "dashboard" && p.pattern.items.some((i) => i.view)),
-          ),
-      },
-      ...Object.entries(PAGE_GENERATORS).flatMap(([kind, g]) =>
-        g.kit
-          ? [
-              {
-                files: g.kit,
-                used: ({ ir, auth, ux }: GenContext) =>
-                  // The site's frame (LandingLayout) is the landing kit's: a public blog or
-                  // catalog uses it without a landing page.
-                  (kind === "landing" && hasSite(ir, auth, ux)) ||
-                  // Parts beside a kind's own page are the landing's sections.
-                  (kind === "landing" && ir.pages.some((p) => partSections(p).length > 0)) ||
-                  // The owner's notice on a record (ReviewNotice) is the review kit's too.
-                  (kind === "review" && hasSignIn(auth) && ir.models.some((m) => m.review)) ||
-                  ir.pages.some(
-                    (p) =>
-                      p.pattern.kind === kind ||
-                      // A section of any page may be a calculator too.
-                      (kind === "calculator" && p.sections.some((s) => s.calculator)),
-                  ),
-              },
-            ]
-          : [],
-      ),
-    ],
-    files: (ctx) =>
-      ctx.ir.pages.flatMap((page) => {
-        const dir = page.route === "/" ? "src/routes" : `src/routes${page.route}`;
-        // A page's actions each get a route; the rest depends on its pattern.
-        const actions = (page.actions ?? []).flatMap((name) => {
-          const action = ctx.ir.actions.find((a) => a.name === name && a.custom);
-          return action
-            ? [
-                generated(
-                  `${dir}/actions/${kebab(name)}.tsx`,
-                  actionRoute(page, action, ctx.ir, ctx.t),
-                ),
-              ]
-            : [];
-        });
-        const routes = Object.entries(pageRoutes(page, ctx)).map(([file, content]) =>
-          generated(`${dir}/${file}`, content),
-        );
-        // A calculator, a page or a section of one: its fields and formulas as modules.
-        const calculators = [
-          ...(page.pattern.kind === "calculator"
-            ? [[page.id, page.pattern.calculator, undefined] as const]
-            : []),
-          ...page.sections.flatMap((s) =>
-            s.calculator ? [[`${page.id}.${s.name}`, s.calculator, s.name] as const] : [],
-          ),
-        ];
-        const modules = calculators.flatMap(([name, calculator, section]) =>
-          Object.entries(
-            calculatorFiles(name, calculator, page.id, ctx.ir, ctx.t, ctx.ux, section),
-          ).map(([path, content]) => generated(path, content)),
-        );
-        // A page or section of your own: its component, created once (calculator.md §4). A
-        // component two pages share is created once too, by the first of them (T2514).
-        const own = [
-          ...(page.pattern.kind === "custom" &&
-          ctx.ir.pages.find(
-            (p) =>
-              p.pattern.kind === "custom" &&
-              page.pattern.kind === "custom" &&
-              p.pattern.component === page.pattern.component,
-          ) === page
-            ? [
-                custom(
-                  `src/custom/pages/${page.pattern.component}.tsx`,
-                  customPageStub(page.pattern.component),
-                ),
-              ]
-            : []),
-          // A component two sections share is created once, by the first of them.
-          ...page.sections.flatMap((s) =>
-            s.component &&
-            ctx.ir.pages.flatMap((p) => p.sections).find((x) => x.component === s.component) === s
-              ? [custom(`src/custom/sections/${s.component}.tsx`, customSectionStub(s.component))]
-              : [],
-          ),
-        ];
-        return [...actions, ...routes, ...modules, ...own];
-      }),
-  },
-  {
-    // A plugin's own files, only in its folder: everything else is built from its expansion.
-    key: "plugins",
-    files: ({ ir, options }) =>
-      (options.plugins ?? []).flatMap((plugin) => {
-        const value = ir.extensions?.[plugin.key];
-        if (value === undefined || !plugin.generate) return [];
-        const folder = `src/generated/plugins/${plugin.key}/`;
-        return plugin.generate(value, ir).map((file) => {
-          if (!file.path.startsWith(folder) || file.path.includes(".."))
-            throw new Error(
-              `The ${plugin.key} plugin may only write files in ${folder}, not ${file.path}.`,
-            );
-          return generated(file.path, file.content);
-        });
-      }),
-  },
+  timers,
+  queries,
+  pages,
+  plugins,
 ];
-
-/** Whether the app has a public site: a landing page, a public blog, or a public catalog at "/". */
-function hasSite(ir: SpecIR, auth: AuthIR, ux: UxIR): boolean {
-  return ir.pages.some(
-    (p) =>
-      p.pattern.kind === "landing" ||
-      ux.pages[p.id]?.frame === "site" ||
-      publicArticles(p, { auth }) ||
-      (p.route === "/" && p.pattern.kind === "crud" && auth.public.pages.includes(p.id)),
-  );
-}
 
 /**
  * Whether a crud list offers chosen rows (pages/list/page.ts): an action that changes records, a

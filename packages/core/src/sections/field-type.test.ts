@@ -109,11 +109,4 @@ describe("parseDefault", () => {
   ] as const)("%o %s is invalid", (type, raw) => {
     expect(parseDefault(type as never, raw)).toMatchObject({ ok: false, code: "invalid-default" });
   });
-
-  test("formula defaults are reported as not yet supported", () => {
-    expect(parseDefault(scalar("date") as never, "TODAY()")).toMatchObject({
-      ok: false,
-      code: "not-yet-supported",
-    });
-  });
 });

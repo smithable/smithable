@@ -6,11 +6,18 @@ import { readFilm, sizeProblems } from "./film-check.js";
 import { git } from "./git.js";
 import { hostRecord } from "./media-cache.js";
 import { BATCH_STEPS, type Outcome, runOperation } from "./op.js";
+import type { AskedApart } from "./op-flags.js";
 import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { traceIdOf } from "./report.js";
+import { studioToken } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { inkWashVersionRefusal, opRefusal, projectRefusal } from "./studio-op-checks.js";
+import {
+  inkWashVersionRefusal,
+  opRefusal,
+  projectRefusal,
+  setupRefusal,
+} from "./studio-op-checks.js";
 import { pictureHashes, pinnedPictureVersion } from "./studio-picture-styles.js";
 
 /** Look writes whose exact change and source revision are returned to their editor. */
@@ -20,6 +27,7 @@ export const TRY_ONS = [
   "setPictureStyle",
   "setAiBadge",
   "setSiteHeader",
+  "setBuiltWith",
   // Look's menu and added themes (T4298): written at once, undone by Cancel with the rest.
   "setMenuLayout",
   "setChrome",
@@ -174,9 +182,13 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
   if (req.method === "POST" && url.pathname === "/api/op") {
     // The look editor's Apply brings its envelope beside the arguments: the project it opened,
     // the source revision its draft was opened on and its request id (OpFlags).
+    const asks = await body();
+    const { setup } = asks;
+    const notSetup =
+      setup === undefined ? undefined : setupRefusal(asks, req.headers, studioToken());
+    if (notSetup) return json({ ok: false, output: notSetup.output }, notSetup.status);
+    const { name, args } = (setup ?? asks) as { name?: unknown; args?: unknown };
     const {
-      name,
-      args,
       confirm,
       confirmationDigest,
       file,
@@ -185,7 +197,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       requestId,
       pictureOffer,
       inkWashOffer,
-    } = await body();
+    } = asks;
     const openedProject = ctx.lookProject;
     const timing = timeChange(String(name));
     const op = {
@@ -272,7 +284,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     const packages = installed();
     let diagnostics: Diagnostic[] | undefined;
     let themeChange: { change: string; revision: string } | undefined;
-    let confirmation: { digest: string; impact: string } | undefined;
+    let confirmation: ({ digest: string; impact: string } & AskedApart) | undefined;
     let unchanged = false;
     const outcome: Outcome = {};
     const result = await during(timing, () =>
@@ -284,8 +296,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             digest: typeof confirmationDigest === "string" ? confirmationDigest : undefined,
             mediaChoice:
               expectedLookProject === openedProject && typeof expectedRevision === "string",
-            offer: (digest, impact) => {
-              confirmation = { digest, impact };
+            offer: (digest, impact, apart) => {
+              confirmation = { digest, impact, ...apart };
             },
           },
           skipUnchanged: (root) => {
@@ -293,6 +305,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
             return unchanged;
           },
           ...(filled ? { from: "host" as const } : {}),
+          ...(setup === undefined ? {} : { setup: true }),
           onResult: (result) => {
             if (!result.ok && result.diagnostics.length) diagnostics = result.diagnostics;
             if (
@@ -317,6 +330,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
           ...(typeof requestId === "string" ? { requestId } : {}),
           reportLater: true,
           outcome,
+          cutOffApart: true,
           runtimeChecking: ctx.runtimeChecking,
           runtimeProgress: ctx.runtimeProgress,
           where: "studio",
@@ -335,7 +349,8 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
         }),
       ),
     );
-    if (unchanged) return json({ ...result, unchanged: true });
+    const forSetup = setup === undefined ? {} : { setup: true };
+    if (unchanged) return json({ ...result, unchanged: true, ...forSetup });
     // The change the edit made, for the Changes window to open at.
     const change =
       result.ok && name === "editSpec" ? git(dir, ["rev-parse", "HEAD"]).out : undefined;
@@ -355,6 +370,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       ...(confirmation ? { confirmation } : {}),
       report,
       ...(change ? { change } : {}),
+      ...forSetup,
       ...themeChange,
       ...(diagnostics ? { diagnostics } : {}),
     });

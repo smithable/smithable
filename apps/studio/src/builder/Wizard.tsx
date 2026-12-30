@@ -16,7 +16,7 @@ import type { Words } from "./Ask";
 import { ProposedActionRows } from "./action-rows";
 import type { Run } from "./ChangeForms";
 import { type DraftClose, useDraftClose } from "./draft-close";
-import { PlanView } from "./ProposalView";
+import { Consequences, PlanView } from "./ProposalView";
 import { createdReferenceNames } from "./reference-creation";
 
 export type WizardKind = "model" | "page" | "action";
@@ -59,7 +59,7 @@ export function Wizard({
   kind,
   run,
   words,
-  models = [],
+  models,
   onClose,
   closeFromDialog,
   onCreated,
@@ -70,7 +70,7 @@ export function Wizard({
   run: Run;
   words?: Words;
   /** The app's kinds of record: a proposed action on one shows its condition and values as rows. */
-  models?: ModelIR[];
+  models: ModelIR[];
   onClose: () => void;
   closeFromDialog?: RefObject<DraftClose | undefined>;
   /** A reference creator returns a successful, explicitly chosen creation instead of closing. */
@@ -103,6 +103,8 @@ export function Wizard({
       return next;
     });
   const [refused, setRefused] = useState<string>();
+  // Said when the app moved under the proposal: what it does now is shown, and Create asks again.
+  const [moved, setMoved] = useState<string>();
   // The newest request: an answer to an older one (Enter, then Next) is left.
   const asking = useRef(0);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -132,6 +134,7 @@ export function Wizard({
   const dismiss = () => {
     setChosen("");
     setProblems({});
+    setMoved(undefined);
     setProposal(undefined);
   };
   const propose = async () => {
@@ -140,6 +143,7 @@ export function Wizard({
     setChosen("");
     setBusy(true);
     setRefused(undefined);
+    setMoved(undefined);
     setProblems({});
     let next: Proposal;
     try {
@@ -173,14 +177,29 @@ export function Wizard({
     setBusy(true);
     onBusyChange?.(true);
     setRefused(undefined);
+    setMoved(undefined);
     // As proposed, or as edited in the form, one change (a refusal of the edited one is said in
     // the notice at the top).
     let ok = true;
     try {
       if (!edited) {
-        const result = await api.applyProposal(proposal.id);
+        const result = await api.applyProposal(proposal.id, undefined, proposal.again);
         ok = result.ok;
-        if (!ok) setRefused(plainRefusal(result.output));
+        if (result.stale) {
+          ok = false;
+          // What it did before is not what it does now: without a new answer, none is shown.
+          const { verification: _old, warnings: _said, ...rest } = proposal;
+          const { verification, again } = result;
+          setProposal({
+            ...rest,
+            ...(again ? { again } : {}),
+            ...(verification ? { verification } : {}),
+          });
+          // Said here, not as the server words it: the button to press again is Create.
+          setMoved(
+            `${result.why ?? "The app changed since this was proposed."} ${verification?.consequences.length ? "Here is what it does now; press" : "Press"} Create again if you still want it.`,
+          );
+        } else if (!ok) setRefused(plainRefusal(result));
       }
       // Edited, still one change: the operations as the form has them, in one batch (#703).
       else {
@@ -194,7 +213,7 @@ export function Wizard({
       }
     } catch (error) {
       ok = false;
-      setRefused(plainRefusal(error instanceof Error ? error.message : String(error)));
+      setRefused(plainRefusal({ output: error instanceof Error ? error.message : String(error) }));
     } finally {
       committing.current = false;
       setCreating(false);
@@ -336,7 +355,7 @@ export function Wizard({
                   onChange={(event) => setChosen(event.target.value)}
                   className="block rounded border border-line px-2 py-1"
                 >
-                  <option value="">Choose the item for this reference</option>
+                  <option value="">Choose what this links to</option>
                   {creations.map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -346,6 +365,17 @@ export function Wizard({
               </label>
             )}
           </fieldset>
+          {/* What was worked out is of the change as proposed, not as edited here. */}
+          {/* Always there, so that what is put in it later is read out. */}
+          <p role="status" className={!edited && moved ? "text-sm text-muted" : "sr-only"}>
+            {!edited && moved}
+          </p>
+          {!edited && (
+            // On the panel's ground: the wizard's own is the one the lists have in Smith's thread.
+            <div className="space-y-2 [&>section]:bg-panel">
+              <Consequences all={proposal.verification?.consequences ?? []} />
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={busy || Boolean(problem) || Boolean(onCreated && !returned)}

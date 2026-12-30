@@ -1,0 +1,8 @@
+id: copy-without-files
+title: An action that copies a record was refused when the record, or one of a list it copies along, held a document or a sound. The copy now starts without them, as it does without pictures.
+severity: fix
+exposure: none
+introduced: 8fe7053bd
+affects:
+  features: [section:actions]
+migration: none

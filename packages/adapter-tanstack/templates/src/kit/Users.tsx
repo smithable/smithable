@@ -16,7 +16,9 @@ import {
   TableHeader,
   TableRow,
 } from "#/components/ui/table";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { instantText } from "./format";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface RoleOption {
@@ -77,6 +79,17 @@ interface UserUse {
   count: number;
 }
 
+/** A row's cell; the one that names the person heads the row, and looks as the others (TableCell). */
+function WhoCell({
+  names,
+  className = "font-normal",
+  ...props
+}: React.ComponentProps<"th"> & { names: boolean }) {
+  if (!names) return <TableCell className={className} {...props} />;
+  const look = "h-row px-cell py-2 text-left align-middle";
+  return <th scope="row" className={`${look} ${className}`} {...props} />;
+}
+
 export function Users({
   viewerId,
   roles,
@@ -134,7 +147,7 @@ export function Users({
       await action();
       if (done) setNotice(typeof done === "function" ? done() : done);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : w.tryAgain);
+      setFailure(refusalText(error, w.tryAgain));
     } finally {
       setBusy(false);
     }
@@ -190,6 +203,7 @@ export function Users({
         variant="outline"
         size="sm"
         className="border-destructive text-destructive"
+        aria-description={[u.name, u.email].filter(Boolean).join(", ")}
         disabled={busy}
         onClick={() => {
           setRemoving(u);
@@ -220,6 +234,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy || expired(i)}
           onClick={() => copy(i.link)}
         >
@@ -229,6 +244,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => {
             let kept = false;
@@ -246,6 +262,7 @@ export function Users({
           type="button"
           variant="outline"
           size="sm"
+          aria-description={i.email}
           disabled={busy}
           onClick={() => run(() => onWithdraw(i.id))}
         >
@@ -383,11 +400,11 @@ export function Users({
             <TableBody>
               {users.map((u) => (
                 <TableRow key={u.id}>
-                  <TableCell className="font-medium">
+                  <WhoCell names={Boolean(u.name)} className="font-medium">
                     {u.name}
                     {you(u)}
-                  </TableCell>
-                  <TableCell>{u.email}</TableCell>
+                  </WhoCell>
+                  <WhoCell names={!u.name}>{u.email}</WhoCell>
                   <TableCell>{roleControl(u)}</TableCell>
                   <TableCell>{status(u)}</TableCell>
                   <TableCell className="text-right">{removeButton(u)}</TableCell>
@@ -396,7 +413,7 @@ export function Users({
               {invitations.map((i) => (
                 <TableRow key={i.id}>
                   <TableCell className="text-muted-foreground">—</TableCell>
-                  <TableCell>{i.email}</TableCell>
+                  <WhoCell names>{i.email}</WhoCell>
                   <TableCell>{label(i.role)}</TableCell>
                   <TableCell>{invitationStatus(i)}</TableCell>
                   <TableCell className="text-right">{invitationActions(i)}</TableCell>
@@ -406,15 +423,16 @@ export function Users({
           </Table>
         </Card>
       )}
-      {/* Opening it focuses Cancel, the first button; Escape closes it. */}
-      <dialog
-        ref={confirmRemove}
-        aria-labelledby="remove-title"
-        className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+      <ConfirmDialog
+        dialog={confirmRemove}
+        title={w.removeWho(removing?.name ?? w.thisUser)}
+        action={w.removeUser}
+        waits={removeWaits}
+        onConfirm={() => {
+          confirmRemove.current?.close();
+          if (removing) run(() => onRemove(removing.id, heir || undefined));
+        }}
       >
-        <h2 id="remove-title" className="text-lg font-semibold">
-          {w.removeWho(removing?.name ?? w.thisUser)}
-        </h2>
         <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
         {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
@@ -452,29 +470,7 @@ export function Users({
             )}
           </div>
         )}
-        {removeWaits && (
-          <p id="remove-why" className="mt-4 text-sm text-muted-foreground">
-            {removeWaits}
-          </p>
-        )}
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={() => confirmRemove.current?.close()}>
-            {w.cancel}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={Boolean(removeWaits)}
-            aria-describedby={removeWaits ? "remove-why" : undefined}
-            onClick={() => {
-              confirmRemove.current?.close();
-              if (removing) run(() => onRemove(removing.id, heir || undefined));
-            }}
-          >
-            {w.removeUser}
-          </Button>
-        </div>
-      </dialog>
+      </ConfirmDialog>
     </div>
   );
 }

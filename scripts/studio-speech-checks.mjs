@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { openSmith } from "./studio-form-checks.mjs";
+import { focusReturned, openSmith } from "./studio-form-checks.mjs";
 
 export async function checkStudioSpeech(
   browser,
@@ -288,10 +288,60 @@ export async function checkStudioSpeech(
             window.speechFixture.utterances.some((u) => u.text.includes("This is my voice")),
           ),
         );
+        // A second preview stays unfinished, so Smith is speaking at the Escape below; the
+        // voice is then put back, which starts nothing while he speaks.
+        await page.waitForFunction(() => !window.speechSynthesis.speaking);
+        const spoken = await page.evaluate(() => {
+          window.speechFixture.hold = true;
+          return window.speechFixture.utterances.length;
+        });
+        await voice.selectOption("Google UK English Male");
+        await page.waitForFunction(
+          (before) => window.speechFixture.utterances.length > before,
+          spoken,
+        );
+        await voice.selectOption("Fixture voice");
       }
       await speed.selectOption("1.5");
+      const cancelled = await page.evaluate(() => window.speechFixture.cancelledSpeech);
       await speed.press("Escape");
-      assert.equal(await settings.evaluate((element) => element === document.activeElement), true);
+      // While Smith speaks, Escape in his panel only stops him; the next one closes the settings.
+      const open = (await settings.getAttribute("aria-expanded")) === "true";
+      if (support === "browser") {
+        assert.ok(open, "Escape closed the voice settings while Smith was speaking.");
+        await page.evaluate(() => {
+          window.speechFixture.hold = false;
+        });
+      }
+      if (open) {
+        assert.ok(
+          await page.evaluate((before) => window.speechFixture.cancelledSpeech > before, cancelled),
+          `Escape neither closed the voice settings nor stopped Smith (${support}).`,
+        );
+        await speed.press("Escape");
+      }
+      await settings
+        .and(page.locator(":focus"))
+        .waitFor()
+        .catch(async (cause) => {
+          // What held the focus instead, and whether the panel was open (T6423).
+          const found = await page
+            .evaluate(() => {
+              const button = document.querySelector('[aria-label="Voice settings"]');
+              const at = document.activeElement;
+              return [
+                `focus on ${at?.tagName.toLowerCase()} ${at?.getAttribute("aria-label") ?? ""}`.trim(),
+                button
+                  ? `panel open ${button.getAttribute("aria-expanded")}`
+                  : "no settings button",
+              ].join(", ");
+            })
+            .catch(() => "the page did not answer");
+          throw new Error(
+            `Pressing Escape should return focus to Voice settings (${support}: ${found}).`,
+            { cause },
+          );
+        });
       await voice.waitFor({ state: "hidden" });
       await sound.click();
       const off = page.getByRole("button", { name: "Turn Smith's voice on", exact: true });
@@ -346,7 +396,11 @@ export async function checkStudioSpeech(
           await mic.focus();
           await page.keyboard.press("Space");
           await page.getByText(/Microphone access was refused/).waitFor();
-          assert.equal(await page.evaluate(() => window.speechFixture.local), true);
+          assert.equal(
+            await page.evaluate(() => window.speechFixture.local),
+            true,
+            "Recognition should run on the device when the project requires it.",
+          );
         } else {
           await page
             .getByText(/This browser cannot provide it, so the microphone is unavailable/)
@@ -602,7 +656,7 @@ async function checkSmithCall(page) {
     window.speechFixture.utterances.some((u) => u.text === "Hi, it’s Smith."),
   );
   assert.equal(await page.evaluate(() => window.speechFixture.captures), 1);
-  await face.click();
+  await page.getByRole("button", { name: "Close Smith", exact: true }).click();
   await speaking.waitFor();
   await hint.waitFor();
   assert.equal(await face.getAttribute("aria-describedby"), "smith-hidden-audio");
@@ -643,7 +697,7 @@ async function checkSmithCall(page) {
   await endHidden.waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => window.speechFixture.released), 1);
   assert.equal(await page.evaluate(() => window.speechSynthesis.speaking), false);
-  assert.equal(await face.evaluate((button) => document.activeElement === button), true);
+  await focusReturned(face, "Ending a hidden call should return focus to the Smith button.");
 
   // Permission can be denied after pressing Start call, and the same controls can retry.
   await face.click();
@@ -653,12 +707,17 @@ async function checkSmithCall(page) {
   });
   await start.click();
   await page.getByText(/Microphone access was refused.*You can type instead/).waitFor();
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after microphone access is refused.",
+  );
   assert.equal(
     await page
       .getByRole("textbox", { name: "Describe a change, or ask a question", exact: true })
       .isEnabled(),
     true,
+    "The message box should stay enabled after microphone access is refused.",
   );
 
   // The start can be cancelled while the permission prompt is outstanding, with Smith hidden too.
@@ -667,7 +726,7 @@ async function checkSmithCall(page) {
   });
   await start.click();
   await page.waitForFunction(() => Boolean(window.speechFixture.releasePermission));
-  await face.click();
+  await page.getByRole("button", { name: "Close Smith", exact: true }).click();
   const cancel = header.getByRole("button", { name: "Cancel call start", exact: true });
   await cancel.waitFor();
   assert.equal(await hint.isVisible(), false, "the first-hide hint was repeated");
@@ -717,7 +776,11 @@ async function checkSmithCall(page) {
     .getByText(/The voice detector could not be downloaded.*You can type instead/)
     .waitFor();
   await page.waitForFunction(() => window.speechFixture.released === 1);
-  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    await start.isEnabled(),
+    true,
+    "Start call should be available again after the voice detector download fails.",
+  );
   console.log(
     "  ✓ Smith call: one press, hidden conversation and End call, mic-only stop, denied and cancelled capture, failed detector, reduced motion",
   );
@@ -774,9 +837,11 @@ async function checkSmithQuestions(page) {
   }));
   assert.ok(geometry.height >= 48 && Math.abs(geometry.width - geometry.available) < 2);
   assert.equal(geometry.align, "left");
-  await page.waitForTimeout(1800);
-  assert.equal(asks.length, 1, "Smith went on without the required answer");
-  assert.equal(applied, 0);
+  // Smith says his question aloud and then waits for it. Had he gone on by himself, his request
+  // would stand before the answer's in the list below.
+  await page.waitForFunction(() =>
+    window.speechFixture.utterances.some((u) => u.text.includes("When should the reminder run?")),
+  );
   // Beyond the generic follow-up window: a required answer still belongs to its question.
   await page.evaluate(() => {
     const now = Date.now.bind(Date);
@@ -792,7 +857,11 @@ async function checkSmithQuestions(page) {
   );
   await send.click();
   await card.getByText("Proposed change", { exact: true }).waitFor();
-  assert.equal(asks[1], "Add a reminder (Weekdays only, after the morning meeting)");
+  assert.deepEqual(
+    asks,
+    ["Add a reminder", "Add a reminder (Weekdays only, after the morning meeting)"],
+    "Smith went on without the required answer",
+  );
   assert.equal(applied, 0, "answering applied a change without confirmation");
   await card.getByRole("button", { name: "Discard", exact: true }).click();
   for (const mode of ["typed", "button"]) {

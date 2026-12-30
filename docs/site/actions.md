@@ -9,21 +9,21 @@ $ smithable new books --starter invoicing
 $ cd books
 ```
 
-The starter already has three actions, **Mark sent**, **Mark paid** and **Mark overdue**; the last is run by a timer a week after the due date, so it is not a button on the page. You can see them in `smithable.yml`:
+The starter already has five actions: **Send invoice**, **Mark sent**, **Mark paid**, **Mark overdue** and **Duplicate**. **Mark overdue** is run by a timer a week after the due date, so it is not a button on the page. You can see them in `smithable.yml`:
 
 ```yaml
 actions:
   markSent:
     on: Invoice
     when: { status: draft }
-    set: { status: sent }
+    set: { status: sent, sentAt: NOW() }
 ```
 
 ## Set a field, under a condition
 
 ```console
 $ smithable op addAction reopen --on Invoice --when status=sent --set status=draft
-Generated 166 files (7 changed, 0 removed).
+Generated 245 files (8 changed, 0 removed).
 Add the standard action reopen. Undo with: smithable undo
 ```
 
@@ -39,7 +39,7 @@ A field given no value is asked for when someone presses the button:
 
 ```console
 $ smithable op addAction postpone --on Invoice --when "status=sent | overdue" --set dueOn= --set status=sent
-Generated 168 files (7 changed, 0 removed).
+Generated 247 files (8 changed, 0 removed).
 Add the standard action postpone. Undo with: smithable undo
 ```
 
@@ -53,7 +53,7 @@ Add the standard action postpone. Undo with: smithable undo
 
 ```console
 $ smithable op addAction lateFee --on Invoice --when status=overdue --add "InvoiceLine.description=Late payment fee" --add InvoiceLine.unitPrice=25
-Generated 170 files (7 changed, 0 removed).
+Generated 249 files (8 changed, 0 removed).
 Add the standard action lateFee. Undo with: smithable undo
 ```
 
@@ -64,12 +64,12 @@ Pressing **Late fee** on an overdue invoice adds a line of 25.00, and the invoic
 `--copy` makes a new record from this one instead of changing it, and `--with` copies its lists too:
 
 ```console
-$ smithable op addAction duplicate --on Invoice --copy status=draft --copy "issuedOn=TODAY()" --copy number= --with lines
-Generated 172 files (7 changed, 0 removed).
-Add the standard action duplicate. Undo with: smithable undo
+$ smithable op addAction copyInvoice --on Invoice --copy status=draft --copy "issuedOn=TODAY()" --copy number= --with lines
+Generated 251 files (8 changed, 0 removed).
+Add the standard action copyInvoice. Undo with: smithable undo
 ```
 
-**Duplicate** asks for the new number (an invoice's number is unique, so it cannot be copied), then opens the copy: a draft issued today, with the same client and every line. Computed fields, pictures and the owner are never copied; the copy belongs to whoever pressed the button.
+**Copy invoice** asks for the new number (an invoice's number is unique, so it cannot be copied), then opens the copy: a draft issued today, with the same client and every line. Computed fields, pictures and the owner are never copied; the copy belongs to whoever pressed the button.
 
 ## The person pressing the button
 
@@ -94,13 +94,15 @@ assignToMe:
   set: { assignee: ME() }
 ```
 
+An API key is no person, so a person must run an action with `ME()` in it: other programs are not offered it ([the API](api.md#2-make-a-key)).
+
 As a field's default (`default: ME()` on a reference to a user) it fills in whoever makes the record. A list's filter on the signed-in person is written `me` instead (`?assignee=me`, or `defaultFilter`), not `ME()`.
 
 ## On several records at once
 
 Ticking rows on a list brings up a selection bar. It offers **Delete** (or **Move to trash**), **Export CSV** for just those rows, and every standard action the list's page offers that fits at least one of them, with how many it fits: **Postpone (3)**. Nothing in the spec says which actions go there: an action on the page's `actions:` is on the bar too, except copy actions (a copy is one record at a time). A field the action asks for is asked once for all the rows.
 
-The action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. Custom actions are not on the bar.
+A standard action runs on each chosen row it fits and you may run it on, and leaves the others as they are; the bar says how many it changed and how many it skipped. If the server refuses one of the rows it should change, none of them is changed. At most a thousand rows go in one press. A custom action is on the bar only when its input holds a list of the page's records, and runs once for all the rows ([on the rows picked](code.md#on-the-rows-picked)).
 
 ## What ends up in the spec
 
@@ -129,7 +131,7 @@ actions:
       InvoiceLine:
         description: Late payment fee
         unitPrice: 25
-  duplicate:
+  copyInvoice:
     on: Invoice
     copy:
       status: draft
@@ -138,7 +140,7 @@ actions:
     with: [lines]
 ```
 
-and the invoice page lists them: `actions: [markSent, markPaid, reopen, postpone, lateFee, duplicate]`.
+and the invoice page lists them: `actions: [sendInvoice, markSent, markPaid, duplicate, reopen, postpone, lateFee, copyInvoice]`.
 
 ## Change or remove one
 
@@ -153,7 +155,7 @@ $ smithable op removeAction reopen
 Remove the action reopen. Undo with: smithable undo
 ```
 
-A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name. For anything else (another model, what it adds or copies), remove the action and add it again.
+A bare `--when` removes the condition, so the button is offered on every record; `--intent ""` removes the intent. `removeAction` takes the action off the pages that list it and out of what an API offers by name; code written for a custom action goes with it, once you confirm with `--yes`. `smithable op renameAction reopen openAgain` gives an action another name, and the pages and texts that name it follow. For anything else (another model, what it adds or copies), remove the action and add it again.
 
 ## Who may press them
 

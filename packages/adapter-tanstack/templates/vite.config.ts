@@ -1,8 +1,30 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { leaveOutUnusedSamples } from "./src/kit/unused-samples";
+
+// The validation library hands out its messages in every language on one object (`z.locales`), so
+// a build would send them all to whoever opens a form, and the app uses the English ones. An app
+// whose custom code names `locales` (`z.config(z.locales.sv())`) keeps them all.
+const customLocales = globSync("src/custom/**/*.{ts,tsx,js,jsx}", {
+  cwd: import.meta.dirname,
+}).some((file) => /\blocales\b/.test(readFileSync(join(import.meta.dirname, file), "utf8")));
+const englishValidation = {
+  name: "english-validation",
+  apply: "build" as const,
+  enforce: "pre" as const,
+  resolveId(source: string, importer?: string) {
+    if (customLocales || source !== "../locales/index.js") return;
+    if (/[\\/]zod[\\/]v4[\\/]\w+[\\/]\w+\.js$/.test(importer ?? "")) return "\0english-validation";
+  },
+  load(id: string) {
+    if (id === "\0english-validation")
+      return 'export { default as en } from "zod/v4/locales/en.js";';
+  },
+};
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
@@ -24,6 +46,7 @@ export default defineConfig({
     viteReact(),
     // A built app carries no sample picture nothing in it uses (src/kit/unused-samples.ts).
     leaveOutUnusedSamples(),
+    englishValidation,
   ],
   // A font is always a file of its own. Vite puts a small file into the stylesheet as data, and a
   // theme font's smallest part is that small; the app's Content Security Policy allows fonts from

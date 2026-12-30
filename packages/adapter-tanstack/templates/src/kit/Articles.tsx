@@ -49,6 +49,7 @@ export function ArticleList({
                 <div className="overflow-hidden">
                   <AiMarked generated={item.picture.generated} kind={item.picture.kind}>
                     <img
+                      data-photo="tone"
                       src={item.picture.src}
                       alt={item.picture.alt}
                       width={item.picture.width}
@@ -67,12 +68,12 @@ export function ArticleList({
                     {item.badge}
                   </Badge>
                 )}
-                <h2 className="text-lg font-semibold">
+                <h2 className="text-lg">
                   {/* The whole card opens the article; the link is the title. */}
                   <AppLink
                     data-part="record-link"
                     href={item.href}
-                    className="outline-none after:absolute after:inset-0 focus-visible:underline"
+                    className="focus-visible:outline-hidden after:absolute after:inset-0 focus-visible:underline"
                   >
                     {item.title}
                   </AppLink>
@@ -128,17 +129,18 @@ export function ArticleView({
       {picture && (
         <AiMarked generated={picture.generated} kind={picture.kind} full>
           <img
+            data-photo="full"
             src={picture.src}
             alt={picture.alt}
             width={picture.width}
             height={picture.height}
             fetchPriority="high"
-            className="aspect-[3/2] w-full rounded-xl object-cover"
+            className="aspect-[3/2] w-full [--photo-radius:var(--radius-xl)] object-cover"
           />
         </AiMarked>
       )}
       <header className="space-y-2">
-        <h1 data-part="title" className="text-3xl leading-tight font-bold sm:text-4xl">
+        <h1 data-part="title" className="text-3xl leading-tight sm:text-4xl">
           {title}
         </h1>
         {(date || author) && (

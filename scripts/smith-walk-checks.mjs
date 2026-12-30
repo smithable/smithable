@@ -128,4 +128,39 @@ export async function checkSmithWalk(browser, base, { P = 1, failed } = {}) {
     await last.getByRole("button", { name: "Open Behavior", exact: true }).click();
     await guideInBehavior(page, P);
   });
+  await checkWayOn(browser, base, P, failed);
+}
+
+/**
+ * A preview whose script cannot start (its route file answers 500 for longer than Studio's tries,
+ * a hosted app of 2026-12-25) leaves the owner a way on: Smith offers Studio without it, Studio
+ * says so at the preview, and the preview comes by itself once the file does (T5409).
+ */
+async function checkWayOn(browser, base, P, failed) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await asNewApp(page);
+    let held = true;
+    await page.route("**/src/routeTree.gen.ts*", (route) =>
+      held ? route.fulfill({ status: 500, body: "" }) : route.continue(),
+    );
+    await page.goto(base);
+    const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+    // Four loads, eight seconds each.
+    await overlay
+      .getByRole("button", { name: "Go on to Studio", exact: true })
+      .click({ timeout: 90000 * P });
+    await overlay.waitFor({ state: "detached" });
+    assert.equal(await page.locator("[data-walk-card]").count(), 0, "a walk with no preview");
+    const silent = page.locator("[data-preview-silent]");
+    await silent.waitFor({ timeout: 60000 * P });
+    held = false;
+    await silent.waitFor({ state: "detached", timeout: 90000 * P });
+    await page.frameLocator(PREVIEW).locator("main").first().waitFor();
+  } catch (error) {
+    await failed?.(page).catch(() => {});
+    throw error;
+  } finally {
+    await page.close();
+  }
 }

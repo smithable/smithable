@@ -7,7 +7,7 @@ import {
   validateSpec,
   validateUx,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
@@ -189,7 +189,7 @@ test("only the app's own refusals and a used-up allowance are shown in their wor
     },
   });
   expect(JSON.stringify(bodies[1])).not.toContain("SQLITE");
-  // The model's host refusing the key: said by its status, not in its words.
+  // The model's host refusing the key: said in the app's words, not in its own.
   const refused = (status: number) =>
     answer("find orders", {
       offer,
@@ -306,4 +306,38 @@ test("Ask's dictation reaches the panel only when the app owner switched it on (
   expect(noAsk.find((f) => f.path === "src/routes/__root.tsx")?.content).not.toContain(
     " dictation",
   );
+});
+
+test("a model that refuses or is not there is told in one sentence, and its number is in the log", async () => {
+  const logged: string[] = [];
+  const err = vi.spyOn(process.stderr, "write").mockImplementation((line) => {
+    logged.push(String(line));
+    return true;
+  });
+  const note = async (fetch: () => Promise<Response>) =>
+    (
+      await answer("find orders", {
+        offer: { summary: "Orders.", tools: [] },
+        kinds: [],
+        call: async () => null,
+        model: { url: "http://model.invalid", key: "k", model: "m", person: "p" },
+        fetch,
+      })
+    ).note;
+  const sentence = "The assistant cannot answer right now. Try again in a moment.";
+  try {
+    // With no words from the host, the number is logged all the same.
+    expect(await note(async () => new Response("", { status: 503 }))).toBe(sentence);
+    expect(
+      await note(async () => {
+        throw new TypeError("connect ECONNREFUSED");
+      }),
+    ).toBe(sentence);
+  } finally {
+    err.mockRestore();
+  }
+  expect(logged.map((line) => JSON.parse(line))).toMatchObject([
+    { level: "warn", message: "The assistant's model refused", status: 503 },
+    { level: "warn", error: { message: "connect ECONNREFUSED" } },
+  ]);
 });

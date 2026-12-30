@@ -1,0 +1,8 @@
+id: public-form-thanks
+title: Where visitors may add a record on a list page and not read the list, the page's address answered them with a sign-in refusal, also right after they had sent the form, though what they sent was kept.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:crud]
+migration: none

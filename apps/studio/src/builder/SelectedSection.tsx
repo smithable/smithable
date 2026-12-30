@@ -469,7 +469,7 @@ export function SelectedSection({
   };
   // A picture replaced, removed or described is tried on like a layout: Cancel puts it back, and
   // an uploaded file leaves with the change that brought it. The click on the picture shown is the
-  // confirmation a stored file's place asks for (media-storage.md §2): the photo library keeps it.
+  // confirmation a stored file's place asks for (media-storage.md §2): the media library keeps it.
   const choosePicture = (
     {
       cutout,
@@ -773,12 +773,16 @@ export function SelectedSection({
             busy={busy}
           />
         )}
-        {error && (
-          <p role="alert" className="text-sm text-red-700">
-            {error}
-          </p>
-        )}
       </div>
+      {/* Outside what scrolls, so a refused choice or Cancel is always seen (T3988). */}
+      {error && (
+        <p
+          role="alert"
+          className="max-h-24 shrink-0 overflow-auto border-t border-line px-3 py-2 text-sm text-red-700"
+        >
+          {error}
+        </p>
+      )}
       {(section.choices.length > 0 || section.picture) && (
         <footer className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
           <p aria-live="polite" className="min-w-0 text-xs text-muted">

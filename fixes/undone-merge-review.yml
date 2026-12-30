@@ -1,0 +1,8 @@
+id: undone-merge-review
+title: A file that the undo of a merge put back on a record did not wait for review again.
+severity: security
+exposure: In an app where pictures or files are reviewed and records can be merged, a file nobody had reviewed could be shown to others after a merge was undone.
+introduced: unknown
+affects:
+  features: [page:review]
+migration: none

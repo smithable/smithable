@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { newId } from "./once";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -16,10 +17,6 @@ export interface ContactValues {
   email: string;
   message: string;
 }
-
-/** An id for one submission: a second press, or a try after a failure, is the same one. */
-const newOnce = () =>
-  Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join("-");
 
 export function ContactOwner({
   recipient,
@@ -33,7 +30,7 @@ export function ContactOwner({
 }: {
   /** Who receives it, as the block names them, e.g. "seller" or "owner". */
   recipient: string;
-  /** The app's own words (smithable.content.yml), else the kit's. */
+  /** The app's own words (the content file), else the kit's. */
   title?: string;
   text?: string;
   button?: string;
@@ -54,7 +51,7 @@ export function ContactOwner({
 )) {
   const id = useId();
   // One for each form: once sent, the form is gone.
-  const [once] = useState(newOnce);
+  const [once] = useState(newId);
   const [values, setValues] = useState<ContactValues>({
     name: viewer?.name ?? "",
     email: viewer?.email ?? "",
@@ -75,7 +72,7 @@ export function ContactOwner({
   }
   return (
     <Card data-kit="contact-owner" className="mt-10 max-w-3xl p-card">
-      <h2 id={`${id}-title`} className="text-lg font-semibold">
+      <h2 id={`${id}-title`} className="text-lg">
         {title ?? w.contactThe(recipient)}
       </h2>
       {text && <p className="mt-2 whitespace-pre-line text-muted-foreground">{text}</p>}
@@ -99,6 +96,7 @@ export function ContactOwner({
               <Label htmlFor={`${id}-name`}>{w.yourName}</Label>
               <Input
                 id={`${id}-name`}
+                autoComplete="name"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}
@@ -111,6 +109,7 @@ export function ContactOwner({
               <Input
                 id={`${id}-email`}
                 type="email"
+                autoComplete="email"
                 required
                 maxLength={200}
                 readOnly={Boolean(viewer)}

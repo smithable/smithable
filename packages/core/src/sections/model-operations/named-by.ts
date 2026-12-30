@@ -1,5 +1,8 @@
 // setNamedBy (../model-operations.ts): what names a record of a model, one part or several.
+
+import { article } from "../../naming.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSuch } from "../../plain.js";
 import { nameCircle, partText, readNamePart } from "../name-parts.js";
 
 const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; none?: boolean }> = {
@@ -31,12 +34,12 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
   positional: ["model", "...parts"],
   describe: ({ model, parts, field, none }) =>
     none
-      ? `Let the rule say what names a ${model}`
+      ? `Let the rule say what names ${article(model)}`
       : `A ${model} is named by its ${(parts ?? (field ? [field] : [])).join(" · ")}`,
   destructive: () => false,
   apply({ spec }, { model, parts, field, none }, ir) {
     const found = ir.models.find((m) => m.name === model);
-    if (!found) throw new OperationError(`There is no model named "${model}".`);
+    if (!found) throw noSuch("model", model, ir);
     const path = ["models", model, "namedBy"];
     if (none) {
       if (!spec.has(path)) throw new OperationError(`${model} has no namedBy setting.`);
@@ -48,7 +51,8 @@ const setNamedBy: Operation<{ model: string; parts?: string[]; field?: string; n
       throw new OperationError("Say what names the record: one part or several (or --none).");
     const parts_ = written.map((text) => {
       const r = readNamePart(text, found, ir.models);
-      if ("problem" in r) throw new OperationError(`${r.problem}${r.hint ? ` ${r.hint}` : ""}`);
+      if ("problem" in r)
+        throw new OperationError(`${r.problem}${r.hint ? ` ${r.hint}` : ""}`, { plain: r.plain });
       return r.part;
     });
     const read = parts_.map(partText);

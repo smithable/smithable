@@ -6,6 +6,7 @@
 import {
   type AssistantCaller,
   assistantOffer,
+  humanize,
   kebab,
   type PageIR,
   type PatternOf,
@@ -20,11 +21,13 @@ import { hasKeys } from "../keys.js";
 import { nameColumns, nameFunction } from "../names.js";
 import { keepsContact, outgoingOf } from "../outgoing.js";
 import {
+  activityRule,
   attr,
   code,
   composedName,
   dataRoute,
   type GenContext,
+  Getter,
   guard,
   HEADER,
   indexPath,
@@ -34,6 +37,7 @@ import {
   SCHEMA_IMPORT,
   type Within,
 } from "../shared.js";
+import { hasTimerSteps } from "../timer-steps.js";
 import { listRoute } from "./list.js";
 import { detailRoute, newRoute } from "./record.js";
 
@@ -100,7 +104,7 @@ const getCounts = createServerFn().handler(async () => {
     counts: {
 ${models.map(({ key, n }) => `      ${JSON.stringify(key)}: ${n.data}.count(viewer),`).join("\n")}
     },
-    restore: process.env.HOST_PAGE_URL ? \`\${process.env.HOST_PAGE_URL}/data\` : undefined,${inspector ? '\n    admin: viewer?.role === "admin",' : ""}
+    restore: process.env.HOST_PAGE_URL ? \`\${process.env.HOST_PAGE_URL}/data\` : undefined,${activity || inspector ? '\n    admin: viewer?.role === "admin",' : ""}
   };
 });
 
@@ -112,7 +116,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () =>
 });
 
 function ${component}() {
-  const { counts, restore${inspector ? ", admin" : ""} } = Route.useLoaderData();
+  const { counts, restore${activity || inspector ? ", admin" : ""} } = Route.useLoaderData();
   return (
     <>
       <PageHeader
@@ -122,7 +126,7 @@ function ${component}() {
           <>
 ${
   activity
-    ? `            <Link to=${attr(`${page.route}/activity`.replace("//", "/"))} className="text-sm font-medium text-primary-text">{w.activity}</Link>
+    ? `            {admin && <Link to=${attr(`${page.route}/activity`.replace("//", "/"))} className="text-sm font-medium text-primary-text">{w.activity}</Link>}
 `
     : ""
 }${
@@ -134,7 +138,7 @@ ${
           </>
         }
       />
-      <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+      <ul className="divide-y divide-divider rounded-lg border border-border bg-card">
         {MODELS.filter((m) => counts[m.key] !== null).map((m) => (
           <li key={m.key}>
             <Link to={m.to} className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-muted">
@@ -188,7 +192,7 @@ function askRoute(
   const labels = roleLabels(auth);
   const roles = callers.map((c) => ({
     value: key(c),
-    label: c === "visitor" ? "A visitor, without a key" : (labels[c.role] ?? c.role),
+    label: c === "visitor" ? new Getter("w.visitorNoKey") : (labels[c.role] ?? c.role),
   }));
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
@@ -244,8 +248,7 @@ function AskPage() {
     <>
       <PageHeader page=${attr(page.id)} title={w.askTheApp} />
       <p className="mb-4 max-w-prose text-sm text-muted-foreground">
-        What an assistant gets with a key of each role: ask as that role, and see the answer and every
-        tool it took. Changes are only shown, never made here.
+        {w.askAsRoleLead}
       </p>
       <Inspector roles={ROLES} ask={(question, role) => askAs({ data: { question, role } })} />
     </>
@@ -261,6 +264,7 @@ function AskPage() {
  */
 export function activityRoute(page: PageIR, { ir }: Pick<GenContext, "ir">): string {
   const route = `${page.route}/activity`.replace("//", "/");
+  const steps = hasTimerSteps(ir);
   const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
   // The targets outgoing calls go to: Activity filtered to one is its deliveries (integrations.md §4.1).
   const targets = [...new Set(outgoingOf(ir).flatMap((o) => (o.to === "mail" ? [] : [o.to])))];
@@ -272,16 +276,16 @@ import { and, desc, eq, gte, lt${targets.length ? ", sql" : ""} } from "drizzle-
 import { z } from "zod";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
-import { describeActivity, LABELS } from "#/generated/activity.server";
+import { describeActivity, did, LABELS } from "#/generated/activity.server";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-import { AccessDenied } from "#/kit/access";
+import { AccessDenied${imports.length ? ", type Viewer" : ""} } from "#/kit/access";
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
 import { forgetInLog } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
-${mails ? 'import { sendAgain } from "#/kit/outgoing.server";\n' : ""}${imports.map((m) => `import { ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
+${steps ? 'import { continueTimer } from "#/generated/timers.server";\n' : ""}${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length || steps ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** The activity's filters, from the address. */
@@ -319,14 +323,23 @@ const getActivity = createServerFn()
       .all();
     const described = describeActivity(rows);
     const people = described.people;
-    // Undo is the importer's: on other people's imports it is not offered.
-    // Undo is the importer's, and here only for the models a list page imports into (an API
-    // import is taken back through the API).
-    const lines = described.lines.map(({ undo, ...line }) => (undo && undo.who === viewer.id && (${JSON.stringify(imports.map((m) => m.name))} as string[]).includes(undo.model) ? { ...line, undo: { model: undo.model, id: undo.id } } : line));
-    const actions = db.selectDistinct({ action: auditLog.action }).from(auditLog).all().map((a) => a.action).sort();
+    // Undo is offered here for models a list page imports into.${
+      imports.length
+        ? `
+    const canUndo = new Map<string, (viewer: Viewer, importer: string | null) => boolean>([
+${imports.map((m) => `      [${JSON.stringify(m.name)}, ${importNames(m).canUndo}],`).join("\n")}
+    ]);
+    const lines = described.lines.map(({ undo, ...line }) =>
+      undo && canUndo.get(undo.model)?.(viewer, undo.who)
+        ? { ...line, undo: { model: undo.model, id: undo.id } }
+        : line,
+    );`
+        : "\n    const lines = described.lines.map(({ undo: _undo, ...line }) => line);"
+    }
+    const actions = db.selectDistinct({ name: auditLog.action }).from(auditLog).all().map(({ name }) => ({ name, label: did(name) })).sort((a, b) => a.label.localeCompare(b.label));
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
-    return { lines, people, actions, models };
+    return { lines, people, actions, models${targets.length ? ", waiting: data.target ? waitingCalls(data.target) : 0" : ""} };
   });
 
 const forget = createServerFn({ method: "POST" })
@@ -342,9 +355,23 @@ const resend = createServerFn({ method: "POST" })
     : ""
 }
 ${
+  steps
+    ? `
+const resumeStep = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.number().int().positive(), name: z.string(), started: z.string() }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+    writeAllowed(viewer, getRequestHeaders());
+    continueTimer(data.id, data.name, data.started);
+  });
+`
+    : ""
+}
+${
   imports.length
     ? `
-/** Takes an import back from its line (A 238): its importer, within a day. */
+/** Takes an import back from its line (A 238), within a day. */
 const undoImport = createServerFn({ method: "POST" })
   .validator(z.object({ model: z.string(), id: z.number().int() }))
   .handler(async ({ data }) => {
@@ -359,14 +386,14 @@ ${imports.map((m) => `      case ${JSON.stringify(m.name)}:\n        return ${im
 `
     : ""
 }export const Route = createFileRoute(${JSON.stringify(route)})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  validateSearch: filters,
+${guard(activityRule(page))}  validateSearch: filters,
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => getActivity({ data: deps }),
   component: ActivityPage,
 });
 
 function ActivityPage() {
-  const { lines, people, actions, models } = Route.useLoaderData();
+  const { lines, people, actions, models${targets.length ? ", waiting" : ""} } = Route.useLoaderData();
   const search = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
@@ -378,19 +405,27 @@ function ActivityPage() {
         filters={search}
         people={people}
         models={models}
-        actions={actions}${targets.length ? `\n        targets={${JSON.stringify(targets)}}` : ""}
+        actions={actions}${targets.length ? `\n        targets={${JSON.stringify(targets)}}\n        waiting={waiting}` : ""}
         app={app}
         onFilter={(next) => navigate({ to: ${JSON.stringify(route)}, search: next, replace: true, resetScroll: false })}
         onForget={async (target) => {
           await forget({ data: target });
           await router.invalidate();
         }}${
+          steps
+            ? `
+        onResumeStep={async (step) => {
+          await resumeStep({ data: step });
+          await router.invalidate();
+        }}`
+            : ""
+        }${
           imports.length
             ? `
         onUndoImport={async (line) => {
           const done = await undoImport({ data: line });
           await router.invalidate();
-          return w.importUndone(done.undone, done.kept);
+          return w.importUndone(done.undone, done.kept, done.blocked);
         }}`
             : ""
         }${
@@ -415,12 +450,21 @@ function ActivityPage() {
  * §4) both describe their rows with it; each checks first that the viewer may read the activity.
  */
 export function activityModule({ ir, t }: Pick<GenContext, "ir" | "t">, keys: boolean): string {
+  const steps = hasTimerSteps(ir);
   const models = ir.models.map((model) => ({
     model,
     n: names(model, t),
     title: titleField(model),
   }));
   const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
+  // The actions the content file words; the others are their names in words.
+  const labels = [...new Set(ir.actions.map((a) => a.name))].flatMap((name) => {
+    const label = t.action({ name });
+    if (label === humanize(name)) return [];
+    return [
+      `${JSON.stringify(name)}: ${t.translated ? `tx(${JSON.stringify(label)})` : JSON.stringify(label)}`,
+    ];
+  });
   // A model named by one column is read with a select; one named by parts, by its function.
   const plain = models.some(({ model }) => !composedName(model));
   return `${HEADER}${plain ? 'import { inArray } from "drizzle-orm";\n' : ""}import { db } from "#/db";
@@ -428,10 +472,19 @@ import { ${["auditLog", "user", ...(keys ? ["apiKey"] : [])].sort().join(", ")} 
 ${plain ? `${SCHEMA_IMPORT}\n` : ""}${models.map(({ n }) => `import { ${n.ui} } from "${n.module}";\n`).join("")}${models
   .filter(({ model }) => composedName(model))
   .map(({ model, n }) => `import { ${nameFunction(model)} } from "${n.module}.name";\n`)
-  .join("")}import { w } from "#/kit/words";
+  .join(
+    "",
+  )}${steps ? 'import { canContinueTimer } from "#/generated/timers.server";\n' : ""}import { detailTexts, didText, fieldTexts } from "#/kit/format";
+import { ${t.translated ? "tx, " : ""}w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
 export const LABELS: Record<string, string> = ${literal(Object.fromEntries(models.map(({ model, n }) => [model.name, code(`${n.ui}.label`)])))};
+
+/** Each model's fields, for the labels of those a line says were changed. */
+const FIELDS: Record<string, { name: string; label: string }[]> = ${literal(Object.fromEntries(models.map(({ model, n }) => [model.name, code(`${n.ui}.fields`)])))};
+
+/** What was done, as people read it: an action by its button's label, an event in the app's words. */
+export const did = (action: string) => didText(action${labels.length ? `, { ${labels.join(", ")} }` : ""});
 
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
@@ -493,12 +546,19 @@ ${
     const label = r.model ? LABELS[r.model] : undefined;
     const now = r.model && r.recordId != null ? titles.get(r.model)?.get(r.recordId) : undefined;
     const gone = label && r.recordId != null && now === undefined;
-    const removed = r.action === "user removed" ? String(r.details?.user ?? "") : "";
+    const removed = r.action === "user removed" ? String(r.details?.user ?? "") : "";${
+      steps
+        ? `
+    const run = r.action === "timer stopped at a step" && Array.isArray(r.details?.ids)
+      ? r.details.ids[0]
+      : undefined;`
+        : ""
+    }
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" || r.who === "the app" ? r.who : (removedUser(r.who) ?? r.who),
-      action: r.action,
+      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
         : gone
@@ -506,10 +566,20 @@ ${
             ? w.deletedNamed(label ?? "", r.title)
             : w.aDeletedOne(label ?? "", String(r.recordId))
           : undefined,
-      fields: r.fields,
+      fields: fieldTexts(r.fields, r.model ? FIELDS[r.model] : undefined),
       // As text: what touches security, by name and value.
-      // An import's ids are for its undo, not to read.
-      details: r.details ? Object.fromEntries(Object.entries(r.details).filter(([k]) => !(r.action === "imported" && k === "ids")).map(([k, v]) => [k, String(v)])) : null,
+      details: detailTexts(r.details, did, r.action),${
+        steps
+          ? `
+      resumeStep:
+        typeof run === "number" &&
+        typeof r.details?.step === "string" &&
+        typeof r.details.started === "string" &&
+        canContinueTimer(run, r.details.step, r.details.started)
+          ? { id: run, name: r.details.step, started: r.details.started }
+          : undefined,`
+          : ""
+      }
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:

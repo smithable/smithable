@@ -10,7 +10,7 @@
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
 # and the generated-code snapshot test for a change to the kit templates. A change that selects no
-# test runs none (the scripts' own tests are part of lint), and so does a list
+# test runs none (a change to the scripts has their own tests in lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
 # path is refused outside CI and a gate (scripts/test.mjs, T2744).
@@ -18,10 +18,15 @@
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957). While
 # Studio's walk runs no test may start (scripts/walk-guard.mjs): CI's units job has that test then (T3647).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
-# build (it has Studio's own type check) and, for examples, the tests that create from a starter
-# (T1838): both failed first in CI.
+# build (it has Studio's own type check, T1838: it failed first in CI). For examples it names the tests that
+# create from a starter and leaves them to CI's units job (T5220): on a loaded machine they fail on time alone.
 # While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
 # lint beside it timed the gate out (T1855).
+# At most two lint runs at a time on the machine, over all worktrees (T5033: eight at once took 20 minutes
+# each): a run holds one of two places during ordinary lint, the others wait in turn and
+# say who holds them. A place is a file lock, so a stopped run frees it. VERIFY_LINT_PLACES sets the number
+# (0: no queue); CI has none.
+# The script tests share one local place and run two files at a time at low priority.
 # vitest is called directly: through "pnpm test --" it reads every option after the -- as nothing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -31,7 +36,21 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # ways to have one without a long wait are named in the refusal; pnpm is told not to refresh a copied installation.
 want=
 [ ! -f .node-version ] || want=$(tr -d 'v \n' < .node-version | cut -d. -f1)
-have=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)
+major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null; }
+have=$(major node)
+# A worker's shell has another Node first (T5981): the newest fnm one of the wanted major goes first
+# on PATH, for this run alone.
+if [ -n "$want" ] && [ "$have" != "$want" ]; then
+  fnm=${FNM_DIR:-${XDG_DATA_HOME:-${HOME:-}/.local/share}/fnm}
+  # Newest first; one half installed or broken is passed over.
+  while IFS= read -r found; do
+    [ -x "$found/node" ] && [ "$(major "$found/node")" = "$want" ] || continue
+    echo "verify: this shell runs Node ${have:-none}: using Node $want from $found for this run."
+    PATH="$found:$PATH" have=$want
+    export PATH
+    break
+  done < <(printf '%s\n' "$fnm"/node-versions/v"$want".*/installation/bin | sort -rV)
+fi
 if [ -n "$want" ] && [ "$have" != "$want" ]; then
   echo "verify: this shell runs Node ${have:-none}, CI and .node-version say $want: put Node $want first on PATH (\"fnm use\" in this worktree, or \"fnm exec --using=$want scripts/verify.sh\"), then run verify again." >&2
   exit 1
@@ -42,7 +61,6 @@ if [ -L node_modules ] || [ ! -x node_modules/.bin/biome ]; then
 fi
 # pnpm does not refresh the installation before a run: verify installs nothing (a copied installation would be broken by it).
 export PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false
-before=$(scripts/mark-verified.sh --tree) || exit 1
 # The gates' own check (scripts/gate.sh --idle) also counts a unit run; this script asks about gates alone.
 export GATE_IDLE_GATES_ONLY=1
 # A committed generated file that no longer matches its sources gets no marker: the push guard then
@@ -62,6 +80,33 @@ gently() {
     "$@"
   fi
 }
+script_tests() (
+  local dir=${GATE_HOME:-/var/lib/smithable-gate} lock rc
+  if [ -z "${CI:-}" ] && command -v flock >/dev/null; then
+    [ -n "${GATE_HOME:-}" ] || [ -w "$dir" ] || dir=$HOME/repos
+    lock=$dir/.lint-script-tests
+    # A missing or unwritable gate folder means there is no shared queue on this machine.
+    if { exec 9>>"$lock"; } 2>/dev/null; then
+      flock -n -E 75 9 2>/dev/null
+      rc=$?
+      if [ "$rc" = 75 ]; then
+        echo "verify: waiting for script tests, held by: $(cat "$lock" 2>/dev/null)"
+        flock 9 2>/dev/null
+        rc=$?
+      fi
+      if [ "$rc" != 0 ] ||
+        ! { printf '%s in %s (pid %s, since %s)\n' "${SESSION:-?}" "$PWD" "$BASHPID" "$(date +%H:%M)" > "$lock"; } 2>/dev/null; then
+        exec 9>&-
+      fi
+    fi
+  fi
+  # A waiting subprocess can outlive a killed verify. Do not start its tests in that case.
+  kill -0 "$$" 2>/dev/null || exit 1
+  # The runner owns the lock until it exits. Killing the outer verify process cannot let another
+  # runner in while these tests are still running.
+  export VERIFY_SCRIPT_TESTS=1
+  exec nice -n 19 sh -c "exec node --test --test-concurrency=2 $1"
+)
 # The files the change touches; a list that cannot be made (no origin/main) names the places every check looks at.
 # NUL-delimited, so that a name Git would quote (an accent, a quote) is listed as it is.
 changed_files_z() {
@@ -76,7 +121,7 @@ walk_runs() {
   [ "$rc" = 78 ]
 }
 changed_checks() {
-  local changed idle=0 tests
+  local changed idle=0
   changed=$(changed_files) || changed=$'apps/studio/\nexamples/\npackages/core/'
   if grep -qE '^packages/core/' <<<"$changed" && walk_runs; then
     echo "verify: Studio's walk runs, and no test starts beside it: comparing the committed JSON Schemas with packages/core is left to CI."
@@ -88,7 +133,7 @@ changed_checks() {
     fi
   fi
   grep -qE '^(apps/studio|examples)/' <<<"$changed" || return 0
-  # A walk outside the gate's queue is none of the gate's: asked for itself, as the starter tests are refused beside it too.
+  # A walk outside the gate's queue is none of the gate's: asked for itself.
   if walk_runs; then
     echo "verify: Studio's walk runs: the build and the starter tests are left to CI."
     return 0
@@ -102,19 +147,20 @@ changed_checks() {
   echo "verify: apps/studio or examples changed: building."
   gently pnpm build || return 1
   grep -q '^examples/' <<<"$changed" || return 0
-  mapfile -t tests < <(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
-  [ ${#tests[@]} -gt 0 ] || { echo "verify: no test that creates from a starter was found." >&2; return 1; }
-  echo "verify: examples changed: the tests that create from starters."
-  pnpm exec vitest run "${tests[@]}"
+  echo "verify: examples changed: the tests that create from a starter are left to CI's units job:" \
+    $(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
 }
 # T2821: the lint of a local run. Biome (about six cores over the whole tree) reads only the files changed against
 # origin/main; the rest of package.json's lint line runs as it is. CI and `pnpm lint` itself keep the whole tree. When
 # origin/main, its merge base or the lint line's shape cannot be read, the whole of `pnpm lint` runs, and one line says so.
 # The changed files are named to Biome, from the merge base to the working copy with its new files: the marker is for
 # that tree, and Biome's own --changed reads the commits only, so work not yet committed went unread (T3226).
+lint_test_args=
 lint() {
-  local rest base list status=0
-  rest=$(node -p 'const l = require("./package.json").scripts.lint; l.startsWith("biome check . && ") ? l.slice(17) : ""' 2>/dev/null) || rest=
+  local lint_command rest= base list changed outside driving name status=0
+  local tests='^(.+) && node --test ([^&|;]+)$'
+  lint_command=$(node -p 'require("./package.json").scripts.lint || ""' 2>/dev/null) || lint_command=
+  if [[ $lint_command == "biome check . && "* ]]; then rest=${lint_command:17}; fi
   base=$(git merge-base origin/main HEAD 2>/dev/null) || base=
   list=$(mktemp) || return 1
   # A list Git could not make in full is no list: the whole tree is read then, never a part of the change.
@@ -122,8 +168,30 @@ lint() {
     ! { git diff -z --name-only --no-renames --diff-filter=d "$base" && git ls-files -z --others --exclude-standard; } > "$list" 2>/dev/null; then
     rm -f "$list"
     echo "verify: lint on the whole tree (origin/main, its merge base, the changed files or the lint script could not be read)."
-    gently pnpm lint
+    if [[ $lint_command =~ $tests ]]; then
+      lint_test_args=${BASH_REMATCH[2]}
+      gently pnpm exec sh -c "${BASH_REMATCH[1]}"
+    else
+      gently pnpm lint
+    fi
     return
+  fi
+  # T5674: the scripts' own tests (the lint line's last part, node --test) take far longer than the rest of lint,
+  # so a change to no script, workflow, hook or package file leaves them all to CI. Deleted files count.
+  # T5033, T5676: the three slowest drive none of Studio's walks, their studio-*-checks.mjs or the fixtures; a
+  # change to those alone runs the rest. A list that cannot be made runs all of them.
+  outside='^scripts/(fixtures/.*|test-studio(-look)?\.mjs|test-public-look\.mjs|studio-[a-z-]+-checks\.mjs)$'
+  driving='^(scripts|\.github|\.githooks)/|^(package\.json|pnpm-lock\.yaml|packages/core/src/schema\.test\.ts)$'
+  if changed=$(changed_files); then
+    if ! grep -E "$driving" <<<"$changed" >/dev/null && [[ $rest =~ $tests ]]; then
+      rest=${BASH_REMATCH[1]}
+      echo "verify: the change touches no script, workflow, hook or package file: the scripts' own tests are left to CI."
+    elif ! grep -vE "$outside" <<<"$changed" | grep -E "$driving" >/dev/null; then
+      for name in merge-green pre-push verify; do
+        rest=${rest/" scripts/$name.test.mjs"/}
+      done
+      echo "verify: the change touches nothing that the tests of merge-green, the push hook and verify drive: they are left to CI."
+    fi
   fi
   # Let xargs size each call to the system's argument limit. The prefix also keeps a
   # filename beginning with a dash from becoming an option.
@@ -133,12 +201,70 @@ lint() {
       status=$?
   fi
   rm -f "$list"
-  [ "$status" -eq 0 ] && gently sh -c "$rest"
+  [ "$status" -eq 0 ] || return "$status"
+  if [[ $rest =~ $tests ]]; then
+    lint_test_args=${BASH_REMATCH[2]}
+    gently sh -c "${BASH_REMATCH[1]}"
+  else
+    gently sh -c "$rest"
+  fi
 }
-if [ "${1:-}" = --lint ]; then lint && current && changed_checks && exec scripts/mark-verified.sh --lint "$before"; exit 1; fi
+run_lint() {
+  lint 7>&- || return 1
+  exec 7>&-
+  unset VERIFY_PLACE_HELD
+  [ -z "$lint_test_args" ] || script_tests "$lint_test_args"
+}
+# The places are files beside the gate's lock. Descriptor 7 holds the place and 8 the turn; the work is
+# run with 7 closed (7>&-), so that a child left behind by a stopped run does not keep the place.
+take_place() {
+  local n=${VERIFY_LINT_PLACES:-2} poll=${VERIFY_LINT_POLL:-5} dir=${GATE_HOME:-/var/lib/smithable-gate} i got said=
+  [ -z "${CI:-}${VERIFY_PLACE_HELD:-}" ] && [[ $n =~ ^[1-9][0-9]*$ ]] && command -v flock >/dev/null || return 0
+  [ -n "${GATE_HOME:-}" ] || [ -w "$dir" ] || dir=$HOME/repos
+  # A folder that cannot be written is no queue, never a refusal.
+  { exec 8>>"$dir/.lint-turn"; } 2>/dev/null || return 0
+  waiting() {
+    [ -z "$said" ] || return 0
+    said=1
+    echo "verify: waiting for one of the $n lint places, held by: $(cat "$dir"/.lint-place.* 2>/dev/null | paste -sd ';' -)"
+  }
+  # A lock that fails for any other reason than being held (75) is no queue either, never an endless wait.
+  flock -n 8 || { waiting; flock 8 || { exec 8>&-; return 0; }; }
+  while :; do
+    for ((i = 1; i <= n; i++)); do
+      { exec 7>>"$dir/.lint-place.$i"; } 2>/dev/null || { exec 8>&-; return 0; }
+      flock -n -E 75 7
+      got=$?
+      [ "$got" = 0 ] || [ "$got" = 75 ] || { exec 7>&- 8>&-; return 0; }
+      if [ "$got" = 0 ]; then
+        printf '%s in %s (pid %s, since %s)\n' "${SESSION:-?}" "$PWD" "$$" "$(date +%H:%M)" > "$dir/.lint-place.$i"
+        exec 8>&-
+        export VERIFY_PLACE_HELD=1
+        return 0
+      fi
+      exec 7>&-
+    done
+    waiting
+    sleep "$poll" 8>&-
+  done
+}
+if [ "${1:-}" = --lint ]; then
+  take_place
+  # The tree is read after the wait: an edit made while waiting is part of what is linted.
+  before=$(scripts/mark-verified.sh --tree) || exit 1
+  run_lint && current && changed_checks && scripts/mark-verified.sh --lint "$before" && exit 0
+  exit 1
+fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
 wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
+# Asked before a lint place is taken: the question also sweeps old temporary folders, which can take
+# minutes on a busy machine.
+gates_idle=0
+scripts/gate.sh --idle || gates_idle=$?
+# Before the unit run's note: a run that waits for a lint place is no unit run yet.
+take_place
+before=$(scripts/mark-verified.sh --tree) || exit 1
 # The unit run says so for as long as it goes, so that a heavy job's turn and gate.sh --idle see it (T2417).
 home=${GATE_HOME:-/var/lib/smithable-gate}
 [ -n "${GATE_HOME:-}" ] || [ -w "$home" ] || home=$HOME/repos
@@ -159,9 +285,9 @@ list=$(mktemp) || exit 1
 if changed_files_z > "$list" 2>/dev/null; then
   mapfile -d '' -t filters < <(sed -z -nE 's#^((packages|apps)/[^/]+/src/(.*/)?)__snapshots__/([^/]+\.test\.ts)\.snap$#\1\4#p; /^(packages|apps)\/[^/]+\/src\/.*\.test\.ts$/p' "$list" | sort -zu |
     while IFS= read -r -d '' f; do [ -f "$f" ] && ! slow "$f" && printf '%s\0' "$f"; done)
-  if grep -zq '^packages/adapter-tanstack/templates/' "$list"; then
+  if grep -zqE '^packages/adapter-tanstack/(templates/|src/__snapshots__/generated/)' "$list"; then
     templates_changed=1
-    echo "verify: kit templates changed: running the generated-code snapshot test."
+    echo "verify: kit templates or snapshots changed: running the generated-code snapshot test."
   fi
   if [ -n "${VERIFY_SNAPSHOT:-}$templates_changed" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
   # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).
@@ -188,7 +314,7 @@ for a in "${args[@]}"; do
     *) unset_workers+=("$a") ;;
   esac
 done
-if ! scripts/gate.sh --idle; then
+if [ "$gates_idle" != 0 ]; then
   args=(--maxWorkers=2 "${unset_workers[@]}")
   echo "verify: a gate runs or waits: the unit tests take two workers."
 # No unit run takes every core on its own either: four workers unless asked otherwise (T3219).
@@ -208,7 +334,11 @@ units() {
   fi
   return 1
 }
-if ! { lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; } && gently pnpm build && units; }; then
+# The place is given back once lint is done: the build and the units do not hold it.
+linted() {
+  run_lint && { ! current || scripts/mark-verified.sh --lint "$before" || :; }
+}
+if ! { linted && gently pnpm build && units; }; then
   echo "verify: a step failed: no marker written." >&2
   exit 1
 fi

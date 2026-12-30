@@ -177,19 +177,30 @@ export async function checkStudioSelection(browser, base, shot) {
     const select = page
       .locator("[data-studio-header]")
       .getByRole("button", { name: "Select", exact: true });
-    const smith = page.locator("[data-studio-header]").getByRole("button", {
-      name: "Smith",
-      exact: true,
-    });
+    const smith = page.locator('[data-studio-header] button[aria-label="Smith"]');
     const form = page.getByRole("form", { name: "See the schedule", exact: true });
     return { context, page, frame, hero, link, select, smith, form };
   };
   const wide = await open();
   try {
     const { page, frame, hero, link, select, smith, form } = wide;
+    // A change that loads the preview again is waited for by its new frame: the old page stays up,
+    // and can answer a locator, until the daemon has seen the app render, well over 20 s on a busy
+    // machine (T6382). The same wait as for the reload after a click.
+    const loadedAnew = async (change) => {
+      await page
+        .locator('iframe[title="App preview"]')
+        .evaluate((node) => node.setAttribute("data-walk-before", ""));
+      await change();
+      await page
+        .locator('iframe[title="App preview"]:not([data-walk-before])')
+        .waitFor({ timeout: 60000 });
+      await frame.locator("body[data-hydrated=true]").waitFor({ timeout: 60000 });
+    };
     const originalHref = await link.getAttribute("href");
     assert.equal(originalHref, "/schedule");
-    if ((await smith.getAttribute("aria-pressed")) === "true") await smith.click();
+    if ((await smith.getAttribute("aria-pressed")) === "true")
+      await page.getByRole("button", { name: "Close Smith", exact: true }).click();
     // Select stays on after a part's form closes (only Escape or Select again end it, T1684):
     // turned on only where it is off.
     const selectOn = async () => {
@@ -276,8 +287,23 @@ export async function checkStudioSelection(browser, base, shot) {
       }
       return failed;
     };
+    // The page draws a part again when a change reaches it: an element found just before is then gone
+    // from a page that stays (T5771). The log shows that nothing was clicked, so the part is found as
+    // it is now, and clicked. Nothing comes back when the form showing (`unless`) ended the wait.
+    const neverSent = (error) => {
+      const log = String(error?.message ?? "");
+      return log.includes("not attached to the DOM") && !log.includes("performing click action");
+    };
+    const clickSelecting = async (target, options, root, unless) => {
+      let element = await markSelecting(target, root, unless);
+      for (let tries = 1; element; tries++) {
+        const failed = await clickBelowHeader(element, options, unless);
+        if (tries === 5 || !neverSent(failed)) return { element, failed };
+        element = await markSelecting(target, SELECTING, unless);
+      }
+    };
     // Cancel closes the form once its changes are undone. One that could not be undone leaves it
-    // open with the reason at its end, below what shows: the reason goes into the failure.
+    // open with the reason above its buttons: the reason goes into the failure.
     const cancelForm = async () => {
       await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
       await sectionForm.waitFor({ state: "hidden" }).catch(async (error) => {
@@ -291,18 +317,25 @@ export async function checkStudioSelection(browser, base, shot) {
     // a click on it opens nothing. The clicked page is marked, so a second click goes only to a
     // new page; a click lost on the same page, or on the new one, fails.
     const pickAfterChange = async (target, opened, options) => {
-      // The click is bound to the element of the document it marks: after a reload in between,
-      // the element is gone and the click fails, so the retry still goes to an unmarked page (T1778).
-      const element = await markSelecting(target);
-      // A click that failed is named when nothing opens: its element was gone, with its page (a
-      // new page is then clicked) or drawn again in the same page (which fails, as a lost click).
-      const failed = await clickBelowHeader(element, options);
+      // The click is bound to the element of the document it marks: after a reload in between, the
+      // element is gone, and the page then marked and clicked is the new one (T1778).
+      // A click that failed is named when nothing opens.
+      let { element, failed } = await clickSelecting(target, options);
       const shown = () =>
         opened.waitFor({ timeout: 5000 }).then(
           () => true,
           () => false,
         );
       if (await shown()) return;
+      // Drawn again as it was clicked, in a page that stays (T5771): pressed on the old element and let
+      // go on the new, the click is their parent's, or the choice went with the old one. The part as
+      // it is now is clicked. A page that went away answers nothing here: it is looked at below.
+      for (let tries = 1; tries <= 3; tries++) {
+        const redrawn = await element.evaluate((node) => !node.isConnected).catch(() => false);
+        if (!redrawn) break;
+        ({ element, failed } = await clickSelecting(target, options));
+        if (await shown()) return;
+      }
       const fresh = frame.locator(UNCLICKED);
       // Whichever comes first: the form, late, or a new page to click again on.
       const next = await Promise.any([
@@ -322,13 +355,11 @@ export async function checkStudioSelection(browser, base, shot) {
       // The form can still come while the second click waits to act: it is not clicked over
       // (T1778), and it ends the wait for a page to click.
       if (await opened.isVisible()) return;
-      const again = await markSelecting(target, UNCLICKED, opened);
-      if (!again) return;
       // A form come over the target takes the click instead (nothing is clicked), and ends the
       // tries; it is then found by the look below.
-      const missed = await clickBelowHeader(again, options, opened);
-      if (await opened.isVisible()) return;
-      if (missed) throw missed;
+      const again = await clickSelecting(target, options, UNCLICKED, opened);
+      if (!again || (await opened.isVisible())) return;
+      if (again.failed) throw again.failed;
       await opened.waitFor({ timeout: 60000 }).catch(() => {
         throw new Error(`A click on the reloaded preview opened nothing either: ${opened}`);
       });
@@ -338,17 +369,100 @@ export async function checkStudioSelection(browser, base, shot) {
     await link.click();
     await form.waitFor();
     assert.equal(await form.evaluate((element) => element.closest("[data-guide=change]")), null);
-    await hero.locator("a[data-sm-selected]").waitFor();
+    const selectedLink = hero.locator("a[data-sm-selected]");
+    await selectedLink.waitFor();
     const overlay = page.locator('[data-studio-overlay="selection"]');
     const move = form.getByRole("button", { name: "Move selection", exact: true });
     await move.press("Enter");
     await form.getByRole("button", { name: "Top left", exact: true }).press("Enter");
     assert.ok((await overlay.boundingBox()).x <= 16);
-    await form.getByRole("button", { name: "Close selection", exact: true }).click();
-    await form.waitFor({ state: "hidden" });
+    const closeLinkSelection = async () => {
+      await form.getByRole("button", { name: "Close selection", exact: true }).click();
+      await form.waitFor({ state: "hidden" });
+      // Studio closes its form before the frame handles its clear-selection message. The next
+      // press can select this same link, so let the previous mark go before pressing it again.
+      await selectedLink.waitFor({ state: "detached" });
+    };
+    await closeLinkSelection();
     // Closing the form leaves Select on: only Escape or Select again end it (T1684).
     assert.equal(await select.getAttribute("aria-pressed"), "true");
     await frame.locator("html[data-sm-selecting]").waitFor();
+    // The page moves between the press and the release, as when its scroll is put back after a load
+    // or a bar above the preview goes away (T6115): what was pressed is picked, not the section
+    // around it. On a page that stays, or with a pointer that itself moves off, it is not.
+    const pressed = async (target, move) => {
+      const box = await target.boundingBox();
+      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await move(at, box.height);
+      await page.mouse.up();
+    };
+    const scrolled = (by) =>
+      link.evaluate((node, by) => {
+        const view = node.ownerDocument.defaultView;
+        const from = view.scrollY;
+        view.scrollBy({ top: by, behavior: "instant" });
+        return Math.abs(view.scrollY - from);
+      }, by);
+    const shown = page.locator('iframe[title="App preview"]');
+    const shifted = (transform) =>
+      shown.evaluate((node, transform) => {
+        const from = node.getBoundingClientRect().top;
+        node.style.transform = transform;
+        return Math.abs(node.getBoundingClientRect().top - from);
+      }, transform);
+    for (const moved of [
+      (height) => scrolled(height * 2),
+      (height) => shifted(`translateY(-${height * 2}px)`),
+    ]) {
+      await pressed(link, async (_, height) =>
+        assert.ok((await moved(height)) > height, "the page did not move under the pointer"),
+      );
+      await form.waitFor();
+      await selectedLink.waitFor();
+      await shifted("");
+      await closeLinkSelection();
+    }
+    // A link that is pressed and moved further is dragged, with no click at all: so the button's
+    // edge, let go two pixels below it on a page that stays, and then the heading.
+    const heading = hero.getByRole("heading", { level: 1 });
+    for (const leave of [
+      async () => {
+        const { x, y, width, height } = await link.boundingBox();
+        await page.mouse.move(x + width / 2, y + height - 1);
+        await page.mouse.down();
+        await page.mouse.move(x + width / 2, y + height + 1);
+        await page.mouse.up();
+      },
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await scrolled(20);
+          await page.mouse.move(x, y + height);
+        }),
+      // Off and back again, onto the text that came under it.
+      () =>
+        pressed(heading, async ({ x, y }, height) => {
+          await page.mouse.move(x, y + height);
+          assert.ok((await scrolled(height)) > height / 2, "the page did not move");
+          await page.mouse.move(x, y);
+        }),
+    ]) {
+      await scrolled(-10000);
+      // Text the last one left marked would be dragged, too.
+      await heading.evaluate((node) => node.ownerDocument.getSelection().removeAllRanges());
+      await leave();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor();
+      assert.equal(await heading.evaluate((node) => node.isContentEditable), false);
+      await page
+        .getByRole("dialog")
+        .and(overlay)
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await frame.locator("[data-hero][data-sm-selected]").waitFor({ state: "hidden" });
+    }
+    await scrolled(-10000);
+    assert.equal(await select.getAttribute("aria-pressed"), "true");
     await link.click();
     await form.waitFor();
     await page.waitForFunction(() => {
@@ -366,8 +480,10 @@ export async function checkStudioSelection(browser, base, shot) {
     const apply = form.getByRole("button", { name: "Apply", exact: true });
     const applyOperation = async (name) => {
       const { answer: operation } = await answerTo(page, `${base}/api/op`, name);
-      await apply.click();
-      assert.equal((await (await operation).json()).ok, true);
+      await loadedAnew(async () => {
+        await apply.click();
+        assert.equal((await (await operation).json()).ok, true);
+      });
       await form.waitFor({ state: "hidden" });
     };
     await text.click();
@@ -462,9 +578,11 @@ export async function checkStudioSelection(browser, base, shot) {
       (await sectionForm.locator("[data-sketch]").count()) >= 3,
       "a section's choices are drawn",
     );
-    await choose("Text over picture");
+    await loadedAnew(() => choose("Text over picture"));
     await frame.locator('[data-hero][data-layout="centered"]').waitFor();
-    await cancelForm();
+    await loadedAnew(cancelForm);
+    // Back as it was, not only rid of what was tried.
+    await frame.locator('[data-hero][data-layout="plain"]').waitFor();
     await frame.locator('[data-hero][data-layout="centered"]').waitFor({ state: "hidden" });
     await frame.locator("[data-hero]").first().waitFor();
     await selectOn();
@@ -781,6 +899,21 @@ export async function checkStudioSelection(browser, base, shot) {
     await page.waitForTimeout(500);
     const places = await stood.evaluate((seen) => [...seen]);
     assert.equal(places.length, 1, `the form moved across the screen: ${places.join(" ")}`);
+    // A Cancel that is refused says so where it shows, not below the form's scrolled part (T3988).
+    const undoRefused = { ok: false, output: "The undo was refused here." };
+    await page.route("**/api/undo", (route) => route.fulfill({ json: undoRefused }), { times: 1 });
+    await sectionForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    const cancelSaid = sectionForm.getByRole("alert").filter({ hasText: undoRefused.output });
+    await cancelSaid.waitFor();
+    assert.ok(
+      await cancelSaid.evaluate((said) => {
+        const { left, top, bottom } = said.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) =>
+          said.contains(document.elementFromPoint(left + 20, y)),
+        );
+      }),
+      "the refused Cancel's message is out of view",
+    );
     await cancelForm();
     await classPicture.first().waitFor();
     // Its film (T1278): a file that breaks a rule is refused with the rule named; one within them is
@@ -863,7 +996,10 @@ export async function checkStudioSelection(browser, base, shot) {
     };
     let clicks = 0;
     do {
-      assert.ok(clicks++ < 5, "The preview was loaded anew after each of five clicks on the link");
+      assert.ok(
+        clicks++ < 5,
+        "The preview was loaded or drawn anew at each of five clicks on the link",
+      );
       await frame.locator("body[data-hydrated=true]").waitFor();
       const link = await renamed.elementHandle();
       refused = await link
@@ -873,7 +1009,8 @@ export async function checkStudioSelection(browser, base, shot) {
           () => undefined,
           (error) => error,
         );
-    } while (!(await followed()));
+      // A link drawn again before the click went out was not clicked: the new one is.
+    } while (neverSent(refused) || !(await followed()));
     await hero.waitFor({ state: "hidden" });
   } catch (error) {
     if (shot) await wide.page.screenshot({ path: shot }).catch(() => {});

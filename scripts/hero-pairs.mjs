@@ -67,7 +67,7 @@ const PAIRS = [
   },
   {
     starter: "crm",
-    words: [["model:Customer", /owns the customer|trash|follow ups|merged/]],
+    words: [["model:Customer", /customer belongs|trash|follow ups|merged/]],
     shot: ["customers", "list", "admin"],
     caption: "Acme CRM: customers and their orders",
   },

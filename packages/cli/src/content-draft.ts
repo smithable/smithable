@@ -14,8 +14,10 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { applyOperations } from "@smithable/core";
 import type { Io } from "./io.js";
+import { projectFiles } from "./op-files.js";
 import { placeStyle } from "./picture-style.js";
 import type { Fetch } from "./pictures.js";
+import { loadPlugins } from "./plugins.js";
 import type { WebsiteContext } from "./website-generation.js";
 
 /** Where `smithable content` keeps what it picked, beside the drafted files (T2340). */
@@ -166,17 +168,15 @@ export async function restyleDraft(
     io.err(`${draft}\n`);
     return 1;
   }
-  const read = (file: string) =>
-    existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8") : undefined;
-  const result = applyOperations(
-    {
-      spec: read("smithable.yml") ?? "",
-      auth: read("smithable.auth.yml"),
-      content: read("smithable.content.yml"),
-      ux: read("smithable.ux.yml"),
-    },
-    [{ op: "setPictureStyle", args: { style } }],
-  );
+  // The whole project, as every operation on one reads it: its look may name a theme of its own.
+  let files: ReturnType<typeof projectFiles>;
+  try {
+    files = projectFiles(dir, loadPlugins(dir));
+  } catch (error) {
+    io.err(`${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+  const result = applyOperations(files, [{ op: "setPictureStyle", args: { style } }]);
   if (!result.ok) {
     io.err(`${result.message}\n`);
     return 1;

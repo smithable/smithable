@@ -1,5 +1,5 @@
 // A Studio stopped while the first app is being made takes the making up again (T4956).
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -16,23 +16,32 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { stopStudioFixture } from "../../../scripts/studio-test-processes.mjs";
+import {
+  startStudioFixture,
+  stopStudioFixture,
+  studioPort,
+  studioReady,
+} from "../../../scripts/studio-test-processes.mjs";
 import { DRAFTS, MAKING, RESUMES, readMark, writeMark } from "./making-mark.js";
 import { DESCRIBED } from "./replace.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
 const bin = join(root, "packages/cli/dist/bin.js");
 const description = "A booking app for my hair salon";
-// Off the gates' port ranges (smithable/CLAUDE.md), and new each run.
-const port = 38000 + Math.floor(Math.random() * 500) * 2;
+const port = await studioPort();
 const fakeVite = `#!/usr/bin/env node
 const { createServer } = require("node:http");
 const args = process.argv.slice(2);
 createServer((req, res) => res.end("ok")).listen(Number(args[args.indexOf("--port") + 1]), "127.0.0.1");
 `;
 
-/** A model that is asked and never answers. */
+/** A model that is asked and answers only who sends a description's form. */
 let model: Server;
+const senders = {
+  starter: "records",
+  senders: [{ who: "our new drivers", side: "team" }],
+  questions: [],
+};
 let asked = 0;
 let dir = "";
 let studio: ChildProcess | undefined;
@@ -58,12 +67,9 @@ const project = async () =>
   };
 
 async function start(replaceable = false) {
-  studio = spawn(
-    process.execPath,
+  studio = startStudioFixture(
     [bin, "studio", dir, "--port", String(port), ...(replaceable ? ["--replaceable"] : [])],
     {
-      stdio: "ignore",
-      detached: true,
       env: {
         ...process.env,
         SMITHABLE_MODEL: "stand-in",
@@ -72,7 +78,7 @@ async function start(replaceable = false) {
       },
     },
   );
-  await until(() =>
+  await studioReady(studio, () =>
     call("/api/project").then(
       (answer) => answer.ok,
       () => false,
@@ -98,8 +104,15 @@ async function stop() {
 }
 
 beforeAll(async () => {
-  model = createServer(() => {
+  model = createServer(async (req, res) => {
     asked++;
+    let body = "";
+    for await (const part of req) body += part;
+    // Only the questions about a description that names a form ask for the senders.
+    if (!body.includes("senders")) return;
+    const message = { role: "assistant", content: JSON.stringify(senders) };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }));
   });
   await new Promise<void>((done) => model.listen(0, "127.0.0.1", done));
   dir = realpathSync(mkdtempSync(join(tmpdir(), "studio-resume-")));
@@ -173,6 +186,24 @@ test("a mark that cannot be read holds the project, replacements too", async () 
   expect(refused.status).toBe(409);
   await stop();
   rmSync(join(dir, MAKING), { recursive: true });
+}, 90_000);
+
+test("what the questions step read of a form's senders goes with the draft", async () => {
+  await start(true);
+  const describe = "Visitors read our news and our new drivers can fill in the feedback form";
+  await call("/api/project/replace", {
+    method: "POST",
+    body: JSON.stringify({ describe, wait: false, ask: true }),
+  });
+  await until(async () => {
+    const { making } = await project();
+    if (making?.stage === "asking")
+      await call("/api/making/answer", { method: "POST", body: JSON.stringify({ answers: [] }) });
+    return readMark(dir)?.drafts === 1;
+  });
+  expect(readMark(dir)?.to).toMatchObject({ teamSendsForm: true });
+  await stop();
+  rmSync(join(dir, MAKING), { force: true });
 }, 90_000);
 
 test("a mark that names a folder to copy is not one", () => {

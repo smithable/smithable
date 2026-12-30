@@ -65,9 +65,9 @@ outgoing:
 - **A record timer** has `on` and `at: <date-time field path> [N minutes|hours|days before|after]`,
   the field of the record or one reference away. It fires once per record for that time; when the
   time moves (the session is rescheduled), the timer follows and fires for the new time, never
-  twice for the same record and time (§5). A record whose time has passed when the timer is added
-  is left alone, and so is one that did not fit `where` when its time came and fits later: the
-  time is the window, and it passed. The offset is written `<whole number> <minute|minutes|hour|hours|day|days> <before|after> <field path>`, nothing else; the
+  twice for the same record and time (§5). Recovery looks back to when the app first saw the
+  current timer rule and checks the record against `where` as it is now. The offset is written
+  `<whole number> <minute|minutes|hour|hours|day|days> <before|after> <field path>`. The
   parser takes the singular and the plural alike, and the summary and the formatter write the
   one the number wants.
 - **A clock timer** has `every` and `at`, or `cron`. `every` is `day`, `weekday`, `week`,
@@ -118,26 +118,44 @@ removal of what it names, as outgoing does.
 
 - One module, `timers.server.ts`: a tick every minute (the daily tick stays for the trash), run
   from the server's start, that works out what is due: a clock timer whose next time has come, a
-  record timer's records whose time (field plus offset) falls in the window since the last tick.
+  record timer's records whose time (field plus offset) has come since the current rule was first seen.
 - Due times are found at the tick, never scheduled ahead: a record timer's query reads the
   field plus the offset as the record is now, so a moved time is simply found at its new time and
   nothing is kept to be dropped. A table `timer_runs` (timer, record id or null, due time as
   written, ran at, outcome) makes a run happen once: the tick inserts the row before acting and
   skips what is already there, so two processes or a restart never run the same thing twice, and
-  a time that moved after its run is a new due time, a new row. A window the server missed (down
-  for the night) is caught up differently by kind: a record timer's due records run late within a
-  day, older ones are skipped and noted in Activity, since a reminder for yesterday's class helps
-  no one; a clock timer runs once, late, however long the server was down, one run for all the
-  times it missed, since the payroll must close and closing it twice is wrong. A timer's first
-  sighting is written down without a run, so a new timer never runs for a time before it was
-  added: a reminder for a class that has already passed, or yesterday's 08:00.
+  a time that moved after its run is a new due time, a new row. When the app catches up, a clock
+  timer runs once for all missed times, or once per matching record if it has `on`. A record timer
+  catches up once per matching record. Adding a timer or changing its rule starts the recovery
+  window at the first tick with that rule.
+- After a recovery, the next scheduled run is skipped and recorded in Activity if it follows the
+  recovery by less than half the actual interval between the scheduled times. For example, a daily
+  18:00 timer that catches up at 17:00 skips that day's 18:00 and runs at 18:00 the following day.
+  The check is per record when the timer has `on`.
+- A reminder scheduled `before` a record's time can be queued during recovery while that time is
+  still in the future. A message due `after` can be queued late, once per recipient on each channel.
+  A notification-only timer skips a
+  record created or changed after its scheduled time. An action timer can still run on that record.
+  Recovery writes one Activity summary per timer with the counts and up to 20 record names.
 - Each run goes through the action's data function with no viewer and the timer's name as the
   actor, in its own transaction, the outgoing entries firing as for any action; a failing run is
   noted and tried again next tick, three times, then given up with an Activity line.
+- One run has ten minutes (T5591), the time after which a run counts as left behind: the tick then
+  goes on with the other timers, the run is given up and Activity says so. Its code cannot be
+  stopped, so it is never run again, and what it writes with the run's own claim is refused.
+- Every clock is started by one module, `clocks.server.ts`, which `/health` loads; the production
+  server asks for its own `/health` when it starts, so no timer waits for a visitor.
+- A clock timer keeps progress for the due time under its run. A custom action can mark a block
+  with `step(name, run)`, which keeps its result and completion time, or queue mail, texts and
+  calls, recorded in the same transaction as the queue entry. A failed action is tried up to
+  three times, reusing completed steps. An unfinished step is recorded in Activity with its name
+  and start time. The administrator can select **Carry on from here** to allow that step to run
+  again. The outbox remains responsible for delivery of messages already queued.
 - Development: timers do not fire in the preview and in tests on their own. `smithable timers`
   lists them with their next time; `smithable timers run <name> [--at <time>]` runs one as if the
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an
-  overdue invoice changes status, a post publishes).
+  overdue invoice changes status, a post publishes). It says how many of the timer's runs failed, and
+  then ends with 1.
 - Hosted apps have their process up, so the tick is the app's; a detached app keeps it, since it
   is in-app code with no host cron.
 

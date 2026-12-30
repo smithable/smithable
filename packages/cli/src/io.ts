@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { connect } from "node:net";
+import { connect, createServer, type Server } from "node:net";
 import { join, resolve } from "node:path";
 import { lapped, marked } from "./change-timing.js";
 import { childOptions } from "./secrets.js";
@@ -69,6 +69,10 @@ export function devServer(
   ]);
 }
 
+/** Whether a process's arguments are those of a dev server started by devServer: vite, one port. */
+export const isDevServerCommand = (args: string[]) =>
+  args.includes("--strictPort") && args.some((arg) => /(^|\/)vite(\.js)?$/.test(arg));
+
 /**
  * Whether another program answers on the port at ::1. The dev server listens on 127.0.0.1 and does
  * not notice it, but a browser may take `localhost` there: the user would see that program.
@@ -86,6 +90,38 @@ export const answersOnIpv6 = (port: number) =>
   });
 export const portTaken = (port: number) =>
   `Port ${port} is taken by another program. Stop it, or give another --port.\n`;
+
+/** Has the server listen, and answers why it cannot, in one line, when it cannot. */
+export const listening = (server: Server, port: number, host: string) =>
+  new Promise<string | undefined>((done) => {
+    const failed = (error: NodeJS.ErrnoException) =>
+      done(
+        error.code === "EADDRINUSE"
+          ? portTaken(port)
+          : `Port ${port} cannot be used: ${error.message}.\n`,
+      );
+    server.once("error", failed).listen(port, host, () => {
+      server.off("error", failed);
+      done(undefined);
+    });
+  });
+
+/**
+ * Why a server of ours cannot have the port on this machine's own addresses, or undefined when it
+ * can. With `patience`, a taken port gets that many milliseconds to become free.
+ */
+export async function portFault(port: number, patience = 0): Promise<string | undefined> {
+  const until = Date.now() + patience;
+  for (;;) {
+    const probe = createServer();
+    const fault = (await answersOnIpv6(port))
+      ? portTaken(port)
+      : await listening(probe, port, DEV_HOST);
+    if (probe.listening) await new Promise((closed) => probe.close(closed));
+    if (!fault || Date.now() >= until) return fault;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
 
 /**
  * With SMITHABLE_TIMINGS set, how long each step since the last took, on stderr: for finding
@@ -151,12 +187,34 @@ export function execQuietWith(
   return result.status ?? 1;
 }
 
+/** Runs a command with more environment, and gives back what it printed. */
+export function execSaid(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = {},
+): { code: number; said: string } {
+  const [run, given, shell] = spawned(command, args);
+  const result = spawnSync(run, given, {
+    cwd,
+    encoding: "utf8",
+    ...shell,
+    ...childOptions(process.env, env),
+  });
+  return { code: result.status ?? 1, said: `${result.stdout ?? ""}${result.stderr ?? ""}` };
+}
+
+/** drizzle-kit's question without a terminal: it does nothing, and still exits with 0. */
+const UNASKED = "Interactive prompts require a TTY";
+
 /** Runs a command and shows its output only when it fails (a tool that talks while it works). */
 export function execQuiet(command: string, args: string[], cwd: string): number {
   const [run, given, shell] = spawned(command, args);
   const result = spawnSync(run, given, { ...childOptions(), cwd, encoding: "utf8", ...shell });
-  if (result.status !== 0) process.stderr.write(`${result.stdout ?? ""}${result.stderr ?? ""}`);
-  return result.status ?? 1;
+  const said = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  const code = said.includes(UNASKED) ? 1 : (result.status ?? 1);
+  if (code !== 0) process.stderr.write(said);
+  return code;
 }
 
 /** Runs a command with inherited output. Returns its exit code. */

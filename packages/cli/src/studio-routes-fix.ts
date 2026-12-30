@@ -1,5 +1,5 @@
 import { rememberBeforeFix } from "./fix-open.js";
-import { git, uncommittedRefusal } from "./git.js";
+import { changeRefusal, git } from "./git.js";
 import { withProjectMutationSync } from "./project-mutation.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 
@@ -28,7 +28,7 @@ export async function fixRoute(ctx: StudioContext, x: Exchange): Promise<boolean
         );
       if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
         return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
-      const dirty = uncommittedRefusal(dir, "before the fix is opened");
+      const dirty = changeRefusal(dir, "before the fix is opened");
       if (dirty) return json({ ok: false, message: dirty }, 409);
       const packages = installed();
       // Today's dev data kept, so the held version's migrations go when the owner leaves.

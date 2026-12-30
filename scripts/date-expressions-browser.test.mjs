@@ -8,7 +8,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { reveal, shows } from "./open-details.mjs";
 import { op, seenPage, startStudio, stop, studioEnv } from "./studio-fixture.mjs";
-import { openPreviewAddress } from "./studio-form-checks.mjs";
+import { leaveField, openPreviewAddress } from "./studio-form-checks.mjs";
 
 const { parse } = createRequire(new URL("../apps/studio/package.json", import.meta.url))("yaml");
 
@@ -121,7 +121,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
       );
       await settled();
     };
-    const outside = () => page.getByRole("button", { name: "Look", exact: true }).focus();
+    const outside = () => leaveField(page);
     const area = async (key) => {
       const form = noCode.getByRole("region", { name: "What the app does", exact: true });
       const section = form.locator(`details[data-key="${key}"]`);
@@ -210,7 +210,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     );
 
     let order = await entry("models", "Order");
-    let capacity = order.getByRole("group", { name: "Edit Capacity references", exact: true });
+    let capacity = order.getByRole("group", { name: "Edit Capacity links", exact: true });
     let closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     before = operations.length;
@@ -258,7 +258,7 @@ test("date controls respect each grammar and preserve atomic drafts, follow and 
     await go("/orders");
     await followed("orders");
     order = await entry("models", "Order");
-    capacity = order.getByRole("group", { name: "Edit Capacity references", exact: true });
+    capacity = order.getByRole("group", { name: "Edit Capacity links", exact: true });
     closes = capacity.locator('[data-key="closes"]');
     await reveal(closes);
     await closes.getByRole("spinbutton", { name: "Offset amount", exact: true }).fill("0");

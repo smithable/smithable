@@ -22,7 +22,10 @@ for (const damage of [
 ] as const) {
   test(`versioned backup/restore: ${damage}`, async () => {
     const root = tempDir("manifest-");
-    fake.run.mockImplementation((_command: string, args: string[]) => {
+    const real = await vi.importActual<typeof import("node:child_process")>("node:child_process");
+    fake.run.mockImplementation((command: string, args: string[]) => {
+      // The restore into the project is a program of its own, and runs.
+      if (command === process.execPath) return real.spawnSync(command, args, { encoding: "utf8" });
       if (args[0] === "cp") {
         const path = args.at(-1) ?? "";
         if (args[1]?.endsWith(".db.uploads")) {

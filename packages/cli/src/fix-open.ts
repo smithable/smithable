@@ -38,10 +38,10 @@ export function rememberBeforeFix(dir: string, branch: string): void {
  * Once the project is on another branch than the fix's, the database kept before it goes back.
  * Returns whether it did.
  */
-export function backFromFix(dir: string): boolean {
+export function backFromFix(dir: string, warn?: (line: string) => void): boolean {
   if (!keptFor(dir)) return false;
   try {
-    return withProjectMutationSync(dir, backFromFixLocked);
+    return withProjectMutationSync(dir, (root) => backFromFixLocked(root, warn));
   } catch (error) {
     // Keep serving project reads. The next one can restore once the writer has finished.
     if (error instanceof ProjectBusyError) return false;
@@ -49,12 +49,19 @@ export function backFromFix(dir: string): boolean {
   }
 }
 
-function backFromFixLocked(dir: string): boolean {
+function backFromFixLocked(dir: string, warn?: (line: string) => void): boolean {
   const kept = keptFor(dir);
   if (!kept) return false;
   const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
-  if (now === kept.branch) return false;
-  const restored = restoreDatabase(dir, kept.snapshot);
+  // On no branch, as in the middle of a rebase of the fix's own: it has not been left for another.
+  if (now === kept.branch || now === "HEAD") return false;
+  let restored: boolean;
+  try {
+    restored = restoreDatabase(dir, kept.snapshot, undefined, warn);
+  } catch {
+    // Something held the database all along: the next read of the project tries again.
+    return false;
+  }
   changeTree([{ path: record(dir), data: null }]);
   return restored;
 }

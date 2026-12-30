@@ -62,6 +62,25 @@ test("Ask floats: no lane in the body, the shell a full screen, local clearance 
   expect(css).toMatch(/\[data-part="consent"\]\) \[data-chat="panel"\] \{\s*z-index: 52;/);
 });
 
+test("bars that stay on the screen leave what has the focus clear", () => {
+  const css = TEMPLATES["src/styles.css"] ?? "";
+  // A margin on the controls under the top bars and over the foot's (focus-bars-browser.test.mjs).
+  expect(css).toMatch(/scroll-margin-top: calc\(\s*var\(--clear-notice/);
+  expect(css).toMatch(/scroll-margin-bottom: calc\(\s*var\(--clear-consent/);
+  // The page ends clear of the question about cookies, so its last links can be scrolled above it.
+  expect(css).toMatch(
+    /\[data-part="consent"\]\) body \{\s*padding-bottom: var\(--clear-consent\);/,
+  );
+  // On a very short window the bar for chosen rows goes with the page, and nothing keeps clear of it.
+  expect(css).toMatch(
+    /@media \(height < 30rem\) \{\s*html \[data-kit="selection-bar"\] \{\s*position: relative;\s*top: auto;\s*\}\s*html:has\(\[data-kit="selection-bar"\]\) \{\s*--clear-selection: 0px;/,
+  );
+  // Its own controls then keep clear of the header and the notice.
+  expect(css).toMatch(
+    /\[data-kit="selection-bar"\] \* \{\s*scroll-margin-top: calc\(var\(--clear-notice, 0px\) \+ var\(--clear-header, 0px\)\);/,
+  );
+});
+
 test("a brand face fits the sidebar's name: whole words, its size stepped down by the face's widths (T3180)", () => {
   const shell = TEMPLATES["src/kit/AppShell.tsx"] ?? "";
   // The sidebar's and the menu drawer's name, each with its longest word's letters.

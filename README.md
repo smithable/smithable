@@ -16,7 +16,7 @@
 
 Smithable makes web apps from what you tell it. Describe the app to **Smith**, its assistant, in your own words or by voice, or give it a website to start from, and a working app with sample records comes back. Then tell Smith what to change: he says the change in plain words and makes it when you confirm. In the finished app, **Ask** answers the people who use it about their records, in their own words, and does only what their role allows. And an app can offer its records to AI assistants such as Claude Code through **MCP**, at `/mcp`, with a key whose role decides what the assistant may do.
 
-Routine changes use no model and cost nothing, because **Smithable understands the application.** It keeps the app as a compact, technology-neutral specification, `smithable.yml`, and changes it with deterministic operations, not by an AI rewriting code. Adding a phone number to customers is one operation, in milliseconds, for no tokens; a request that needs interpretation goes to the cheapest capable model with a small slice of the spec. A supported change is checked, migrated with the records kept, tested and can be undone; most cost nothing (in the [M7 benchmark](docs/benchmarks/m7-report.md), one CRM, one run per setup).
+Routine changes use no model and cost nothing, because **Smithable understands the application.** It keeps the app as a compact, technology-neutral specification, `smithable.yml`, and changes it with deterministic operations, not by an AI rewriting code. Adding a phone number to customers is one operation, in milliseconds, for no tokens; a request that needs interpretation goes to the cheapest capable model with a small slice of the spec. A supported change is checked, migrated with the records kept and can be undone, and the app's own tests run when you ask for them (`smithable verify --depth tests`); most cost nothing (in the [M7 benchmark](docs/benchmarks/m7-report.md), one CRM, one run per setup).
 
 The code is ordinary and yours: a full-stack web application generated from the spec, the way a developer who knows its stack would write it, clean enough for a developer to take over and with no dependency on Smithable. Why this matters and who it is for: [docs/VISION.md](docs/VISION.md).
 
@@ -47,7 +47,7 @@ A [TanStack Start](https://tanstack.com/start) app with React, Tailwind, shadcn/
 Node 26 and pnpm (`npm install -g pnpm`), then:
 
 ```sh
-npm install -g smithable                        # or run any command once with npx smithable@latest
+npm install -g smithable                        # or run any command once with npx smithable@latest (not the agent tools)
 smithable --version                             # smithable 0.1.1 (spec 0.1)
 smithable new my-crm                            # a CRM from the starter, with sample data
 smithable new torget --starter marketplace      # or business, booking, invoicing and others
@@ -55,6 +55,8 @@ smithable new dogs --describe "a site to show my dogs"   # up to three questions
 smithable new cafe --from https://example.com            # a page as the description; --with-pictures takes its pictures
 cd my-crm && smithable studio                   # the editor, with Smith, in the browser
 ```
+
+Agent tools need Smithable installed: `npm install -g smithable`, because an app's `.mcp.json` runs `smithable mcp`.
 
 From inside a project, the everyday commands:
 
@@ -78,9 +80,11 @@ The fifteen starters, with pictures: [docs.smithable.ai/starters](https://docs.s
 | `packages/adapter-tanstack` | The generator for the TanStack stack, and the app kit it copies into apps |
 | `packages/index` | The implementation index, the context builder for AI, the plain-language summary |
 | `packages/ai` | Model providers, the AI policy, requests to operations |
+| `packages/look-editor` | The theme editor that Studio and the theme lab share |
 | `packages/cli` | The `smithable` command, the Studio server, the MCP server, deploy and backup targets |
 | `packages/create-smithable` | `npm create smithable`, which starts an app with `smithable new` (on npm, like the other packages) |
 | `apps/studio` | The editor: Smith, the preview, and the No code and Code views (called Builder and Studio in the source), one web app served by `smithable studio` |
+| `apps/theme-lab` | The theme lab, where a theme is made on a real app's pages |
 | `examples/` | The starters' apps, one folder each ([the starters](https://docs.smithable.ai/starters.html)) |
 | `docs/` | The pages of [docs.smithable.ai](https://docs.smithable.ai) (`docs/site/`), [vision](docs/VISION.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md), the [spec reference](docs/spec/v0.1.md), [AI setup](docs/ai.md), [how things were built and measured](docs/as-built.md), benchmarks and research |
 

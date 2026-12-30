@@ -22,10 +22,11 @@ import {
   type SectionKind,
   type SpecIR,
 } from "../ir.js";
-import { capitalize } from "../naming.js";
+import { capitalize, listed } from "../naming.js";
 import type { Effect, Note, Refusal } from "../operation.js";
 // patterns.ts imports this file: PATTERN_KINDS is read only when a page is parsed, never at load.
 import { PATTERN_KINDS, type PagePattern } from "../patterns.js";
+import { called, missingIn, plainly } from "../plain.js";
 import type { JsonSchema } from "../section.js";
 import { checkFilterFields } from "../sections/list-keys.js";
 import { landingOperations, sectionsOperations } from "../sections/page-operations.js";
@@ -33,6 +34,7 @@ import { didYouMean } from "../suggest.js";
 import { CALCULATOR_SCHEMA, readCalculator } from "./calculator.js";
 import { readComponent } from "./custom.js";
 import { CHART_SCHEMA, followTile, readTile } from "./dashboard.js";
+import { fieldEffect, followInList } from "./shared.js";
 
 /** A button's target that is a section: of its own page when no page is said. */
 const SECTION_TARGET = {
@@ -276,6 +278,10 @@ export function followSections(
           refusal: `The ${section.name} section of the ${page.id} page places ${effect.model} records by ${effect.field}; give it another date first.`,
         };
     }
+    // Its filters follow a renamed field, as a list's do, and lose a removed one.
+    const f = fieldEffect(effect);
+    if (f && section.model === f.model)
+      followInList(spec, ["pages", page.id, under, section.name, "filters"], f.from, f.to, 4);
     if (!section.where || section.model !== effect.model) continue;
     const path = ["pages", page.id, under, section.name, "where"];
     const field = effect.kind === "rename-field" ? effect.from : effect.field;
@@ -368,7 +374,7 @@ export function checkButtonSections(ctx: ParseContext, pages: PageIR[]): void {
             targetNodes.get(section)?.[key] ?? null,
             "unknown-section",
             `Page "${target.id}" has no section "${name}" a button can lead to.`,
-            didYouMean(name, names),
+            ...missingIn(target.id, "section", name, names),
           );
       }
 }
@@ -401,6 +407,9 @@ export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]
           "invalid-value",
           `A contact form's model cannot link to other records (${section.form} has ${links.map((f) => f.name).join(", ")}): visitors would have to choose among them.`,
           "Use a model of its own for messages, e.g. Message with name, email and message.",
+          plainly(
+            `The contact form cannot use ${called(section.form ?? "")}: its ${links.length > 1 ? "fields" : "field"} ${links.map((f) => called(f.name)).join(" and ")} ${links.length > 1 ? "link" : "links"} to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`,
+          ),
         );
     }
 }
@@ -423,8 +432,8 @@ export function readSections(
   const named = SECTION_KINDS.filter(
     (k) => k !== "records" && k !== "calculator" && k !== "custom" && k !== "text" && k !== "chart",
   );
-  const listed = own ? `the sections of ${where}` : `the landing of ${where}`;
-  for (const { key: name, keyNode, value } of mapEntries(ctx, node, listed) ?? []) {
+  const holder = own ? `the sections of ${where}` : `the landing of ${where}`;
+  for (const { key: name, keyNode, value } of mapEntries(ctx, node, holder) ?? []) {
     const sectionWhere = `section "${name}" of ${where}`;
     const empty = value === null || (isScalarNode(value) && value.value === null);
     if (own?.kind && name === own.kind) {
@@ -433,7 +442,7 @@ export function readSections(
         ctx.error(
           value,
           "invalid-value",
-          `"${name}" in ${listed} places the page's own ${own.label ?? own.kind} and takes no value.`,
+          `"${name}" in ${holder} places the page's own ${own.label ?? own.kind} and takes no value.`,
         );
       sections.push({ name, kind: own.kind as PageSection["kind"], own: true });
       continue;
@@ -571,6 +580,10 @@ export function readSections(
             optionKey,
             "invalid-dashboard",
             `"chart" in ${sectionWhere} needs a count, sum or average with "by", as in { count: Order, by: placedOn }.`,
+            undefined,
+            plainly(
+              "A chart needs something to count or add up, and a field to group it by. Choose both.",
+            ),
           );
         else if (item) {
           section.chart = item;
@@ -583,7 +596,12 @@ export function readSections(
         }
       } else if (key === "calculator") {
         // A calculator of any name: inputs and results, stored nowhere (docs/design/calculator.md).
-        const calculator = readCalculator(ctx, option, sectionWhere, `${where}.${name}`);
+        const calculator = readCalculator(
+          ctx,
+          option,
+          sectionWhere,
+          `${/^page "([^"]+)"/.exec(where)?.[1] ?? where}.${name}`,
+        );
         if (calculator) {
           section.kind = "calculator";
           section.calculator = calculator;
@@ -650,7 +668,7 @@ export function readSections(
           ctx.error(
             optionKey,
             "invalid-key",
-            `Only a ${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)} section has a button.`,
+            `Only a ${listed(kinds, "or")} section has a button.`,
           );
         }
       } else {
@@ -731,6 +749,13 @@ export function readSections(
         );
     }
     if (view && section.model) section.view = view.value as PageSection["view"];
+    if (section.view === "calendar" && section.limit !== undefined)
+      ctx.warning(
+        options.find((option) => option.key === "limit")?.keyNode,
+        "calendar-limit-ignored",
+        `"limit" in ${sectionWhere} is ignored because a calendar shows the whole period.`,
+        'Leave out "limit" on this calendar section.',
+      );
     if (section.kind === "chart") {
       // A chart refused above is said there once, and leaves no section behind.
       if (section.chart) sections.push(section);

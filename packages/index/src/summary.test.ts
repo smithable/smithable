@@ -7,7 +7,11 @@ const crm = import.meta.glob("../../../examples/crm/smithable*.yml", {
   import: "default",
   eager: true,
 }) as Record<string, string>;
-const file = (name: string) => crm[`../../../examples/crm/${name}`] as string;
+// The CRM without its saved query, timer and mail, for the tests of everything else.
+const file = (name: string) =>
+  (crm[`../../../examples/crm/${name}`] as string)
+    .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+    .replace(/^ {6}quiet: .*\n/m, "");
 
 test("the CRM in plain language, with labels from the content file", () => {
   const ir = validateSpec({ path: "smithable.yml", text: file("smithable.yml") }).ir;
@@ -31,25 +35,90 @@ test("the CRM in plain language, with labels from the content file", () => {
   expect(sections[2]?.sentences).toEqual([
     "Customers have:",
     "- a name (required)",
-    "- an email (unique)",
+    "- an email (no two the same)",
     "- a phone",
     "- a segment (small business, enterprise or government, small business by default)",
     "- a credit limit (an amount)",
     "- notes",
-    "Each customer can have an account manager (a user).",
-    "Each customer lists its orders.",
-    "Each customer lists its follow ups.",
-    "The account manager owns the customer.",
+    "Each customer can name an account manager, one of the people who use the app.",
+    "On each customer you see its orders.",
+    "On each customer you see its follow ups.",
+    "A customer belongs to its account manager.",
     "Deleted customers stay in the trash for thirty days, where they can be restored.",
     "Customers can be merged.",
   ]);
   expect(sections[1]?.sentences).toEqual([
-    "- Overview (a dashboard: customers, open orders, follow ups due and recent; with briefing)",
-    "- Customers (lists customers; search by name or email; sort by name or date added; “Merge customers”; “Schedule follow ups”)",
-    "- Orders (lists orders; search by number or customer; filter by status; sort by placed on, total or number)",
-    "- Follow ups (lists follow ups; search by customer or note; filter by done; sort by due on)",
-    "- Team (who has access: invite people, change roles, remove users; only for admins)",
+    "- Overview: a dashboard: customers, open orders, follow ups due and recent. Also on the page: briefing.",
+    "- Customers: a list of customers. Search by name or email. Sort by name or date added. Buttons: “Merge customers” and “Schedule follow ups”.",
+    "- Orders: a list of orders. Search by number or customer. Filter by status. Sort by placed date, total or number.",
+    "- Follow ups: a list of follow ups. Search by customer or note. Filter by done. Sort by due date.",
+    "- Team: who has access: invite people, change roles, remove users. Only for admins.",
+    "- Privacy: a privacy page written from the app: who runs it, what it stores and why, cookies, email, what the server records, and your rights.",
   ]);
+});
+
+test("the CRM with its saved query, timer and mail says each of them", () => {
+  const whole = (name: string) => crm[`../../../examples/crm/${name}`] as string;
+  const ir = validateSpec({ path: "smithable.yml", text: whole("smithable.yml") }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const auth = validateAuth({ path: "smithable.auth.yml", text: whole("smithable.auth.yml") }).auth;
+  const content = validateContent(
+    { path: "smithable.content.yml", text: whole("smithable.content.yml") },
+    ir,
+  ).content;
+  const sections = summarize(ir, auth, content);
+  expect(sections.map((s) => s.concept)).toEqual([
+    "app",
+    "pages",
+    "model:Customer",
+    "model:Order",
+    "model:FollowUp",
+    "action:mergeCustomers",
+    "action:scheduleFollowUps",
+    "outgoing:followUpsThisWeek",
+    "timer:mondaySummary",
+    "query:quietCustomers",
+    "auth",
+  ]);
+  const said = (concept: string) => sections.find((s) => s.concept === concept)?.sentences;
+  expect(said("pages")?.[0]).toBe(
+    "- Overview: a dashboard: customers, open orders, follow ups due, quiet and recent. Also on the page: briefing.",
+  );
+  expect(said("outgoing:followUpsThisWeek")).toEqual([
+    "Every Monday at 08:00, mails the administrators the follow ups due no later than 6 days from now, where done is no, with customer, due date and note. With nothing to send, no mail goes.",
+  ]);
+  expect(said("timer:mondaySummary")).toEqual([
+    "Every Monday at 08:00: a moment that messages or custom code can act on.",
+  ]);
+  expect(said("query:quietCustomers")).toEqual([
+    "Shows customers. Customers worth a call, with no order in the last 90 days.",
+    "Rule: An order that was cancelled does not count.",
+    "Rule: A customer who has never ordered is quiet too.",
+  ]);
+});
+
+test("a list that its record closes says while what, and what it stops", () => {
+  const said = (locked: string) =>
+    summarize(
+      validateSpec({
+        path: "smithable.yml",
+        text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields:
+      number: string!
+      status: draft | sent | paid
+      lines: { type: "InvoiceLine[]"${locked} }
+  InvoiceLine:
+    fields: { text: string!, invoice: Invoice! }
+`,
+      }).ir as never,
+    ).find((s) => s.concept === "model:Invoice")?.sentences;
+  const closed =
+    "While its status is sent or paid, nobody can add, change, move or delete its lines; only an action that says it does so may.";
+  expect(said(", locked: { status: [sent, paid] }")).toContain(closed);
+  expect(said("")?.join(" ")).not.toContain("nobody can");
 });
 
 test("a plugin's section is summarized in its own words", () => {
@@ -98,11 +167,9 @@ models:
       .find((s) => s.concept === "model:Booking")
       ?.sentences.join(" ");
   expect(said("Session!", ", closesChanges: true")).toMatch(
-    /Its owner deletes it until .*, and from then on cannot move it to another session either\./,
+    /Whoever booked can cancel until .*, and from then on cannot move it to another session either\./,
   );
-  expect(said("Session!", "")).toContain(
-    ", but can still move it to another session after that (closesChanges: true in capacity closes that too).",
-  );
+  expect(said("Session!", "")).toContain(", but can still move it to another session after that.");
   expect(said("{ type: Session!, locked: true }", "")).not.toContain("another session");
 });
 
@@ -129,7 +196,7 @@ models:
   if (!ir) throw new Error("invalid");
   const sections = summarize(ir);
   expect(sections.find((s) => s.concept === "model:Booking")?.sentences).toContain(
-    "At most the session's capacity bookings per session (counting those with status confirmed).",
+    "A session takes no more bookings than its capacity (counting those where status is confirmed).",
   );
   expect(sections.find((s) => s.concept === "model:Seat")?.sentences).toContain(
     "At most 4 seats per session.",
@@ -155,7 +222,7 @@ pages:
   if (!ir) throw new Error("the spec is invalid");
   const sections = summarize(ir, undefined, emptyContent());
   expect(sections[0]?.concept).toBe("pages");
-  expect(sections[0]?.sentences[0]).toMatch(/^- Home /);
+  expect(sections[0]?.sentences[0]).toMatch(/^- Home: /);
 });
 
 test("a status page in words: what the front page shows, the footer last, and who sees the records", () => {
@@ -190,12 +257,12 @@ pages:
   );
   const pages = summarize(ir, auth, emptyContent())[0]?.sentences ?? [];
   expect(pages[0]).toBe(
-    "- Home (a landing page: hero, components, incidents where status is investigating or identified and footer)",
+    "- Home: a front page with a top banner, components, incidents where status is investigating or identified and a footer.",
   );
   expect(pages[1]).toBe(
-    "- Components (lists components; sort by name or date added; only for admins; visitors see components on the Home page)",
+    "- Components: a list of components. Sort by name or date added. Only for admins. Visitors see components on the Home page.",
   );
-  expect(pages[2]).toBe("- Incidents (lists incidents)");
+  expect(pages[2]).toBe("- Incidents: a list of incidents.");
 });
 
 test("a field named by a preposition is said by what it holds", () => {
@@ -213,8 +280,8 @@ pages:
   if (!ir) throw new Error("the spec is invalid");
   const model = summarize(ir, undefined, emptyContent()).find((s) => s.concept === "model:Update");
   const text = model?.sentences.join(" ") ?? "";
-  expect(text).toContain("a date and time (at, required)");
-  expect(text).toContain("a date (from)");
+  expect(text).toContain("at (date and time, required)");
+  expect(text).toContain("from (date)");
   expect(text).not.toContain("an at");
 });
 
@@ -242,11 +309,11 @@ pages:
   const text = summarize(ir, undefined, content)
     .find((s) => s.concept === "model:Item")
     ?.sentences.join("\n");
-  expect(text).toContain("- about\n");
-  expect(text).toContain("- where\n");
+  expect(text).toContain("- “About”\n");
+  expect(text).toContain("- “Where”\n");
   expect(text).toContain("- available (yes or no)");
   expect(text).toContain("- the date added (required)");
-  expect(text).toContain("an item waits until its photos are.");
+  expect(text).toContain("others see an item only once its photos are approved.");
 });
 
 test("a standard action in words: for which records, and what it sets", () => {
@@ -275,11 +342,11 @@ actions:
   if (!ir) throw new Error("invalid spec");
   const sections = summarize(ir, undefined, emptyContent());
   expect(sections.find((s) => s.concept === "action:resolve")?.sentences).toEqual([
-    "For an incident that is investigating, identified or monitoring; sets status to resolved, resolved at to now and pinned to no.",
+    "Changes the status to resolved, the resolved time to now and “Pinned” to no. Possible for an incident that is investigating, identified or monitoring.",
     "The incident is over.",
   ]);
   expect(sections.find((s) => s.concept === "action:pin")?.sentences).toEqual([
-    "Sets pinned to yes.",
+    "Changes “Pinned” to yes.",
   ]);
 });
 
@@ -306,7 +373,35 @@ actions:
   expect(
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === "action:resolve")?.sentences,
   ).toEqual([
-    "For an incident that is open; sets status to resolved; asks for the note and the update's message; adds an update (at now).",
+    "Changes the status to resolved; asks you for “Note” and the update's message; adds an update (time: now). Possible for an incident that is open.",
+  ]);
+});
+
+test("a field's own label keeps its letters, and only a date's name becomes a time or a date", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Invoice:
+    fields: { number: string!, reference: string, basedOn: string, issuedOn: date!, dueAt: date }
+actions:
+  fill:
+    on: Invoice
+    set: { reference: , basedOn: Offer, dueAt: 'DATEADD(issuedOn, 30, "day")' }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const content = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: "smithableContent: 0.1\nmodels: { Invoice: { fields: { reference: { label: your reference } } } }\n",
+    },
+    ir,
+  ).content;
+  const sections = summarize(ir, undefined, content);
+  expect(sections.find((s) => s.concept === "action:fill")?.sentences).toEqual([
+    "Changes “Based on” to “Offer” and the due date to 30 days after the issued date; asks you for “your reference”.",
   ]);
 });
 
@@ -334,9 +429,9 @@ actions:
   const sentences = (name: string) =>
     summarize(ir, undefined, emptyContent()).find((s) => s.concept === `action:${name}`)?.sentences;
   expect(sentences("duplicate")).toEqual([
-    "Makes a copy of an invoice with status draft, asking for the number; its lines are copied too.",
+    "Copies an invoice and its lines. On the copy, sets the status to draft. Asks you for “Number”.",
   ]);
-  expect(sentences("take")).toEqual(["Sets handler to whoever presses it."]);
+  expect(sentences("take")).toEqual(["Changes the handler to whoever presses it."]);
 });
 
 test("what other programs may reach is said with sign-in and access", () => {
@@ -368,10 +463,10 @@ pages:
     return summarize(ir, auth, emptyContent()).find((s) => s.concept === "auth")?.sentences ?? [];
   };
   expect(sentences("api: { models: [Component, Incident], actions: [resolve] }\n")).toContain(
-    "Other programs can read and change components and incidents with a key, and run resolve.",
+    "Other programs can read and change components and incidents with a secret key, and can use “Resolve”.",
   );
   expect(sentences("api: { models: all, assistants: true }\n")).toContain(
-    "Other programs can read and change every kind of record, also ones added later, with a key. AI assistants can use it too.",
+    "Other programs can read and change every kind of record, also ones added later, with a secret key. AI assistants can use it too.",
   );
   expect(sentences("").join(" ")).not.toContain("Other programs");
 });
@@ -391,7 +486,7 @@ pages:
   if (!ir) throw new Error("invalid spec");
   const sections = summarize(ir, undefined, emptyContent());
   expect(sections.find((s) => s.concept === "model:Listing")?.sentences).toContain(
-    "Photos and contracts of listings are reviewed before others see them; a listing waits until its photo is.",
+    "Photos and contracts of listings are reviewed before others see them; others see a listing only once its photo is approved.",
   );
   expect(sections.find((s) => s.concept === "pages")?.sentences.join("\n")).toContain(
     "the pictures and files waiting for review, to approve or reject",
@@ -459,7 +554,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
       .find((s) => s.concept === "auth")
       ?.sentences.join(" ");
   expect(said()).toContain(
-    "Everyone who signs in can ask the app questions as Nova; it changes nothing. It answers plainly.",
+    "Everyone who signs in can ask the app questions as Nova; the answers never change anything. It answers plainly.",
   );
   expect(said("formal")).toContain("It answers formally.");
 });
@@ -467,7 +562,7 @@ test("Ask in the summary: who, its name from the content file, and its voice", (
 test("a field's rules on the record are said with it: who fills it, when it is fixed or required", () => {
   const text = file("smithable.yml").replace(
     "      total: money!\n",
-    "      total: { type: money!, locked: { status: [shipped, canceled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
+    "      total: { type: money!, locked: { status: [shipped, cancelled] } }\n      trackingCode: { type: string, required: { status: shipped } }\n      handledBy: { type: User, by: app, default: ME() }\n",
   );
   const ir = validateSpec({ path: "smithable.yml", text }).ir;
   if (!ir) throw new Error("invalid spec");
@@ -475,9 +570,9 @@ test("a field's rules on the record are said with it: who fills it, when it is f
   const lines =
     summarize(ir, auth, emptyContent()).find((s) => s.concept === "model:Order")?.sentences ?? [];
   const said = lines.join("\n");
-  expect(said).toContain("fixed when status is shipped or canceled");
+  expect(said).toContain("cannot be changed when status is shipped or cancelled");
   expect(said).toContain("required when status is shipped");
-  expect(said).toContain("who makes it, by default, filled by the app");
+  expect(said).toContain("whoever adds it by default, not on the form");
 });
 
 test("a list shown as a conversation is said on its page", () => {
@@ -494,7 +589,7 @@ test("a list shown as a conversation is said on its page", () => {
       .find((s) => s.concept === "pages")
       ?.sentences.join(" ");
   expect(pages({ messages: "thread" })).toContain(
-    "a support case's messages shown as a conversation with a reply box",
+    "A support case's messages shown as a conversation with a reply box.",
   );
   expect(pages({ messages: "table" })).not.toContain("conversation");
 });
@@ -507,7 +602,7 @@ test("a crud page's document is said with the fields it prints (record-documents
   if (!ir) throw new Error("invalid spec");
   const pages = summarize(ir, undefined, emptyContent()).find((s) => s.concept === "pages");
   expect(pages?.sentences.find((s) => s.startsWith("- Orders"))).toContain(
-    "an order can be printed as a document with its number, placed at and total",
+    "An order can be printed or saved as PDF, with its number, placed time and total.",
   );
 });
 
@@ -536,10 +631,178 @@ pages:
       ),
     );
   expect(said("cancelUntil: 12h, closesChanges: true")).toContain(
-    "whoever made it may cancel it until 12 hours before, and from then on cannot move or delete it either.",
+    "Whoever made it can cancel it until 12 hours before, and from then on cannot move or delete it either.",
   );
   expect(said("cancelUntil: 12h")).toContain(
-    "until 12 hours before, but can still move or delete it after that (closesChanges: true in occupies closes that too).",
+    "until 12 hours before, but can still move or delete it after that.",
   );
-  expect(said("cancelTo: cancelled")).toContain("whoever made it may cancel it until it starts.");
+  expect(said("cancelTo: cancelled")).toContain("Whoever made it can cancel it until it starts.");
+});
+
+const words = (spec: string, auth: string) => {
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = validateAuth({ path: "smithable.auth.yml", text: auth }, ir).auth;
+  if (!read) throw new Error("invalid auth");
+  const content = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: `smithableContent: 0.1
+pages:
+  menu: { title: Order from the truck }
+  stops: { title: Where we are }
+models:
+  Employee: { label: Mentor }
+  Repair: { fields: { status: { values: { ready: Ready to collect } } } }
+`,
+    },
+    ir,
+  ).content;
+  return summarize(ir, read, content);
+};
+
+const truck = `smithable: 0.1
+app: { name: Truck }
+models:
+  Person: { fields: { name: string! } }
+  TimeOff: { fields: { day: date! } }
+  Employee: { fields: { name: string! unique } }
+  Repair:
+    fields:
+      status: received | ready
+      estimate: { type: money, required: { status: ready } }
+actions:
+  take: { on: Repair, when: { status: received }, set: { status: ready } }
+pages:
+  menu: { crud: Repair }
+  stops: { crud: Employee }
+`;
+
+test("access names what says otherwise, pages by title and records by their labels", () => {
+  const said = words(
+    truck,
+    `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  staff: { pages: [menu, stops], read: [Employee] }
+public: { pages: [menu, stops], read: [Employee] }
+`,
+  ).find((s) => s.concept === "auth")?.sentences;
+  expect(said).toContain(
+    "Unless a role or the public list below says otherwise, people see, change and delete only what they added.",
+  );
+  expect(said).toContain("- staff: opens the pages “Order from the truck” and “Where we are”.");
+  expect(said).toContain("- staff: sees everyone's mentors.");
+  expect(said).toContain(
+    "Open to anyone without signing in: the pages “Order from the truck” and “Where we are”; reading mentors.",
+  );
+});
+
+test("plurals, uniqueness and choices read as the app's own words", () => {
+  const sections = words(
+    truck,
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\n",
+  );
+  const said = (concept: string) => sections.find((s) => s.concept === concept)?.sentences;
+  expect(said("model:Person")?.[0]).toBe("People have:");
+  expect(said("model:TimeOff")?.[0]).toBe("Times off have:");
+  expect(said("model:Employee")).toContain("- a name (required, no two the same for one person)");
+  expect(said("model:Repair")).toContain(
+    "- an estimate (an amount, required when status is ready to collect)",
+  );
+});
+
+test("payments, messages, timers and buttons use the app's own words", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: "0.1"
+app: { name: Verkstad, currency: SEK }
+models:
+  Order:
+    fields:
+      title: string!
+      mail: email
+      keeper: User
+      due: date
+      urgent: bool
+      total: money!
+      status: { type: waiting | ready | paid, by: app }
+    ownedBy: keeper
+actions:
+  finish: { on: Order, set: { status: ready, urgent: false }, when: { status: waiting } }
+payments:
+  pay: { on: Order, amount: total, when: { status: ready }, paid: { set: { status: paid } } }
+timers:
+  remind: { on: Order, at: "1 day before due", where: { status: ready } }
+  morning: { every: day, at: "07:00" }
+outgoing:
+  remind: { when: remind, to: mail, recipient: owner }
+  list: { when: morning, to: mail, recipient: admin, list: { model: Order, where: { status: ready }, columns: [title, due] } }
+incoming:
+  support:
+    create: Order
+    as: admin
+    mail: true
+    fields: { from: mail, subject: title, body: title }
+pages:
+  orders: { crud: Order }
+`,
+  });
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  const { content } = validateContent(
+    {
+      path: "smithable.content.yml",
+      text: `smithableContent: 0.1
+language: sv
+models:
+  Order:
+    label: Beställning
+    pluralLabel: Beställningar
+    fields:
+      due: { label: Klar senast }
+      urgent: { label: Bråttom }
+      status: { label: Läge, values: { waiting: Väntar, ready: Klar, paid: Betald } }
+actions:
+  finish: { label: Färdig }
+`,
+    },
+    ir,
+  );
+  const text = summarize(ir, undefined, content)
+    .flatMap((s) => [s.title, ...s.sentences])
+    .join("\n");
+  for (const line of [
+    "A “Beställning” can be paid while it is “Klar”; once paid, its “Läge” becomes “Betald”.",
+    "(a day before the “Klar senast” of a “Beställning”, where “Läge” is “Klar”): mails its owner.",
+    "mails the administrators the newest “Beställningar” where “Läge” is “Klar”, with title and “Klar senast”. With nothing to send, no mail goes.",
+    "Changes the “Läge” to “Klar” and “Bråttom” to no. Possible for a “Beställning” that is “Väntar”.",
+    "A “Beställning” belongs to its keeper.",
+  ])
+    expect(text).toContain(line);
+  expect(text).not.toMatch(/““|””|”s\b|”'s|\bwaiting\b|\bready\b|becomes paid/);
+});
+
+test("a formula's condition on a yes/no field, says it is yes", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Orders }
+models:
+  Order:
+    fields:
+      rush: bool
+      price: money
+      fee: { type: money, formula: "IF(rush, price, 0)" }
+      ready: { type: bool, formula: "AND(rush, price > 0)" }
+`,
+  });
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  const order = summarize(ir).find((s) => s.concept === "model:Order");
+  expect(order?.sentences).toEqual(
+    expect.arrayContaining([
+      "Fee: the price if rush is yes, otherwise 0.",
+      "Ready: rush is yes and the price is more than 0.",
+    ]),
+  );
 });

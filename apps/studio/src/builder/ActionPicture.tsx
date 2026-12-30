@@ -5,6 +5,7 @@ import { type Edge, MarkerType, type Node, ReactFlow, useReactFlow, useStore } f
 import "@xyflow/react/dist/style.css";
 import type { SpecIR } from "@smithable/core";
 import { useEffect, useMemo } from "react";
+import { useCodeModeOn } from "../code-jump";
 import { HEIGHT, nodeTypes, WIDTH } from "./BehaviourMap";
 import { type BehaviourNode, pictureOf } from "./behaviour-map";
 import { laidOut, MapView } from "./map-layout";
@@ -37,7 +38,8 @@ export function ActionPicture({
   /** Opens a box's part ("model:Invoice") in Behavior. */
   onOpen: (concept: string) => void;
 }) {
-  const picture = useMemo(() => pictureOf(ir, action), [ir, action]);
+  const codeMode = useCodeModeOn();
+  const picture = useMemo(() => pictureOf(ir, action, codeMode), [ir, action, codeMode]);
   const { nodes, edges } = useMemo(() => {
     const at = laidOut(
       picture.nodes.map((n) => n.id),
@@ -72,7 +74,7 @@ export function ActionPicture({
     <figure data-part="action-picture" className="space-y-1">
       <figcaption className="text-xs text-muted">
         {touches
-          ? "What it takes, reads, writes and may send, as its contract says. A name opens it."
+          ? "What it has said it takes, reads, writes and may send. A name opens it."
           : "Its contract names nothing it reads or writes, so no kinds of record are drawn."}
       </figcaption>
       <div className="h-64 rounded border border-line">

@@ -7,6 +7,7 @@ import {
   FILES_MAX,
   isFiles,
   isPictures,
+  isSound,
   isUpload,
   kebab,
   PICTURES_MAX,
@@ -63,7 +64,7 @@ export const Route = createFileRoute("/api/v1/openapi.json")({
     files[`src/routes/api/v1/${path}/index.ts`] =
       `${HEADER}// ${inert(n.pluralLabel)} for programs with a key (docs/design/integrations.md §2): what the key's role may read, a page at a time, and adding one.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}FromApi, ${camelName}ToApi${model.trash && ir.app.timezone ? ", momentOut" : ""} } from "#/generated/api.server";
+import { ${camelName}FromApi, ${camelName}ToApi${model.trash && ir.app.timezone ? ", momentOut" : ""}, savedAnswer } from "#/generated/api.server";
 import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...new Set([reads, adds, ...(adds === "openApiCall" ? ["BadInput"] : [])])].sort().join(", ")} } from "#/kit/api.server";
 import { importItems } from "#/kit/import.server";
@@ -125,16 +126,16 @@ ${
             if (viewer === null) throw new BadInput("Add one at a time.");
 `
     : ""
-}            const { results, undo } = await importItems(viewer, ${JSON.stringify(model.name)}, body, (item) => ${n.data}.create(viewer, ${camelName}FromApi(item) as never));
+}            const { results, undo } = await importItems(viewer, ${JSON.stringify(model.name)}, body, (item) => ${n.data}.createNow(viewer, ${camelName}FromApi(item) as never));
             return { results, ...(undo !== undefined ? { undo: \`/api/v1/${path}/imports/\${undo}\` } : {}) };
           }
-          return ${camelName}ToApi(await ${n.data}.create(viewer, ${camelName}FromApi(body) as never));
+          const made = await ${n.data}.create(viewer, ${camelName}FromApi(body) as never);
+          return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, made.id), made, body);
         }, 201),
     },
   },
 });
 `;
-    // The same list as CSV, for a spreadsheet: every record that fits, at most 10,000.
     // An import taken back (A 238): by the key that made it, within a day.
     files[`src/routes/api/v1/${path}/imports.$id.ts`] =
       `${HEADER}// An import of ${inert(n.pluralLabel.toLowerCase())} taken back, by the key that made it, within a day (A 238).
@@ -151,6 +152,8 @@ export const Route = createFileRoute("/api/v1/${path}/imports/$id")({
   },
 });
 `;
+    // The same list as CSV, for a spreadsheet: every record that fits, at most 10,000.
+    // A list cut there says so in the file's name and the headers.
     files[`src/routes/api/v1/${path}[.]csv.ts`] =
       `${HEADER}// ${inert(n.pluralLabel)} as CSV for programs with a key: the same filters, search and sort as the JSON list.
 import { createFileRoute } from "@tanstack/react-router";
@@ -167,16 +170,21 @@ export const Route = createFileRoute("/api/v1/${path}.csv")({
       GET: ({ request }) =>
         ${reads}(request, async (viewer) => {
           const query = new URL(request.url).searchParams;
-          const { items } = await ${n.data}.find(viewer, {
+          const { items, total } = await ${n.data}.find(viewer, {
             where: whereFromQuery(query, ["search", "sort"]),
             search: query.get("search") ?? undefined,
             sort: query.get("sort") ?? undefined,
             limit: 10_000,
           });
+          // Cut at the cap: the file's name says so, as the app's export does, and X-Rows of
+          // X-Total-Count tells a program. The paged JSON list gives every record.
+          const cut = total > items.length ? { shown: items.length, total } : undefined;
           return new Response(csvOf(${n.ui}, items as never, app.timeZone), {
             headers: {
               "Content-Type": "text/csv; charset=utf-8",
-              "Content-Disposition": \`attachment; filename="\${csvName(${JSON.stringify(path)}, app.timeZone)}"\`,
+              "Content-Disposition": \`attachment; filename="\${csvName(${JSON.stringify(path)}, app.timeZone, cut)}"\`,
+              "X-Total-Count": String(total),
+              "X-Rows": String(items.length),
             },
           });
         }),
@@ -187,7 +195,7 @@ export const Route = createFileRoute("/api/v1/${path}.csv")({
     files[`src/routes/api/v1/${path}/$id.ts`] =
       `${HEADER}// One ${inert(n.label.toLowerCase())} for programs with a key: read, change (the fields given) or delete it.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}FromApi, ${camelName}ToApi } from "#/generated/api.server";
+import { ${camelName}FromApi, ${camelName}ToApi, savedAnswer } from "#/generated/api.server";
 import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...(reads === "openApiCall" ? ["apiCall", "openApiCall"] : ["apiCall"]), ...(model.trash ? ["Gone"] : []), "NotFound"].sort().join(", ")} } from "#/kit/api.server";
 
@@ -220,7 +228,8 @@ export const Route = createFileRoute("/api/v1/${path}/$id")({
           // Only what differs from the record is written; nothing that differs is no change.
           const changes = ${camelName}FromApi(body, row);
           if (!Object.keys(changes).length) return ${camelName}ToApi(row);
-          return ${camelName}ToApi(await ${n.data}.update(viewer, row.id, changes as never));
+          const changed = await ${n.data}.update(viewer, row.id, changes as never);
+          return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, row.id), changed, body);
         }),
       DELETE: ({ request, params }) =>
         apiCall(request, async (viewer) => {${
@@ -297,8 +306,8 @@ import {
   uploadResponse,
 } from "#/kit/uploads";
 
-const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number }> = {
-${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)} },`).join("\n")}
+const FIELDS: Record<string, { kind: "picture" | "file"; key: string; many: boolean; max: number${uploads.some(isSound) ? "; sound?: true" : ""} }> = {
+${uploads.map((f) => `  ${JSON.stringify(f.name)}: { kind: "${storesFiles(f) ? "file" : "picture"}", key: ${JSON.stringify(dataKey(f))}, many: ${isFiles(f) || isPictures(f)}, max: ${isFiles(f) ? FILES_MAX : (f.max ?? PICTURES_MAX)}${isSound(f) ? ", sound: true" : ""} },`).join("\n")}
 };
 
 async function target(viewer: Parameters<typeof ${n.data}.get>[0], id: string, name: string) {
@@ -362,7 +371,7 @@ export const Route = createFileRoute("/api/v1/${path}/$id/$field")({
             };
             try {
               stored = storeUpload(viewer?.id ?? null, ${JSON.stringify(kebab(model.name))}, params.field, ${n.data}.uses,
-                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
+                () => field.kind === "file" ? saveFile(${JSON.stringify(kebab(model.name))}, bytes, named("x-file-name"), held${uploads.some(isSound) ? ", field.sound" : ""}) : savePicture(${JSON.stringify(kebab(model.name))}, bytes, named("x-alt"), false, held));
             } catch (error) {
               if (error instanceof BadFile || error instanceof BadPicture) throw new BadInput(error.message);
               throw error;
@@ -440,7 +449,7 @@ ${onRows
       files[`src/routes/api/v1/${path}/$id.actions.$action.ts`] =
         `${HEADER}// The standard actions offered on a ${inert(n.label.toLowerCase())}, for programs with a key.
 import { createFileRoute } from "@tanstack/react-router";
-import { ${camelName}ToApi } from "#/generated/api.server";${own.some((a) => a.copy || a.merge || a.split) ? `\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";` : ""}
+import { ${camelName}ToApi${own.some((a) => !a.copy && !a.merge && !a.split) ? ", savedAnswer" : ""} } from "#/generated/api.server";${`\nimport { ${n.data} } from "#/generated/${kebab(model.name)}.server";`}
 ${own.map((a) => `import { ${actionNames(a).run} } from "#/generated/actions/${kebab(a.name)}.server";${!a.merge && !a.split && askedFields(a).length ? `\nimport { ${actionNames(a).asks} } from "#/generated/actions/${kebab(a.name)}";` : ""}`).join("\n")}
 import { apiCall, NotFound } from "#/kit/api.server";${own.some((a) => a.merge || a.split) ? '\nimport { BadInput } from "#/kit/refusal";' : ""}
 
@@ -471,8 +480,14 @@ ${own
             }`;
     const ran = `await ${actionNames(a).run}(viewer, id${askedFields(a).length ? `, ${actionNames(a).asks}.parse(body)` : ""})`;
     // A copy gives the new record's id: the answer is that record.
-    return `            case ${JSON.stringify(a.name)}:
-              return ${a.copy ? `((row) => (row ? ${camelName}ToApi(row) : { done: true, readable: false }))((await ${n.data}.get(viewer, ${ran})) as Record<string, any> | undefined)` : `${camelName}ToApi(${ran})`};`;
+    if (a.copy)
+      return `            case ${JSON.stringify(a.name)}:
+              return ((row) => (row ? ${camelName}ToApi(row) : { done: true, readable: false }))((await ${n.data}.get(viewer, ${ran})) as Record<string, any> | undefined);`;
+    // Any other gives the record as it is now, read again as a change's answer is.
+    return `            case ${JSON.stringify(a.name)}: {
+              const changed = ${ran};
+              return savedAnswer(${camelName}ToApi, await ${n.data}.get(viewer, id), changed, ${askedFields(a).length ? "body" : "undefined"});
+            }`;
   })
   .join("\n")}
             default:

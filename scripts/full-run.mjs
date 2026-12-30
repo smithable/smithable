@@ -36,7 +36,8 @@ export function fullRun(pull, events, runs, head, jobsOf) {
     if (!added.length) return { verdict: "refuse", why: `when ${name} was added cannot be seen` };
     since = Math.max(since, ...added.map((e) => at(e.created_at)));
   }
-  // A run whose every job was skipped says nothing either way.
+  // A run whose every job was skipped says nothing either way, nor does one cancelled before it had a job (T5469): a
+  // pull request opened with two labels starts three runs in a second or two, and only one goes on.
   const asked = runs.filter(
     (r) =>
       r.path === WORKFLOW &&
@@ -45,7 +46,8 @@ export function fullRun(pull, events, runs, head, jobsOf) {
       // The same commit can be another pull request's head, with labels of its own.
       r.pull_requests.some((p) => p.number === pull.number) &&
       r.conclusion !== "skipped" &&
-      at(r.created_at) >= since,
+      at(r.created_at) >= since &&
+      !(r.conclusion === "cancelled" && jobsOf(r.id).total_count === 0),
   );
   if (!asked.length)
     return { verdict: "missing", why: `no run has started since ${named} was added` };

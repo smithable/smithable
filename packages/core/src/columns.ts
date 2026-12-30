@@ -1,5 +1,4 @@
-import { type FieldIR, type ModelIR, storesPictures } from "./ir.js";
-import { titleField } from "./samples.js";
+import { type FieldIR, type ModelIR, storesPictures, titleField } from "./ir.js";
 
 /**
  * The columns a list shows when its page names none: the title, a picture, the required fields,
@@ -15,7 +14,10 @@ export function defaultColumns(model: ModelIR): string[] {
     .filter(
       (f) =>
         f.name === title ||
-        !(f.type.kind === "scalar" && ["text", "markdown", "file", "files"].includes(f.type.name)),
+        !(
+          f.type.kind === "scalar" &&
+          ["text", "markdown", "file", "files", "sound"].includes(f.type.name)
+        ),
     )
     .map((f, i) => ({ f, i }))
     .sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i)

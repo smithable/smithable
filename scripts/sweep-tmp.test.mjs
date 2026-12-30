@@ -1,9 +1,20 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { sweepKeptApps } from "./test-apps-sweep.mjs";
 
 const script = new URL("./sweep-tmp.sh", import.meta.url).pathname;
 const old = new Date(Date.now() - 3 * 86400_000);
@@ -40,6 +51,37 @@ test("sweep-tmp removes old smithable-* folders, keeps new, other and in-use one
     assert.ok(existsSync(fresh) && existsSync(other) && existsSync(busy));
   } finally {
     holder.kill();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the app walk's sweep clears old apps and pictures, and keeps an old app in use by its folder or by an open file", async () => {
+  const { root, make } = setup();
+  const gone = make("smithable-app-hhhhhh", true);
+  const entered = make("smithable-app-iiiiii", true);
+  const opened = make("smithable-app-jjjjjj", true);
+  const database = openSync(join(opened, "app", "app.db"), "w");
+  const holder = spawn("sleep", ["300"], { cwd: join(entered, "app") });
+  const picture = (name, aged) => {
+    const path = join(root, name);
+    writeFileSync(path, "");
+    if (aged) utimesSync(path, old, old);
+    return path;
+  };
+  const oldPicture = picture("smithable-failure-1.png", true);
+  const newPicture = picture("smithable-failure-2.png", false);
+  const otherFile = picture("smithable-notes.txt", true);
+  try {
+    await once(holder, "spawn");
+    sweepKeptApps(root);
+    assert.ok(!existsSync(gone), "one nobody uses goes");
+    assert.ok(existsSync(entered), "one a process has as its folder stays");
+    assert.ok(existsSync(opened), "one a process has a file open in stays");
+    assert.ok(!existsSync(oldPicture), "a failed walk's old picture goes");
+    assert.ok(existsSync(newPicture) && existsSync(otherFile), "a new one and other files stay");
+  } finally {
+    holder.kill();
+    closeSync(database);
     rmSync(root, { recursive: true, force: true });
   }
 });

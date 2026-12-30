@@ -13,6 +13,23 @@
 /* Dark as the visitor's appearance says (System, Light, Dark; src/kit/appearance.ts), resolved on
    <html data-appearance> before the first paint. */
 @custom-variant dark (&:where([data-appearance="dark"], [data-appearance="dark"] *));
+/* What a hero's words wear over its picture: not where they stand on the page above it. */
+@custom-variant over-picture {
+  &:where(:not([data-placed], [data-placed] *)) {
+    @slot;
+  }
+  @media (width >= 64rem) {
+    &:where([data-placed]:not([data-above]), [data-placed]:not([data-above]) *) {
+      @slot;
+    }
+  }
+}
+/* A length, so that the kit reads it in pixels (HeroPlace.tsx). */
+@property --hero-most {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
 @theme inline {
   --font-sans: var(--font-body);
@@ -36,6 +53,8 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
+  /* The lines between the items of a list (surfaces.dividers); a box keeps the border. */
+  --color-divider: var(--divider, var(--border));
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-sidebar: var(--sidebar);
@@ -70,10 +89,17 @@
     /* The theme's texture (grain or paper) over the page's surfaces; cards cover it. */
     background-image: var(--texture, none);
   }
-  /* What the theme does to every photograph (pictures.treatment): the kit's pictures are the
-     covering images; logos and icons are left as they are. */
-  img.object-cover {
+  /* The theme's pictures keys. The kit's photographs and films carry data-photo: "full" takes
+     corners, frame and treatment, "tone" the treatment alone (backgrounds, pictures flush to an
+     edge, round ones), "plain" nothing (logos, a picture being uploaded or checked). An app's own
+     covering images take the treatment too. */
+  [data-photo]:not([data-photo="plain"]),
+  img.object-cover:not([data-photo]) {
     filter: var(--picture-filter, none);
+  }
+  [data-photo="full"] {
+    border-radius: var(--picture-radius, var(--photo-radius, 0));
+    border-width: var(--picture-frame, 0);
   }
   /* Motion (the theme's --motion-* in theme.css, all 0 under "reduce motion"): dialogs and the
      menu drawer open and close, notices and new rows ease in, page changes cross-fade. */
@@ -125,10 +151,10 @@
   }
   @media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) {
     [data-link-card] [data-link-card-image] {
-      transition: scale 300ms ease;
+      transition: scale var(--motion-slow) var(--motion-ease);
     }
     [data-link-card]:is(:hover, :focus-visible, :has(a:focus-visible)) [data-link-card-image] {
-      scale: 1.04;
+      scale: var(--picture-grow, 1);
     }
   }
   /* A landing page's content width (its `width` in the ux file sets it on the page): 72rem unsaid. */
@@ -136,16 +162,11 @@
     --landing-width: 72rem;
   }
 
-  /* A cover or photo hero's wash (Landing.tsx HERO_WASH): the color (--wash-color) at --wash-from
+  /* A cover or photo hero's wash, brand or paper (Landing.tsx HERO_WASH): the color (--wash-color) at --wash-from
      under the text, easing off to --wash-to past it along a smooth curve, with no flat stretch
      and no bend where it starts to clear: a kink in the fade shows as a line across the picture.
      It runs from the start side (to the end of the text's measure, --wash-x0) on a desktop and
      from the foot up on a phone. */
-  [data-wash="dark"] {
-    --wash-color: black;
-    --wash-from: 0.72;
-    --wash-to: 0;
-  }
   /* The brand's: the primary moved 60% away from the text's color (the page's text color in dark
      mode, on the primary tinted into the background), as strong as the theme's text needs on a
      white or a black picture (--wash-strength, core's brandWashStrength, in the theme's css); where relative colors are not understood, the primary itself, solid. */
@@ -154,9 +175,21 @@
     --wash-from: 1;
     --wash-to: 0;
   }
+  /* Paper: the page's own background under the page's own text, as strong as that text needs on a
+     white or a black picture (--paper-strength, core's paperWashStrength, in the theme's css). */
+  [data-wash="paper"] {
+    --wash-color: var(--background);
+    --wash-from: var(--paper-strength, 1);
+    --wash-to: 0;
+  }
   @media (width >= 64rem) {
-    [data-wash="dark"] {
-      --wash-to: 0.04;
+    /* The picture's foot fades into the page too: no edge between them. */
+    [data-wash="paper"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 10rem;
+      background: linear-gradient(to top, var(--background), transparent);
     }
     [data-wash="brand"] {
       --wash-to: 0.05;
@@ -288,10 +321,76 @@
     min-height: 0 !important;
   }
 
+  /* A photo or cover hero of no height of its own (HeroPlace.tsx): its words on the page, the
+     picture under them, at most 56% of the window's width and 80% of its height under the header.
+     A picture, film or mark is out of the flow, so the row it is placed in is its box. */
+  [data-placed] {
+    --hero-most: min(56vw, 80svh - 3.6rem);
+    display: grid;
+    grid-template-rows: auto var(--hero-most);
+    & > * {
+      grid-area: 2 / 1 / 3 / 2;
+    }
+    & > [data-part="hero-words"] {
+      grid-row: 1 / 2;
+      min-width: 0;
+      padding-block: 3rem 2.5rem;
+    }
+    & h1 {
+      overflow-wrap: anywhere;
+    }
+    & :is([data-wash], [data-part="word-shade"]) {
+      display: none;
+    }
+  }
+  /* While the first hero's words stand above its picture, the header over it stands in the page's
+     flow, so that its own height is kept free, however high it is, also without scripts. Important,
+     over the header's utilities; not by data-over, which goes on scroll. */
+  [data-kit="landing"][data-header="over"]:has([data-above]:not([data-hero] ~ *))
+  [data-part="header"] {
+    position: sticky !important;
+    &[data-position="scrolling"] {
+      position: relative !important;
+    }
+  }
+  /* With no picture under it the header over the hero takes its own surface at once. */
+  [data-kit="landing"]:has([data-above]:not([data-hero] ~ *)) [data-part="header"][data-over] {
+    border-color: var(--border) !important;
+    background-color: var(--card) !important;
+    color: var(--card-foreground) !important;
+    & > [aria-hidden] {
+      display: none;
+    }
+    & :is(a, button) {
+      border-color: var(--input) !important;
+      color: inherit !important;
+    }
+  }
+  /* On a wide window over the picture, unless they do not fit there. */
+  @media (width >= 64rem) {
+    [data-placed]:not([data-above]) {
+      grid-template-rows: minmax(var(--hero-height, var(--hero-most)), auto);
+      & > * {
+        grid-row: 1 / 2;
+      }
+      & > [data-part="hero-words"] {
+        padding-block: var(--hero-top, 8rem) 4rem;
+      }
+      &[data-shortcuts] > [data-part="hero-words"] {
+        padding-bottom: 7rem;
+      }
+      & :is([data-wash], [data-part="word-shade"]) {
+        display: block;
+      }
+    }
+  }
+
   /* Up to a desktop's width, words over a picture start below a header standing over it. */
   @media (width < 64rem) {
     [data-header="over"]
-      [data-hero]:is([data-layout="photo"], [data-layout="cover"], [data-layout="centered"]) {
+      [data-hero]:is([data-layout="photo"], [data-layout="cover"], [data-layout="centered"]):not(
+        [data-placed]
+      ) {
       padding-top: 4.5rem;
     }
   }
@@ -335,10 +434,59 @@
     opacity: 1;
   }
 
-  /* A form's Save row sticks to the window's foot: a field reached by Tab or by the browser's own
-     scrolling stops above it, not behind it. */
-  html:has([data-kit="model-form"] [data-part="actions"]) {
-    scroll-padding-bottom: 6rem;
+  /* A bar that stays on the screen never covers what has the focus: each control outside the bars
+     keeps the bar's height as its scroll margin, so Tab and Shift+Tab stop clear of it. A margin on
+     the control, not padding on the window: padding scrolls the page when a control in the bar
+     itself takes the focus. */
+  :is(a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]):not(
+    :is(header[data-part="header"], [data-kit="selection-bar"], [data-kit="live-notice"]) *,
+    :is(
+        [data-kit="order-total"],
+        [data-part="consent"],
+        [data-kit="model-form"] [data-part="actions"].sticky
+      )
+      *
+  ) {
+    scroll-margin-top: calc(
+      var(--clear-notice, 0px) +
+      var(--clear-header, 0px) +
+      var(--clear-selection, 0px)
+    );
+    scroll-margin-bottom: calc(
+      var(--clear-consent, 0px) +
+      var(--clear-order, 0px) +
+      var(--clear-form, 0px)
+    );
+  }
+  /* The app's header: below lg, or at every width with the menu at the top. */
+  html:has(header[data-navigation]:not([data-navigation="sidebar"])) {
+    --clear-header: calc(4.5rem + 1px);
+  }
+  @media (width < 64rem) {
+    html:has(header[data-navigation="sidebar"]) {
+      --clear-header: calc(4.5rem + 1px);
+    }
+  }
+  /* A landing page's bar, unless it scrolls away with the page; its height is measured. */
+  [data-kit="landing"]:has(> header[data-part="header"]:not([data-position="scrolling"])) > * {
+    --clear-header: var(--landing-anchor-margin, 5rem);
+  }
+  html:has([data-kit="selection-bar"]) {
+    --clear-selection: var(--selection-height, 4rem);
+  }
+  html:has([data-kit="live-notice"]) {
+    --clear-notice: var(--notice-height, 3rem);
+  }
+  /* A form's Save row sticks to the window's foot. */
+  html:has([data-kit="model-form"] [data-part="actions"].sticky) {
+    --clear-form: 6rem;
+  }
+  html:has([data-kit="order-total"]) {
+    --clear-order: 5rem;
+  }
+  /* The question about cookies lies over the foot of the window until it is answered. */
+  html:has([data-part="consent"]) {
+    --clear-consent: var(--consent-height, 12rem);
   }
 
   /* A landing section's band (its own, or a banded theme's): the section on a
@@ -368,10 +516,12 @@
   }
   [data-band="inverse"] {
     --band-surface: var(--foreground);
+    --band-glint: var(--inverse-glint);
     --band-text: var(--background);
   }
   [data-band="primary"] {
     --band-surface: var(--primary);
+    --band-glint: var(--primary-band-glint);
     --band-text: var(--primary-foreground);
   }
   [data-band="inverse"] > *,
@@ -393,6 +543,8 @@
     --primary-foreground: var(--band-surface);
     --primary-hover: color-mix(in oklab, var(--band-text) 85%, var(--band-surface));
     --hover: color-mix(in oklab, var(--band-text) 12%, transparent);
+    --muted-on-hover: var(--band-text);
+    --button-glint: var(--band-glint);
     --ring: var(--band-text);
     /* The page's red is for the page: on a band it keeps nearly the band text's lightness (a mix
        of the surface and the text, in OKLab where lightness is linear), so it reads where the text
@@ -426,6 +578,10 @@
   h2,
   h3 {
     font-family: var(--font-heading, inherit);
+    /* The theme's weight, also inside the app; a small title says its own. A face of one weight is
+       never drawn bold by the browser. */
+    font-weight: var(--heading-weight, 700);
+    font-synthesis-weight: none;
     /* Long compounds must wrap inside their own column, including huge uppercase titles: anywhere,
        since break-word keeps the heading's min-content width, and a grid or flex cell (the hero's
        text column, a card) then grows past its column instead of breaking the word. */
@@ -440,7 +596,7 @@
     text-transform: var(--heading-case, none);
     letter-spacing: var(--wordmark-tracking, -0.02em);
   }
-  [data-kit="model-table"] td {
+  [data-kit="model-table"] tbody :is(th, td) {
     font-variant-numeric: var(--table-numbers, normal);
   }
   [data-kit="model-table"] tbody tr {
@@ -575,8 +731,10 @@
   }
 }
 
-/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own. */
-:root {
+/* Ask's colours in the shared chat's look (src/kit/chat.css): the app's own, and worked out again
+   on the page, for one with a theme of its own. */
+:root,
+:where([data-page]) {
   --chat-accent: var(--primary);
   --chat-header: var(--primary);
   --chat-header-fg: var(--primary-foreground);
@@ -587,6 +745,58 @@
   --chat-theirs: var(--muted);
   --chat-mine: color-mix(in oklch, var(--primary) 14%, var(--card));
   --chat-mine-fg: var(--card-foreground);
+}
+
+/* The bars that stay on the screen stand beside one another, and lists and windows that scroll by
+   themselves keep no room for them. Outside the layers: these go over the kit's own utilities. */
+@media screen {
+  /* The notice is over the top of the window: the top bars stand under it. */
+  header[data-part="header"]:not([data-position="scrolling"]) {
+    top: var(--clear-notice, 0px);
+  }
+  html [data-kit="selection-bar"] {
+    top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
+  }
+  /* On a window this short (a phone held sideways, a page at 400%) the bars together would leave
+     little or no room for what has the focus: the bar for chosen rows goes with the page. */
+  @media (height < 30rem) {
+    html [data-kit="selection-bar"] {
+      position: relative;
+      top: auto;
+    }
+    html:has([data-kit="selection-bar"]) {
+      --clear-selection: 0px;
+    }
+    /* Its own controls then pass under the top bars and above the bottom bars, as the page's do. */
+    [data-kit="selection-bar"] * {
+      scroll-margin-top: calc(var(--clear-notice, 0px) + var(--clear-header, 0px));
+      scroll-margin-bottom: calc(
+        var(--clear-consent, 0px) +
+        var(--clear-order, 0px) +
+        var(--clear-form, 0px)
+      );
+    }
+  }
+  /* The question about cookies: the page ends that much later, so its last links can be scrolled
+     above it, and the other bars at the foot stand on it. */
+  html:has([data-part="consent"]) body {
+    padding-bottom: var(--clear-consent);
+  }
+  html:has([data-part="consent"]) [data-kit="model-form"] [data-part="actions"].sticky,
+  html:has([data-part="consent"]) [data-kit="order-total"] {
+    bottom: var(--clear-consent);
+  }
+  dialog,
+  [popover],
+  [role="listbox"],
+  [data-kit="app-shell"] > aside {
+    --clear-notice: 0px;
+    --clear-header: 0px;
+    --clear-selection: 0px;
+    --clear-order: 0px;
+    --clear-consent: 0px;
+    --clear-form: 0px;
+  }
 }
 
 /* Ask's button floats (T3978): the page keeps no strip for it, and a control the button would
@@ -720,7 +930,24 @@
     margin: 15mm;
   }
   body:has([data-kit="document"]) :is(header, nav, aside, footer):not([data-kit="document"] *),
-  [data-kit="document"] [data-print="hide"] {
+  body:has([data-kit="document"]) [data-print="hide"] {
+    display: none !important;
+  }
+  /* Black on white, whatever the theme or the system's dark mode says. */
+  html:has([data-kit="document"]),
+  body:has([data-kit="document"]),
+  [data-kit="document"] {
+    background: #fff !important;
+  }
+  [data-kit="document"] {
+    color: #000 !important;
+  }
+  [data-kit="document"] * {
+    color: #000 !important;
+    background-color: transparent !important;
+  }
+  /* A printed list has no use for the buttons above it; another page's stay. */
+  [data-part="header"]:has(~ [data-kit="model-table"]) [data-part="actions"] {
     display: none !important;
   }
   [data-kit="document"] {
@@ -859,12 +1086,12 @@
 }
 /* end-inverse-header */
 /* A dark chapter (an inverse band on a landing page) with soft edges: it starts in the page's
-   colour, reaches its dark over 200px (6rem on a phone), holds, and returns before it ends, as
+   colour, reaches its dark over 6rem (less than a short section's content), holds, and returns before it ends, as
    one still gradient. Its padding keeps the text on the held dark, the color core checks; a
    field's streaks stay there too. The :is() lifts it to the rhythm's padding rule (0,3,0), which
    it follows. */
 [data-kit="landing"] [data-band="inverse"]:is([data-band]) {
-  --chapter-edge: 12.5rem;
+  --chapter-edge: 6rem;
   --chapter-fade: linear-gradient(
     to bottom in oklab,
     var(--background),
@@ -877,9 +1104,6 @@
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;
-  @media (max-width: 40rem) {
-    --chapter-edge: 6rem;
-  }
 }
 [data-kit="landing"] [data-band="inverse"] > [data-field-layer] {
   inset-block: var(--chapter-edge);
@@ -897,7 +1121,13 @@
 }
 /* A button on a field gets a still glint at its upper left. */
 [data-kit="landing"] [data-field-tone] :is(a, button)[class~="bg-primary"] {
-  background-image: radial-gradient(120% 140% at 0% 0%, rgb(255 255 255 / 0.28), transparent 60%);
+  background-image: radial-gradient(120% 140% at 0% 0%, var(--button-glint), transparent 60%);
+}
+/* A row under the pointer: quieter text takes the color the theme found to read on it. */
+@media (hover: hover) {
+  :is(tr, li, [data-slot="card"]).hover\:bg-hover:hover {
+    --muted-foreground: var(--muted-on-hover);
+  }
 }
 /* On paper every motion is off, as under reduced motion: the final state prints. */
 @media print {
@@ -944,7 +1174,8 @@
 /* The hero leaving (--hero-leave, --hero-recede, --field-travel). */
 @keyframes kit-leave {
   to {
-    opacity: 0.15;
+    /* Words on a picture do not fade: the shade under them would go with them (Landing.tsx). */
+    opacity: var(--leave-fade, 0.15);
     translate: 0 -6rem;
   }
 }
@@ -956,5 +1187,38 @@
 @keyframes kit-travel {
   to {
     translate: 0 12%;
+  }
+}
+
+/* A contrast theme paints its own colours: what a fill alone tells as chosen takes the theme's highlight.
+   The app's name, a link to the start page, is not a choice. */
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *)),
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]:not([data-part="app-name"] *))
+    *:not(input) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+  }
+  /* a chosen picture: the frame is the picture's own, so it stays beside the focus outline and nothing moves */
+  [aria-pressed="true"] img {
+    border: 3px solid Highlight;
+  }
+  /* what keeps its own colours keeps its own outline too: the see-through one would stay see-through */
+  :is([aria-pressed="true"], [data-on], nav [aria-current="page"]):focus-visible,
+  [data-on]:has(:focus-visible) {
+    outline: 2px solid CanvasText;
+    outline-offset: 2px;
+  }
+  /* a row of thumbnails scrolls sideways, and would cut the outline: room for it, never drawn over the photo */
+  ul:has([aria-pressed] img) {
+    padding: 4px;
+  }
+  /* the top menu scrolls sideways and would cut an outline outside its links */
+  [data-kit="nav-top"] a:focus-visible {
+    outline-offset: -2px;
+  }
+  [data-kit="nav-top"] a[aria-current="page"]:focus-visible {
+    outline-color: HighlightText;
   }
 }

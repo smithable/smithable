@@ -1,11 +1,25 @@
 // The operations on a model and its fields (../model-operations.ts): adding a model or a field,
 // changing, renaming or removing a field, and renaming a model; with the field as they take it.
+
 import { defaultColumns } from "../../columns.js";
-import { type FieldValue, storageOf, typeKey } from "../../ir.js";
+import { LANGUAGES } from "../../content.js";
+import {
+  type FieldIR,
+  type FieldValue,
+  isLongText,
+  isUpload,
+  type ModelIR,
+  storageOf,
+  typeKey,
+  USER_MODEL,
+} from "../../ir.js";
+import { article } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
 import { pageModel } from "../../patterns.js";
-import { parseFieldShorthand } from "../field-type.js";
-import { MODEL_NAME_PATTERN, nameRule } from "../names.js";
+import { plainMissingIn, plainNoChoice, taken, takenIn } from "../../plain.js";
+import { convertValue } from "../../values.js";
+import { needsType, parseFieldShorthand } from "../field-type.js";
+import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
 import { renameInCalculator } from "./formulas.js";
 import {
   checkFieldName,
@@ -75,7 +89,12 @@ export const FIELD_ARG = {
 /** Checks a field given to an operation; a computed one's formula is checked with the spec. */
 export function checkFieldArg(name: string, value: FieldArg): void {
   checkFieldName(name);
-  checkType(typeof value === "string" ? value : value.type);
+  const type = typeof value === "string" ? value : value.type;
+  if (type.trim() === "")
+    throw new OperationError(
+      `${needsType(`Field "${name}"`)} On the command line: ${name}=string.`,
+    );
+  checkType(type);
   if (typeof value === "string") return;
   const ruled =
     value.by !== undefined || value.locked !== undefined || value.required !== undefined;
@@ -115,8 +134,7 @@ export const addModel: Operation<{ model: string; fields: Record<string, FieldAr
     if (!MODEL_NAME_PATTERN.test(name)) {
       throw new OperationError(nameRule("model", name));
     }
-    if (ir.models.some((m) => m.name === name))
-      throw new OperationError(`Model "${name}" already exists.`);
+    if (ir.models.some((m) => m.name === name)) throw taken("model", name);
     for (const [f, value] of Object.entries(fields)) checkFieldArg(f, value);
     spec.add(["models"], name, { fields });
     return [];
@@ -181,8 +199,7 @@ export const addField: Operation<{
         }
       : type;
     checkFieldArg(f, value);
-    if (model(ir, m).fields.some((x) => x.name === f))
-      throw new OperationError(`${m} already has a field named "${f}".`);
+    if (model(ir, m).fields.some((x) => x.name === f)) throw takenIn(m, "field", f);
     spec.add(fieldPath(m, f, ir).slice(0, -1), f, value);
     // A list of related records is never a column (the record's page shows them), so "list" is
     // ignored for one rather than refused: a draft asks for every field in its list.
@@ -206,7 +223,40 @@ export const addField: Operation<{
   },
 };
 
-const changeField: Operation<{ model: string; field: string; type: string; renames?: string[] }> = {
+/** What the sample records without a value get, as a sample file writes it; refused where it does not fit. */
+function sampleValue(on: ModelIR, f: string, type: string, text: string) {
+  const parsed = parseFieldShorthand(type);
+  // A type that does not parse is refused with the spec.
+  if (!parsed.ok) return text;
+  const as = { name: f, ...parsed.value } as FieldIR;
+  if (
+    isUpload(as) ||
+    (as.type.kind === "relation" && (as.type.many || as.type.model === USER_MODEL))
+  )
+    throw new OperationError(
+      `${on.name}.${f} is ${article(typeKey(as.type))}, which cannot be given to every sample record at once.`,
+    );
+  const value = text.trim();
+  if (!value) throw new OperationError("Say what the sample records get: --samples <value>.");
+  // Another record, by its title or its number: the host has the samples to look in.
+  if (as.type.kind === "relation") return /^[1-9]\d*$/.test(value) ? Number(value) : value;
+  const fits = convertValue(on, as, value);
+  if ("expected" in fits)
+    throw new OperationError(
+      `The sample records cannot get "${value}" in ${on.name}.${f}: it takes ${fits.expected}.`,
+    );
+  if (as.type.kind === "scalar" && ["int", "decimal", "money"].includes(as.type.name))
+    return Number.isNaN(Number(value)) ? value : Number(value);
+  return typeof fits.value === "boolean" ? fits.value : value;
+}
+
+const changeField: Operation<{
+  model: string;
+  field: string;
+  type: string;
+  renames?: string[];
+  samples?: string;
+}> = {
   name: "changeField",
   sets: ["smithable.yml:models.*.fields.*", "smithable.yml:models.*.fields.*.type"],
   summary:
@@ -225,15 +275,22 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         description:
           'For a choice field: what records holding a value that goes get instead, as "old=new" (e.g. doing=inProgress); "old=" leaves them empty.',
       },
+      samples: {
+        type: "string",
+        description:
+          "For a field made required: what the sample records (samples/<Model>.yml) without a value get.",
+      },
     },
   },
   positional: ["model", "field", "...type"],
-  describe: ({ model, field, type, renames = [] }) =>
-    `Change ${model}.${field} to ${type}${renames.length ? `, records with ${renames.map((r) => r.replace("=", " becoming ").replace(/ becoming $/, " left empty")).join(", ")}` : ""}`,
+  describe: ({ model, field, type, renames = [], samples }) =>
+    `Change ${model}.${field} to ${type}${renames.length ? `, records with ${renames.map((r) => r.replace("=", " becoming ").replace(/ becoming $/, " left empty")).join(", ")}` : ""}${samples ? `, samples without a value getting ${samples}` : ""}`,
   destructive: ({ model: m, field: f, type }, ir) => {
-    return typeKey(field(ir, m, f).type) !== baseType(type);
+    // A document and a sound are stored alike: neither change loses one.
+    const stored = (key: string) => (key === "sound" ? "file" : key);
+    return stored(typeKey(field(ir, m, f).type)) !== stored(baseType(type));
   },
-  apply({ spec }, { model: m, field: f, type, renames = [] }, ir) {
+  apply({ spec }, { model: m, field: f, type, renames = [], samples }, ir) {
     checkType(type);
     const before = field(ir, m, f);
     const parsed = parseFieldShorthand(type);
@@ -245,7 +302,7 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         ? "unique by itself"
         : t.kind === "relation" && t.many
           ? "a list of records"
-          : t.kind === "scalar" && ["picture", "pictures", "file", "files"].includes(t.name)
+          : t.kind === "scalar" && isUpload(parsed.value)
             ? `a ${t.name}`
             : undefined;
       if (why)
@@ -258,18 +315,28 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
       const t = parsed.value.type;
       if (!(t.kind === "scalar" && ["string", "text", "markdown"].includes(t.name)))
         throw new OperationError(
-          `${m}.${f} names a ${m.toLowerCase()} (namedBy), so it stays a string, text or markdown field; name another field first (setNamedBy).`,
+          `${m}.${f} names ${article(m.toLowerCase())} (namedBy), so it stays a string, text or markdown field; name another field first (setNamedBy).`,
         );
     }
     const choices =
       parsed.ok && parsed.value.type.kind === "choice" ? parsed.value.type.values : [];
     // A choice value that goes: what the records holding it get instead.
     const renamed: Record<string, string> = {};
-    // A field that must have a value (required, or with a default) cannot be left empty.
+    const path = fieldPath(m, f, ir);
+    const current = spec.get(path);
+    const long =
+      typeof current === "object" && current !== null
+        ? (current as { default?: unknown; required?: unknown })
+        : undefined;
+    // A field that must have a value (required, or with a default) cannot be left empty. The long form
+    // keeps its own keys; a choice starts at its first value unless they say "default: none".
+    const start = (parsed.ok ? parsed.value.defaultText : undefined) ?? long?.default;
     const mustHave =
-      parsed.ok &&
-      (parsed.value.required ||
-        (parsed.value.defaultText !== undefined && parsed.value.defaultText !== "none"));
+      long?.required === true ||
+      (parsed.ok &&
+        (parsed.value.type.kind === "choice"
+          ? start !== "none"
+          : parsed.value.required || (start !== undefined && start !== "none")));
     for (const pair of renames) {
       if (!pair.includes("="))
         throw new OperationError(
@@ -284,18 +351,23 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
       if (!old.includes(from))
         throw new OperationError(
           `${m}.${f} has no value "${from}" to replace. Values: ${old.join(", ")}.`,
+          { plain: plainMissingIn(f, "choice", from, old) },
         );
       if (!to && mustHave)
         throw new OperationError(
           `${m}.${f} must have a value, so records holding "${from}" cannot be left empty: name one of ${choices.join(", ")}.`,
         );
       if (to && !choices.includes(to))
-        throw new OperationError(`"${to}" is not one of the new values: ${choices.join(", ")}.`);
+        throw new OperationError(`"${to}" is not one of the new values: ${choices.join(", ")}.`, {
+          plain: plainNoChoice(to, choices),
+        });
       renamed[from] = to;
     }
-    const path = fieldPath(m, f, ir);
-    const current = spec.get(path);
-    if (typeof current === "object" && current !== null) {
+    if (samples !== undefined && isCalculator(ir, m))
+      throw new OperationError(`${m} is a calculator page, which has no sample records.`);
+    const forSamples =
+      samples === undefined ? undefined : sampleValue(model(ir, m), f, type, samples);
+    if (long) {
       // Long form: replace only the type and keep description, bounds and the rest.
       if (parsed.ok && parsed.value.defaultText !== undefined) {
         throw new OperationError(
@@ -304,7 +376,7 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
       }
       spec.set([...path, "type"], type);
       // Its default follows a renamed value.
-      const byDefault = renamed[String((current as { default?: unknown }).default)];
+      const byDefault = renamed[String(long.default)];
       if (byDefault) spec.set([...path, "default"], byDefault);
     } else {
       spec.set(path, type);
@@ -316,10 +388,12 @@ const changeField: Operation<{ model: string; field: string; type: string; renam
         field: f,
         choices,
         ...(Object.keys(renamed).length ? { renamed } : {}),
+        ...(forSamples !== undefined ? { samples: forSamples } : {}),
         picture:
           parsed.ok &&
           parsed.value.type.kind === "scalar" &&
           (parsed.value.type.name === "picture" || parsed.value.type.name === "pictures"),
+        ...(parsed.ok && isLongText(parsed.value) ? { longText: true as const } : {}),
       },
     ];
   },
@@ -342,18 +416,30 @@ export const renameField: Operation<{ model: string; from: string; to: string }>
   positional: ["model", "from", "to"],
   describe: ({ model, from, to }) => `Rename ${model}.${from} to ${to}`,
   destructive: () => false,
-  apply({ spec }, { model: m, from, to }, ir) {
+  apply(editors, { model: m, from, to }, ir) {
+    const { spec, auth } = editors;
     field(ir, m, from);
     checkFieldName(to);
-    if (model(ir, m).fields.some((x) => x.name === to))
-      throw new OperationError(`${m} already has a field named "${to}".`);
+    if (model(ir, m).fields.some((x) => x.name === to)) throw takenIn(m, "field", to);
     spec.renameKey(fieldPath(m, from, ir), to);
     if (isCalculator(ir, m)) {
-      // A calculator's formulas and examples name its fields; nothing else does.
+      // A calculator's formulas and examples name its fields, and its texts.
       renameInCalculator(spec, ir, m, from, to);
+      for (const [texts, at] of calculatorTexts(editors, m, from)) texts.renameKey(at, to);
       return [];
     }
-    return [{ kind: "rename-field", model: m, from, to, storage: storageOf(field(ir, m, from)) }];
+    const renamed = { kind: "rename-field", model: m, from, to } as const;
+    // A value named as a column of the app's own (refused now, names.ts) shares it: the name goes,
+    // the column stays, or every record would lose its owner, or come back out of the trash. A
+    // reference has a column of its own (deleted_with_id), which goes with its name.
+    const storage = storageOf(field(ir, m, from));
+    const signIn = auth !== undefined && auth.get(["signIn"]) !== "none";
+    if (storage === "value" && isOwnColumn(from, model(ir, m), signIn))
+      return [
+        { ...renamed, storage: "none" },
+        { note: `${from} stays the app's own, so ${to} starts empty` },
+      ];
+    return [{ ...renamed, storage }];
   },
 };
 
@@ -380,12 +466,20 @@ export const renameModel: Operation<{ from: string; to: string }> = {
     if (!MODEL_NAME_PATTERN.test(to)) throw new OperationError(nameRule("model", to));
     if (to === from) throw new OperationError(`${from} is already called that.`);
     if (ir.models.some((m) => m.name === to) || isCalculator(ir, to))
-      throw new OperationError(`There is a kind of record named "${to}" already.`);
+      throw taken("model", to, `There is a kind of record named "${to}" already.`);
     // The key and every place the spec names the model are rewritten by applyOperation from the
     // effect, and the companions follow it (companion.ts).
     return [{ kind: "rename-model", from, to }];
   },
 };
+
+/** Where the content file and each language's have texts of a calculator page's field. */
+function calculatorTexts({ content, translations }: Editors, page: string, f: string) {
+  const at = ["pages", page, "fields", f];
+  return [content, ...LANGUAGES.map((l) => translations.get(l))].flatMap((texts) =>
+    texts?.has(at) ? [[texts, at] as const] : [],
+  );
+}
 
 export const removeField: Operation<{ model: string; field: string }> = {
   name: "removeField",
@@ -409,7 +503,10 @@ export const removeField: Operation<{ model: string; field: string }> = {
     if (model(ir, m).fields.length === 1)
       throw new OperationError(`${f} is the only field of ${m}; a model needs at least one.`);
     editors.spec.remove(fieldPath(m, f, ir));
-    if (isCalculator(ir, m)) return [];
+    if (isCalculator(ir, m)) {
+      for (const [texts, at] of calculatorTexts(editors, m, f)) texts.removeAndPrune(at, 0);
+      return [];
+    }
     return [{ kind: "remove-field", model: m, field: f, storage: storageOf(field(ir, m, f)) }];
   },
 };

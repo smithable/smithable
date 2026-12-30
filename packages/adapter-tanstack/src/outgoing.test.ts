@@ -417,6 +417,65 @@ pages:
   );
 });
 
+test.each(["", "    trash: true\n"])("a list's mail goes to those who paid (%j)", (trash) => {
+  const paid = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Fund, currency: EUR }
+models:
+  Campaign:
+    fields:
+      name: string!
+      gifts: Gift[]
+  Gift:
+${trash}    fields: { campaign: Campaign!, contact: email!, amount: money! }
+payments:
+  gift: { on: Gift, amount: amount, when: created, description: "Gift" }
+outgoing:
+  told: { when: Campaign changed, to: mail, recipient: gifts.contact }
+pages:
+  campaigns: { crud: Campaign }
+  gifts: { crud: Gift }
+`,
+  }).ir as SpecIR;
+  const files = generateApp(paid, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  expect(module).toContain('import { and, eq, isNull } from "drizzle-orm";');
+  // The receivers' own code, run on rows.
+  const code = module.match(/^ {4}to: (\(tx, r\) => .*),$/m)?.[1]?.replace(/ as [a-z| ]+/g, "");
+  type Row = Record<string, unknown>;
+  type Test = (row: Row) => boolean;
+  const at = new Date();
+  const rows: Row[] = [
+    { campaignId: 1, contact: "paid@example.com", payHeldAt: null, deletedAt: null },
+    { campaignId: 1, contact: "waits@example.com", payHeldAt: at, deletedAt: null },
+    { campaignId: 2, contact: "other@example.com", payHeldAt: null, deletedAt: null },
+    ...(trash
+      ? [{ campaignId: 1, contact: "gone@example.com", payHeldAt: null, deletedAt: at }]
+      : []),
+  ];
+  const tx = {
+    select: ({ v }: { v: string }) => ({
+      from: () => ({
+        where: (test: Test) => ({ all: () => rows.filter(test).map((row) => ({ v: row[v] })) }),
+      }),
+    }),
+  };
+  const to = new Function("schema", "and", "eq", "isNull", `return ${code};`)(
+    { gifts: new Proxy({}, { get: (_, name) => name }) },
+    (...all: Test[]): Test =>
+      (row) =>
+        all.every((test) => test(row)),
+    (name: string, value: unknown): Test =>
+      (row) =>
+        row[name] === value,
+    (name: string): Test =>
+      (row) =>
+        row[name] == null,
+  ) as (tx_: typeof tx, r: Row) => unknown;
+  expect(to(tx, { id: 1 })).toEqual([{ email: "paid@example.com" }]);
+});
+
 test("a customer in the trash is neither mailed nor named, and its orders show a dash", () => {
   const customer = ir.models.find((m) => m.name === "Customer");
   const order = ir.models.find((m) => m.name === "Order");
@@ -761,4 +820,39 @@ test("push and texts are sent through the kit (notifications.md §4, §5)", () =
   expect(all).not.toContain("OUTGOING_PUSH");
   expect(files.some((f) => f.path === "src/kit/push.server.ts")).toBe(true);
   expect(all).toContain('sqliteTable(\n  "push_subscriptions"');
+});
+
+test("a page called events and the app's own stream each have their address (T5355)", () => {
+  const spec = `smithable: 0.1
+app: { name: Yard }
+models:
+  Event:
+    fields: { title: string!, email: email }
+pages:
+  events: { crud: Event }
+outgoing:
+  eventMade: { when: Event created, to: mail, recipient: email }
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = new Map(
+    generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).map((f) => [
+      f.path,
+      f.content,
+    ]),
+  );
+  // The router gives a page's address to the page alone: a stream there was never reached.
+  expect([...files.keys()].filter((f) => f.startsWith("src/routes/events")).sort()).toEqual([
+    "src/routes/events/$id.tsx",
+    "src/routes/events/index.tsx",
+    "src/routes/events/new.tsx",
+  ]);
+  expect(files.get("src/routes/api/live.ts")).toContain('createFileRoute("/api/live")');
+  expect(files.get("src/kit/Live.tsx")).toContain('new EventSource("/api/live")');
 });

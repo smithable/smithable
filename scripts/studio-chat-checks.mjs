@@ -86,11 +86,13 @@ export async function checkStudioSmithKeyboard(browser, base) {
     await face.focus();
     await page.keyboard.press("Enter");
     await layer.waitFor({ state: "visible" });
+    assert.equal(await face.isVisible(), false, "the badge is hidden while Smith is open");
     const inside = () =>
       page.evaluate(() => !!document.activeElement?.closest("[data-smith-layer]"));
     assert.ok(await inside(), "opened by keyboard, the focus did not go into Smith");
     await page.keyboard.press("Escape");
     await layer.waitFor({ state: "hidden" });
+    assert.equal(await face.isVisible(), true, "the badge returns when Smith closes");
     await page.waitForTimeout(100);
     assert.equal(
       await page.evaluate(() =>
@@ -115,6 +117,58 @@ export async function checkStudioSmithKeyboard(browser, base) {
     console.log(
       "  ✓ Studio Smith by keyboard: opens with the focus in, Escape and Close put it back",
     );
+  } finally {
+    await page.close();
+  }
+}
+
+/**
+ * Studio's docked Smith and Escape (App.tsx, T6442): the voice settings inside take the key first
+ * and close alone; Escape again closes the panel, and the focus is on the toolbar's Smith.
+ */
+export async function checkStudioSmithDockedEscape(browser, base) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.addInitScript(() => {
+      try {
+        localStorage.setItem("smithable:smith", "docked");
+      } catch {}
+      // A headless browser has no voice, and Studio shows Voice settings only where one can speak.
+      window.speechSynthesis.getVoices = () => [
+        { name: "Daniel", lang: "en-GB", localService: true },
+      ];
+      // The browser's own take no stand-in voice, and Smith speaks as the page opens.
+      window.speechSynthesis.speak = (utterance) => queueMicrotask(() => utterance.onend?.());
+      window.SpeechSynthesisUtterance = class {
+        constructor(text) {
+          this.text = text;
+        }
+      };
+    });
+    await page.goto(`${base}/?guide=off`);
+    const title = page.getByRole("heading", { name: "Ask Smith", exact: true });
+    await title.waitFor();
+    // Docked: its own window's Undock is there, and the floating layer, which has an Escape of its own, is not.
+    await page.getByRole("button", { name: "Undock Smith", exact: true }).waitFor();
+    assert.equal(await page.locator("[data-smith-layer]:visible").count(), 0, "Smith is floating");
+    const settings = page.getByRole("button", { name: "Voice settings", exact: true });
+    const expanded = (open) =>
+      page.locator(`button[aria-label="Voice settings"][aria-expanded="${open}"]`).waitFor();
+    await settings.click();
+    await expanded(true);
+    await page.keyboard.press("Escape");
+    await expanded(false);
+    assert.ok(await title.isVisible(), "Escape closed the docked Smith with the voice settings");
+    // The focus is still inside the panel, so the next Escape is the panel's.
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('button[aria-label="Voice settings"]'),
+    );
+    await page.keyboard.press("Escape");
+    await title.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('button[aria-pressed="false"][aria-label^="Smith"]'),
+    );
+    console.log("  ✓ Docked Smith: Escape closes the voice settings first, then the panel");
   } finally {
     await page.close();
   }

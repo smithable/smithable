@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { databasePath, snapshotDatabase } from "./database.js";
 import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { type Outcome, runOperation } from "./op.js";
+import { beginOp, stillCutOff } from "./op-recovery.js";
 import { projectRevision } from "./project-revision.js";
 import { redo } from "./redo.js";
 import { captureIo } from "./test-io.js";
@@ -103,7 +105,7 @@ test("create/use is one checkpoint; retry, no-op and one-step undo preserve tran
   ).toBe(0);
   expect(head(dir)).toBe(committed);
   expect(vi.mocked(generate)).toHaveBeenCalledTimes(1);
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: modern");
   const redoIo = captureIo();
@@ -152,20 +154,25 @@ test("generation failure restores source/theme selection and the database togeth
   db.close();
   vi.mocked(generate).mockImplementationOnce(async () => {
     const current = new DatabaseSync(path);
-    current.exec("INSERT INTO items VALUES ('during')");
+    // A migration is in: without one the database is as people left it, and stays (T5824).
+    current.exec("ALTER TABLE items ADD COLUMN note TEXT; INSERT INTO items VALUES ('during', '')");
     current.close();
     return 1;
   });
   const io = captureIo();
   const outcome: Outcome = {};
   expect(await runOperation(dir, io, "applyTheme", args(dir), { ...flags, outcome })).toBe(1);
-  expect(io.stderr).toContain("Nothing was changed");
+  expect(io.stderr).toContain("Regenerating the app failed. The project's files were restored.");
+  expect(io.stderr).toContain(
+    "Anything added or changed in the running app while the change ran is gone",
+  );
+  expect(io.stderr).not.toContain("Nothing was changed");
   expect(outcome).toEqual({ rolledBack: true, failed: true });
   expect(head(dir)).toBe(before);
   expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const restored = new DatabaseSync(path);
-  expect(restored.prepare("SELECT name FROM items").all()).toEqual([{ name: "before" }]);
+  expect(restored.prepare("SELECT * FROM items").all()).toEqual([{ name: "before" }]);
   restored.close();
 });
 
@@ -257,8 +264,62 @@ test("a fresh generated project initializes history only for a real Apply", asyn
   expect(projectRevision(dir)).not.toBe(before);
   expect(git(dir, ["rev-list", "--count", "HEAD"]).out).toBe("2");
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: paper");
-  expect(undo(dir, captureIo())).toBe(0);
+  expect(await undo(dir, captureIo())).toBe(0);
   expect(existsSync(join(dir, "themes/paper.yml"))).toBe(false);
+});
+
+test("an Apply while an interrupted change waits: the next change puts that back and keeps the theme", async () => {
+  const dir = fixture();
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const sql = (text: string) => {
+    const db = new DatabaseSync(databasePath(dir));
+    try {
+      return db.prepare(text).all();
+    } finally {
+      db.close();
+    }
+  };
+  sql("CREATE TABLE items (name TEXT)");
+  expect(snapshotDatabase(dir, "op")).toBe(true);
+  expect(beginOp(dir, { id: "op", snapshot: true, importing: false })).toBe(true);
+  sql("ALTER TABLE items ADD COLUMN note TEXT");
+  // A hook of the project's own that would add to the commit: none runs, so its files are the staged ones.
+  mkdirSync(join(dir, ".git", "hooks"), { recursive: true });
+  const hook = "#!/bin/sh\necho x > hooked.txt\ngit add hooked.txt\n";
+  writeFileSync(join(dir, ".git", "hooks", "pre-commit"), hook, { mode: 0o755 });
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", args(dir), request(dir)), io.stderr).toBe(0);
+  expect(stillCutOff(dir)).toBe(true);
+  expect(existsSync(join(dir, "hooked.txt"))).toBe(false);
+  const next = captureIo();
+  const other = { primary: "#334455" };
+  expect(await runOperation(dir, next, "setTheme", other, flags), next.stderr).toBe(0);
+  expect(next.stderr).toContain("The development database went back to the snapshot op");
+  expect(stillCutOff(dir)).toBe(false);
+  expect(sql("PRAGMA table_info(items)").map((c) => c.name)).toEqual(["name"]);
+  expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("preset: paper");
+});
+
+test("an Apply takes in nothing an interrupted change left in the files: it is refused until that is put back", async () => {
+  const dir = fixture();
+  const before = head(dir);
+  const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+  expect(beginOp(dir, { id: "op", snapshot: false, importing: false })).toBe(true);
+  writeFileSync(join(dir, "smithable.yml"), spec.replace("string! }", "string!, note: string }"));
+  const io = captureIo();
+  expect(await runOperation(dir, io, "applyTheme", args(dir), request(dir))).toBe(1);
+  expect(io.stderr).toContain("The theme was not applied. Make any other change first");
+  expect(head(dir)).toBe(before);
+  expect(stillCutOff(dir)).toBe(true);
+  expect(existsSync(join(dir, "themes", "paper.yml"))).toBe(false);
+  // Another change puts the files back, and then the theme goes on.
+  const other = { primary: "#334455" };
+  expect(await runOperation(dir, captureIo(), "setTheme", other, flags)).toBe(0);
+  const again = captureIo();
+  expect(await runOperation(dir, again, "applyTheme", args(dir), request(dir)), again.stderr).toBe(
+    0,
+  );
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toContain("note");
 });
 
 test("a competing ordinary operation waits for Apply and preserves its selection", async () => {
@@ -374,7 +435,7 @@ test("a look's guarded undo goes through after a sign-in, and keeps the records 
   signedIn.close();
   const io = captureIo();
   const guard = { change: head(dir), revision: projectRevision(dir) };
-  expect(undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
+  expect(await undo(dir, io, guard, { requirePreview: true }), io.stderr).toBe(0);
   expect(readFileSync(join(dir, "smithable.ux.yml"), "utf8")).toContain("modern");
   const kept = new DatabaseSync(path);
   expect(kept.prepare("SELECT id FROM sessions").all()).toEqual([

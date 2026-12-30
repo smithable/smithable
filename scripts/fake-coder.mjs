@@ -12,13 +12,18 @@ if (prompt.includes('does not know the section "newsletter"')) {
   writeFileSync(
     `${process.env.SMITHABLE_CODER_AREA}/plugin.mjs`,
     `export default {
+  for: 2,
   key: "newsletter",
   description: "A newsletter visitors subscribe to, on one or more lists.",
   schema: {
     type: "object",
     required: ["from"],
     additionalProperties: false,
-    properties: { from: { type: "string" }, lists: { type: "array", items: { type: "string" } } },
+    properties: {
+      from: { type: "string" },
+      lists: { type: "array", items: { type: "string" } },
+      sends: { type: "string" },
+    },
   },
   expand(value) {
     const lists = value.lists ?? [];
@@ -31,6 +36,11 @@ if (prompt.includes('does not know the section "newsletter"')) {
       },
       pages: { subscribers: { crud: "Subscriber" } },
     };
+  },
+  // "sends" names a kind of record of the spec.
+  follow(value, effect) {
+    if (effect.kind === "rename-model" && effect.from === value.sends)
+      return { value: { ...value, sends: effect.to } };
   },
   generate(value) {
     return [{ path: "src/generated/plugins/newsletter/sender.ts", content: "export const sender = " + JSON.stringify(value.from) + ";\\n" }];

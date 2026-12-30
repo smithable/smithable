@@ -4,9 +4,11 @@
 // logs or custom code. `smithable affected <id> --json` and `smithable fixes --json`.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCALAR_TYPES, YamlEditor } from "@smithable/core";
+import { siteFrameMeetsGuest } from "@smithable/adapter-tanstack";
+import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import type { Io } from "./io.js";
+import { statements } from "./publish-drops.js";
 import { loadSpec } from "./validate.js";
 
 export const SEVERITIES = ["urgent", "security", "fix"] as const;
@@ -106,7 +108,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (feature === "any") return true;
+  if (["any", "action:touches", "list:locked", "frame:site"].includes(feature)) return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -135,7 +137,7 @@ export function affects(dir: string, fix: Fix): Answer {
   if (features.length) {
     const quiet = { out: () => {}, err: () => {} };
     const spec = loadSpec(dir, quiet);
-    if (!spec.ir || !spec.auth || (!spec.ux && features.some((f) => f.startsWith("theme:"))))
+    if (!spec.ir || !spec.auth || (!spec.ux && features.some((f) => /^(theme|frame):/.test(f))))
       unread = "The app's spec files could not be read.";
     else {
       const holding = features.find((f) => holds(f, spec));
@@ -184,14 +186,23 @@ const FEATURE_WORDS = (feature: string) => {
             : `sign-in with ${value}`
           : kind === "section"
             ? `the ${value} section`
-            : `the ${value} theme`;
+            : kind === "action"
+              ? "a custom action with touches"
+              : kind === "list"
+                ? "a list that is locked by a condition"
+                : kind === "frame"
+                  ? "sign-in, a page in the site's frame and a workspace page a guest may open"
+                  : `the ${value} theme`;
 };
 
 /**
  * Whether the app has a feature a fix names, each a predicate on the spec files (§3): any,
  * page:<kind>, field:<type> (a scalar, choice, reference or list), auth:<provider> or auth:none,
- * section:<name> (non-empty), theme:<preset> (the app's theme, or a page's own; a page theme
- * that names no preset keeps the app's). One that needs two things together is written here as
+ * section:<name> (non-empty), action:touches (a custom action whose contract names what it
+ * touches), list:locked (a list with a condition in `locked`), frame:site (sign-in, a page the ux
+ * file gives `frame: site`, and a workspace page a guest may open: the generator's own test),
+ * theme:<preset> (the app's theme, or a page's own; a page theme that names no preset keeps the
+ * app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
  */
 function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
@@ -231,6 +242,9 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         ? Object.keys(plugin).length > 0
         : plugin !== undefined;
   }
+  if (kind === "list") return closedLists(ir).length > 0;
+  if (kind === "frame") return ux !== undefined && siteFrameMeetsGuest(ir, ux, auth);
+  if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
     return (
       ux !== undefined &&
@@ -272,6 +286,20 @@ export function fixesCommand(io: Io, json: boolean): number {
   return 0;
 }
 
+// A column as the migrator writes one: a plain type and a plain value, or empty. Nothing is worked
+// out when a record is written, and it is not named as SQLite names a row's own number, or true or
+// false, which what is there may read. Read from the text itself: only there is a quoted "default", part of a type, told from the word.
+const COLUMN =
+  /^ALTER TABLE (?:`[^`]+`|\w+) ADD (?:COLUMN )?(?!`?(?:rowid|_rowid_|oid|true|false)\b)(?:`[^`]+`|(?!COLUMN\b)\w+) (?:text|integer|real|numeric|blob)(?:\(\d+\))?(?: DEFAULT (?:'(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false)(?: NOT NULL)?)?;?$/i;
+// An index as the migrator writes one: of columns by their quoted names, of all records or of those
+// where one is empty or is not.
+const INDEX =
+  /^CREATE INDEX `[^`]+` ON `[^`]+` \(`[^`]+`(?:,`[^`]+`)*\)(?: WHERE (?:"[^"]+"\."[^"]+"|`[^`]+`\.`[^`]+`) is (?:not )?null)?;?$/i;
+// A table as the migrator writes one, with columns of its own: whole texts and quoted names, and
+// between them no second statement, no comment and no parameter, which SQLite reads its own way.
+const TABLE =
+  /^CREATE TABLE (?:IF NOT EXISTS )?`[^`]+` \((?:'[^']*'|"[^"]*"|`[^`]*`|(?!--|\/\*)[^'"`;$@#:?[\]])*\);?$/i;
+
 /**
  * What a database change does to the build before it (§5, the `additive` check): `none`; or
  * `additive` when every statement only adds (a table, a plain index, a column that may be
@@ -279,22 +307,20 @@ export function fixesCommand(io: Io, json: boolean): number {
  * `destructive`, which is never applied automatically. Anything not known to be safe counts as
  * destructive (a unique index, a table rebuilt, a column dropped or renamed).
  */
-export function migrationKind(sql: string[]): Fix["migration"] {
-  // Comments out first, then every statement on its own, wherever its semicolon is.
-  const statements = sql
-    .flatMap((text) => text.replace(/--.*$/gm, "").split(";"))
-    .map((s) => s.trim())
-    .filter(Boolean);
-  if (statements.length === 0) return "none";
-  const adds = (s: string) =>
-    /^CREATE TABLE\b/i.test(s) ||
-    /^CREATE INDEX\b/i.test(s) ||
-    (/^ALTER TABLE\s+\S+\s+ADD\s+(?:COLUMN\s+)?\S+/i.test(s) &&
-      // One clause only: "ADD a text, DROP b" is not an addition.
-      !s.replace(/\([^()]*\)/g, "").includes(",") &&
-      (!/\bNOT NULL\b/i.test(s) || /\bDEFAULT\b/i.test(s)) &&
-      !/\b(?:UNIQUE|PRIMARY KEY|REFERENCES|CHECK|CONSTRAINT)\b/i.test(s));
-  return statements.every(adds) ? "additive" : "destructive";
+export function migrationKind(sql: string[], carried: string[] = []): Fix["migration"] {
+  // Split as the migrator splits it, and each piece read as SQLite does: quotes, comments and all.
+  const split = (text: string) => text.split("--> statement-breakpoint");
+  const pieces = sql.flatMap(split).filter((piece) => statements(piece).length > 0);
+  if (pieces.length === 0) return "none";
+  // Rows given the names the build before already looks them up by: it runs on them as well.
+  const names = new Set(carried.flatMap(split).flatMap(statements));
+  // Each piece by its own text: two that differ only in their quotes are not the same statement.
+  const adds = (piece: string) =>
+    COLUMN.test(piece.trim()) ||
+    INDEX.test(piece.trim()) ||
+    TABLE.test(piece.trim()) ||
+    statements(piece).every((s) => names.has(s));
+  return pieces.every(adds) ? "additive" : "destructive";
 }
 
 /** A schema as drizzle-kit keeps it after each migration (drizzle/meta/NNNN_snapshot.json). */

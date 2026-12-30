@@ -1,6 +1,7 @@
 import { humanize, mediaPlaces } from "@smithable/core";
 import { brief, describeChange, present, summarize, walk } from "@smithable/index";
 import {
+  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -15,15 +16,12 @@ import {
   type Assumption,
   api,
   EXPECT_RELOAD,
-  type Making as MakingState,
   type PeopleState,
   type Project,
   type StyleProposal,
   waking,
 } from "./api";
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
-import { askedId, readAsked } from "./asked";
-import { keepNewerBeta } from "./beta-read";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
@@ -45,14 +43,13 @@ import {
   SelectedSection,
   selectedSection,
 } from "./builder/SelectedSection";
-import { StyleBar } from "./builder/StyleBar";
+import { StyleBar, styleApplied } from "./builder/StyleBar";
 import { SummaryTab } from "./builder/SummaryTab";
-import { Visualize } from "./builder/Visualize";
 import { ASK_SMITH } from "./builder/Wizard";
-import { type Pending, useChanges } from "./changes";
-import { closerStore } from "./closer";
+import { CutOffQuestion } from "./CutOffQuestion";
+import { anyway, type Pending, useChanges } from "./changes";
 import { type CodeJump, CodeModeContext, SHOW_CODE } from "./code-jump";
-import { readSpec, type Spec, useSpec } from "./engine";
+import { useSpec } from "./engine";
 import { FeedbackDialog } from "./Feedback";
 import { FirstLook } from "./FirstLook";
 import {
@@ -74,9 +71,7 @@ import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
-import { keepWaiting } from "./keep-waiting";
 import { LookPanel } from "./LookPanel";
-import { logStore } from "./logs";
 import { PREVIEW_STARTING, previewAt, previewSettled, waitForPreview } from "./look-page";
 import { Making } from "./Making";
 import { type NoticesSeen, noticeShown, noticeStep } from "./notice";
@@ -89,7 +84,6 @@ import { PhoneArrow, PhoneRow } from "./PhoneRow";
 import { PreviewArrows } from "./PreviewArrows";
 import { usePan } from "./pan";
 import {
-  backgroundPreview,
   clearPreviewSelection,
   isPreviewMessage,
   type Place,
@@ -98,19 +92,14 @@ import {
   revealPreviewSelection,
   type Selection,
   touched,
-  touchesPage,
 } from "./preview";
-import {
-  backgroundChange,
-  changesSince,
-  type SectionBackground,
-  sectionBackground,
-} from "./preview-background";
+import { type PreviewWait, previewWait } from "./preview-wait";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
+import { Opening } from "./ReadFailed";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
-import { type RuntimeProgress, readRuntimeProgress } from "./RuntimeProgress";
+import { plainRefusal } from "./refusal";
 import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
@@ -132,6 +121,9 @@ import { useStudioQuestion } from "./studio-questions";
 import { Toolbar, ToolbarButton } from "./Toolbar";
 import { TroubleshootDialog } from "./Troubleshoot";
 import { Button, cx, Panel, Tabs, useMedia } from "./ui";
+import { useAsked } from "./use-asked";
+import { type ReadProject, useProjectReads } from "./use-project-reads";
+import { useIdeas } from "./useIdeas";
 import { VersionHistory } from "./VersionHistory";
 import { type PresentedDiagnostic, ValidationNotice } from "./validation-notice";
 import {
@@ -160,7 +152,23 @@ import {
   type WindowId,
 } from "./windows";
 
-type ReadProject = Project & { readAfterTextSave?: number };
+// The map's views and their drawing libraries load when the map is first shown.
+const Visualize = lazy(() => import("./builder/Visualize").then((m) => ({ default: m.Visualize })));
+
+/** The questions a draft left for Smith to ask, and the app they are about. */
+interface SmithAsks {
+  app: string;
+  assumptions: Assumption[];
+}
+const NOTHING_ASKED: Assumption[] = [];
+const readSmithAsks = (): SmithAsks | undefined => {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null");
+    return Array.isArray(kept?.assumptions) ? kept : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 export function App() {
   const [latest, setProject] = useState<Project>();
@@ -173,7 +181,7 @@ export function App() {
     lastShown.current = project;
   });
   const hint = useStudioHint();
-  const { reveal } = hint;
+  const { reveal, clear: clearHint } = hint;
   const [lookWasKept, setLookWasKept] = useState(false);
   // How many times the look editor kept what Look had tried on: Look's draft is spent then.
   const [labKept, setLabKept] = useState(0);
@@ -188,8 +196,12 @@ export function App() {
     publishReviewed,
   } = usePublishCheck({ project, hint, reveal, setProject });
   const [codeMode, setCodeMode] = useCodeMode();
-  const [chosenManual, setManual] = useManualView();
+  const [chosenManual, saveManual] = useManualView();
   const manual = codeMode ? chosenManual : "nocode";
+  const setManual = (view: typeof chosenManual) => {
+    if (view !== manual) clearHint();
+    saveManual(view);
+  };
   const [settingsOpen, setSettingsOpen] = useSettingsOpen();
   const [leftClosed, setLeftClosed] = useState(false);
   const [changesBeside, setChangesBeside] = useChangesBesideSmith();
@@ -197,7 +209,7 @@ export function App() {
   const [message, setMessage] = useState<{
     ok: boolean;
     text: string;
-    change?: boolean;
+    change?: string;
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
@@ -240,42 +252,46 @@ export function App() {
   // The order of the first-look picker's suggested looks, when Studio's caller gives one.
   const [firstLookSeed] = useState(() => lookSeed(window.location.search));
   // A held fix opened from the service's link, ?fix=<id> (A 245): read once, then gone from the address.
-  const [fixLine, setFixLine] = useState<string>();
+  const [fixLine, setFixLine] = useState<{ text: string; code?: string }>();
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("fix");
     if (!id) return;
     const url = new URL(window.location.href);
     url.searchParams.delete("fix");
     window.history.replaceState(null, "", url);
+    const couldNotOpen = "The fix could not be opened.";
     api.openFix(id).then(
       (r) =>
         setFixLine(
           r.ok
             ? r.replaced
-              ? `You are on the branch ${r.branch}, as you left it. Its held version is no longer kept, most likely because a newer fix replaced it: publish what you repaired here, or delete the branch once you no longer need its changes.`
-              : `You are on the fix ${id} (the branch ${r.branch}): repair src/custom/ until the app works, then publish.${r.newer ? ` A newer held version came since you began: merge refs/smithable/fix/${id} into this branch, or delete the branch and open the fix again.` : ""}`
-            : (r.message ?? "The fix could not be opened."),
+              ? {
+                  text: "The saved fix has been replaced. You can finish and publish the repair you opened.",
+                  code: `You are on the branch ${r.branch}, as you left it. Its held version is no longer kept, most likely because a newer fix replaced it: publish what you repaired here, or delete the branch once you no longer need its changes.`,
+                }
+              : {
+                  text: r.newer
+                    ? "A newer version of this fix is available. Open Code to bring it into your repair before publishing."
+                    : "The fix is open. Make your repair in Code, then publish it.",
+                  code: `You are on the fix ${id} (the branch ${r.branch}): repair src/custom/ until the app works, then publish.${r.newer ? ` A newer held version came since you began: merge refs/smithable/fix/${id} into this branch, or delete the branch and open the fix again.` : ""}`,
+                }
+            : { text: couldNotOpen, code: r.message },
         ),
-      (e: Error) => setFixLine(e.message),
+      (e: Error) => setFixLine({ text: couldNotOpen, code: e.message }),
     );
   }, []);
   // A request offered by the hosting service, ?ask=<id> (asked.ts): read once, then gone from the
   // address. It waits here for Smith's box; with words of the person's own there, it is only shown.
-  const [asked, setAsked] = useState<string>();
-  const [askedLine, setAskedLine] = useState<string>();
+  const identity = project?.lookProject ?? (project ? onboardingProject(project) : "");
+  const offered = useAsked(project?.described, undefined, identity);
+  const { asked, open: openAsked } = offered;
   useEffect(() => {
-    const id = askedId(window.location.search);
     const url = new URL(window.location.href);
     if (!url.searchParams.has("ask")) return;
+    openAsked(url.search);
     url.searchParams.delete("ask");
     window.history.replaceState(null, "", url);
-    if (id) void readAsked(id).then(setAsked);
-  }, []);
-  // The description a starter came instead of goes back into the box, unsent, to try again.
-  const described = project?.described;
-  useEffect(() => {
-    if (described) setAsked(described);
-  }, [described]);
+  }, [openAsked]);
   // Leave feedback (A 242): open with what was said to Smith, if anything; this session's changes.
   const [feedback, setFeedback] = useState<string>();
   const [sessionStart] = useState(() => new Date().toISOString());
@@ -444,23 +460,15 @@ export function App() {
   const [previewVersion, setVersion] = useState({ version: 0, quiet: false });
   const firstLookReload = useRef<FirstLookReload>(undefined);
   // A change went through and the preview will reload with it (EXPECT_RELOAD), until "changed".
-  const [updating, setUpdating] = useState(false);
-  const [checkingRuntime, setCheckingRuntime] = useState(false);
-  const [runtimeProgress, setRuntimeProgress] = useState<RuntimeProgress | null>(null);
+  const [wait, setWait] = useState<PreviewWait>("none");
+  const [waiting] = useState(() => previewWait(setWait));
   useEffect(() => {
-    // The daemon says "changed" within seconds; a reload that never comes ends the wait anyway.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const expect = () => {
-      setUpdating(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setUpdating(false), 15_000);
-    };
-    window.addEventListener(EXPECT_RELOAD, expect);
+    window.addEventListener(EXPECT_RELOAD, waiting.expect);
     return () => {
-      window.removeEventListener(EXPECT_RELOAD, expect);
-      clearTimeout(timer);
+      window.removeEventListener(EXPECT_RELOAD, waiting.expect);
+      waiting.stop();
     };
-  }, []);
+  }, [waiting]);
   const [busy, setBusy] = useState(false);
   // The preview's Select, and where the person was in each window (kept for the tab's session).
   const [selecting, setSelecting] = useState(false);
@@ -613,7 +621,13 @@ export function App() {
         : "preview";
   const [phoneSmithSheet, setPhoneSmithSheet] = useState(false);
   const showWindow = (window: WindowId | PhoneWindow) => {
-    if (narrow && window !== "manual" && !isManualView(window)) hint.dismiss("settings-opened");
+    const next =
+      window === "changes" && phone.changesUnderSmith
+        ? "smith"
+        : isManualView(window)
+          ? "manual"
+          : window;
+    if (next !== place.window || window === "changes" || phoneSmithSheet) clearHint();
     setPhoneSmithSheet(false);
     if (window === "changes" && !phone.changesUnderSmith) {
       setChangesView("details");
@@ -621,15 +635,7 @@ export function App() {
     }
     if (window === "smith" || window === "changes") setPhoneSub(window);
     if (isManualView(window)) setManual(window);
-    setPlace((p) => ({
-      ...p,
-      window:
-        window === "changes" && phone.changesUnderSmith
-          ? "smith"
-          : isManualView(window)
-            ? "manual"
-            : window,
-    }));
+    setPlace((p) => ({ ...p, window: next }));
   };
   // A content draft not yet built opens on its proposal (T2344): No code, Content. Only in a
   // session with no place of its own, so a person who moved on is never moved back.
@@ -712,14 +718,11 @@ export function App() {
     return phoneList[(current + direction + phoneList.length) % phoneList.length] as PhoneWindow;
   };
   const showPhonePane = (window: PhoneWindow) => {
-    if (
-      window !== "smith" &&
-      (phoneSmithSheet || (phoneWindow === "smith" && phoneSub === "smith"))
-    ) {
-      hint.reveal("smith-hidden");
-    }
+    const leaveSmith =
+      window !== "smith" && (phoneSmithSheet || (phoneWindow === "smith" && phoneSub === "smith"));
     showWindow(window);
     if (window === "manual" && phoneWindow !== "manual") reveal("settings-opened");
+    else if (leaveSmith && window === "preview") reveal("smith-hidden");
   };
   const rowPan = usePan({
     enabled: narrow && !project?.making && !lookAlone,
@@ -778,6 +781,7 @@ export function App() {
   });
 
   const workIn = (window: WindowId) => {
+    clearHint();
     if (isManualView(window)) {
       setManual(window);
       setSettingsOpen(true);
@@ -792,167 +796,25 @@ export function App() {
       }
     }
   };
-  // The spec the preview shows now, for what a change touches (refresh).
-  const shownSpec = useRef<Spec>({});
-  // The newest change the preview has had: a "changed" without a new one (a file edited by hand,
-  // a restart) always loads it again.
-  const seen = useRef<string>(undefined);
-  const previewRead = useRef<Project>(undefined);
-  const previewedChanges = useRef(new Set<string>());
-  // Beta events seen so far: a project read that was asked for before the last one carries the
-  // beta file as it was, and must not bring back an intro its deletion took away (T2423).
-  const betaEvents = useRef(0);
-  const lastBeta = useRef<Project["beta"] | null>(null);
-  const lastTextSave = useRef(0);
-  const lastRead = useRef<ReadProject>(undefined);
-  const projectReads = useRef({ asked: 0, accepted: 0 });
-  const readProject = useCallback(async () => {
-    // Sample before requesting the project: a late answer to an older read proves nothing.
-    const readAfterTextSave = lastTextSave.current;
-    const asked = ++projectReads.current.asked;
-    const next = await api.project();
-    if (asked < projectReads.current.accepted && lastRead.current) return lastRead.current;
-    projectReads.current.accepted = asked;
-    const project = readAfterTextSave ? { ...next, readAfterTextSave } : next;
-    lastRead.current = project;
-    return project;
-  }, []);
-  const sinceAsked = useCallback(
-    (asked: number) => (next: Project) =>
-      keepNewerBeta(next, betaEvents.current === asked ? undefined : { beta: lastBeta.current }),
-    [],
-  );
-  const refresh = useCallback(
-    async (quiet = false, eventChange?: string) => {
-      const asked = betaEvents.current;
-      // While the daemon restarts, what is shown stays; the next event brings it up to date.
-      const next = await readProject().catch(() => undefined);
-      if (!next) return;
-      noticed(next);
-      setProject((p) => keepWaiting(p, sinceAsked(asked)(next)));
-      // The preview loads again only when the change touches the page it shows (studio-v2 §2):
-      // another kind of record's field leaves it, and the person's place in it, as it is.
-      const change = next.trace[0];
-      const previous = previewRead.current;
-      previewRead.current = next;
-      if (
-        previous &&
-        (previous.lookProject !== next.lookProject || previous.localDir !== next.localDir)
-      )
-        backgroundPreview.reset();
-      // A project without changes yet has "" as its newest, so its first change is a new one too
-      // and reloads the preview only when it touches the page shown (A 121).
-      const key = change?.id ?? "";
-      const fresh = seen.current !== undefined && key !== seen.current;
-      seen.current = key;
-      const path = keptPage();
-      const eventEntry = eventChange
-        ? next.trace.find(({ id }) => id.startsWith(eventChange))
-        : undefined;
-      const alreadyShown = eventEntry && previewedChanges.current.delete(eventEntry.id);
-      const changes =
-        !quiet && fresh && previous && eventEntry ? changesSince(previous, next) : undefined;
-      const hasBackground = changes?.some(backgroundChange);
-      let reconciled = false;
-      if (hasBackground && changes && previous && shownSpec.current.plugins) {
-        const plugins = shownSpec.current.plugins;
-        const before = readSpec(previous.files, undefined, plugins, previous.ownThemes);
-        const after = readSpec(next.files, undefined, plugins, next.ownThemes);
-        const patches: SectionBackground[] = [];
-        reconciled = changes.every((entry) => {
-          const target = backgroundChange(entry);
-          if (!target)
-            return !touchesPage(
-              entry.isUndo ? undefined : entry.operation,
-              path,
-              before.ir,
-              entry.rewritten,
-            );
-          if (!before.ir || pageForPreviewPath(before.ir, path) !== target.page) return false;
-          const prior = sectionBackground(before, target);
-          const patch = sectionBackground(after, target);
-          if (!prior || !patch || !backgroundPreview.canConfirm(patch)) return false;
-          patches.push(patch);
-          return true;
-        });
-        if (reconciled) {
-          for (const patch of patches) backgroundPreview.confirm(patch);
-          // A read can see further commits whose own events have not arrived.
-          for (const entry of changes)
-            if (entry.id !== eventEntry?.id) previewedChanges.current.add(entry.id);
-        }
-      }
-      // An undo is reloaded as a change without an operation, unless it only changed words.
-      if (
-        !reconciled &&
-        !(!quiet && alreadyShown && !fresh) &&
-        (quiet ||
-          !fresh ||
-          !change ||
-          hasBackground ||
-          touchesPage(
-            change.isUndo ? undefined : change.operation,
-            path,
-            shownSpec.current.ir,
-            change.rewritten,
-          ))
-      ) {
-        previewedChanges.current.clear();
-        backgroundPreview.reload();
-        setVersion(({ version }) => ({ version: version + 1, quiet }));
-      }
-      setUpdating(false);
-    },
-    [noticed, readProject, sinceAsked],
-  );
-
-  useEffect(() => {
-    refresh();
-    api.logs().then(logStore.set, () => {});
-    return api.events((event, data) => {
-      if (event === "changed") {
-        const { change } = (data ?? {}) as { change?: string };
-        if (!firstLookReload.current?.changed(change)) void refresh(false, change);
-      } else if (event === "runtime") setCheckingRuntime(data === true);
-      else if (event === "runtime-progress") setRuntimeProgress(readRuntimeProgress(data));
-      else if (event === "disconnect") {
-        setCheckingRuntime(false);
-        setRuntimeProgress(null);
-      }
-      // The final "changed" brings the replacement project. Keep the making state until that
-      // read, so Studio never introduces the placeholder in the gap between the two events.
-      else if (event === "making") {
-        if (data) {
-          arrivingBuild.current = undefined;
-          setProject((p) => p && { ...p, making: data as MakingState });
-        } else {
-          const previous = lastShown.current;
-          if (previous?.making && previous.making.stage !== "failed")
-            arrivingBuild.current = {
-              location: previous.localDir ?? "studio",
-              since: previous.making.since,
-            };
-        }
-      } else if (event === "waiting")
-        setProject((p) => p && { ...p, waiting: (data as string[] | null) ?? undefined });
-      // The hosted beta's facts, written at a sandbox's hand-over (smith-first.md §8).
-      else if (event === "beta") {
-        betaEvents.current++;
-        lastBeta.current = (data as Project["beta"] | null) ?? null;
-        setProject((p) => p && { ...p, beta: (data as Project["beta"] | null) ?? undefined });
-      }
-      // After a reconnect: the project as it is now, without reloading the preview.
-      else if (event === "open") {
-        const asked = betaEvents.current;
-        readProject().then(
-          (next) => setProject(sinceAsked(asked)(noticed(next))),
-          () => {},
-        );
-      } else if (event === "people") setPeople(data as PeopleState);
-      else if (event === "closer") closerStore.set(String(data));
-      else logStore.push(String(data));
-    });
-  }, [refresh, noticed, readProject, sinceAsked]);
+  const {
+    refresh,
+    catchUp: readAfterChange,
+    unread,
+    setUnread,
+    lastRead,
+    shownSpec,
+    checkingRuntime,
+    runtimeProgress,
+  } = useProjectReads({
+    setProject,
+    noticed,
+    setVersion,
+    setPeople,
+    waiting,
+    firstLookReload,
+    lastShown,
+    arrivingBuild,
+  });
 
   const spec = useSpec(project);
   const selectingCode = slotOf("code") !== undefined && slotOf("nocode") === undefined;
@@ -996,6 +858,7 @@ export function App() {
         const next: Selection = event.data;
         if (!selectingCode && selectedNow.current?.concept !== next.concept) {
           changeSelection((guarded) => {
+            clearHint();
             setSelectedPart(next);
             if (guarded) reselectInPreview(next.concept);
             reveal("selection");
@@ -1008,7 +871,15 @@ export function App() {
     };
     window.addEventListener("message", receiveSelection);
     return () => window.removeEventListener("message", receiveSelection);
-  }, [changeSelection, clearSelection, escapeSelection, stopSelecting, reveal, selectingCode]);
+  }, [
+    changeSelection,
+    clearSelection,
+    escapeSelection,
+    stopSelecting,
+    clearHint,
+    reveal,
+    selectingCode,
+  ]);
   const projectKey = project ? onboardingProject(project) : "";
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
@@ -1131,20 +1002,16 @@ export function App() {
   // After a change went through: the spec as it is now, before the app has restarted with it
   // ("changed" later reloads the preview), so the left side never shows the old state.
   const guideDemo = useRef(false);
-  const catchUp = async (onRead?: (read: number) => void) => {
-    if (onRead) onRead(++lastTextSave.current);
-    const next = await readProject().catch(() => undefined);
-    if (next) {
-      noticed(next);
+  // The tour's own Undo is on its way: a question it asks first does not end the tour.
+  const [guideUndoes, setGuideUndoes] = useState(false);
+  const catchUp = (onRead?: (read: number) => void) =>
+    readAfterChange(onRead, (next) => {
       if (guideDemo.current) {
         const last = next.trace[0];
         guideChange.current =
           last && !last.isUndo && !last.undone ? `${last.at}:${last.description}` : "";
       }
-      setProject((p) => keepWaiting(p, next));
-    }
-    return next;
-  };
+    });
   const refreshLook = async () => {
     await catchUp();
   };
@@ -1254,7 +1121,7 @@ export function App() {
     welcome.pending ||
     making ||
     message?.ok === false ||
-    Boolean(pending) ||
+    Boolean(pending && !(guideUndoes && pending.undoes)) ||
     spec.diagnostics?.some((d) => d.severity === "error");
   const tour = manual === "code" && slotOf("code") !== undefined && !narrow ? "code" : "nocode";
   // The first tour waits for the preview's page (its second stop points at the running app),
@@ -1262,6 +1129,8 @@ export function App() {
   const [previewUp, setPreviewUp] = useState(false);
   // The preview's page has said it is there: the overlay's way out (smith-first.md §12.1).
   const [previewRuns, setPreviewRuns] = useState(false);
+  // It did not come after its tries: the overlay offers Studio without it (T5409).
+  const [previewStuck, setPreviewStuck] = useState(false);
   useEffect(() => {
     if (previewRuns) return;
     const ready = (e: MessageEvent) => {
@@ -1319,11 +1188,13 @@ export function App() {
   const skipGuide = useRef<() => void>(null);
   const pauseGuide = () => {
     setGuiding(false);
+    setGuideUndoes(false);
     setGuideLine(undefined);
     setLit(undefined);
   };
   // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
   const openLook = () => {
+    clearHint();
     pauseGuide();
     showWindow("preview");
     if (spec.ux) setLookOpen(true);
@@ -1359,6 +1230,11 @@ export function App() {
     beforeGuide.current = undefined;
     if (narrow) showWindow("smith");
   };
+  // Its Undo is done, or its question was answered no: changes from here on are not the tour's.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked when the work or the question ends
+  useEffect(() => {
+    if (!busy && !pending) setGuideUndoes(false);
+  }, [busy, pending]);
   // Close before an editor's click is handled, keeping Guide mounted with its current stop.
   // Programmatic focus during a tour is not editing; Tab into a control or typing is.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listeners live only during the active tour
@@ -1397,8 +1273,9 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: pause only when the blocking state changes
   useEffect(() => {
     if (!guiding) return;
-    if (guideBlocked || (!guideDemo.current && changeKey !== guideChange.current)) pauseGuide();
-    else if (guideDemo.current) guideChange.current = changeKey;
+    const its = guideDemo.current || guideUndoes;
+    if (guideBlocked || (!its && changeKey !== guideChange.current)) pauseGuide();
+    else if (its) guideChange.current = changeKey;
   }, [guiding, guideBlocked, changeKey]);
   // On a phone too: the guide switches to a stop's window and says it at the window's foot.
   const smithSays = narrow || floating || slotOf("smith") !== undefined;
@@ -1406,30 +1283,19 @@ export function App() {
   // part, for the browser tab's session.
   // Kept with the app's name: another app opened in the same tab has its own.
   const app = project?.name;
-  const [assumptions, setAssumptions] = useState<Assumption[]>([]);
-  useEffect(() => {
-    if (!app) return;
+  const [smithAsks, setSmithAsks] = useState(readSmithAsks);
+  const assumptions = smithAsks && smithAsks.app === app ? smithAsks.assumptions : NOTHING_ASKED;
+  const keepSmithAsks = (next: SmithAsks) => {
+    setSmithAsks(next);
     try {
-      const kept = JSON.parse(sessionStorage.getItem("smithable:assumptions") ?? "null") as {
-        app?: string;
-        assumptions?: Assumption[];
-      } | null;
-      setAssumptions(kept?.app === app ? (kept.assumptions ?? []) : []);
-    } catch {
-      setAssumptions([]);
-    }
-  }, [app]);
+      sessionStorage.setItem("smithable:assumptions", JSON.stringify(next));
+    } catch {}
+  };
   const madeAssumptions = project?.making?.assumptions;
   // biome-ignore lint/correctness/useExhaustiveDependencies: kept when a making gives them
   useEffect(() => {
-    if (!madeAssumptions?.length) return;
-    setAssumptions(madeAssumptions);
-    try {
-      sessionStorage.setItem(
-        "smithable:assumptions",
-        JSON.stringify({ app, assumptions: madeAssumptions }),
-      );
-    } catch {}
+    if (app !== undefined && madeAssumptions?.length)
+      keepSmithAsks({ app, assumptions: madeAssumptions });
   }, [madeAssumptions]);
   const speechInput = useRef<SpeechInput | undefined>(undefined);
   const sharedDraft = useRef<AskDraft | undefined>(undefined);
@@ -1453,9 +1319,9 @@ export function App() {
     welcome.visible,
     (heard) => speechInput.current?.interim(heard),
   );
-  const identity = project?.lookProject ?? projectKey;
   const previousProject = useRef<{
     identity: string;
+    app: string | undefined;
     location: string;
     draftKey: string;
     makingSince: string | undefined;
@@ -1474,12 +1340,19 @@ export function App() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a transition between projects, not a change to the live speech object
   useLayoutEffect(() => {
     const previous = previousProject.current;
-    previousProject.current = { identity, location: welcomeOriginProject, draftKey, makingSince };
+    previousProject.current = {
+      identity,
+      app,
+      location: welcomeOriginProject,
+      draftKey,
+      makingSince,
+    };
     if (!previous?.identity) return;
     if (expectedArrival && draftFrom) {
       if (welcomeInMaking && welcomeInMaking.since === previous.makingSince)
         setWelcomeInMaking({ ...welcomeInMaking, ready: welcomeKey });
       arrivingBuild.current = undefined;
+      offered.follow();
       const text =
         sharedDraft.current?.key === draftFrom ? sharedDraft.current.text : readAskDraft(draftFrom);
       sharedDraft.current = {
@@ -1491,8 +1364,12 @@ export function App() {
       };
       keepAskDraft(draftKey, text);
       keepAskDraft(draftFrom, "");
+      // The draft's questions came under the name of the app it replaces.
+      if (app !== undefined && smithAsks && smithAsks.app === previous.app)
+        keepSmithAsks({ ...smithAsks, app });
       return;
     }
+    if (previous.identity !== identity) offered.leave();
     if (previous.identity === identity && Boolean(previous.makingSince) === making) return;
     arrivingBuild.current = undefined;
     audio.stopSpeaking();
@@ -1613,7 +1490,8 @@ export function App() {
   // Show me the app (or Enter on the last part) walks through the preview after; Skip does not.
   const closeOverlay = (walkAfter = false) => {
     if (layer !== "overlay") return;
-    walkWanted.current = walkAfter && !narrow;
+    // With no preview there is nothing to walk through.
+    walkWanted.current = walkAfter && previewRuns && !narrow;
     if (project) finishOnboarding("welcome", projectKey);
     show.stop();
     setPanelOpen(true);
@@ -1762,7 +1640,30 @@ export function App() {
     pauseGuide();
     setChangesView("details");
   };
-  if (!project) return <p className="p-6 text-sm text-quiet">Opening the project…</p>;
+  const ideas = useIdeas({
+    identity,
+    change: project?.trace[0]?.id,
+    run,
+    taken:
+      !project ||
+      guideBlocked ||
+      guiding ||
+      busy ||
+      checkingRuntime ||
+      Boolean(old || fixLine || feedback !== undefined || project.beta?.limit) ||
+      project.beta?.release?.staging === "failed" ||
+      document.querySelector("dialog[open]") !== null,
+  });
+  if (!project)
+    return (
+      <Opening
+        unread={unread}
+        again={() => {
+          setUnread(undefined);
+          void refresh();
+        }}
+      />
+    );
   const button = selectedButton(selectedPart, spec);
   const navigation = selectedNavigation(selectedPart, spec, project.files.ux ?? "");
   const section = selectedSection(selectedPart, spec, project.ownThemes);
@@ -1831,11 +1732,13 @@ export function App() {
       <Ask
         key={identity}
         {...(project.ai ? { ai: project.ai } : {})}
+        {...(project.aiUnread ? { aiUnread: project.aiUnread } : {})}
         {...(project.aiEu ? { aiEu: true } : {})}
         {...(project.aiPrivacy ? { aiPrivacy: project.aiPrivacy } : {})}
         stage={stage}
         show={show}
         previewRuns={previewRuns}
+        previewStuck={previewStuck}
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
@@ -1882,10 +1785,8 @@ export function App() {
         speechInput={speechInput}
         speechPaused={speechPaused}
         asked={asked}
-        onAsked={(put) => {
-          if (!put) setAskedLine(asked);
-          setAsked(undefined);
-        }}
+        onAsked={offered.taken}
+        onTyped={offered.pass}
         introduced={welcome.lookFirst}
         sharedDraft={sharedDraft}
         draftKey={draftKey}
@@ -1896,6 +1797,8 @@ export function App() {
         onBeginChange={pauseGuide}
         studioQuestion={studioQuestion}
         questionVisible={stage === "overlay" || smithVisible}
+        // A sandbox's guest is not the app's owner.
+        {...(project.beta?.until ? {} : { ideas })}
         ready={{
           sections,
           parts,
@@ -1932,6 +1835,7 @@ export function App() {
     else if (narrow) showWindow("preview");
     else setSmithHidden(true);
     hint.reveal("smith-hidden");
+    setTimeout(() => smithFace.current?.focus());
   };
   // "Need a hand? Ask Smith" beside the folded face (T3980): due once the first look and the guide
   // are over and nothing else has the person's attention.
@@ -2050,6 +1954,7 @@ export function App() {
     end: (keep) => {
       const now = live.current;
       if (!keep) {
+        setGuideUndoes(true);
         guideDemo.current = true;
         void now.undo().finally(() => {
           guideDemo.current = false;
@@ -2112,7 +2017,7 @@ export function App() {
   const openPreviewWindow = () => (narrow ? showWindow("preview") : workIn("preview"));
   const openSettings = () => {
     if (narrow ? phoneWindow === "manual" : settingsOpen) {
-      hint.dismiss("settings-opened");
+      clearHint();
       if (narrow) showWindow("preview");
       else setSettingsOpen(false);
       return;
@@ -2141,7 +2046,7 @@ export function App() {
           const named = await api
             .milestone(id, name)
             .catch((e: Error) => ({ ok: false, output: e.message }));
-          if (!named.ok) setMessage({ ok: false, text: named.output });
+          if (!named.ok) setMessage({ ok: false, text: plainRefusal(named) });
           await refresh();
         }}
       />
@@ -2238,7 +2143,6 @@ export function App() {
             lookAlone={lookAlone}
             toggleSmith={toggleSmith}
             speakingHidden={speakingHidden}
-            guiding={guiding}
             onCall={onCall}
             audio={audio}
             listening={listening}
@@ -2332,13 +2236,13 @@ export function App() {
               role="status"
               className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs whitespace-pre-wrap"
             >
-              {fixLine}
+              {manual === "code" ? (fixLine.code ?? fixLine.text) : fixLine.text}
             </p>
           )}
-          {askedLine && (
+          {offered.line && (
             <p role="status" className="border-b border-line bg-accent-soft px-4 py-1.5 text-xs">
-              Your own words are in Smith's box, so this was not put there: “{askedLine}”{" "}
-              <button type="button" className="underline" onClick={() => setAskedLine(undefined)}>
+              Your own words are in Smith's box, so this was not put there: “{offered.line}”{" "}
+              <button type="button" className="underline" onClick={offered.closeLine}>
                 Close
               </button>
             </p>
@@ -2359,6 +2263,7 @@ export function App() {
           {validationErrors.length > 0 && (
             <ValidationNotice
               diagnostics={validationErrors}
+              refused={messageErrors.length > 0}
               code={manual === "code"}
               onDismiss={messageErrors.length ? () => setMessage(undefined) : undefined}
               onOpen={(diagnostic) => {
@@ -2411,22 +2316,30 @@ export function App() {
                       variant="danger"
                       disabled={busy}
                       onClick={() =>
-                        pending.undo
-                          ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                          : pending.undoConfirmation
-                            ? undo(pending.undoConfirmation)
-                            : run(pending.name, pending.args, true, pending.file, pending.envelope)
+                        pending.redo
+                          ? redo(pending.redo)
+                          : pending.undo
+                            ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                            : pending.undoConfirmation
+                              ? undo(pending.undoes, pending.undoConfirmation)
+                              : run(
+                                  pending.name,
+                                  pending.args,
+                                  true,
+                                  pending.file,
+                                  pending.envelope,
+                                )
                       }
                     >
-                      Apply anyway
+                      {anyway(pending)}
                     </Button>
                     <Button variant="ghost" onClick={() => setPending(undefined)}>
                       Cancel
                     </Button>
                   </>
                 ) : message?.change ? (
-                  // The change is the latest one, so undo takes back exactly it.
-                  <Button variant="ghost" disabled={busy} onClick={() => void undo()}>
+                  // Exactly this change: when another came since, the undo is refused.
+                  <Button variant="ghost" disabled={busy} onClick={() => void undo(message.change)}>
                     Undo this change
                   </Button>
                 ) : (
@@ -2533,6 +2446,7 @@ export function App() {
                 onWhichAi={setWhichAiOpen}
                 sharedDraft={sharedDraft}
                 draftKey={draftKey}
+                onTyped={offered.pass}
               />
             </main>
           ) : (
@@ -2579,7 +2493,14 @@ export function App() {
                     version={previewVersion.version}
                     quiet={previewVersion.quiet}
                     onQuietReady={keptLookReady}
-                    updating={updating || busy}
+                    onStuck={setPreviewStuck}
+                    updating={wait === "updating" || busy}
+                    late={wait === "late" && !busy}
+                    // Only "changed" says the change is in: a reload alone leaves the note.
+                    onReload={() =>
+                      setVersion(({ version }) => ({ version: version + 1, quiet: false }))
+                    }
+                    onDismiss={waiting.arrived}
                     checkingRuntime={checkingRuntime}
                     runtimeProgress={runtimeProgress}
                     selecting={selecting}
@@ -2608,7 +2529,10 @@ export function App() {
                       style={styleShown.style}
                       request={styleShown.request}
                       pages={spec.ir?.pages.map((page) => page.id) ?? []}
-                      onClose={() => setStyleShown(undefined)}
+                      onClose={(applied) => {
+                        setStyleShown(undefined);
+                        if (applied) setMessage(styleApplied(styleShown.style, applied));
+                      }}
                     />
                   )}
                   {!narrow && !lookAlone && (
@@ -2680,7 +2604,10 @@ export function App() {
                               ["changes", "Changes"],
                             ]}
                             value={phoneSub}
-                            onChange={setPhoneSub}
+                            onChange={(next) => {
+                              if (next !== phoneSub) clearHint();
+                              setPhoneSub(next);
+                            }}
                           />
                         </div>
                       )}
@@ -2707,7 +2634,10 @@ export function App() {
                                 type="checkbox"
                                 data-part="code-mode"
                                 checked={codeMode}
-                                onChange={(event) => setCodeMode(event.target.checked)}
+                                onChange={(event) => {
+                                  clearHint();
+                                  setCodeMode(event.target.checked);
+                                }}
                               />
                               Code mode, for developers
                             </label>
@@ -2742,26 +2672,33 @@ export function App() {
                               />
                             </ProjectRead.Provider>
                           ) : w === "code" ? (
-                            <Suspense
-                              key={w}
-                              fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
-                            >
-                              <Code
-                                project={project}
-                                spec={spec}
-                                run={run}
-                                place={place.code}
-                                onPlace={codePlace}
-                                jumpTo={codeJump}
-                                onJumped={forgetJump}
-                                refresh={refresh}
-                                onLook={openLook}
-                              />
-                            </Suspense>
+                            <ProjectRead.Provider key={w} value={project.readAfterTextSave ?? 0}>
+                              <Suspense
+                                fallback={<p className="p-3 text-sm text-quiet">Opening Code…</p>}
+                              >
+                                <Code
+                                  project={project}
+                                  spec={spec}
+                                  run={run}
+                                  place={place.code}
+                                  onPlace={codePlace}
+                                  jumpTo={codeJump}
+                                  onJumped={forgetJump}
+                                  refresh={refresh}
+                                  onLook={openLook}
+                                />
+                              </Suspense>
+                            </ProjectRead.Provider>
                           ) : w === "smith" ? (
                             <Panel
                               key={w}
                               title="Ask Smith"
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape" && !event.defaultPrevented) {
+                                  event.preventDefault();
+                                  hideSmith();
+                                }
+                              }}
                               className={cx("min-h-0 flex-[3]", !narrow && smithHidden && "hidden")}
                               scroll={false}
                               actions={
@@ -2985,7 +2922,7 @@ export function App() {
               onNext={() =>
                 show.said >= briefParts.length
                   ? // An open question of the last part is answered before the app is shown.
-                    previewRuns &&
+                    (previewRuns || previewStuck) &&
                     !assumptions.some(
                       (a) =>
                         asksIn(briefParts.at(-1), a, briefParts[0]) &&
@@ -3052,18 +2989,22 @@ export function App() {
                 waiting={<p className="p-3 text-sm text-quiet">Reading…</p>}
                 load={refreshLook}
               >
-                <Visualize
-                  ir={spec.ir}
-                  auth={spec.auth}
-                  onOpen={(concept) => {
-                    closeRelease();
-                    if (narrow) showWindow("nocode");
-                    else workIn("nocode");
-                    setTimeout(() =>
-                      window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
-                    );
-                  }}
-                />
+                <Suspense
+                  fallback={<p className="h-full bg-panel p-3 text-sm text-quiet">Reading…</p>}
+                >
+                  <Visualize
+                    ir={spec.ir}
+                    auth={spec.auth}
+                    onOpen={(concept) => {
+                      closeRelease();
+                      if (narrow) showWindow("nocode");
+                      else workIn("nocode");
+                      setTimeout(() =>
+                        window.dispatchEvent(new CustomEvent(OPEN_PART, { detail: concept })),
+                      );
+                    }}
+                  />
+                </Suspense>
               </OnLatest>
             }
           />
@@ -3155,6 +3096,7 @@ export function App() {
         </main>
       )}
       {!welcome.visible && workspace}
+      <CutOffQuestion />
     </>
   );
 }

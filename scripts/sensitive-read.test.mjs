@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -111,6 +119,51 @@ test("a second approver counts alone, never on its own work, and none does when 
     check({ globs, paths: ["LICENSE"], reads, messages: [rx, "no trailer"], families: two });
   assert.match(both([r("sonnet"), r("r3")]), /needs approving reads from two/);
 });
+test("an approver never counts alone for work signed with a name that may be its own", () => {
+  const named = { ...families, maker: "s", rz: "s", other: "s", "@approver": ["fable", "rz"] };
+  const go = (author, families, branch, ...reads) =>
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: reads.length ? reads : [r("rz")],
+      messages: [`x\n\nCo-Authored-By: ${author} <noreply@example.com>`],
+      families,
+      branch,
+    });
+  const same = { ...named, "@same:rz": ["maker", "other"] };
+  for (const author of ["Maker 4 Rz", "MAKER", "Other 4", "Rz 4"])
+    assert.match(go(author, same), /needs an approve by fable, or/, author);
+  assert.match(go("Claude Sonnet 5.5", same, "maker-1/x"), /needs an approve by fable, or/);
+  // Another approver still does, and that one still for others' work; its family's reads never count beside it.
+  assert.equal(go("Maker 4 Rz", same, "", r("fable")), "");
+  assert.equal(go("Claude Sonnet 5.5", same), "");
+  assert.match(go("Maker 4 Rz", same, "", r("rz"), r("r1")), /LICENSE/);
+  // One name, as the file's other settings have it, and no line at all.
+  assert.match(go("Maker 4", { ...named, "@same:rz": "maker" }), /needs an approve by fable, or/);
+  assert.equal(go("Maker 4", named), "");
+  assert.equal(familyOf("@same:rz", same), undefined);
+});
+test("a line that says no fix file is needed may stand among the trailers", () => {
+  const trailer = "Co-Authored-By: Claude Sonnet 5.5 <a@b>";
+  for (const line of ["Fix file: none", "Fix file: none, because nothing an app gets changes"]) {
+    assert.deepEqual(authorsOf(`x\n\n${line}\n${trailer}\nTask: T1`), ["sonnet"]);
+    assert.deepEqual(authorsOf(`x\n\n${trailer}\n\n${line}`), ["sonnet"]);
+    assert.equal(run(["LICENSE"], [r("fable")], `x\n\n${line}\n${trailer}`), "");
+    assert.match(run(["LICENSE"], [r("fable")], `x\n\n${line}`), /known model/);
+  }
+  // Any other line of words before a colon is still text.
+  for (const line of [
+    "Some words: none",
+    "Fix files: none",
+    "The Fix file: none",
+    "Fix file: example of the required attribution",
+    "Fix file: fixes/a.yml",
+    "Fix file: nonesuch",
+    "Fix file: none of these",
+    "Fix file: none, because ",
+  ])
+    assert.deepEqual(authorsOf(`x\n\n${line}\n${trailer}`), [], line);
+});
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
   const known = { ...families, rx: "q" };
   assert.equal(branchAuthor("sonnet-opus-1/T1", known), "sonnet");
@@ -141,8 +194,9 @@ test("a medium read does not approve", () => {
 });
 
 // The command runs however it is reached, and a pass says `ok`: a script that silently did nothing would look like a pass.
-test("the command prints ok on a pass and the reason on a refusal, through a symlink or an encoded path", () => {
-  const dir = mkdtempSync(join(tmpdir(), "sens-read-"));
+test("the command prints ok on a pass and the reason on a refusal, through a symlink or an encoded path", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "smithable-sens-read-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const odd = join(dir, "a b#c");
   mkdirSync(odd);
   copyFileSync(new URL("./sensitive-read.mjs", import.meta.url), join(odd, "sensitive-read.mjs"));
@@ -181,7 +235,60 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
   assert.match(left.stdout, /A read by r1 does not count for a sensitive path/);
   writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   writeFileSync(join(dir, "reads"), "o/r #1 h rx 2026-12-07T00:00:00Z verdict=approve\n");
+  writeFileSync(
+    join(dir, "fam"),
+    "r1 q\nsonnet p\n@approver fable rx\nrx q\n@same:rx r1 Sonnet\n@default p\n",
+  );
+  const alike = go(join(odd, "sensitive-read.mjs"), "LICENSE\n");
+  assert.deepEqual([alike.status, /by fable, or/.test(alike.stdout)], [1, true]);
+  writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
   assert.equal(own.status, 1);
   assert.match(own.stdout, /an approve by fable, or/);
+});
+
+test("the list on disk covers where actions and the page guard write access checks (T5001)", () => {
+  const list = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8");
+  const globs = list
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim())
+    .filter(Boolean)
+    .map(globToRegExp);
+  for (const path of [
+    "packages/adapter-tanstack/src/actions/route.ts",
+    "packages/adapter-tanstack/src/actions/custom.ts",
+    "packages/adapter-tanstack/src/generate.ts",
+    "packages/adapter-tanstack/templates/src/kit/page-guard.ts",
+    "packages/adapter-tanstack/src/owners.ts",
+    "packages/adapter-tanstack/src/api/tools.ts",
+    "packages/adapter-tanstack/src/pages/list.ts",
+    "packages/adapter-tanstack/src/pages/record/index.ts",
+    "packages/adapter-tanstack/templates/src/kit/words/en.ts",
+    "packages/adapter-tanstack/templates/src/kit/words/sv.ts",
+    "packages/adapter-tanstack/templates/src/kit/LegalPage.tsx",
+    "packages/adapter-tanstack/templates/src/kit/Consent.tsx",
+    "packages/adapter-tanstack/templates/src/kit/consent.ts",
+    "packages/adapter-tanstack/src/generate/privacy.ts",
+    "packages/adapter-tanstack/src/pages/legal.ts",
+  ])
+    assert.ok(
+      globs.some((g) => g.test(path)),
+      path,
+    );
+});
+
+test("shared.ts, off the list, writes no access check: those are in owners.ts, on it (T5035)", () => {
+  const read = (file) =>
+    readFileSync(new URL(`../packages/adapter-tanstack/src/${file}`, import.meta.url), "utf8");
+  const made = [...read("owners.ts").matchAll(/^export (?:function|const) (\w+)/gm)].map(
+    (m) => m[1],
+  );
+  assert.ok(made.includes("guard") && made.includes("ownerOf"));
+  // What shared.ts passes on is owners.ts's own, every name of it, and no other file's of that name.
+  const shared = read("shared.ts");
+  const passed = /^export \{([^}]*)\} from "\.\/owners\.js";$/m.exec(shared)?.[1].match(/\w+/g);
+  assert.deepEqual(passed?.sort(), made.sort());
+  const code = shared.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  for (const word of ["guardPage", "allows(", "check(", "viewer", "AccessDenied", "beforeLoad"])
+    assert.ok(!code.includes(word), `shared.ts writes ${word}: move it to owners.ts`);
 });

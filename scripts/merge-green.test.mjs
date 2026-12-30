@@ -1,17 +1,68 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, test } from "node:test";
+import { afterEach, test as nodeTest } from "node:test";
+import { fileURLToPath } from "node:url";
+import { mergedNumbers } from "./kit-size-merge.mjs";
+
+// A case waits for the programs it starts, so the file runs its cases in four processes at once (T6015): this one starts
+// them, each takes every fourth case, and what they print is shown. A local verify run already
+// limits test-file concurrency, so run this file's cases in its own process there, as for named cases.
+// Which part a process is stands in its arguments, never in its environment: `node --test` hands a file no arguments, so
+// a lint run cannot take itself for a part and pass with a quarter of the cases.
+const PARTS = 4;
+const part = process.argv[2];
+assert.ok(part === undefined || /^[0-3]$/.test(part), `no such part: ${part}`);
+const byName = process.execArgv.some((arg) => /^--test-(name|skip)-pattern|^--test-only/.test(arg));
+const whole = part === undefined && !byName && process.env.VERIFY_SCRIPT_TESTS !== "1";
+let cases = 0;
+const test = (...args) => {
+  const mine = part === undefined || cases % PARTS === Number(part);
+  cases++;
+  if (!whole && mine) nodeTest(...args);
+};
+if (whole)
+  nodeTest("merge-green's cases, in four processes", { concurrency: PARTS }, async (t) => {
+    // Told of the runner above it, a part would report to that one; with colours its count could not be read.
+    const { NODE_TEST_CONTEXT: _, FORCE_COLOR: __, ...env } = process.env;
+    const file = fileURLToPath(import.meta.url);
+    const ran = await Promise.all(
+      Array.from(
+        { length: PARTS },
+        (_, n) =>
+          new Promise((done) => {
+            const child = spawn(process.execPath, ["--test-reporter=spec", file, String(n)], {
+              env,
+            });
+            let out = "";
+            for (const stream of [child.stdout, child.stderr])
+              stream.setEncoding("utf8").on("data", (text) => (out += text));
+            child.on("close", (code) => done({ n, code, out }));
+          }),
+      ),
+    );
+    for (const { out } of ran) t.diagnostic(`\n${out}`);
+    for (const { n, code } of ran)
+      assert.equal(code, 0, `part ${n + 1} of ${PARTS} failed: its cases are above`);
+    // Every case ran, once: a part that found none, or fewer than its share, is no pass.
+    const passed = ran.map(({ out }) => Number(/^ℹ pass (\d+)$/m.exec(out)?.[1] ?? 0));
+    assert.equal(
+      passed.reduce((sum, n) => sum + n, 0),
+      cases,
+    );
+  });
 
 /** A new folder under the system's temporary one, removed when the test that made it ends, failed or not. */
 const made = [];
@@ -36,7 +87,27 @@ echo "$a" >> "$d/calls"
 after() { [ -n "$1" ] && [ -e "$d/$1" ]; }
 landed() { after merging || { [ -n "$MERGED_ELSEWHERE" ] && after waiting; }; }
 head() { after "$EMPTY_AFTER" && return 1; after "$PUSH_AFTER" && echo pushed && return; [ -e "$d/updated" ] && echo new || echo old; }
+# The state of main (T5511), whole answers for main-state.mjs: $MAIN holds { mark, runs, jobs, built, own, changed }.
+# Main is sound and has changed nothing unless a test says so: then the second argument is the answer (none: a 404),
+# and no node starts. Eleven starts a run for answers that never differ were most of this file's time (T6015).
+main() {
+  if [ -z "$MAIN" ]; then
+    [ -n "$2" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    echo "$2"; return
+  fi
+  node -e 'const m=JSON.parse(process.env.MAIN);const v=eval(process.argv[1]);if(v===undefined){console.error("gh: Not Found (HTTP 404)");process.exit(1)}console.log(JSON.stringify(v))' "$1"
+}
 case "$a" in
+  "api repos/o/r/actions/variables/MAIN_BROKEN") main 'm.mark&&{value:m.mark}' ;;
+  "api repos/o/r/actions/workflows/ci.yml/runs?branch=main&per_page="*) main '({workflow_runs:m.runs??[]})' '{"workflow_runs":[]}' ;;
+  # Main's last commit, which the runs of a test are of, and a workflow that a push to main does not start (T6697).
+  "api repos/o/r/commits?sha=main&per_page=100") echo '[{"sha":"${"e".repeat(40)}","parents":[]}]' ;;
+  "api -H Accept: application/vnd.github.raw repos/o/r/contents/.github/workflows/ci.yml?ref=main") printf 'on:\\n  pull_request:\\njobs:\\n' ;;
+  "api --paginate --slurp repos/o/r/actions/runs/8005/jobs?per_page=100") main '[{jobs:[]},{jobs:m.jobs}]' ;;
+  "api repos/o/r/actions/runs?head_sha="*"&per_page=100") echo '{"workflow_runs":[]}' ;;
+  "api --paginate --slurp repos/o/r/pulls/587/files?per_page=100") main '[(m.own??["docs/a.md"]).map((filename)=>({filename}))]' '[[{"filename":"docs/a.md"}]]' ;;
+  "api repos/o/r/compare/main...new"|"api repos/o/r/compare/main...old"|"api repos/o/r/compare/main...${"a".repeat(40)}") echo '{"merge_base_commit":{"sha":"${"f".repeat(40)}"}}' ;;
+  "api repos/o/r/compare/"*"...main") main '({files:(m.changed??[]).map((filename)=>({filename}))})' '{"files":[]}' ;;
   *"--json state,isDraft,mergeable"*) echo "OPEN false MERGEABLE" ;;
   *"--required --json name,link"*) printf 'check\\t100\\n' ;;
   "api repos/o/r/actions/runs/100 --jq .workflow_id") echo 7 ;;
@@ -48,7 +119,10 @@ case "$a" in
   *"--json mergeStateStatus"*) [ -e "$d/updated" ] && echo BLOCKED || echo BEHIND ;;
   *"--json headRefOid"*) head ;;
   # Whole answers, for full-run.mjs: $FULL holds { labels, events, runs, jobs }; none labelled unless a test says so.
-  "api repos/o/r/pulls/587") node -e 'const f=JSON.parse(process.env.FULL||"{}");console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)" ;;
+  "api repos/o/r/pulls/587")
+    if [ -z "$FULL" ]; then
+      echo '{"head":{"sha":"'"$(head)"'","ref":"c/x","repo":{"full_name":"o/r"}},"number":587,"base":{"ref":"main"},"labels":[]}'
+    else node -e 'const f=JSON.parse(process.env.FULL);console.log(JSON.stringify({head:{sha:process.argv[1],ref:"c/x",repo:{full_name:"o/r"}},number:587,base:{ref:"main"},labels:(!f.late||process.argv[2]?f.labels??[]:[]).map((name)=>({name}))}))' "$(head)" "$(if [ -n "$LABEL_AT_LOOK" ]; then [ "$(cat "$d/walk-looks" 2>/dev/null || echo 0)" -ge "$LABEL_AT_LOOK" ]; else after waiting; fi && echo late)"; fi ;;
   "api --paginate --slurp repos/o/r/issues/587/events?per_page=100") node -e 'console.log(JSON.stringify([JSON.parse(process.env.FULL).events]))' ;;
   "api --paginate --slurp repos/o/r/actions/runs?head_sha=new&per_page=100")
     if [ -n "$HOLD_FULL" ]; then
@@ -103,16 +177,20 @@ case "$a" in
   *"--json baseRefName,labels"*".baseRefName, .labels[].name"*) printf '%s\\n' "\${BASE_REF:-main}"; printf '%s\\n' "$LABELS" | tr ',' '\\n' ;;
   "workflow run"*) touch "$d/dispatched" ;;
   # Which run each check is of: asked last before the merge.
-  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
+  *"--json statusCheckRollup"*detailsUrl*) [ -z "$ROLLUP_FAIL" ] || exit 1; [ -z "$LATER" ] || echo "$LATER" >> "$d/reads/o__r/new"; [ -z "$REPLACED" ] || echo "$REPLACED" > "$d/reads/o__r/new"; printf '%b' "\${RUNS_CHECKS:-1\\tcheck\\tSUCCESS\\n1\\tsite\\tSUCCESS\\n}" ;;
   *"--json statusCheckRollup"*) touch "$d/waiting"; printf 'check\\tCOMPLETED\\tSUCCESS\\n' ;;
   "api repos/o/r/actions/variables/WIDE_LANE --jq .value") [ -n "$WIDE_LANE" ] && echo "$WIDE_LANE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *"--json state "*|*"--json state") landed && [ -z "$UNSAID" ] && echo MERGED || echo OPEN ;;
   *"--json headRefName,baseRefName"*) echo "false c/x main" ;;
-  *"--json baseRefName -q"*) echo main ;;
+  *"--json baseRefName -q"*) [ -z "$BASE_FAILS" ] || exit 1; echo main ;;
   *"--json headRefName -q"*) echo "\${HEAD_REF:-c/x}" ;;
   # The sensitive list (T2529): none on main unless the test gives one.
+  "api repos/o/r/contents?ref=main --silent") [ -z "$HIDDEN" ] || exit 1 ;;
   "api -H "*"/contents/scripts/sensitive-paths.txt"*)
-    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+    [ -z "$HOLD_SENSITIVE" ] || { echo waiting > "$d/watching"; exec /bin/sleep 600; }
+    [ -z "$LIST_FAILS" ] || { echo "$LIST_FAILS" >&2; exit 1; }
+    [ ! -e "$d/waiting" ] || SENSITIVE=\${SENSITIVE_LATER:-$SENSITIVE}
+    [ -n "$SENSITIVE" ] && printf '%s\\n' "$SENSITIVE" || { printf '{"status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   "api --paginate repos/o/r/pulls/587/files -q .[] | .filename, "*)
     [ -z "$FILES_FAIL" ] || exit 1
     printf '%s\\n' "\${CHANGED:-docs/a.md}" $PREV ;;
@@ -139,6 +217,22 @@ esac
 // Only to end a run that hangs: a loaded machine must never reach it (T3050; 20 and 60 s were
 // reached). The waits inside a run are on what they wait for, never on a count of turns.
 const HANG = 300_000;
+/** A stand-in for the script that says which reads still count (T4975): all, or none once $STALE_AFTER has happened. */
+const readBase = (dir) => {
+  const path = join(dir, "read-base");
+  writeFileSync(
+    path,
+    `#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH/standing"
+if [ -n "$STALE_AFTER" ] && [ -e "$FAKE_GH/$STALE_AFTER" ]; then echo "the read reader1@x saw another change" >&2; exit 1; fi
+[ -z "$EMPTY" ] || exit 0
+[ -z "$LATE" ] || [ ! -e "$FAKE_GH/waiting" ] || echo "$LATE" >> "$SMITHABLE_READS/\${1//\\//__}/$3"
+grep -v "\${LEFT_OUT:-^$}" "$SMITHABLE_READS/\${1//\\//__}/$3"
+`,
+  );
+  chmodSync(path, 0o755);
+  return path;
+};
 const fakeEnv = (dir) => ({
   ...process.env,
   PATH: `${dir}:${process.env.PATH}`,
@@ -148,6 +242,8 @@ const fakeEnv = (dir) => ({
   SESSION: "test",
   // Never the machine's own recorder.
   RECORD_MERGE: join(dir, "none"),
+  MERGE_TURN: join(dir, "none"),
+  READ_BASE: readBase(dir),
 });
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
@@ -171,7 +267,14 @@ function mergeGreen(env = {}) {
     join(dir, "sleep"),
     '#!/usr/bin/env bash\necho "sleep $*" >> "$FAKE_GH/calls"\nexec /bin/sleep 0.01\n',
   );
-  for (const f of ["gh", "sleep"]) chmodSync(join(dir, f), 0o755);
+  // $TRIES: how often a round tries to merge, in place of the script's 8. Each try starts many programs,
+  // and eight rounds of them all took longer than HANG on a loaded machine (T5034).
+  if (env.TRIES)
+    writeFileSync(
+      join(dir, "seq"),
+      '#!/usr/bin/env bash\n[ "$*" != 8 ] || set -- "$TRIES"\nexec /usr/bin/seq "$@"\n',
+    );
+  for (const f of ["gh", "sleep", ...(env.TRIES ? ["seq"] : [])]) chmodSync(join(dir, f), 0o755);
   if (!env.NO_READ) for (const h of ["old", "new"]) withRead(dir, h);
   delete env.NO_READ;
   if (env.REVERT_LINE)
@@ -185,6 +288,57 @@ function mergeGreen(env = {}) {
   return { run, dir };
 }
 
+test("a released temporary directory is never removed twice", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "rm"),
+    `#!/usr/bin/env bash
+/bin/rm "$@" || exit
+for path in "$@"; do
+  case "$path" in "$TMPDIR"/smithable-merge-sensitive.*)
+    mkdir -p "$path"; printf replacement > "$path/replacement"
+    printf "%s\\n" "$path" >> "$FAKE_GH/releases";;
+  esac
+done
+`,
+  );
+  chmodSync(join(dir, "rm"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...fakeEnv(dir), TMPDIR: temp },
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const releases = readFileSync(join(dir, "releases"), "utf8").trim().split("\n");
+  assert.equal(new Set(releases).size, releases.length, "a released directory was removed again");
+  for (const path of releases)
+    assert.equal(readFileSync(join(path, "replacement"), "utf8"), "replacement");
+  assert.ok(
+    readFileSync(join(dir, "calls"), "utf8").split("sensitive-paths.txt").length > 2,
+    "repeated sensitive reads",
+  );
+});
+
+test("an unexpected error during the sensitive check leaves no temporary files", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  writeFileSync(
+    join(dir, "cut"),
+    '#!/usr/bin/env bash\n[ "$1" != -c2- ] || exit 7\nexec /usr/bin/cut "$@"\n',
+  );
+  chmodSync(join(dir, "cut"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), SENSITIVE: "LICENSE", TMPDIR: temp },
+  });
+  assert.notEqual(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
+
 test("merge-green waits for the new head's checks after updating the branch (cloud #587)", () => {
   const { run, dir } = mergeGreen();
   assert.equal(run.status, 0, run.stdout + run.stderr);
@@ -195,23 +349,141 @@ test("merge-green waits for the new head's checks after updating the branch (clo
   assert.ok(!existsSync(join(dir, "disarmed")), "a merged run disarms nothing");
 });
 
+// T4975: main can take in commits the head already holds, and the merge then brings in another change than was read.
+test("a read that saw another change than the merge would bring in now does not count", () => {
+  const all = mergeGreen();
+  assert.match(
+    readFileSync(join(all.dir, "standing"), "utf8"),
+    /^o\/r 587 old\n(o\/r 587 new\n){2,}$/,
+  );
+  for (const [name, env, said] of [
+    ["from the start", { STALE_AFTER: "calls" }, /head old: the read reader1@x saw another change/],
+    [
+      "since the checks",
+      { STALE_AFTER: "waiting" },
+      /head new: the read reader1@x saw another change/,
+    ],
+    [
+      "its path put on the sensitive list meanwhile",
+      { SENSITIVE_LATER: "docs/**" },
+      /head new: .*sensitive/,
+    ],
+    [
+      "its record replaced meanwhile",
+      { SENSITIVE: "x/**", REPLACED: "o/r #587 new other 2026-12-05T00:00:00Z verdict=none" },
+      /head new: its record of reads changed/,
+    ],
+    [
+      "no such script",
+      { READ_BASE: "/nonexistent/read-base" },
+      /head old: .*(nonexistent|No such file)/,
+    ],
+    [
+      "an empty answer",
+      { EMPTY: "1" },
+      /head old: which reads of it still count was answered with nothing/,
+    ],
+    [
+      "a finding while it is asked",
+      { LATE: "o/r #587 new late 2026-12-04T03:00:00Z verdict=high found late" },
+      /head new: .*found late/s,
+    ],
+    [
+      "a finding while the lane is asked, the last thing before the merge",
+      { LATER: "o/r #587 new late 2026-12-24T00:00:00Z verdict=reject found later" },
+      /head new: .*found later/s,
+    ],
+  ]) {
+    const { run, dir } = mergeGreen(env);
+    assert.equal(run.status, 1, name);
+    assert.match(run.stdout, said, name);
+    assert.ok(!existsSync(join(dir, "merging")), name);
+  }
+});
+
+test("a sensitive-list check that says ok and then fails is no pass", () => {
+  const f = mergeGreen({ NOT_RUN: "1" });
+  writeFileSync(
+    join(f.dir, "node"),
+    `#!/bin/sh\ncase "$1" in */sensitive-read.mjs) echo ok; exit 1 ;; esac\nexec "${process.execPath}" "$@"\n`,
+  );
+  chmodSync(join(f.dir, "node"), 0o755);
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(f.dir), SENSITIVE: "docs/**" },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /head old: ok/);
+});
+
+test("a sensitive list is missing only when GitHub says so, for a branch that is known", () => {
+  for (const [env, said] of [
+    [
+      { LIST_FAILS: "gh: Server Error, request 7404:Not Found (HTTP 502)" },
+      /the sensitive list could not be read: gh: Server Error/,
+    ],
+    [{ BASE_FAILS: "1" }, /the branch it goes into could not be read/],
+    [{ HIDDEN: "1" }, /the sensitive list could not be read: gh: Not Found/],
+  ]) {
+    const { run, dir } = mergeGreen(env);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, said);
+    assert.ok(!existsSync(join(dir, "merging")));
+  }
+});
+
+test("a read left out approves no sensitive path and gives no word on the revert", () => {
+  const sensitive = (env) => {
+    const f = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(
+      join(f.dir, "reads", "reader-families"),
+      "reader1 q\nfable p\nsonnet p\n@approver fable\n@default p\n",
+    );
+    for (const h of ["old", "new"])
+      writeFileSync(
+        join(f.dir, "reads", "o__r", h),
+        `o/r #587 ${h} fable 2026-12-07T00:00:00Z verdict=approve\no/r #587 ${h} reader1 2026-12-07T00:00:00Z verdict=low x\n`,
+      );
+    return spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      encoding: "utf8",
+      timeout: HANG,
+      env: { ...fakeEnv(f.dir), SENSITIVE: "docs/**", ...env },
+    });
+  };
+  assert.equal(sensitive({}).status, 0);
+  const left = sensitive({ LEFT_OUT: " fable " });
+  assert.equal(left.status, 1);
+  assert.match(left.stdout, /docs\/a\.md is on the sensitive list/);
+  const short = {
+    RUNS_CHECKS: "1\\tcheck\\tSUCCESS\\n",
+    WIDE_LANE: "true",
+    REVERT_LINE: WHOLE_LINE,
+  };
+  assert.equal(mergeGreen({ ...short }).run.status, 0);
+  const word = mergeGreen({ ...short, LEFT_OUT: "revert=whole" }).run;
+  assert.equal(word.status, 1);
+  assert.match(word.stdout, /only the short checks have run/);
+});
+
 // merge-green in the background, in a process group of its own; `then` runs once it watches the checks
-// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself a
-// little before that: a run that hangs is killed (status 137) and leaves nothing behind (T3197). It is
-// named by its job, %1, which bash knows has ended: never by a number another process may have by then.
+// (or has ended). spawnSync's timeout ends only the wrapper, so the wrapper ends the group itself after
+// `hang`, and has a minute left to say so on a loaded machine: a run that hangs is killed (status 137)
+// and leaves nothing behind (T3197). It is named by its job, %1, which bash knows has ended: never by a
+// number another process may have by then.
 function inBackground(dir, then, env, hang = HANG) {
   const sh = `set -m
 bash scripts/merge-green.sh 587 --repo o/r > "$FAKE_GH/out" 2>&1 & pid=$!
 echo "group $pid"
 ended() { [ -z "$(jobs -r)" ]; }
-turn() { /bin/sleep 0.05; [ $SECONDS -lt ${Math.floor((hang * 0.95) / 1000)} ] || kill -KILL %1 2>/dev/null; }
+turn() { /bin/sleep 0.05; [ $SECONDS -lt ${hang / 1000} ] || kill -KILL %1 2>/dev/null; }
 until [ -s "$FAKE_GH/watching" ] || ended; do turn; done
 ${then}
 until ended; do turn; done
 wait $pid; echo $?`;
   const run = spawnSync("bash", ["-c", sh], {
     encoding: "utf8",
-    timeout: hang,
+    timeout: hang + 60_000,
     env: { ...fakeEnv(dir), ...env },
   });
   return {
@@ -222,10 +494,28 @@ wait $pid; echo $?`;
   };
 }
 
+test("success, refusal and a signal leave no temporary files", () => {
+  for (const [label, env] of [
+    ["success", {}],
+    ["refusal", { LIST_FAILS: "unavailable" }],
+  ]) {
+    const temp = scratchDir("smithable-merge-test-temp-");
+    const { run } = mergeGreen({ ...env, TMPDIR: temp });
+    assert.equal(run.status, label === "success" ? 0 : 1, run.stdout + run.stderr);
+    assert.deepEqual(readdirSync(temp), [], label);
+  }
+  const { dir } = mergeGreen({ NOT_RUN: "1" });
+  const temp = join(dir, "temporary");
+  mkdirSync(temp);
+  const stopped = inBackground(dir, "kill -TERM -- -$pid", { HOLD_SENSITIVE: "1", TMPDIR: temp });
+  assert.equal(stopped.status, "130", stopped.out + stopped.run.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
+
 test("a merge-green that hangs before it watches is ended with its whole group (T3197)", () => {
   const { dir } = mergeGreen({ NOT_RUN: "1" });
   writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\n/bin/sleep 600\n");
-  const { run, status, group } = inBackground(dir, ":", {}, 5_000);
+  const { run, status, group } = inBackground(dir, ":", {}, 4_000);
   assert.equal(status, "137", run.stdout + run.stderr);
   assert.ok(group > 1);
   // Its children are killed with it, and gone once init has taken them in.
@@ -416,7 +706,7 @@ test("full-ci on a head with an older green check: nothing is merged until the o
   const calls = readFileSync(join(dir, "calls"), "utf8");
   assert.doesNotMatch(calls, /--auto/);
   // Four looks until it was green, before the checks were waited for; one more just before the merge.
-  const looks = (part) => part.split("actions/runs?head_sha=new&per").length - 1;
+  const looks = (part) => part.split("--slurp repos/o/r/actions/runs?head_sha=new&per").length - 1;
   const waits = calls.indexOf("statusCheckRollup");
   assert.equal(looks(calls.slice(0, waits)), 4);
   assert.equal(looks(calls.slice(waits, calls.indexOf("--match-head-commit"))), 1);
@@ -624,6 +914,287 @@ test("a rejected push puts the branch back where it was", () => {
   expectLines(run, ["status 1", "back yes", "pushed yes", "file 2", "clean yes"]);
 });
 
+test("a split snapshot conflict refreshes the joined files and requires CI and a new read", () => {
+  const dir = scratchDir("merge-split-snapshots-");
+  const source = readFileSync("scripts/merge-green.sh", "utf8");
+  const wrapper = source.match(/^ {2}if \[ "\$merge_state" = DIRTY \]; then[\s\S]*?^ {2}fi$/m)[0];
+  const merge = source.match(/^merge_generated\(\) \{[\s\S]*?^\}$/m)[0];
+  const snapshots = "packages/adapter-tanstack/src/__snapshots__/generated";
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\necho c/x\n");
+  writeFileSync(
+    join(dir, "pnpm"),
+    `#!/usr/bin/env bash
+set -e
+if [ "$1" = build ]; then exit 0; fi
+echo "$*" >> ../ran
+[ "$*" = "exec vitest run packages/adapter-tanstack/src/generate.test.ts -u" ]
+cat left.ts right.ts > ${snapshots}/src/kit/ActionButton.tsx.snap
+cat right.ts left.ts > ${snapshots}/src/kit/ActivityLog.tsx.snap
+cat right.ts > ${snapshots}/src/kit/New.tsx.snap
+rm -- ${snapshots}/src/kit/Old.tsx.snap
+`,
+  );
+  for (const name of ["gh", "pnpm"]) chmodSync(join(dir, name), 0o755);
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+snap=${snapshots}/src/kit
+mkdir -p "$snap"
+printf 'left before\\n' > left.ts
+printf 'right before\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+cp left.ts "$snap/Old.tsx.snap"
+git add -A; git commit -qm base; git push -q origin main
+git checkout -qb c/x
+printf 'left changed\\n' > left.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm branch; git push -q origin c/x
+git checkout -q main
+printf 'right changed\\n' > right.ts
+cat left.ts right.ts > "$snap/ActionButton.tsx.snap"
+cat right.ts left.ts > "$snap/ActivityLog.tsx.snap"
+git add -A; git commit -qm main; git push -q origin main
+git checkout -q c/x
+merge_state=DIRTY; want=; pr=1; repo=()
+busy_holder() { return 1; }
+take_lock() { :; }
+landed_unsaid() { :; }
+head_sha() { git rev-parse HEAD; }
+drop_lock() { :; }
+carry_read() { echo "old read carried"; }
+refuse() { echo "$*"; exit 72; }
+${merge}
+set +e
+(
+  ${wrapper}
+)
+echo "status $?"
+echo "clean $([ -z "$(git status --porcelain)" ] && echo yes || echo no)"
+echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && echo yes || echo no)"
+git diff --name-status HEAD^1 HEAD
+cat "$snap/ActionButton.tsx.snap"
+cat ../ran`;
+  const run = spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expectLines(run, ["status 72", "clean yes", "pushed yes", "left changed", "right changed"]);
+  assert.match(run.stdout, /Get an independent read and green checks on that head/);
+  assert.doesNotMatch(run.stdout, /old read carried/);
+  assert.match(run.stdout, /^A\t.*\/New\.tsx\.snap$/m);
+  assert.match(run.stdout, /^D\t.*\/Old\.tsx\.snap$/m);
+  assert.equal(run.stdout.match(/^exec vitest run .*generate\.test\.ts -u$/gm)?.length, 1);
+});
+
+// The kit's size numbers beside a snapshot (T5778): both sides made Form.tsx longer and gave it a new number, each
+// changed another number too, and the branch has a new file. "beside" also clashes in the test's own code.
+function mergeSizes(mode) {
+  const dir = scratchDir("merge-sizes-");
+  const fn = readFileSync("scripts/merge-green.sh", "utf8").match(
+    /^merge_generated\(\) \{[\s\S]*?^\}$/m,
+  )[0];
+  writeFileSync(join(dir, "gh"), "#!/usr/bin/env bash\necho c/x\n");
+  // The build embeds the kit, and a file of it that stands elsewhere, as Studio's Chat.tsx does.
+  writeFileSync(
+    join(dir, "embed.mjs"),
+    `import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+const at = "packages/adapter-tanstack/", kit = at + "templates/src/kit/";
+const all = readdirSync(kit).map((f) => ["src/kit/" + f, readFileSync(kit + f, "utf8")]);
+all.push(["src/kit/Chat.tsx", "1\\n2\\n3\\n4\\n"]);
+writeFileSync(at + "src/templates.gen.ts", "export const TEMPLATES: Record<string, string> = " + JSON.stringify(Object.fromEntries(all)) + ";\\n");
+`,
+  );
+  writeFileSync(
+    join(dir, "pnpm"),
+    '#!/usr/bin/env bash\necho "$@" >> ../ran\n[ "$1" != build ] || node ../embed.mjs\n',
+  );
+  for (const f of ["gh", "pnpm"]) chmodSync(join(dir, f), 0o755);
+  const sizes = (numbers, end) =>
+    `import x from "x";\n\nconst LINES: Record<string, number> = {\n${Object.entries(numbers)
+      .map(([part, most]) => `  "${part}": ${most},\n`)
+      .join("")}};\n\n// ${end}\n`;
+  const base = {
+    "Card.tsx": 5,
+    "Chat.tsx": 4,
+    "Form.tsx": 6,
+    "Gone.tsx": 1,
+    "Table.tsx": 9,
+    "a.ts": 2,
+  };
+  const side = (name, numbers, end) => writeFileSync(join(dir, name), sizes(numbers, end));
+  const both = mode === "beside";
+  side("base.ts", base, "end");
+  const { "Table.tsx": table, "a.ts": a, ...first } = base;
+  const own = {
+    ...first,
+    "Card.tsx": 7,
+    "Form.tsx": 8,
+    "New.tsx": 3,
+    "Table.tsx": table,
+    "a.ts": a,
+  };
+  side("own.ts", own, both ? "own" : "end");
+  const { "Gone.tsx": _, ...left } = base;
+  side("main.ts", { ...left, "Form.tsx": 7, "Table.tsx": 11 }, both ? "main" : "end");
+  const sh = `set -e
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2>/dev/null; cd w
+git config user.email t@example.invalid; git config user.name t
+p=packages/adapter-tanstack; k=$p/templates/src/kit; mkdir -p $p/src/__snapshots__ $k
+size=$p/src/kit-size.test.ts; snap=$p/src/__snapshots__/generate.test.ts.snap
+cp ../base.ts $size; echo 1 > $snap
+seq 6 > $k/Form.tsx; seq 5 > $k/Card.tsx; seq 9 > $k/Table.tsx; seq 1 > $k/Gone.tsx; seq 2 > $k/a.ts
+node ../embed.mjs; git add -A; git commit -q -m base; git push -q origin HEAD:main
+git checkout -q -b c/x
+cp ../own.ts $size; echo 2 > $snap
+(echo own1; echo own2; seq 6) > $k/Form.tsx; seq 7 > $k/Card.tsx; seq 3 > $k/New.tsx
+node ../embed.mjs; git add -A; git commit -q -m branch; git push -q origin c/x
+git checkout -q main
+cp ../main.ts $size; echo 3 > $snap
+(seq 6; echo main) > $k/Form.tsx; seq 11 > $k/Table.tsx; git rm -q $k/Gone.tsx
+node ../embed.mjs; git add -A; git commit -q -m main; git push -q origin main
+git checkout -q c/x
+before=$(git rev-parse HEAD)
+set +e
+pr=1; repo=()
+${fn}
+merge_generated; echo "status $?"
+echo "back $([ "$(git rev-parse HEAD)" = "$before" ] && echo yes || echo no)"
+echo "pushed $([ "$(git rev-parse HEAD)" = "$(git rev-parse origin/c/x)" ] && echo yes || echo no)"
+echo "clean $([ -z "$(git status --porcelain)" ] && [ ! -e .git/MERGE_HEAD ] && echo yes || echo no)"
+echo "snapshot $(cat $snap)"; echo "form $(wc -l < $k/Form.tsx)"; cat $size; cat ../ran 2>/dev/null`;
+  return spawnSync("bash", ["-c", sh, join(process.cwd(), "scripts", "merge-green.sh")], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+}
+
+test("a clash in the kit's size numbers is resolved from the merged files (T5778)", () => {
+  const run = mergeSizes("numbers");
+  expectLines(run, ["status 0", "back no", "pushed yes", "clean yes", "snapshot 3", "form 9"]);
+  const block = /const LINES[^\n]*\n([\s\S]*?)\};/.exec(run.stdout)?.[1];
+  assert.equal(
+    block,
+    ["Card.tsx: 7", "Chat.tsx: 4", "Form.tsx: 9", "New.tsx: 3", "Table.tsx: 11", "a.ts: 2"]
+      .map((l) => `  "${l.replace(": ", '": ')},\n`)
+      .join(""),
+    run.stdout + run.stderr,
+  );
+  assert.match(
+    run.stdout,
+    /exec vitest run packages\/adapter-tanstack\/src\/kit-size\.test\.ts -u/,
+  );
+});
+
+test("a clash beside the numbers leaves the branch as it was", () => {
+  const run = mergeSizes("beside");
+  assert.match(run.stdout, /the kit's size numbers: /);
+  expectLines(run, ["status 1", "back yes", "pushed yes", "clean yes"]);
+});
+
+test("a number is one side's own, or the merged file's length where both changed it or it is outgrown", () => {
+  const sides = (...all) => all.map((side) => new Map(Object.entries(side)));
+  const lines = (of) => (part) => of[part];
+  const said = (all, of) => Object.fromEntries(mergedNumbers(sides(...all), lines(of)));
+  // Lowered by the branch alone; the room a number leaves is kept.
+  assert.deepEqual(said([{ a: 9 }, { a: 7 }, { a: 9 }], { a: 6 }), { a: 7 });
+  // Both made it 12, each with lines of its own.
+  assert.deepEqual(said([{ a: 9 }, { a: 12 }, { a: 12 }], { a: 15 }), { a: 15 });
+  // Neither changed the number, and the two together are longer.
+  assert.deepEqual(said([{ a: 9 }, { a: 9 }, { a: 9 }], { a: 10 }), { a: 10 });
+  assert.deepEqual(said([{ a: 9 }, { a: 9 }, {}], {}), {});
+});
+
+function mergeKitRows(...sides) {
+  const dir = scratchDir("merge-kit-rows-");
+  const file = join(dir, "kit-size.test.ts");
+  const working = "the unresolved working copy\n";
+  writeFileSync(file, working);
+  const sources = Object.fromEntries(
+    ["a.ts", "b.ts", "c.ts", "d.ts"].map((part) => [`src/kit/${part}`, "line\n"]),
+  );
+  writeFileSync(
+    join(dir, "templates.gen.ts"),
+    `export const TEMPLATES = ${JSON.stringify(sources)};\n`,
+  );
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const objects = sides.map((rows) =>
+    execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: dir,
+      encoding: "utf8",
+      input: `const LINES: Record<string, number> = {\n${rows.join("\n")}\n};\n`,
+    }).trim(),
+  );
+  const helper = fileURLToPath(new URL("./kit-size-merge.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [helper, file, ...objects], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: HANG,
+  });
+  return { run, text: readFileSync(file, "utf8"), working };
+}
+
+test("the kit-size helper merges numbers and inline comments independently", () => {
+  const base = [
+    '  "a.ts": 10, // base a',
+    '  "b.ts": 10, // base b',
+    '  "c.ts": 10, // too old',
+    '  "d.ts": 10,',
+  ];
+  const { run, text } = mergeKitRows(
+    base,
+    [
+      '  "a.ts": 12, // base a',
+      '  "b.ts": 10, /* from branch */',
+      '  "c.ts": 10,',
+      '  "d.ts": 10, // from both',
+    ],
+    [
+      '  "a.ts": 10, // from main',
+      '  "b.ts": 15, // base b',
+      '  "c.ts": 11, // too old',
+      '  "d.ts": 10, // from both',
+    ],
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(
+    text,
+    'const LINES: Record<string, number> = {\n  "a.ts": 12, // from main\n  "b.ts": 15, /* from branch */\n  "c.ts": 11,\n  "d.ts": 10, // from both\n};\n',
+  );
+});
+
+test("the kit-size helper leaves its file alone on conflicting comment edits", () => {
+  const { run, text, working } = mergeKitRows(
+    ['  "a.ts": 10, // base'],
+    ['  "a.ts": 12, // from branch'],
+    ['  "a.ts": 13, // from main'],
+  );
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /conflicting comments on a\.ts/);
+  assert.equal(text, working);
+});
+
+test("the kit-size helper leaves its file alone on malformed or duplicate rows", () => {
+  const valid = ['  "a.ts": 10, // a comment'];
+  for (const [invalid, diagnostic] of [
+    [['  "a.ts": 12 // missing comma'], /a line that is no number/],
+    [['  "a.ts": 12, /* comment */ invalid /* a second comment */'], /a line that is no number/],
+    [[...valid, '  "a.ts": 12, // duplicate'], /more than one number for a\.ts/],
+  ]) {
+    const { run, text, working } = mergeKitRows(valid, invalid, valid);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, diagnostic);
+    assert.equal(text, working);
+  }
+});
+
 // Only a merge git makes by itself holds nobody's work. GitHub signs the merges of its conflict editor too, so the
 // commit's maker and signature are not asked (T3443).
 test("a merge of main is plain only when git alone gets the same files", () => {
@@ -803,7 +1374,7 @@ test("a head merge-green did not see read is refused: the update of the branch b
 
 test("green and still blocked, it names the required check's cancelled runs and one to run again, and merges nothing (T3657)", () => {
   const blocked = (...runs) =>
-    mergeGreen({ BLOCKED: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
+    mergeGreen({ BLOCKED: "1", TRIES: "1", RUNS: ["100 7 success 3", ...runs].join("\n") });
   const said = ({ run }) => run.stdout + run.stderr;
   // Another workflow's cancelled run (8) comes first in the list and is never named.
   const mixed = blocked("90 8 cancelled 1", "101 7 cancelled 2", "102 7 cancelled 1");
@@ -819,8 +1390,13 @@ test("green and still blocked, it names the required check's cancelled runs and 
     /gh run rerun 102 --repo o\/r\)/,
   );
   // Only another workflow's was cancelled, or none: it goes round again, as before.
-  for (const runs of [["90 8 cancelled 1"], []])
-    assert.match(said(blocked(...runs)), /still not merged after eight rounds/);
+  for (const runs of [["90 8 cancelled 1"], []]) {
+    const round = blocked(...runs);
+    assert.match(said(round), /still not merged after eight rounds/);
+    // One try a round: eight tries are eight rounds.
+    const calls = readFileSync(join(round.dir, "calls"), "utf8");
+    assert.equal(calls.match(/pr merge 587 .*--match-head-commit new/g)?.length, 8);
+  }
   // Cancelled runs alone stop nothing.
   assert.equal(mergeGreen({ RUNS: "101 7 cancelled 0" }).run.status, 0);
 });
@@ -1152,6 +1728,41 @@ test("a read without a verdict counts only when older than verdict-since (T2372)
     });
     assert.equal(run.status, status, run.stdout + run.stderr);
   }
+});
+
+test("a change without the turn on the shared files is refused, and with it all else is asked as before (T5984)", async () => {
+  const go = async (body, env = {}) => {
+    const { dir } = mergeGreen({ NOT_RUN: "1" });
+    writeFileSync(join(dir, "turn"), `#!/usr/bin/env bash\necho "$*" >> "${dir}/turns"\n${body}\n`);
+    chmodSync(join(dir, "turn"), 0o755);
+    const run = spawn("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+      timeout: HANG,
+      env: { ...fakeEnv(dir), MERGE_TURN: join(dir, "turn"), ...env },
+    });
+    let said = "";
+    run.stdout.on("data", (text) => {
+      said += text;
+    });
+    const [status] = await once(run, "close");
+    assert.match(readFileSync(join(dir, "turns"), "utf8"), /^turn may o\/r 587\n/);
+    return { status, said, calls: readFileSync(join(dir, "calls"), "utf8") };
+  };
+  const main = { own: ["src/a.ts"], changed: ["src/a.ts"] };
+  const [waits, silent, free, moved] = await Promise.all([
+    go('echo "it does not have the turn: #5 has it"; exit 75'),
+    go("exit 1"),
+    go("exit 0"),
+    go("exit 0", { MAIN: JSON.stringify(main) }),
+  ]);
+  assert.equal(waits.status, 1);
+  assert.match(waits.said, /^Not merging #587: it does not have the turn: #5 has it\.$/m);
+  assert.doesNotMatch(waits.calls, /--match-head-commit/);
+  assert.equal(silent.status, 1);
+  assert.match(silent.said, /^Not merging #587: whether it has the turn .* could not be asked\.$/m);
+  assert.equal(free.status, 0, free.said);
+  // The turn opens nothing that main's own state closes.
+  assert.equal(moved.status, 1);
+  assert.match(moved.said, /^Not merging #587: both sides changed src\/a\.ts/m);
 });
 
 test("a head main already holds is merged, whatever GitHub calls it: no round more, no push (T4864)", () => {
@@ -1543,4 +2154,41 @@ test("what cannot be read of the dependencies refuses (T4712)", () => {
   assert.ok(!fork.landed);
   assert.match(run.stdout, /could not be read\. Run this in a clone of o\/r/);
   for (const landed of [files.landed, existsSync(join(dir, "merging"))]) assert.ok(!landed);
+});
+
+test("while main is broken only the mend merges, and a file main has changed since brings main in first (T5511)", () => {
+  const merge = (main) => {
+    const { run, dir } = mergeGreen({ MAIN: JSON.stringify(main) });
+    const calls = readFileSync(join(dir, "calls"), "utf8");
+    return {
+      said: run.stdout + run.stderr,
+      status: run.status,
+      asked: calls.includes("--match-head-commit"),
+      held: existsSync(join(dir, "reads", "held.log"))
+        ? readFileSync(join(dir, "reads", "held.log"), "utf8")
+        : "",
+    };
+  };
+  const red = {
+    runs: [{ id: 8005, event: "push", head_sha: "e".repeat(40) }],
+    jobs: [{ name: "build", conclusion: "failure" }],
+  };
+  for (const [main, why] of [
+    [{ mark: "mend #12: no build" }, /Not merging #587: main is marked as broken/],
+    [red, /Not merging #587: main is red: build failed in run 8005/],
+    [
+      { own: ["a.ts", "b.ts"], changed: ["b.ts"] },
+      /Not merging #587: both sides changed b\.ts: main has since fffffffff/,
+    ],
+  ]) {
+    const { said, status, asked, held } = merge(main);
+    assert.match(said, why);
+    assert.deepEqual([status, asked], [1, false]);
+    // One line for each, to be counted later.
+    assert.match(
+      held,
+      /^\d{4}-\d\d-\d\dT[\d:]+Z o\/r#587 test (both sides changed b\.ts:|main is) .*\n$/,
+    );
+  }
+  assert.match(merge({ ...red, mark: "mend #587: no build" }).said, /Merged #587\./);
 });

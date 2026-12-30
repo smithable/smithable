@@ -1,0 +1,8 @@
+id: order-step-keeps-place
+title: On an order page, going to the details and back put the page's other parts back at their start.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:order]
+migration: none

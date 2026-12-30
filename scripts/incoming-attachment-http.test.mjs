@@ -1,3 +1,4 @@
+// Run by hand: the last part of pnpm test:booking, which is not in the gate for now (docs/ci.md).
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";

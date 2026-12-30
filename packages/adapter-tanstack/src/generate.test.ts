@@ -5,6 +5,7 @@ import {
   type SpecIR,
   validateAuth,
   validateSpec,
+  validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
@@ -38,7 +39,31 @@ const noSignIn = authOf(
 );
 const options = { smithableVersion: "0.0.0", auth: noSignIn };
 
-test("only generic generated route errors offer guidance alongside the server message", () => {
+test("phone card options only change the generated list presentation", () => {
+  const path = "../../../examples/crm/smithable.yml";
+  const crm = ir(path, examples[path] as string);
+  const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
+  const ux = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: `smithableUx: 0.1
+pages:
+  customers:
+    table:
+      phone: { fields: [phone, email], mark: none }
+`,
+    },
+    crm,
+  ).ux;
+  expect(ux?.pages.customers?.phone).toBeDefined();
+  const baseline = generateApp(crm, { ...options, auth });
+  const custom = generateApp(crm, { ...options, auth, ux });
+  const changed = custom.filter((file, i) => file.content !== baseline[i]?.content);
+  expect(changed.map((file) => file.path)).toEqual(["src/routes/customers/index.tsx"]);
+  expect(changed[0]?.content).toContain('phone={{ fields: ["phone", "email"], mark: "none" }}');
+});
+
+test("the error page gives guidance without exposing an unknown message", async () => {
   const root = generateApp(
     ir(
       "smithable.yml",
@@ -46,32 +71,92 @@ test("only generic generated route errors offer guidance alongside the server me
     ),
     options,
   ).find((file) => file.path === "src/routes/__root.tsx")?.content;
-  expect(root).toContain(
-    "<ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />",
-  );
-  expect(root).toContain(
-    '<ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />',
+  expect(root).toContain("errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />");
+  const access: string = "../templates/src/kit/access.ts";
+  const words: string = "../templates/src/kit/words.ts";
+  const { routeError, AccessDenied } = await import(access);
+  const { w } = await import(words);
+  const unknown = 'Unexpected {"field":"internalColumn"}';
+  expect(routeError(new Error(unknown))).toEqual({
+    title: w.errorTitle,
+    hint: w.routeErrorNextStep,
+  });
+  expect(routeError(new AccessDenied(true, unknown))).toEqual({
+    kind: "denied",
+    title: w.notAllowedTitle,
+    message: w.notAllowed,
+  });
+  expect(routeError(new AccessDenied(false)).message).toBe(w.signInFirst);
+  expect(routeError(new AccessDenied(true, w.confirmAddressFirst)).message).toBe(
+    w.confirmAddressFirst,
   );
   expect(root).toContain(
     '<ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />',
   );
-  expect(root?.match(/hint=\{w\.routeErrorNextStep\}/g)).toHaveLength(1);
 });
 
-describe.each(Object.entries(examples))("%s", (path, text) => {
-  const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
-  const files = generateApp(ir(path, text), { ...options, auth });
-
-  test("generation is deterministic: the same spec gives byte-identical files", () => {
-    expect(generateApp(ir(path, text), { ...options, auth })).toEqual(files);
+const generatedExamples = Object.entries(examples)
+  .sort()
+  .map(([path, text]) => {
+    const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
+    return { path, text, auth, files: generateApp(ir(path, text), { ...options, auth }) };
   });
 
-  // The guard for refactoring the generator (C7): every file's hash, so a change to the output
-  // is always a reviewed snapshot update (`vitest -u`), never a side effect.
-  test("the generated files are as reviewed", () => {
-    expect(
-      Object.fromEntries(files.map((f) => [f.path, `${hash(f.content)} ${f.zone}`])),
-    ).toMatchSnapshot();
+test("generated outputs match the reviewed files", async () => {
+  const directory = "./__snapshots__/generated";
+  const existing = new Set(
+    Object.keys(
+      import.meta.glob("./__snapshots__/generated/**/*.snap", {
+        query: "?raw",
+        import: "default",
+        eager: true,
+        exhaustive: true,
+      } as { query: "?raw"; import: "default"; eager: true }),
+    ),
+  );
+  const outputs = new Map<
+    string,
+    Record<string, { zone: string; hash: string; content?: string }>
+  >();
+  for (const { path, files } of generatedExamples) {
+    const example = path.split("/").at(-2) as string;
+    for (const file of files) {
+      let entries = outputs.get(file.path);
+      if (!entries) {
+        entries = {};
+        outputs.set(file.path, entries);
+      }
+      expect(entries[example], file.path).toBeUndefined();
+      entries[example] = {
+        zone: file.zone,
+        hash: hash(file.content),
+        ...(file.zone === "generated" ? { content: file.content } : {}),
+      };
+    }
+  }
+  for (const [path, examples] of outputs) {
+    const file = `${directory}/${path}.snap`;
+    existing.delete(file);
+    const records = Object.entries(examples).map(([example, value]) =>
+      JSON.stringify({ path, examples: { [example]: value } }),
+    );
+    await expect(`${records.join("\n")}\n`).toMatchFileSnapshot(file);
+  }
+  const state = expect.getState().snapshotState;
+  if (state.snapshotUpdateState === "all") {
+    for (const file of existing) {
+      await state.environment.removeSnapshotFile(
+        await state.environment.resolveRawPath(state.testFilePath, file),
+      );
+    }
+  } else {
+    expect([...existing].sort(), "snapshots of outputs the generator no longer emits").toEqual([]);
+  }
+});
+
+describe.each(generatedExamples)("$path", ({ path, text, auth, files }) => {
+  test("generation is deterministic: the same spec gives byte-identical files", () => {
+    expect(generateApp(ir(path, text), { ...options, auth })).toEqual(files);
   });
 
   test("the app does not depend on Smithable", () => {
@@ -85,13 +170,6 @@ describe.each(Object.entries(examples))("%s", (path, text) => {
   test("generated files carry the Smithable header", () => {
     for (const file of files.filter((f) => f.zone === "generated" && /\.(ts|tsx)$/.test(f.path))) {
       expect(file.content.startsWith("// Generated by Smithable"), file.path).toBe(true);
-    }
-  });
-
-  test("file list and generated code", () => {
-    expect(files.map((f) => `${f.zone}: ${f.path}`)).toMatchSnapshot();
-    for (const file of files.filter((f) => f.zone === "generated")) {
-      expect(file.content).toMatchSnapshot(file.path);
     }
   });
 });
@@ -368,11 +446,11 @@ pages:
   ]);
   const server = files.find((f) => f.path === "src/generated/actions/resolve.server.ts")?.content;
   expect(server).toContain(
-    'if (!resolveFits(row, viewer)) throw new Error("This cannot be done now.");',
+    'if (!resolve_fits(row, viewer)) throw new Error("This cannot be done now.");',
   );
   expect(server).toContain('status: "resolved",');
   const record = files.find((f) => f.path === "src/routes/incidents/$id.tsx")?.content;
-  expect(record).toContain("resolveFits(row, viewer) && (");
+  expect(record).toContain("resolve_fits(row, viewer) && (");
   expect(files.some((f) => f.path === "src/kit/ActionButton.tsx")).toBe(true);
 });
 
@@ -584,6 +662,8 @@ test("in an app of several languages each person's own is kept, and their mails 
   const inside = closed[0] ?? "";
   expect(inside).toContain("queueMail(");
   expect(inside).not.toMatch(/\bcontinue\b/);
+  // Nobody in the role is no language to send in: the line in Activity comes before the loop.
+  expect(opened[0]).toContain("if (!groups.size && entry.role) mailedNobody(");
   // An app in one language is as it was: no column, no switch to keep.
   const one = generateApp(ir(path, examples[path] as string), { ...options, auth });
   expect(one.find((f) => f.path === "src/db/schema.ts")?.content).not.toContain("language: text()");

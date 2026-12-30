@@ -2,13 +2,16 @@
 // the messages in the order they came, each with who wrote it, when, its text, its badges and its
 // files; ours on the right, the other side's on the left; and a reply box that adds one by the
 // message model's ordinary create, the record it belongs to filled in.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { announce } from "./announce";
 import { displayValue, formatValue, instantText } from "./format";
 import type { AppUi, RecordUi, Row } from "./model";
+import { newOnce, type Once } from "./once";
 import { refusalText } from "./refusal";
+import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
 export function Thread<R extends Row>({
@@ -39,7 +42,7 @@ export function Thread<R extends Row>({
   /** "No messages yet". */
   empty: string;
   /** Sends a reply with the text; none for whoever may not add one. */
-  reply?: (text: string) => Promise<unknown>;
+  reply?: (text: string, once: Once) => Promise<unknown>;
 }) {
   const field = (name: string) => ui.fields.find((f) => f.name === name);
   const shown = [...rows].sort(
@@ -47,11 +50,15 @@ export function Thread<R extends Row>({
       new Date(String(a.createdAt ?? 0)).getTime() - new Date(String(b.createdAt ?? 0)).getTime() ||
       Number(a.id) - Number(b.id),
   );
+  // A field's value as text, a time in it like the message's own; nothing where it is empty.
   const value = (name: string, row: R) => {
     const f = field(name);
-    return f ? formatValue(f, displayValue(f, row), app) : "";
+    if (!f) return null;
+    const written = (app: AppUi) => formatValue(f, displayValue(f, row), app);
+    return ["", "—"].includes(written(app)) ? null : <InTextZone app={app}>{written}</InTextZone>;
   };
-  const when = (row: R) => (row.createdAt ? instantText(String(row.createdAt), app.timeZone) : "");
+  const when = (row: R, zone?: string) =>
+    row.createdAt ? instantText(String(row.createdAt), zone) : "";
   return (
     <div data-kit="thread" className="space-y-4">
       {shown.length === 0 ? (
@@ -60,7 +67,7 @@ export function Thread<R extends Row>({
         <ol className="space-y-3">
           {shown.map((row) => {
             const ours = side ? String(row[side.field as keyof R] ?? "") === side.ours : false;
-            const by = writer ? value(writer, row) : "";
+            const by = writer && value(writer, row);
             return (
               <li
                 key={String(row.id)}
@@ -74,14 +81,25 @@ export function Thread<R extends Row>({
                     ours ? "bg-accent text-accent-foreground" : "bg-card",
                   )}
                 >
-                  <header className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-                    {by && by !== "—" && <span className="font-medium text-foreground">{by}</span>}
-                    <time>{when(row)}</time>
+                  <header
+                    className={cn(
+                      "flex flex-wrap items-baseline gap-x-2 text-sm",
+                      !ours && "text-muted-foreground",
+                    )}
+                  >
+                    {by && (
+                      <span className={cn("font-medium", !ours && "text-foreground")}>{by}</span>
+                    )}
+                    {/* With no writer, only the side and the colour would say whose it is. */}
+                    {side && !by && (
+                      <span className="sr-only">{ours ? w.fromYou : w.fromThem}</span>
+                    )}
+                    <time>
+                      <InTextZone app={app}>{(app) => when(row, app.timeZone)}</InTextZone>
+                    </time>
                     {badges.map((name) => {
                       const shownValue = value(name, row);
-                      return shownValue && shownValue !== "—" ? (
-                        <Badge key={name}>{shownValue}</Badge>
-                      ) : null;
+                      return shownValue && <Badge key={name}>{shownValue}</Badge>;
                     })}
                   </header>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -89,11 +107,13 @@ export function Thread<R extends Row>({
                   </p>
                   {files.map((name) => {
                     const names = value(name, row);
-                    return names && names !== "—" ? (
-                      <p key={name} className="text-sm text-muted-foreground">
-                        {names}
-                      </p>
-                    ) : null;
+                    return (
+                      names && (
+                        <p key={name} className={cn("text-sm", !ours && "text-muted-foreground")}>
+                          {names}
+                        </p>
+                      )
+                    );
                   })}
                 </article>
               </li>
@@ -107,10 +127,11 @@ export function Thread<R extends Row>({
 }
 
 /** The reply box: the text and Send; the thread shows the new message once it is added. */
-function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
+function ReplyBox({ reply }: { reply: (text: string, once: Once) => Promise<unknown> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
+  const once = useRef<Once>(undefined);
   return (
     <form
       method="post"
@@ -122,10 +143,13 @@ function ReplyBox({ reply }: { reply: (text: string) => Promise<unknown> }) {
         setBusy(true);
         setFailure(undefined);
         try {
-          await reply(text.trim());
+          once.current ??= newOnce();
+          await reply(text.trim(), once.current);
+          announce(w.messageSent);
+          once.current = undefined;
           setText("");
         } catch (error) {
-          setFailure(refusalText(error, w.somethingWentWrong));
+          setFailure(refusalText(error, w.tryAgain, { changes: true }));
         } finally {
           setBusy(false);
         }

@@ -4,6 +4,7 @@
 import { cutoutLayout } from "../../cutout.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
+import { noSection, noSuch } from "../../plain.js";
 import { HERO_ACROSS } from "../../section-looks.js";
 import {
   HEADER_LOOKS,
@@ -41,12 +42,12 @@ export const removeLookOverride: Operation<{ page: string; section?: string }> =
   destructive: () => false,
   apply({ ux }, { page, section }, ir) {
     const found = ir.pages.find((entry) => entry.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     const path = ["pages", page];
     let keys: readonly string[] = ["theme", "field", "cards", "header"];
     if (section !== undefined) {
       const kind = found.sections.find((entry) => entry.name === section && !entry.own)?.kind;
-      if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+      if (!kind) throw noSection(page, section, ir, `${page} has no section named "${section}".`);
       path.push("sections", section);
       keys = Object.keys(SECTION_LOOKS[kind] ?? {}).filter((key) => key !== "columns");
     }
@@ -83,8 +84,7 @@ export const setFrame: Operation<{ page: string; frame: "site" | "app" | "none" 
       : `Show the ${page} page ${frame === "none" ? "alone, without a frame" : `in the ${frame} frame`}`,
   destructive: () => false,
   apply({ ux }, { page, frame }, ir) {
-    if (!ir.pages.some((p) => p.id === page))
-      throw new OperationError(`There is no page named "${page}".`);
+    if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     ux.put(["pages", page, "frame"], frame === "default" ? undefined : frame, { prune: 0 });
     return [];
   },
@@ -118,7 +118,7 @@ export const setLandingWidth: Operation<{
   destructive: () => false,
   apply(editors, { page, width }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     if (found.pattern.kind !== "landing")
       throw new OperationError(`A width is for a landing page; ${page} is not one.`);
     editors.ux.put(["pages", page, "width"], width === "inherit" ? undefined : width, { prune: 0 });
@@ -211,6 +211,32 @@ export const setSiteHeader: Operation<{ part: SiteHeaderPart; shown: "show" | "h
   },
 };
 
+/** The footer's line about Smithable: off takes the key away, which is no line. */
+export const setBuiltWith: Operation<{ value: "on" | "off" }> = {
+  name: "setBuiltWith",
+  sets: ["smithable.ux.yml:builtWith"],
+  summary:
+    'Show (on) or remove (off) the line "Built with Smithable", a link to smithable.ai, in the footer of the public site.',
+  schema: {
+    type: "object",
+    required: ["value"],
+    additionalProperties: false,
+    properties: {
+      value: { type: "string", enum: ["on", "off"], description: "on, or off (no line)." },
+    },
+  },
+  positional: ["value"],
+  describe: ({ value }) =>
+    `${value === "off" ? "Remove" : "Show"} "Built with Smithable" in the public site's footer`,
+  destructive: () => false,
+  apply({ ux }, { value }) {
+    if (value !== "on" && value !== "off")
+      throw new OperationError(`"${String(value)}" is not on or off.`);
+    ux.put(["builtWith"], value === "on" ? true : undefined, { prune: 0 });
+    return [];
+  },
+};
+
 export const setSectionLook: Operation<{
   page: string;
   section: string;
@@ -219,7 +245,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -238,7 +264,9 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.stage",
     "smithable.ux.yml:pages.*.sections.*.height",
     "smithable.ux.yml:pages.*.sections.*.columns",
+    "smithable.ux.yml:pages.*.sections.*.heading",
     "smithable.ux.yml:pages.*.sections.*.by",
+    "smithable.ux.yml:pages.*.sections.*.figure",
     "smithable.ux.yml:pages.*.sections.*.line",
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.sections.*.cards",
@@ -263,12 +291,12 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: {
         type: "string",
         description:
-          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), or "default".',
+          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
       },
     },
   },
@@ -288,7 +316,7 @@ export const setSectionLook: Operation<{
   destructive: () => false,
   apply(editors, { page, section, key, value }, ir) {
     const found = ir.pages.find((p) => p.id === page);
-    if (!found) throw new OperationError(`There is no page named "${page}".`);
+    if (!found) throw noSuch("page", page, ir);
     // The header is the landing page's frame's, beside its sections (unless a section has its name).
     if (section === "header" && !found.sections.some((s) => s.name === section && !s.own)) {
       if (found.pattern.kind !== "landing")
@@ -328,7 +356,7 @@ export const setSectionLook: Operation<{
       return [];
     }
     const kind = found.sections.find((s) => s.name === section && !s.own)?.kind;
-    if (!kind) throw new OperationError(`${page} has no section named "${section}".`);
+    if (!kind) throw noSection(page, section, ir, `${page} has no section named "${section}".`);
     const allowed = SECTION_LOOKS[kind]?.[key];
     if (!allowed)
       throw new OperationError(
@@ -341,6 +369,17 @@ export const setSectionLook: Operation<{
       editors.ux.put(
         ["pages", page, "sections", section, key],
         models.length ? models : undefined,
+        { prune: 0 },
+      );
+      return [];
+    }
+    // One field, or two (a card's start and end): the ux check says whether the line can be them.
+    if (allowed === "fields") {
+      const fields =
+        value === "default" || value === "inherit" ? [] : value.split(/[\s,]+/).filter(Boolean);
+      editors.ux.put(
+        ["pages", page, "sections", section, key],
+        fields.length > 1 ? fields : fields[0],
         { prune: 0 },
       );
       return [];
@@ -367,17 +406,20 @@ export const setSectionLook: Operation<{
       throw new OperationError(
         `The ${section} section's picture is a cut-out, which fills a split hero: replace or remove the picture before choosing ${value}.`,
       );
-    const number = Number(value);
     const typed =
-      allowed !== "text" && typeof allowed[0] === "number"
-        ? number
-        : allowed !== "text" && typeof allowed[0] === "boolean"
-          ? value === "true" || (value === "false" ? false : value)
-          : value;
+      typeof allowed === "string"
+        ? allowed === "unit" && value === "false"
+          ? false
+          : value
+        : typeof allowed[0] === "number"
+          ? Number(value)
+          : typeof allowed[0] === "boolean"
+            ? value === "true" || (value === "false" ? false : value)
+            : value;
     if (
       value !== "default" &&
       value !== "inherit" &&
-      allowed !== "text" &&
+      typeof allowed !== "string" &&
       !allowed.includes(typed)
     )
       throw new OperationError(`"${key}" of a ${kind} section is one of ${allowed.join(", ")}.`);
@@ -386,6 +428,9 @@ export const setSectionLook: Operation<{
       value === "default" || value === "inherit" ? undefined : typed,
       { prune: 0 },
     );
+    // The figure belongs to the ledger and to dates. Other layouts have their own treatment of amounts.
+    if (kind === "records" && key === "layout" && value !== "ledger" && value !== "dates")
+      editors.ux.put(["pages", page, "sections", section, "figure"], undefined, { prune: 0 });
     // A hero's wash goes with a picture under the text: a layout without one takes it away.
     if (
       kind === "hero" &&

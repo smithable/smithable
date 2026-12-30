@@ -122,9 +122,7 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(cases).toContain(
       "const asAddress = (given: string | null | undefined) => given?.trim().toLowerCase() || null;",
     );
-    expect(cases).toContain(
-      'throw new AccessDenied(true, "Prove your address first: sign in with a code sent to it, or with a provider that has confirmed it.");',
-    );
+    expect(cases).toContain("throw new AccessDenied(true, w.confirmAddressFirst);");
     // A visitor's case starts where its workflow does, whatever the request sent (T2459).
     expect(cases).toContain(
       'values({ ...{ ...values, customerEmail: ownerFor(viewer, values.customerEmail) }, ...(viewer ? {} : { status: "open" }), ...(viewer && !viewer.system && !["admin","agent"].includes(viewer.role) ? { status: "open" } : {}) })',
@@ -159,9 +157,9 @@ describe("the support portal: an owner by address, and reading through a referen
     expect(messages).toContain("function shownTo<R extends { ownerId: string | null }>");
     // The case named must be one the viewer may read (checkReferences), on create and on change.
     expect(messages).toContain(
-      "if (values.supportCaseId != null && !supportCaseData.canRead(viewer, values.supportCaseId))",
+      "if (values.supportCaseId != null && values.supportCaseId !== before?.supportCaseId && !supportCaseData.canRead(viewer, values.supportCaseId))",
     );
-    expect(messages).toContain("checkReferences(viewer, updated);");
+    expect(messages).toContain("checkReferences(viewer, updated, before);");
     // And the reference is locked once the message exists.
     expect(messages).toContain(
       '"supportCaseId" in given && JSON.stringify(given.supportCaseId ?? null) !== JSON.stringify(before.supportCaseId ?? null)) throw new BadInput(w.cannotChangeNow("Support case"));',
@@ -179,15 +177,17 @@ describe("the support portal: an owner by address, and reading through a referen
       "canWrite: allows(messageAccess.write, viewer, row.ownerId),",
     );
     expect(app.file("src/generated/actions/close.server.ts")).toContain(
-      "check(closeAccess, viewer, addressOwner(row.customerEmail, viewer));",
+      "check(close_access, viewer, addressOwner(row.customerEmail, viewer));",
     );
     expect(app.file("src/routes/cases/$id.tsx")).toContain(
-      "allows(closeAccess, viewer, addressOwner(row.customerEmail, viewer)) && closeFits(row, viewer)",
+      "allows(close_access, viewer, addressOwner(row.customerEmail, viewer)) && close_fits(row, viewer)",
     );
   });
 
   test("actions none: customers run no action, their own cases included", () => {
-    expect(app.file("src/generated/actions/close.ts")).toContain(`export const closeAccess: Rule = {
+    expect(
+      app.file("src/generated/actions/close.ts"),
+    ).toContain(`export const close_access: Rule = {
   public: false,
   roles: ["admin", "agent"],
   owner: true,
@@ -200,7 +200,7 @@ describe("the support portal: an owner by address, and reading through a referen
       'export const messageOurs: string[] = ["admin", "agent"];',
     );
     expect(app.file("src/routes/cases/$id.tsx")).toContain(
-      'await createMessage({ data: { content: text, supportCaseId: row.id, sender: viewer && messageOurs.includes(viewer.role) ? "agent" : "customer" } as never });',
+      'await createMessage({ data: { content: text, supportCaseId: row.id, sender: viewer && messageOurs.includes(viewer.role) ? "agent" : "customer" } as never, headers: once });',
     );
     expect(messages).toContain('if (!ours(viewer)) values = { ...values, sender: "customer" };');
     expect(messages).toContain(`    if (!ours(viewer)) {
@@ -259,7 +259,7 @@ describe("the support portal: an owner by address, and reading through a referen
       "const owner = !viewer ? asAddress(given) : chooses(viewer) ? (given === undefined ? addressOf(viewer) : asAddress(given)) : addressOf(viewer);",
     );
     expect(cases).toContain(
-      "viewer ? (personOf(viewer) ? `Name the customer email (customerEmail).`",
+      'viewer ? (personOf(viewer) ? w.nameOwner("customer email") : viewer.system ? w.ownerForTimer("customer email") : w.ownerForKey("customer email"))',
     );
   });
 
@@ -317,8 +317,9 @@ pages:`,
     expect(other).toContain(
       "customerEmail: escalationData.ownerFor(viewer, one.added0.customerEmail)",
     );
-    // On the action's own record, a non-chooser's plan keeps the owner as it was: an action without
-    // adds goes through update() (above); one with adds writes in its own transaction.
+    // On the action's own record, one that does not name the owner keeps it, and one that asks for it
+    // says so, which refuses a non-chooser (T5810): an action without adds goes through update()
+    // (above); one with adds writes in its own transaction.
     expect(app.file("src/generated/actions/close.server.ts")).not.toContain("ownerFor(");
     const retargets = generate(
       `${spec}  escalate:
@@ -340,7 +341,7 @@ pages:`,
     );
     expect(retargets.errors).toEqual([]);
     expect(retargets.file("src/generated/actions/escalate.server.ts")).toContain(
-      "supportCaseData.ownedAfter(viewer, one.values, before)",
+      'supportCaseData.ownedAfter(viewer, one.values, before, "asked")',
     );
   });
 
@@ -581,9 +582,7 @@ defaultRole: member
   expect(test).toContain("holderId: owner ?? stranger.id");
 });
 
-// A chain each link of which is checked before the one it reads (the worklist takes the last
-// field first), so it fits only when that one is added, gets every value (T3251); a loop gives
-// neither field a value.
+// A chain gets every value (T3251); a loop gives neither field a value.
 test("conditional fields the test's record fills: a chain checked link before link all filled, a loop not (T3251)", () => {
   const app = generate(
     `smithable: 0.1
@@ -593,9 +592,10 @@ models:
     fields:
       when: datetime!
       status: { type: open | shut, default: open, by: app }
-      kind: { type: walk | ride, default: none, required: { status: open } }
-      door: { type: front | back, default: none, required: { kind: walk } }
       gate: { type: string, required: { door: front } }
+      door: { type: front | back, default: none, required: { kind: walk, weather: dry } }
+      kind: { type: walk | ride, default: none, required: { status: open } }
+      weather: { type: dry | wet, default: none, required: { status: open } }
       ping: { type: yes | no, default: none, required: { pong: yes } }
       pong: { type: yes | no, default: none, required: { ping: yes } }
 `,
@@ -611,6 +611,7 @@ roles:
   expect(test).toMatch(/gate: `Visit gate \$\{n\}`/);
   expect(test).toContain('door: "front"');
   expect(test).toContain('kind: "walk"');
+  expect(test).toContain('weather: "dry"');
   expect(test).toContain("ping: null");
   expect(test).toContain("pong: null");
 });

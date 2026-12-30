@@ -39,11 +39,14 @@ test("a hero's inset layout, overlay, facts and line from the contact section (l
   expect(read("{ layout: photo, overlay: brand }").ux?.pages.home?.looks?.hero?.overlay).toBe(
     "brand",
   );
+  expect(read("{ layout: cover, overlay: paper }").ux?.pages.home?.looks?.hero?.overlay).toBe(
+    "paper",
+  );
   expect(message("{ layout: split, overlay: dark }")).toBe(
     '"overlay" goes with cover or photo, where the text stands on the picture.',
   );
   expect(message("{ layout: cover, overlay: none }")).toBe(
-    'The text of hero on page "home" stands on the picture; brand or dark keeps it readable.',
+    'The text of hero on page "home" stands on the picture; brand, dark or paper keeps it readable.',
   );
   expect(message("{ facts: [Booking] }")).toBe(
     "home is public, and visitors may not read Booking: its count would show what they may not see.",

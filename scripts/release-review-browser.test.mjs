@@ -306,7 +306,7 @@ test("Review and Publish use current evidence and preserve the release destinati
     }
     await dialog.getByText("Customer read: public access added", { exact: true }).waitFor();
     await dialog
-      .getByText("Removed field Customer.releaseMemo; its saved values may be lost.", {
+      .getByText(/^Publishing deletes the release memo values on customers in the published app/i, {
         exact: true,
       })
       .waitFor();
@@ -408,9 +408,12 @@ test("Review and Publish use current evidence and preserve the release destinati
         .waitFor();
       await asked
         .locator("[data-open-items]")
-        .getByText("Removed field Customer.releaseMemo; its saved values may be lost.", {
-          exact: true,
-        })
+        .getByText(
+          /^Publishing deletes the release memo values on customers in the published app/i,
+          {
+            exact: true,
+          },
+        )
         .waitFor();
       if (screenshots)
         await page.screenshot({ path: join(screenshots, `06-confirm-open-${width}.png`) });

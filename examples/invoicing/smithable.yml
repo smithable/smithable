@@ -5,6 +5,7 @@ app:
   name: Invoicely
   description: Simple invoicing for freelancers. Each user manages their own clients and invoices.
   currency: EUR
+  timezone: Europe/Mariehamn
 
 models:
   BusinessProfile:
@@ -41,13 +42,14 @@ models:
       sentAt: { type: datetime, by: app }
       vatNote: { type: text, locked: { status: [sent, paid, overdue] } }
       contract: file                   # the agreement the invoice is for, as a PDF or a document
-      lines: InvoiceLine[]
+      lines: { type: "InvoiceLine[]", locked: { status: [sent, paid, overdue] } }
       total: { type: money, formula: netTotal + vatTotal }
       netTotal: { type: money, formula: SUM(lines.amount) }
+      daysOverdue: { type: int, formula: 'IF(status = "overdue", DAYS(TODAY(), dueOn), 0)' }
       vatTotal: { type: money, formula: SUM(lines.vatAmount) }
     rules:
       - Invoice numbers are sequential per user, like 2026-001, 2026-002.
-      - A sent or paid invoice can no longer be edited, only credited.
+      - A sent or paid invoice can no longer be edited.
 
   InvoiceLine:
     fields:
@@ -88,6 +90,11 @@ actions:
     when: { status: sent }
     set: { status: overdue }
     intent: The invoice is late.
+  duplicate:
+    on: Invoice
+    copy: { number: , issuedOn: TODAY(), dueOn: 'DATEADD(TODAY(), 30, "day")', deliveryDate: }
+    with: [lines]
+    intent: "A new draft with the same client and lines, under a new number."
 
 # What the app does on a clock: a week after its due date, a sent invoice is overdue.
 timers:
@@ -126,7 +133,7 @@ pages:
     search: [number, client]
     filters: [client, status]
     sortable: [issuedOn, dueOn, number]
-    actions: [sendInvoice, markSent, markPaid]
+    actions: [sendInvoice, markSent, markPaid, duplicate]
     document:
       from: [businessName, businessId, registeredOffice, address, vatNumber, iban]
       to: { ref: client, show: [name, address, vatNumber] }

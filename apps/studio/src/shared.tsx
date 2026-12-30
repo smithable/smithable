@@ -3,9 +3,9 @@
 import type { SpecPlugin, Verification } from "@smithable/core";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type ChangeDetail, type TraceEntry } from "./api";
-import { type PartChange, summaryDiff } from "./builder/change-diff";
+import { api, type TraceEntry } from "./api";
 import { entryText, grouped, numbers, restores, summary as summaryOf } from "./history";
+import { FilesChange, PlainChange } from "./OpenedChange";
 import {
   heldPreviewPage,
   isPreviewMessage,
@@ -87,7 +87,11 @@ export function Preview({
   version,
   quiet,
   onQuietReady,
+  onStuck,
   updating,
+  late,
+  onReload,
+  onDismiss,
   checkingRuntime,
   runtimeProgress,
   selecting,
@@ -108,8 +112,14 @@ export function Preview({
   /** Keep already has its own waiting state, and the frame on screen has the tried theme. */
   quiet?: boolean;
   onQuietReady?: () => void;
+  /** The preview did not come after its tries (true), or came after all (false). */
+  onStuck?: (stuck: boolean) => void;
   /** A change went through and the preview is about to reload with it. */
   updating?: boolean;
+  /** The reload a change should bring has not come: the page is still the one from before it. */
+  late?: boolean;
+  onReload?: () => void;
+  onDismiss?: () => void;
   checkingRuntime?: boolean;
   runtimeProgress?: RuntimeProgress | null;
   /** Select mode: clicking in the preview selects a part of the spec instead of using the app. */
@@ -166,6 +176,9 @@ export function Preview({
   const [draftAddress, setDraftAddress] = useState<string>();
   const typed = draftAddress ?? previewPath;
   const frame = useRef<HTMLIFrameElement>(null);
+  // The page being left once another is asked for: where it says it is, late, is no longer news. It
+  // would put its own address back before the new frame takes the one asked for (T4999).
+  const leaving = useRef<Window | null>(null);
   // Ctrl+R with the pointer over the preview reloads the preview alone (Johan, 2026-10-10); with
   // the preview focused, its page's editor does the same.
   const over = useRef(false);
@@ -228,7 +241,8 @@ export function Preview({
       const until = Date.now() + 180_000;
       for (let wait = 250; !stopped; wait = Math.min(wait * 2, 4000)) {
         if (await answers()) return stopped || setAnswer({ key: frameKey, server: "up" });
-        if (Date.now() > until) return stopped || setAnswer({ key: frameKey, server: "down" });
+        // Said to be down, it is still asked: a server that comes back is shown by itself.
+        if (Date.now() > until && !stopped) setAnswer({ key: frameKey, server: "down" });
         await new Promise((r) => setTimeout(r, wait));
       }
     })();
@@ -242,6 +256,12 @@ export function Preview({
   // Error pages in a row: a request that arrived while the server rebuilt after a change gets
   // a 500 page, which answers but has no editor; it is loaded again, a few times.
   const errors = useRef(0);
+  // The page's editor spoke, if only to say that the app failed: then its script did start.
+  const spoke = useRef(false);
+  // A page whose script has not started after the tries (its route file answered 500 for longer,
+  // T5409) is said, and loaded again after longer and longer: on a busy machine it may only be slow,
+  // and starting the preview again would throw away what it has compiled.
+  const [silent, setSilent] = useState(false);
   // A page without its stylesheet is loaded again first: one asked for while the server was
   // still rebuilding the theme's CSS has it the second time (T1164: restarting at once took the
   // hosted preview away for seconds on every theme change). A second page without it starts the
@@ -265,22 +285,42 @@ export function Preview({
       if (isPreviewMessage(e) && e.data.type === "ready") {
         ready.current = true;
         errors.current = 0;
+        setSilent(false);
+        onStuck?.(false);
       }
+      if (isPreviewMessage(e) && (e.data.type === "ready" || e.data.type === "errored"))
+        spoke.current = true;
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [onStuck]);
+  useEffect(() => {
+    if (server === "down") onStuck?.(true);
+  }, [server, onStuck]);
   const loaded = () => {
     ready.current = false;
+    // Only for the frame that loaded: one made since has its own.
+    const still = () => !ready.current && now.current.frameKey === frameKey;
+    const again = () => {
+      spoke.current = false;
+      setAttempt((n) => n + 1);
+    };
     setTimeout(async () => {
-      if (ready.current) return;
-      if (!(await answers()) || errors.current++ < 3) setAttempt((n) => n + 1);
+      if (!still()) return;
+      if (!(await answers()) || errors.current++ < 3) return again();
+      if (!still()) return;
+      onStuck?.(true);
+      // The app's own failure is on the page, which tries again by itself.
+      if (spoke.current) return;
+      setSilent(true);
+      setTimeout(() => still() && again(), Math.min(15_000 * 2 ** (errors.current - 3), 240_000));
     }, 8000);
   };
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!isPreviewMessage(e) || e.data.type !== "navigated" || e.data.path === current.current)
         return;
+      if (e.source === leaving.current) return;
       const path = e.data.path;
       current.current = path;
       // Follow the frame's location without replacing an address the user is editing.
@@ -374,6 +414,7 @@ export function Preview({
         (!wanted.startsWith("/") && title.toLowerCase().includes(wanted))),
   );
   const open = (path: string) => {
+    leaving.current = frame.current?.contentWindow ?? null;
     current.current = path.startsWith("/") ? path : `/${path}`;
     // A Go report repeats this same path, so the navigation listener has nothing to update.
     try {
@@ -411,7 +452,7 @@ export function Preview({
         throw new Error("Only an app path is allowed.");
       target = new URL(input.startsWith("/") ? input : `/${input}`, window.location.origin);
     } catch {
-      setAddressError("Enter a local page or record address.");
+      setAddressError("Write an address in this app, such as /orders.");
       return;
     }
     const bare = target.pathname.replace(/\/$/, "") || "/";
@@ -744,6 +785,44 @@ export function Preview({
                   className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
                 />
               )}
+              {silent && server === "up" && (
+                <div
+                  role="status"
+                  data-preview-silent
+                  className="absolute inset-x-0 bottom-0 grid place-items-center border-t border-line bg-panel p-4 text-sm"
+                >
+                  <Stuck
+                    said="The preview's page has not started yet. Studio keeps trying."
+                    retry={() => {
+                      errors.current = 0;
+                      setAttempt((n) => n + 1);
+                    }}
+                  />
+                </div>
+              )}
+              {late && !stale && (
+                <p
+                  role="status"
+                  className="absolute top-3 left-1/2 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
+                >
+                  The preview is slow: it may still show the page from before your change.
+                  <button
+                    type="button"
+                    onClick={onReload}
+                    className="shrink-0 rounded-full bg-panel px-2 py-1 font-semibold text-fg"
+                  >
+                    Reload preview
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss"
+                    onClick={onDismiss}
+                    className="shrink-0 rounded-full px-2 py-1 font-semibold"
+                  >
+                    ×
+                  </button>
+                </p>
+              )}
               {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
                 <p
                   role="status"
@@ -778,8 +857,8 @@ export function Trace({
   entries: TraceEntry[];
   /** A change to open and show (Smith's Show all or one of his lines, ask-flows.md §8). */
   openAt?: { id: string; at: number };
-  /** Builder's wording of an operation: given, an opened change says what changed in the summary's words; not, it shows the files' patch. */
-  words?: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
+  /** An operation in plain words. */
+  words: (op: string, args: Record<string, unknown>, proposed?: boolean) => string | undefined;
   plugins?: SpecPlugin[];
   /** Undoes a change by its id (studio-v3.md §3): the X on each entry still in place. */
   onUndo?: (ids: string[]) => void;
@@ -887,14 +966,9 @@ export function Trace({
                   </span>
                 )}
                 <span className="mt-0.5 block text-xs text-quiet">
-                  {/* Both say who made it and what it cost (T721, Johan 2026-11-12); Studio adds how
-                    long it took and the files. */}
+                  {/* Who made it and what it cost (T721, Johan 2026-11-12). */}
                   <span data-receipt>{receipt(group)}</span> ·{" "}
-                  {!words ? (
-                    <>{e.ms !== undefined ? `${(e.ms / 1000).toFixed(1)} s · ` : ""}</>
-                  ) : null}
                   {new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  {!words && e.files.length > 0 && ` · ${e.files.join(", ")}`}
                 </span>
               </button>
               {verified[e.id] && (
@@ -933,19 +1007,11 @@ export function Trace({
                       ))}
                     </ul>
                   )}
-                  {words ? (
-                    <>
-                      <PlainChange newest={e} oldest={group.at(-1) ?? e} plugins={plugins} />
-                      <details>
-                        <summary className="cursor-pointer text-xs text-accent">
-                          Show the files
-                        </summary>
-                        <FilesChange entry={e} />
-                      </details>
-                    </>
-                  ) : (
+                  <PlainChange newest={e} oldest={group.at(-1) ?? e} plugins={plugins} />
+                  <details>
+                    <summary className="cursor-pointer text-xs text-accent">Show the files</summary>
                     <FilesChange entry={e} />
-                  )}
+                  </details>
                 </div>
               )}
             </li>
@@ -998,84 +1064,6 @@ function MilestoneName({
   );
 }
 
-/** A change in the summary's words: the sentences that went struck through, those that came. */
-function PlainChange({
-  newest,
-  oldest,
-  plugins,
-}: {
-  newest: TraceEntry;
-  oldest: TraceEntry;
-  plugins: SpecPlugin[];
-}) {
-  const [parts, setParts] = useState<PartChange[]>();
-  useEffect(() => {
-    let current = true;
-    void Promise.all([api.change(oldest.id), api.change(newest.id)]).then(
-      ([first, last]) => current && setParts(summaryDiff(first.before, last.after, plugins)),
-      () => current && setParts([]),
-    );
-    return () => {
-      current = false;
-    };
-  }, [newest.id, oldest.id, plugins]);
-  if (!parts) return <p className="text-xs text-quiet">Reading the change…</p>;
-  if (!parts.length)
-    return (
-      <p className="text-xs text-quiet">
-        Nothing the summary says changed (the look, a text, or code).
-      </p>
-    );
-  return (
-    <section aria-label="What changed" className="space-y-2 text-sm">
-      {parts.map((p) => (
-        <div key={p.concept}>
-          <p className="text-xs font-semibold text-muted">{p.title}</p>
-          {p.removed.map((l) => (
-            <p key={`-${l}`} className="text-quiet line-through">
-              {l.replace(/^[-•*]\s+/, "")}
-            </p>
-          ))}
-          {p.added.map((l) => (
-            <p key={`+${l}`}>{l.replace(/^[-•*]\s+/, "")}</p>
-          ))}
-        </div>
-      ))}
-    </section>
-  );
-}
-
-/** A change's patch of the person's files, and the whole patch on request. */
-function FilesChange({ entry }: { entry: TraceEntry }) {
-  const [all, setAll] = useState(false);
-  const [detail, setDetail] = useState<ChangeDetail>();
-  useEffect(() => {
-    let current = true;
-    void api.change(entry.id, all).then(
-      (d) => current && setDetail(d),
-      () => current && setDetail({ patch: "", generated: 0, before: {}, after: {} }),
-    );
-    return () => {
-      current = false;
-    };
-  }, [entry.id, all]);
-  if (!detail) return <p className="text-xs text-quiet">Reading the change…</p>;
-  return (
-    <div className="space-y-1">
-      <section aria-label="The change's patch">
-        <pre className="max-h-96 overflow-auto rounded bg-subtle p-2 text-xs">
-          {detail.patch || "No file a person edits changed."}
-        </pre>
-      </section>
-      {!all && detail.generated > 0 && (
-        <button type="button" className="text-xs text-accent" onClick={() => setAll(true)}>
-          and {detail.generated} generated {detail.generated === 1 ? "file" : "files"}
-        </button>
-      )}
-    </div>
-  );
-}
-
 /**
  * Whether the preview's server answers, as Studio's own server finds:
  * a browser cannot see the status of another origin, so a hosting service's "Starting…" page
@@ -1092,7 +1080,13 @@ async function answers(): Promise<boolean> {
  * The preview did not answer within the wait: what Studio knows (its last log lines), starting
  * it again, and a report of it, offered as for a change that failed.
  */
-function Stuck({ retry }: { retry: () => void }) {
+function Stuck({
+  retry,
+  said = "The preview is not answering.",
+}: {
+  retry: () => void;
+  said?: string;
+}) {
   const [stuck, setStuck] = useState<{ log: string[]; report?: "offer" }>();
   const [reporting, setReporting] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -1101,7 +1095,7 @@ function Stuck({ retry }: { retry: () => void }) {
   }, []);
   return (
     <div className="w-full max-w-xl space-y-3 text-center">
-      <p>The preview is not answering.</p>
+      <p>{said}</p>
       {stuck && stuck.log.length > 0 && (
         <pre
           title="The preview's last lines"
@@ -1116,6 +1110,7 @@ function Stuck({ retry }: { retry: () => void }) {
           onClick={async () => {
             setRestarting(true);
             await api.previewRestart().catch(() => undefined);
+            setRestarting(false);
             retry();
           }}
         >

@@ -1,0 +1,49 @@
+smithable: 0.1
+app:
+  name: Fields that cannot be read
+models:
+  Customer:
+    namedBy: name
+    ownedBy: contact
+    unique: [[name, city]]
+    review: [photo]
+    fields:
+      name: 7                           # expect: invalid-field
+      contact: { required: true }       # expect: missing-key
+      city: strng                       # expect: unknown-type
+      Photo: picture                    # expect: invalid-name
+      orders: Order[]
+      visits: Visit[]                   # expect: missing-inverse
+  Order:
+    review: [number]
+    fields:
+      customer: Custmer!                # expect: unknown-model
+      number: string!
+      total: { type: money, formula: "SUM(lines.amount)" }
+      lines: Line[]
+  Line:
+    fields:
+      order: Order!
+      amount: monney                    # expect: unknown-type
+  Visit:
+    review: [day]                       # expect: review-not-file
+    fields:
+      day: date
+actions:
+  send: { on: Order, set: { customer: x } }
+  Close: { on: Order, set: { number: x } }  # expect: invalid-name
+pages:
+  customers:
+    crud: Customer
+    filters: [city]
+    search: [name]
+    colour: red                         # expect: unknown-key
+  orders: { crud: Ordr }                # expect: unknown-model
+  price:
+    calculator:
+      fields:
+        width: meters                   # expect: unknown-type
+        height: decimal!                # expect: invalid-field
+        area: { type: decimal, formula: width * height }
+      examples:
+        - { input: { width: 2, height: 3 }, expected: { area: 6 } }

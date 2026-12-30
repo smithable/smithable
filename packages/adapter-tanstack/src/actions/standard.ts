@@ -4,16 +4,19 @@ import {
   type AuthIR,
   actionAccess,
   type FieldIR,
+  humanize,
   kebab,
   type ModelIR,
+  notCopied,
   placeholdersOf,
   type SpecIR,
   type StandardActionIR,
   titleField,
 } from "@smithable/core";
 import { hasSignIn } from "../auth.js";
-import { checksLoaded, hasLocks, ownerRuled } from "../data.js";
+import { checksLoaded, chosenPeople, hasLocks, isOrderLine, opening, ownerRuled } from "../data.js";
 import { formulaCompiler, formulasName } from "../formulas.js";
+import { momentImports } from "../moments.js";
 import { actionCloses, byRole, closing, keepsPlace } from "../occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
@@ -28,21 +31,48 @@ import {
   ownerArg,
   ownerExpr,
   ownerInsert,
+  ownerKey,
+  ownerNamed,
   SCHEMA_IMPORT,
+  sequenceDrizzle,
   sequenceEntries,
   storedLiteral,
   type Texts,
   templateText,
+  withOwner,
 } from "../shared.js";
 import {
   askedFields,
   askedKeys,
   askOptions,
   fitsCode,
+  makesRecords,
+  timed,
   whenKeys,
   whenNamesViewer,
 } from "./asked.js";
 import { actionNames } from "./inputs.js";
+
+/**
+ * What refuses a person asked for whom the viewer may not choose, before the action is worked out:
+ * as a form's change or new record of the same model does (record-rules.md §6). A person its set
+ * names is the app's own choice, and one a copy carries over is the record's.
+ */
+function askedPeople(action: StandardActionIR, ir: SpecIR, auth: AuthIR, t: Texts): string[] {
+  if (!hasSignIn(auth)) return [];
+  const asked = askedKeys(action, ir);
+  return [...new Set(asked.map((x) => x.model))].flatMap((name) => {
+    const model = modelNamed(ir, name);
+    const people = asked.filter(
+      (x) => x.model === name && chosenPeople(model).includes(x.fieldSpec),
+    );
+    if (!people.length) return [];
+    const given = people.map((x) => `${x.field}: asked[${JSON.stringify(x.key)}]`).join(", ");
+    return [
+      `${timed(action, ir) ? "if (asked) " : ""}${names(model, t).data}.checkPeople(viewer, { ${given} }${name === action.on ? ", row" : ""});`,
+    ];
+  });
+}
 
 export function standardActionModule(
   action: StandardActionIR,
@@ -75,6 +105,8 @@ export function standardActionModule(
       dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === name) as FieldIR),
     ),
   );
+  // The timers load it while the model's own module still loads: its fields are read when asked for.
+  const byTimer = timed(action, ir);
   // The ordinary form omits by-app fields. The action can ask for them using the same
   // column refinements on the settable schema, which makes them optional for ordinary writes.
   const asks = asked.length
@@ -90,9 +122,9 @@ export const ${a.askUi}: ModelUi = {
   pluralLabel: ${JSON.stringify(t.action(action))},
   titleField: "id",
   columns: [],
-  fields: [
+  ${byTimer ? "get fields() { return" : "fields:"} [
 ${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
-  ],
+  ]${byTimer ? "; }" : ""},
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
       name: m,
@@ -117,7 +149,7 @@ import { z } from "zod";
 ${models.map((m) => `import { ${m.ui} } from "${m.module}";\nimport { ${m.schemas.join(", ")} } from "${m.module}.schema";\n`).join("")}import type { Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-${asked.length ? 'import type { ModelUi } from "#/kit/model";\n' : ""}${choices ? [...choices.imports].map(([fn, module]) => `import { ${fn} } from "${module}";\n`).join("") : ""}import { writeAllowed } from "#/kit/limit";
+${asked.length ? 'import type { ModelUi } from "#/kit/model";\n' : ""}${choices ? [...choices.imports].map(([fn, module]) => `import { ${fn} } from "${module}";\n`).join("") : ""}import { writeAllowed } from "#/kit/limit";${makesRecords(action) ? `\nimport { ${action.copy ? "once" : "once, onceRecord"} } from "#/kit/once.server";${action.copy ? "" : `\nimport { ${n.data} } from "${n.module}.server";`}` : ""}
 import { currentViewer } from "#/lib/viewer.server";
 ${closes ? `import { ${closes.closed}, ${closes.granted} } from "${closes.module}";\n` : ""}import { ${a.run}${action.copy ? "" : `, ${a.runMany}`}${action.confirm ? `, ${a.question}` : ""} } from "./${kebab(action.name)}.server";
 
@@ -141,9 +173,18 @@ async function writer() {
   return viewer;
 }
 
-export const ${action.name} = createServerFn({ method: "POST" })
+export const ${a.call} = createServerFn({ method: "POST" })
   .validator(${asked.length ? `z.object({ id: z.number().int(), values: ${a.asks} })` : "z.number().int()"})
-  .handler(async ({ data }) => ${a.run}(await writer(), ${asked.length ? "data.id, data.values" : "data"}));
+  .handler(async ({ data }) => ${
+    makesRecords(action)
+      ? `{
+    const viewer = await writer();
+    const run = () => ${a.run}(viewer, ${asked.length ? "data.id, data.values" : "data"});
+    // Sent again after a lost answer, what it made is not made twice (kit/once.server.ts).
+    return ${action.copy ? `once(viewer, ${JSON.stringify(action.name)}, data, run)` : `onceRecord(viewer, ${JSON.stringify(action.name)}, data, run, (id) => ${n.data}.get(viewer, id))`};
+  }`
+      : `${a.run}(await writer(), ${asked.length ? "data.id, data.values" : "data"})`
+  });
 ${
   action.confirm
     ? `
@@ -160,7 +201,14 @@ export const ${a.questionFn} = createServerFn({ method: "POST" })
 /** The "${action.name}" action on the chosen ${inert(n.pluralLabel.toLowerCase())} (at most 1,000 at once). */
 export const ${a.many} = createServerFn({ method: "POST" })
   .validator(z.object({ ids: z.array(z.number().int()).max(1000)${asked.length ? `, values: ${a.asks}` : ""} }))
-  .handler(async ({ data }) => ${a.runMany}(await writer(), data.ids${asked.length ? ", data.values" : ""}));
+  .handler(async ({ data }) => ${
+    makesRecords(action)
+      ? `{
+    const viewer = await writer();
+    return once(viewer, ${JSON.stringify(`${action.name} on many`)}, data, () => ${a.runMany}(viewer, data.ids${asked.length ? ", data.values" : ""}));
+  }`
+      : `${a.runMany}(await writer(), data.ids${asked.length ? ", data.values" : ""})`
+  });
 `
 }`;
 }
@@ -171,6 +219,29 @@ export const ${a.many} = createServerFn({ method: "POST" })
  * values on the record as it was (the asked ones as given) and saves them: with the edit's
  * update, or, when it adds related records, in one transaction with their inserts.
  */
+const OWNER_ASKED = `
+/** Refuses an owner asked for whom the new record would not get, instead of making it someone else's without a word. */
+function ownerAsked(asked: string | null | undefined, gets: string | null, label: string) {
+  if (asked != null && asked !== gets) throw new AccessDenied(true, \`\${label}: \${w.notAllowed}\`);
+}
+`;
+
+/** The line that refuses an owner a new record is asked to have and would not get (ownerNamed), or nothing. */
+function ownerCheck(
+  signedIn: boolean,
+  model: ModelIR,
+  t: Texts,
+  given: StandardActionIR["set"],
+  values: string,
+  from?: string,
+): string {
+  if (!signedIn || ownerNamed(model, given) !== "asked") return "";
+  const field = model.fields.find((f) => f.name === model.ownedBy) as FieldIR;
+  const asked = `${values}.${ownerKey(model)}`;
+  const label = t.field(model, field).label ?? humanize(field.name);
+  return `ownerAsked(${addressOwned(model) ? `${asked}?.trim().toLowerCase() || null` : asked}, ${ownerExpr(model, names(model, t), values, from)}, ${JSON.stringify(label)});`;
+}
+
 const UNCHANGED = `
 /**
  * Refuses the write when the record is no longer as stored when the action read it: its check
@@ -193,21 +264,25 @@ export function standardActionServer(
   const a = actionNames(action);
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
-  const { compile, stored, imports } = formulaCompiler(model, ir);
+  const { given: worked, imports } = formulaCompiler(model, ir);
   // A value as code: a literal or a formula on the record ("row"), or what was asked.
   const valueCode = (target: ModelIR, v: StandardActionIR["set"][number], key: string) => {
     const field = target.fields.find((f) => f.name === v.field) as FieldIR;
-    const scalar = field.type.kind === "scalar" ? field.type.name : field.type.kind;
     if ("asked" in v) {
       const stored = dataKey(field);
-      return `${stored}: asked[${JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`)}],`;
+      const name = JSON.stringify(key === v.field ? stored : `${target.name}.${stored}`);
+      if (!timed(action, ir)) return `${stored}: asked[${name}],`;
+      // Nobody asked: as if the action did not name it, so no key at all (an empty one would hide a
+      // default from the rules). A copy carries over what copies do.
+      return action.copy && !field.byApp && copied(model).includes(stored)
+        ? `${stored}: asked ? asked[${name}] : row.${stored},`
+        : `...(asked && { ${stored}: asked[${name}] }),`;
     }
     // ME(): the signed-in person who pressed the button (an action is never a visitor's).
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
-    if (!("formula" in v)) return `${field.name}: ${storedLiteral(field, v.value)},`;
-    const code = stored(field, compile(v.formula, model, "row"));
-    // A date and time is stored as a Date; a formula gives its ISO text.
-    return `${field.name}: ${scalar === "datetime" ? `new Date(${code})` : code},`;
+    if (!("formula" in v))
+      return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
+    return `${field.name}: ${worked(field, v.formula, "row")},`;
   };
   if (action.copy)
     return withQuestion(
@@ -237,15 +312,18 @@ export function standardActionServer(
   const usesF = all.some((v) => v.includes("F."));
   const asked = askedFields(action).length > 0;
   const askedParam = asked ? `, asked: z.output<typeof ${a.asks}>` : "";
+  const askedOrNobody = `${askedParam}${asked && timed(action, ir) ? " | null" : ""}`;
   const askedArg = asked ? ", asked" : "";
   const label = inert(n.label.toLowerCase());
   const title = titleField(model);
   // The writes of one record's plan, inside a transaction ("tx"), each with its audit line,
   // returning what was written.
-  const setFields = JSON.stringify([
+  const given = JSON.stringify(action.set.filter((v) => !("asked" in v)).map((v) => v.field));
+  const allSet = JSON.stringify([
     ...action.set.map((v) => v.field),
     ...(action.asksRequired ?? []),
   ]);
+  const setFields = timed(action, ir) && given !== allSet ? `asked ? ${allSet} : ${given}` : allSet;
   // Who is told (outgoing mail, integrations.md §4.1b), in the same transaction.
   const tell = (m: string, what: string, record: string, before = "") =>
     toldAbout(ir, m)
@@ -258,35 +336,68 @@ export function standardActionServer(
     .map((v) => v.field)
     .map((name) => dataKey(model.fields.find((f) => f.name === name) as FieldIR));
   // A record an action adds gets its numbers counting up as a create does (orders.md §4).
-  const numbered = (m: ModelIR, table: string, values: string, source?: string) =>
-    sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source))
+  const numbered = (
+    m: ModelIR,
+    table: string,
+    values: string,
+    source: string | undefined,
+    given: StandardActionIR["set"],
+  ) =>
+    sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source, given))
       .map((e) => `, ${e}`)
       .join("");
   // A record added beside the action's own takes that record's address as its owner, never the viewer's.
   const from = (p: string) => (addressOwned(model) ? `${p}.source` : undefined);
   const sequenced = adds
-    .map(({ target, tn }, i) => numbered(target, tn.table, `p.added${i}`, from("p")))
+    .map(({ add, target, tn }, i) =>
+      numbered(target, tn.table, `p.added${i}`, from("p"), add.values),
+    )
     .join("");
+  const orm = [
+    ...new Set([
+      "eq",
+      ...sequenceDrizzle(
+        adds.map((x) => x.target),
+        auth,
+      ),
+    ]),
+  ].sort();
   // The record as it was, its change checked as update() checks one (A 153), the action's own
   // set freeing what it may change although locked; access is the action's, checked before.
   // Whose the record is after the change: the model's own rule, as its update applies it (T819):
   // ownership never passes to a runner who may not choose it, in bulk or with adds too.
   const owned = ownerRuled(model, hasSignIn(auth));
+  // How it names whose record it is, if it does: what the spec writes holds, what is asked is
+  // refused where the rule would drop it (ownerNamed).
+  const named = owned ? ownerNamed(model, action.set, action.asksRequired) : undefined;
+  const whose = named ? `, ${JSON.stringify(named)}` : "";
   // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.
   const closes = closing(model, ir, auth);
   // A place its owner keeps (booking.md §7): that grant, or write on the model.
   const granted = closes
     ? `${closes.granted}(${a.access}, viewer)`
     : keepsPlace(model, auth) && byRole(a.access);
+  const people = askedPeople(action, ir, auth, t);
+  // An action that only adds, or whose asked values were all left out, changes no field of its own;
+  // an update of nothing is an error, so the time of change is set in any case.
+  const sets = action.set.some((v) => !("asked" in v));
+  const ownerChecks = (p: string) =>
+    adds
+      .map(({ add, target }, i) =>
+        ownerCheck(hasSignIn(auth), target, t, add.values, `${p}.added${i}`, from(p)),
+      )
+      .filter(Boolean)
+      .map((line) => `\n      ${line}`)
+      .join("");
   const writes = (p: string) => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
-      const checked = ${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before)` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""});
+      const checked = ${sets ? "" : "{ updatedAt: new Date(), ..."}${n.data}.checkUpdate(tx, viewer, ${p}.id, ${owned ? `${n.data}.ownedAfter(viewer, ${p}.values, before${whose})` : `${p}.values`}, before${checksLoaded(model) ? `, ${p}.loaded` : ""}${hasLocks(model, ir) ? `, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}` : ""}${granted ? `, ${granted}${closes ? "" : ` || ${byRole(`${n.access}.write`)}`}` : ""})${sets ? "" : " }"};
       const changed = tx.update(${n.table}).set(checked).where(eq(${n.table}.id, ${p}.id)).returning().get();
-      audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}
+      audit(tx, viewer, { action: ${JSON.stringify(action.name)}, model: ${JSON.stringify(model.name)}, record: changed.id, fields: ${setFields} });${tell(model.name, JSON.stringify(action.name), "changed", "before")}${ownerChecks(p)}
       const inserted = [
-${adds.map(({ target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${p}.added${i})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p))}${numbered(target, tn.table, `${p}.added${i}`, from(p))} }).returning().get(),`).join("\n")}
+${adds.map(({ add, target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${withOwner(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${opening(ir, target, dataKeyOf(adds[i]?.add.reference ?? ""), isOrderLine(ir, target))})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${numbered(target, tn.table, `${p}.added${i}`, from(p), add.values)} }).returning().get(),`).join("\n")}
       ] as const;
 ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", model: ${JSON.stringify(target.name)}, record: inserted[${i}].id, details: { by: ${JSON.stringify(action.name)} } });${tell(target.name, '"created"', `inserted[${i}]`)}`).join("\n")}
       return { changed, inserted };
@@ -295,22 +406,22 @@ ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", mode
     `  await afterChange("afterUpdate", ${JSON.stringify(model.name)}, ${w}.changed, viewer);
 ${adds.map(({ target }, i) => `  await afterChange("afterCreate", ${JSON.stringify(target.name)}, ${w}.inserted[${i}], viewer);`).join("\n")}`;
   return withQuestion(
-    `${HEADER}import { eq${sequenced ? ", max" : ""} } from "drizzle-orm";
+    `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionCloses(action, model) ? ", Conflict" : ""}, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
-${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
+${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports([...values, ...adds.flatMap((x) => x.values)].join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
 import { ${granted && !closes ? `${n.access}, ` : ""}${n.data} } from "${n.module}.server";
 ${closes ? `import { ${[...(actionCloses(action, model) ? [closes.closed] : []), closes.granted].join(", ")} } from "${closes.module}";\n` : ""}${[...new Map(adds.map(({ target, tn }) => [target.name, tn])).values()].map((tn) => `import { ${tn.settable} } from "${tn.module}.schema";\n${tn.data === n.data ? `import { ${tn.access} } from "${tn.module}.server";` : `import { ${tn.access}, ${tn.data} } from "${tn.module}.server";`}\n`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
 type Row = NonNullable<Awaited<ReturnType<typeof ${n.data}.get>>>;
-${UNCHANGED}
+${UNCHANGED}${ownerChecks("p") ? OWNER_ASKED : ""}
 /** The ${label}'s new values (only the fields the action sets${asked ? " and asks for" : ""})${adds.length ? " and the records it adds" : ""}, worked out on it as it was. */
-function plan(${all.some((v) => v.includes("viewer")) ? "viewer" : "_viewer"}: Viewer | null, row: Row${askedParam}) {
+function plan(${all.some((v) => v.includes("viewer")) ? "viewer" : "_viewer"}: Viewer | null, row: Row${askedOrNobody}) {
   return {
     id: row.id,${checksLoaded(model) ? "\n    // As the page loads it, its formulas worked out: what a rule on a computed field reads.\n    loaded: row as Record<string, unknown>," : ""}${adds.length && addressOwned(model) ? `\n    // Whose the records it adds are: this record's address (support-portal-path.md §2).\n    source: row.${model.ownedBy},` : ""}
     values: ${n.settable}.partial().parse({
@@ -331,14 +442,14 @@ ${adds[i]?.values.map((v) => `      ${v}`).join("\n")}
 }
 
 /** Runs the "${action.name}" action on the ${label} as the viewer${asked ? ", with what was asked" : ""}. */
-export async function ${a.run}(viewer: Viewer | null, id: number${askedParam}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+export async function ${a.run}(viewer: Viewer | null, id: number${askedOrNobody}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
   // The record as stored before it is read: a change from here to the write refuses the action.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
 ${closes && actionCloses(action, model) ? `  if ${closes.stops(a.access, "row")} throw new Conflict("change-closed");\n` : ""}  if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
-${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
+${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}${people.map((line) => `  ${line}\n`).join("")}  const one = { ...plan(viewer, row${askedArg}), seen };
 ${
   adds.length
     ? `  // One transaction: the change and the records it adds, or nothing.
@@ -352,7 +463,7 @@ ${hooks("written")}
     guard?.(tx);
     const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (now) unchanged(now, seen);
-  }${granted ? `, undefined, ${granted}` : ""});`
+  }${granted || named ? ", undefined" : ""}${granted ? `, ${granted}` : ""}${whose});`
 }
 }
 
@@ -370,7 +481,7 @@ ${adds.map(({ tn }) => `  check(${tn.access}.create, viewer);\n`).join("")}  con
     const row = await ${n.data}.get(viewer, id);
     if (!row || !allows(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)}) || !${a.fits}(row, viewer)) continue;
     try {
-      plans.push({ ...plan(viewer, row${askedArg}), seen });
+${people.map((line) => `      ${line}\n`).join("")}      plans.push({ ...plan(viewer, row${askedArg}), seen });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new Error(\`${templateText(n.label)} "\${String(row.${title} ?? row.id)}": \${why}\`);
@@ -394,7 +505,8 @@ ${hooks("w").replace(/^ {2}/gm, "    ")}
  * A standard action that asks before it runs (docs/design/record-documents.md §6): the server
  * module gains its question, the values the content file's text names (the title without one),
  * read as the viewer reads them and written out as the record's page writes them; or that a
- * mail it sends to an address on the record would reach nobody.
+ * mail it sends to an address on the record would reach nobody. Where it would tell a person and
+ * the record names none, it asks all the same and says so: who runs it can seldom name one.
  */
 function withQuestion(
   module: string,
@@ -453,6 +565,7 @@ function withQuestion(
       test: `(row.${dataKey(field)} == null || (${local(field)} !== null && !${local(field)}.${dataKey(target)}))`,
     };
   });
+  const toPerson = mails.some((o) => o.recipient?.kind === "field" && o.recipient.via === "user");
   const sure = empty.filter((e) => e !== undefined);
   const tests =
     sure.length > 0 && sure.length === mails.length
@@ -486,22 +599,22 @@ function shown(ui: { fields: RecordFieldUi<never>[] }, name: string, row: unknow
 
 /**
  * What the "${action.name}" action asks before it runs (record-documents.md §6), on the
- * ${inert(n.label.toLowerCase())} as the viewer may read it now${tests.length ? "; or that the mail it sends would reach nobody" : ""}.
+ * ${inert(n.label.toLowerCase())} as the viewer may read it now${tests.length ? (toPerson ? ", and whether the record names nobody to tell" : "; or that the mail it sends would reach nobody") : ""}.
  */
 export async function ${a.question}(
   viewer: Viewer | null,
   id: number,
-): Promise<{ values: Record<string, string> } | { noRecipient: true }> {
+): Promise<${tests.length && toPerson ? "{ values: Record<string, string>; toldNobody: boolean }" : "{ values: Record<string, string> } | { noRecipient: true }"}> {
   const row = await ${n.data}.get(viewer, id);
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer${ownerArg(hasSignIn(auth), model, n)});
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
 ${[...refs.values()].map(({ field, other }) => `  const ${local(field)} = row.${dataKey(field)} == null ? null : await ${names(other, t).data}.get(viewer, row.${dataKey(field)});\n`).join("")}${
-  tests.length ? `  if (${tests.join(" && ")}) return { noRecipient: true };\n` : ""
+  tests.length && !toPerson ? `  if (${tests.join(" && ")}) return { noRecipient: true };\n` : ""
 }  return {
     values: {
 ${entries.map((e) => `      ${e}`).join("\n")}
-    },
+    },${tests.length && toPerson ? `\n    toldNobody: ${tests.join(" && ")},` : ""}
   };
 }
 `;
@@ -513,18 +626,10 @@ ${entries.map((e) => `      ${e}`).join("\n")}
 /** A reference's key in a record, e.g. incidentId. */
 const dataKeyOf = (reference: string) => `${reference}Id`;
 
-/** What a copy carries over: stored fields, not computed, unique, counting up, pictures or lists (§8). */
+/** The keys of what a copy carries over (§8): every field but those core says it starts without. */
 function copied(model: ModelIR, except: string[] = []): string[] {
   return model.fields
-    .filter(
-      (f) =>
-        !f.formula &&
-        !f.unique &&
-        !f.sequence &&
-        !(f.type.kind === "scalar" && (f.type.name === "picture" || f.type.name === "pictures")) &&
-        !(f.type.kind === "relation" && f.type.many) &&
-        !except.includes(f.name),
-    )
+    .filter((f) => !notCopied(f) && !except.includes(f.name))
     .map((f) => (f.type.kind === "relation" ? `${f.name}Id` : f.name));
 }
 
@@ -545,6 +650,13 @@ function copyActionServer(
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
   const values = (action.copy ?? []).map((v) => valueCode(model, v, v.field));
+  const named = (action.copy ?? []).map((v) => v.field);
+  // What the app fills starts afresh in a copy, unless the action names it: the form's schema
+  // leaves it out, so a copy that names one is checked with the settable schema.
+  const appFills = model.fields.filter((f) => f.byApp && !f.sequence).map((f) => f.name);
+  const setsApp = appFills.some((f) => named.includes(f));
+  const checks = setsApp ? n.settable : n.schema;
+  const carried = copied(model, [...named, ...(setsApp ? appFills : [])]);
   const lists = (action.with ?? []).map((name) => {
     const field = model.fields.find((f) => f.name === name) as FieldIR;
     const listed = modelNamed(ir, (field.type as { model: string }).model);
@@ -557,15 +669,27 @@ function copyActionServer(
   const usesF = values.some((v) => v.includes("F."));
   const pick = (from: string, keys: string[]) => keys.map((k) => `${k}: ${from}.${k}`).join(", ");
   // The copy, and its lists' copies, get their own numbers counting up (orders.md §4).
-  const numbered = (m: ModelIR, table: string, values: string, source?: string) =>
-    sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source))
+  const numbered = (
+    m: ModelIR,
+    table: string,
+    values: string,
+    source?: string,
+    given?: StandardActionIR["set"],
+  ) =>
+    sequenceEntries(m, auth, table, ownerExpr(m, names(m, t), values, source, given))
       .map((e) => `, ${e}`)
       .join("");
+  // Whose the copy is, where the copy's own values say so.
+  const given = action.copy ?? [];
+  const source = addressFrom(model, "row");
+  const ownerLine = ownerCheck(hasSignIn(auth), model, t, given, "values", source);
   const sequenced = [
-    numbered(model, n.table, "values", addressFrom(model, "row")),
+    numbered(model, n.table, "values", source, given),
     ...lists.map((l) => numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))),
   ].join("");
-  const orm = ["eq", ...(sequenced ? ["max"] : [])];
+  const orm = [
+    ...new Set(["eq", ...sequenceDrizzle([model, ...lists.map((l) => l.listed)], auth)]),
+  ].sort();
   return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
@@ -573,14 +697,14 @@ import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { BadInput } from "#/kit/refusal";
 import { w } from "#/kit/words";
-${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
-import { ${n.schema} } from "${n.module}.schema";
+${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports(values.join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
+import { ${checks} } from "${n.module}.schema";
 import { ${n.data} } from "${n.module}.server";
 ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l.ln.data === n.data ? "" : `import { ${l.ln.data} } from "${l.ln.module}.server";\n`}`).join("")}import { ${a.access}, ${a.fits}${asked ? `, type ${a.asks}` : ""} } from "./${kebab(action.name)}";
 ${asked ? 'import type { z } from "zod";\n' : ""}
-${UNCHANGED}
+${UNCHANGED}${ownerLine ? OWNER_ASKED : ""}
 /** Makes a copy of the ${inert(n.label.toLowerCase())} as the viewer${asked ? ", with what was asked" : ""}; returns the copy's id. */
-export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
+export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>${timed(action, ir) ? " | null" : ""}` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
   // The record as stored before it is read: a change from here to the write refuses the copy.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();${lists
     .map(
@@ -592,15 +716,11 @@ export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, ask
   if (!row) throw new AccessDenied(viewer !== null);
   check(${a.access}, viewer);
   if (!${a.fits}(row, viewer)) throw new Error("This cannot be done now.");
-  // Its stored fields, then what the copy says differs (worked out on the original).
-  const values = ${n.schema}.parse({
-    ${pick(
-      "row",
-      copied(
-        model,
-        (action.copy ?? []).map((v) => v.field),
-      ),
-    )},
+${askedPeople(action, ir, auth, t)
+  .map((line) => `  ${line}\n`)
+  .join("")}  // Its stored fields, then what the copy says differs (worked out on the original).
+  const values = ${checks}.parse({
+    ${carried.length ? `${pick("row", carried)},` : ""}
 ${values.map((v) => `    ${v}`).join("\n")}
   });
 ${lists
@@ -628,12 +748,12 @@ ${lists
       )
       .join("")}
     // A copy is checked as a new record is (A 153): its rules, capacity and time.
-    const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, values)${ownerInsert(hasSignIn(auth), model, n, "values", addressFrom(model, "row"))}${numbered(model, n.table, "values", addressFrom(model, "row"))} }).returning().get();
+${ownerLine ? `    ${ownerLine}\n` : ""}    const created = tx.insert(${n.table}).values({ ...${n.data}.checkCreate(tx, viewer, ${withOwner(hasSignIn(auth), model, n, "values", source, given)})${ownerInsert(hasSignIn(auth), model, n, "values", source, given)}${numbered(model, n.table, "values", source, given)} }).returning().get();
     audit(tx, viewer, { action: "copied", model: ${JSON.stringify(model.name)}, record: created.id, details: { from: row.id, by: ${JSON.stringify(action.name)} } });${toldAbout(ir, model.name) ? `\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, "created", created);\n    outgoing(tx, viewer, ${JSON.stringify(model.name)}, ${JSON.stringify(action.name)}, created);` : ""}
 ${lists
   .map(
     (l) => `    const ${l.name}Copies = ${l.name}.map((item) => {
-      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...item, ${l.back.name}Id: created.id })${ownerInsert(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
+      const copy = tx.insert(${l.ln.table}).values({ ...${l.ln.data}.checkCreate(tx, viewer, { ...${withOwner(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}, ${l.back.name}Id: created.id }${opening(ir, l.listed, `${l.back.name}Id`, isOrderLine(ir, l.listed))})${ownerInsert(hasSignIn(auth), l.listed, l.ln, "item", addressFrom(l.listed, "item"))}${numbered(l.listed, l.ln.table, "item", addressFrom(l.listed, "item"))} }).returning().get();
       audit(tx, viewer, { action: "created", model: ${JSON.stringify(l.listed.name)}, record: copy.id, details: { by: ${JSON.stringify(action.name)} } });${toldAbout(ir, l.listed.name) ? `\n      outgoing(tx, viewer, ${JSON.stringify(l.listed.name)}, "created", copy);` : ""}
       return copy;
     });`,

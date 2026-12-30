@@ -2,7 +2,9 @@
 // `smithable __complete -- <words>` for candidates, so every shell shares one source: the
 // command table (help.ts), the project's operations and the names in its spec.
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { STARTER_TEXTS } from "@smithable/ai";
 import {
   type AnyOperation,
   type ArgRef,
@@ -13,68 +15,80 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
-import { COMMANDS } from "./help.js";
+import { COMMANDS, OPTIONS } from "./help.js";
 import { loadPlugins } from "./plugins.js";
 
-const OPTIONS = ["help", "version", "dir"];
+type OptionTypes = Record<string, { type: "boolean" | "string" }>;
+
+const parsed = (args: string[], options: OptionTypes) =>
+  parseArgs({ args, options, allowPositionals: true, allowNegative: true, strict: false });
+
+const propertiesOf = (op: AnyOperation) =>
+  (op.schema.properties ?? {}) as Record<string, JsonSchema>;
+
+function operationsIn(dir: string): AnyOperation[] {
+  try {
+    return operationsFor(loadPlugins(dir));
+  } catch {
+    return operationsFor();
+  }
+}
 
 /** Candidates for the word being typed, given the words before it. */
-export function complete(words: string[], current: string, dir = "."): string[] {
-  const positionals = words.filter((w) => !w.startsWith("-"));
-  const [command, ...args] = positionals;
-  const command_ = COMMANDS.find((c) => c.name === command);
-  if (current.startsWith("-")) {
-    const options = [...OPTIONS, ...(command_?.options ?? [])].map((o) => `--${o}`);
-    return options.filter((o) => o.startsWith(current));
+export function complete(words: string[], current: string, folder = "."): string[] {
+  const from = (candidates: string[]) => candidates.filter((c) => c.startsWith(current));
+  let options: OptionTypes = OPTIONS;
+  const first = parsed(words, options);
+  const command = first.positionals[0];
+  const dir = typeof first.values.dir === "string" ? resolve(folder, first.values.dir) : folder;
+  const operations = command === "op" ? operationsIn(dir) : [];
+  const op = operations.find((o) => o.name === first.positionals[1]);
+  // An operation takes its arguments as options too, and a value is no word of its own.
+  if (op)
+    options = {
+      ...options,
+      ...Object.fromEntries(
+        Object.entries(propertiesOf(op)).map(([key, { type }]) => [
+          key,
+          { type: type === "boolean" ? "boolean" : "string" } as const,
+        ]),
+      ),
+    };
+  const args = parsed(words, options).positionals.slice(1);
+  const last = words.at(-1);
+  if (last?.startsWith("--") && options[last.slice(2)]?.type === "string") {
+    if (command === "new" && last === "--starter") return from(Object.keys(STARTER_TEXTS));
+    if (command === "security" && last === "--level") return from(["fast", "normal", "release"]);
+    if (command === "deploy" && last === "--target") return from(["docker", "compose"]);
+    return [];
   }
-  if (!command) return COMMANDS.map((c) => c.name).filter((n) => n.startsWith(current));
-  if (command === "completion") return ["bash", "zsh", "fish"].filter((s) => s.startsWith(current));
-  if (command === "new" && words.at(-1) === "--starter")
-    return [
-      "crm",
-      "booking",
-      "invoicing",
-      "marketplace",
-      "records",
-      "status",
-      "api",
-      "support",
-      "kiosk",
-      "barbers",
-      "restaurant",
-      "builder",
-      "painter",
-      "business",
-    ];
-  if (command === "security" && words.at(-1) === "--level") return ["fast", "normal", "release"];
-  if (command === "deploy" && words.at(-1) === "--target") return ["docker", "compose"];
+  if (current.startsWith("-")) {
+    const own = COMMANDS.find((c) => c.name === command)?.options;
+    const positional = op?.positional.map((p) => p.replace("...", ""));
+    const more = op ? Object.keys(propertiesOf(op)).filter((k) => !positional?.includes(k)) : [];
+    const all = command ? [...(own ?? []), ...more] : ["version", "dir"];
+    return from([...new Set(["help", ...all])].map((o) => `--${o}`));
+  }
+  if (!command) return from(COMMANDS.map((c) => c.name));
+  if (command === "completion") return from(["bash", "zsh", "fish"]);
+  if (command === "op" && args.length === 0) return from(operations.map((o) => o.name));
   const project = readProject(dir);
   if (command === "op") {
-    let operations: AnyOperation[];
-    try {
-      operations = operationsFor(loadPlugins(dir));
-    } catch {
-      operations = operationsFor();
-    }
-    if (args.length === 0)
-      return operations.map((o) => o.name).filter((n) => n.startsWith(current));
-    const op = operations.find((o) => o.name === args[0]);
     if (!op) return [];
     const index = args.length - 1;
     const spec = op.positional[Math.min(index, op.positional.length - 1)] ?? "";
     const rest = spec.startsWith("...");
     if (index >= op.positional.length && !rest) return [];
     const key = spec.replace(/^\.\.\./, "");
-    const property = ((op.schema.properties ?? {}) as Record<string, JsonSchema>)[key];
-    return named(property, args.slice(1), op, project, current);
+    return named(propertiesOf(op)[key], args.slice(1), op, project, current);
   }
   if (command === "inspect" || command === "code" || command === "customize") {
     const kinds =
       command === "customize" ? ["page"] : ["model", "field", "action", "query", "page"];
-    return [
+    return from([
       ...(command === "code" ? ["hooks"] : []),
       ...project.concepts.filter((c) => kinds.includes(c.split(":")[0] ?? "")),
-    ].filter((c) => c.startsWith(current));
+    ]);
   }
   return [];
 }
@@ -150,9 +164,21 @@ function named(
 export function script(shell: string): string | undefined {
   if (shell === "bash")
     return `_smithable() {
-  local cur="\${COMP_WORDS[COMP_CWORD]}"
-  local words=("\${COMP_WORDS[@]:1:COMP_CWORD-1}")
-  COMPREPLY=( $(smithable __complete -- "\${words[@]}" -- "$cur" 2>/dev/null) )
+  # Bash splits a word at ":" and "=" (model:Customer): the pieces are put together again.
+  local typed="\${COMP_WORDS[COMP_CWORD]}" words=() n=-1 glue="" word i
+  for ((i = 1; i <= COMP_CWORD; i++)); do
+    word="\${COMP_WORDS[i]}"
+    if [[ n -ge 0 && ( -n $glue || $word == [:=]* ) ]]; then words[n]+="$word"; else words[++n]="$word"; fi
+    if [[ $word == *[:=] ]]; then glue=1; else glue=""; fi
+  done
+  local cur="\${words[n]}"
+  COMPREPLY=( $(smithable __complete -- "\${words[@]:0:n}" -- "$cur" 2>/dev/null) )
+  # And it replaces the last piece only.
+  if [[ $cur != "$typed" ]]; then
+    local last="\${cur##*[:=]}"
+    local head="\${cur%"$last"}"
+    COMPREPLY=( "\${COMPREPLY[@]#"$head"}" )
+  fi
 }
 complete -F _smithable smithable
 `;

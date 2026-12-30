@@ -37,6 +37,7 @@ import { openWhen, settleOpen } from "./open-when";
 import { usePendingEdit } from "./pending-edit";
 import { ReferencePicker } from "./ReferencePicker";
 import { type CreateReference, ReferenceCreation } from "./reference-creation";
+import { sampleRecordsOf } from "./sample-records";
 
 export type { CreateReference } from "./reference-creation";
 
@@ -74,6 +75,7 @@ import { narrowedOf } from "./spec-narrowed";
 import { schemaAt, specSchema } from "./spec-schema";
 import { box, TextBox } from "./TextBox";
 import { TimerForm } from "./TimerForm";
+import { actionsKeyQuestion } from "./who-can";
 
 const FILES: [Exclude<keyof Project["files"], "translations">, EditableFile, string][] = [
   ["spec", "smithable.yml", "What the app does"],
@@ -108,7 +110,8 @@ const Below = createContext<(path: Path) => React.ReactNode>(() => undefined);
 const Shape = createContext<(path: Path, value?: unknown) => React.ReactNode>(() => undefined);
 const Omitted = createContext<string[]>([]);
 const shapeOf =
-  (run: Run, file: EditableFile, ir: SpecIR | undefined) => (path: Path, value?: unknown) => {
+  (run: Run, file: EditableFile, ir: SpecIR | undefined, samples: Record<string, string>) =>
+  (path: Path, value?: unknown) => {
     const [first, model, third, name, key] = path;
     if (file === "smithable.yml" && ir && first === "timers" && path.length === 2) {
       const timer = ir.timers.find((item) => item.name === model);
@@ -237,7 +240,8 @@ const shapeOf =
     if (file !== "smithable.yml" || !ir || first !== "models" || third !== "fields")
       return undefined;
     if (!(path.length === 4 || (path.length === 5 && key === "type"))) return undefined;
-    const field = ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === name);
+    const on = ir.models.find((m) => m.name === model);
+    const field = on?.fields.find((f) => f.name === name);
     if (!field || field.formula || (field.type.kind === "relation" && field.type.many))
       return undefined;
     return (
@@ -245,12 +249,17 @@ const shapeOf =
         key={`${String(model)}.${String(name)}`}
         field={field}
         models={ir.models.map((m) => m.name)}
-        run={(type, renames) =>
+        // A sample record that names its owner (`owner: Maja`) has a value in the owner's field.
+        samples={sampleRecordsOf(samples, String(model)).filter(
+          (row) => on?.ownedBy !== name || !row.owner,
+        )}
+        run={(type, renames, forSamples) =>
           run("changeField", {
             model: String(model),
             field: String(name),
             type,
             ...(renames.length ? { renames } : {}),
+            ...(forSamples ? { samples: forSamples } : {}),
           })
         }
         rule={(unique) =>
@@ -302,6 +311,8 @@ export function SpecForm({
   omit = [],
   omitEntry,
   createReference,
+  samples = {},
+  ruleStatus,
 }: {
   files: Project["files"];
   run: Run;
@@ -320,6 +331,10 @@ export function SpecForm({
   omit?: string[];
   omitEntry?: (path: Path) => boolean;
   createReference?: CreateReference;
+  /** Each model's sample records file (samples/<Model>.yml), as text. */
+  samples?: Record<string, string>;
+  /** Each rule's status as the server found it, and the words for it. */
+  ruleStatus?: RuleStatuses | undefined;
 }) {
   const hostedCreation = useContext(ReferenceCreation);
   // The entries rebuilt in this commit have taken over how the old ones were left.
@@ -337,8 +352,12 @@ export function SpecForm({
         const schema = schemas[file];
         if (!schema || !parts.includes(key) || (key !== "spec" && files[key] === undefined))
           return null;
-        const write = (path: Path, value: unknown, onRead?: (read: number) => void) =>
-          writeKey(run, file, path, value, read(files[key]), onRead);
+        const write = async (path: Path, value: unknown, onRead?: (read: number) => void) => {
+          const question =
+            file === "smithable.auth.yml" && ir && actionsKeyQuestion(ir, files.auth, path, value);
+          if (question && !confirm(question)) return false;
+          return writeKey(run, file, path, value, read(files[key]), onRead);
+        };
         return (
           <section key={file} aria-label={title}>
             <h2 className="mb-2 border-b border-line pb-1 text-xs font-semibold tracking-wide text-quiet uppercase">
@@ -348,7 +367,7 @@ export function SpecForm({
               <Choices.Provider value={choicesOf(files, file)}>
                 <Narrowed.Provider value={narrowedOf(files, file)}>
                   <Renamer.Provider value={renamerOf(run, file)}>
-                    <Shape.Provider value={shapeOf(run, file, ir)}>
+                    <Shape.Provider value={shapeOf(run, file, ir, samples)}>
                       <Opened.Provider value={open}>
                         <OpenScope.Provider value={`${scope}:${file}`}>
                           <Tools.Provider value={tools ?? (() => undefined)}>
@@ -374,7 +393,11 @@ export function SpecForm({
                                 >
                                   <OmitEntry.Provider value={omitEntry ?? (() => false)}>
                                     <Below.Provider value={belowOf(run, files, ir, hosted)}>
-                                      <Value schema={schema} value={read(files[key])} path={[]} />
+                                      <Statuses.Provider
+                                        value={file === "smithable.yml" ? ruleStatus : undefined}
+                                      >
+                                        <Value schema={schema} value={read(files[key])} path={[]} />
+                                      </Statuses.Provider>
                                     </Below.Provider>
                                   </OmitEntry.Provider>
                                 </References.Provider>
@@ -392,6 +415,30 @@ export function SpecForm({
         );
       })}
     </div>
+  );
+}
+
+type RuleStatuses = { concepts: Project["concepts"]; words: Project["ruleStatusText"] };
+const Statuses = createContext<RuleStatuses | undefined>(undefined);
+
+/** Under a rule's text, how far it is kept, as `smithable inspect` says. Nothing for unsaved words. */
+function RuleStatusLine({ path, rule }: { path: Path; rule: unknown }) {
+  const statuses = useContext(Statuses);
+  const { id, rule: text } = (typeof rule === "string" ? { rule } : (rule ?? {})) as {
+    id?: string;
+    rule?: string;
+  };
+  const concept = statuses?.concepts.find(
+    (c) => JSON.stringify([...c.specPath, "rules"]) === JSON.stringify(path),
+  );
+  const found = concept?.rules.find(
+    (r) => r.text === text && (id ? r.id?.endsWith(`.${id}`) : !r.id),
+  );
+  if (!statuses || !found) return null;
+  return (
+    <p className={cx("text-xs", found.status === "tested" ? "text-muted" : "text-amber-700")}>
+      {statuses.words[found.status]}
+    </p>
   );
 }
 
@@ -641,18 +688,21 @@ function Value({
       }
       const either = wordOrList(control.options);
       if (either) {
-        const whole = value === either.word;
+        const whole = either.words.some(({ word }) => word === value);
         return (
           <div className="space-y-1">
-            <label className="flex items-center gap-1.5 text-xs">
-              <input
-                type="checkbox"
-                aria-label={`${short}: ${either.word}`}
-                checked={whole}
-                onChange={() => void write(path, whole ? undefined : either.word)}
-              />
-              {either.word}
-            </label>
+            {either.words.map(({ word, says }) => (
+              <label key={word} className="flex items-center gap-1.5 text-xs">
+                <input
+                  type="checkbox"
+                  aria-label={`${short}: ${word}`}
+                  checked={value === word}
+                  onChange={() => void write(path, value === word ? undefined : word)}
+                />
+                {word}
+                {says && <span className="text-muted">{says}</span>}
+              </label>
+            ))}
             {!whole && (
               <Value schema={either.list} value={value} path={path} labelOverride={label} />
             )}
@@ -756,6 +806,7 @@ function Value({
                 path={[...path, i]}
                 labelOverride={rules ? `Rule ${i + 1}` : `${short} ${i + 1}`}
               />
+              {rules && <RuleStatusLine path={path} rule={item} />}
               {(unique || rules) && (
                 <button
                   type="button"
@@ -962,29 +1013,29 @@ function ReferenceVariant({
   const modes = capacity
     ? [
         ["literal", "Fixed number"],
-        ["reference", "A referenced field"],
+        ["reference", "A linked field"],
       ]
     : channels
       ? [
-          ["channels", "Built-in channels"],
-          ["target", "A named target"],
+          ["channels", "By mail, notification or text message"],
+          ["target", "To another service"],
         ]
       : period
         ? [
-            ["short", "One field for every model"],
-            ["detailed", "A field per model"],
+            ["short", "One field for every kind of record"],
+            ["detailed", "A field per kind of record"],
           ]
         : [
-            ["short", "Model only"],
-            ["detailed", "Choose model and fields"],
+            ["short", "Kind of record only"],
+            ["detailed", "Choose a kind of record and fields"],
           ];
   return (
     <fieldset className="space-y-2">
       <label className="block text-xs">
-        {label} format
+        {channels ? "How it is sent" : `${label} format`}
         <select
           className={box}
-          aria-label={`${label} format`}
+          aria-label={channels ? "How it is sent" : `${label} format`}
           value={mode}
           onChange={(event) => {
             const next = event.target.value;
@@ -1166,7 +1217,7 @@ function ReferenceDraft({
       aria-label={
         rules
           ? "Edit domain rules"
-          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "references"}`
+          : `Edit ${shortLabel(label, path)} ${condition ? "condition" : "links"}`
       }
     >
       <References.Provider
@@ -1230,9 +1281,10 @@ function Key({
   path: Path;
 }) {
   const nested = ["group", "entries", "list"].includes(controlOf(schema)?.kind ?? "");
-  const label = kindLabel(path) ?? labelOf(name, schema);
   const opened = useContext(Opened);
   const openScope = useContext(OpenScope);
+  // The scope ends in the file's name (SpecForm): one path can mean two things in two files.
+  const label = kindLabel(path, openScope.split(":").at(-1)) ?? labelOf(name, schema);
   // The areas of a file (the app, kinds of record, pages, menus…) are closed at first, as their
   // entries are, whatever the value's shape: the tab's own folding (A 167).
   if (path.length === 1 && (nested || AREAS[name]))
@@ -1299,66 +1351,3 @@ const HARD: Record<string, HelpTopic> = {
   touches: "contract",
   ai: "aiPolicy",
 };
-
-/**
- * One part of a file as its form (what-it-does.md §5 step 3): a field, a kind of record, a page or
- * an action, shown in its properties under "All settings", each key writing as in the tab.
- */
-export function SpecPart({
-  files,
-  run,
-  path,
-  file = "smithable.yml",
-  ir,
-}: {
-  files: Project["files"];
-  run: Run;
-  path: Path;
-  file?: EditableFile;
-  ir?: SpecIR;
-}) {
-  const create = useContext(ReferenceCreation);
-  const entry = FILES.find(([, name]) => name === file);
-  const root = file === "smithable.yml" ? specSchema() : COMPANION_SCHEMAS[file];
-  const text = entry ? files[entry[0]] : undefined;
-  // Read again only when the file's text changes, not on every render.
-  const whole = useMemo(() => (entry ? read(text) : undefined), [entry, text]);
-  const schema = root && schemaAt(root, whole, path);
-  if (!schema) return null;
-  let value = whole;
-  for (const step of path) value = (value as Record<string | number, unknown> | undefined)?.[step];
-  const write = (at: Path, next: unknown, onRead?: (read: number) => void) =>
-    writeKey(run, file, at, next, whole, onRead);
-  return (
-    <Writer.Provider value={write}>
-      <Choices.Provider value={choicesOf(files, file)}>
-        <Narrowed.Provider value={narrowedOf(files, file)}>
-          <Renamer.Provider value={renamerOf(run, file)}>
-            <Shape.Provider value={shapeOf(run, file, ir)}>
-              <References.Provider
-                value={
-                  file === "smithable.yml" && ir
-                    ? {
-                        document: whole,
-                        ir,
-                        auth: validateAuth(
-                          {
-                            path: "smithable.auth.yml",
-                            text: files.auth ?? "smithableAuth: 0.1\n",
-                          },
-                          ir,
-                        ).auth,
-                        create,
-                      }
-                    : undefined
-                }
-              >
-                <Value schema={schema} value={value} path={path} />
-              </References.Provider>
-            </Shape.Provider>
-          </Renamer.Provider>
-        </Narrowed.Provider>
-      </Choices.Provider>
-    </Writer.Provider>
-  );
-}

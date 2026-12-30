@@ -9,7 +9,7 @@ A starter is a complete app to begin from, with its spec and generated code. Mos
 ![The customers list of the CRM starter](starters/crm-1.webp)
 ![A customer's page in the CRM starter](starters/crm-2.webp)
 
-For a sales team that keeps track of customers and their orders. It shows records that point at each other (an order's customer, a customer's orders), a formula that works out the shipping cost, a status for each order, an account manager who owns each customer, two roles with different rights, invitations to the team, and a custom action with its own code (merging two customers).
+For a sales team that keeps track of customers and their orders. It shows records that point at each other (an order's customer, a customer's orders), a formula that works out the shipping cost, a status for each order, an account manager who owns each customer, two roles with different rights, invitations to the team, a button that merges two customers, and a custom action with its own code (scheduling follow-ups).
 
 ```sh
 smithable new my-crm --starter crm
@@ -149,7 +149,7 @@ See it live: coming soon.
 ![The public project list with photo covers and filters for surface and setting](starters/painter-1.webp)
 ![An example interior project with a large photo, thumbnails and a quote request](starters/painter-2.webp)
 
-For a painter, a decorator or a trade where customers want to see the work. The landing page opens with a wide image and a grid of recent projects. Each cover opens a project with its photos, a description of the work and a quote request. Visitors can also filter **Our work** by surface or by whether the work was indoors or out. The starter includes illustrative images and sample projects that you can replace with your own. Projects can still be shown without pictures. Staff follow enquiries from first contact through a site visit and a quote.
+For a painter, a decorator or a trade where customers want to see the work. The landing page opens with a heading and a grid of recent projects. Each cover opens a project with its photos, a description of the work and a quote request. Visitors can also filter **Our work** by surface or by whether the work was indoors or out. The starter includes illustrative images and sample projects that you can replace with your own. Projects can still be shown without pictures. Staff follow enquiries from first contact through a site visit and a quote.
 
 ```sh
 smithable new my-firm --starter painter

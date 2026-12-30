@@ -10,13 +10,13 @@ This page makes a theme of its own for the booking starter, first as a file and 
 $ smithable new harbour --starter booking
 $ cd harbour
 $ smithable themes
-modern           built in  Inter, 10px corners
-minimal          built in  Inter, 6px corners
-playful          built in  Nunito Sans, 16px corners
+arcade           built in  Chivo, 4px corners
+darkmatter       built in  JetBrains Mono, 12px corners
+halftone         built in  Hanken Grotesk, 0px corners
 …
-restaurant       built in  Source Sans 3, 6px corners
-street-food      built in  DM Sans, 0px corners
-cafe             built in  Nunito Sans, 16px corners
+monochrome       built in  Inter, 6px corners
+softbox          built in  DM Sans, 20px corners
+helpdesk         built in  Inter, 12px corners
 Add your own as themes/<name>.yml: see docs/spec/v0.1.md, Themes.
 ```
 
@@ -24,7 +24,7 @@ Add your own as themes/<name>.yml: see docs/spec/v0.1.md, Themes.
 
 ## 2. Write the file
 
-A theme needs three colors per mode: the background, the text on it and the primary color for buttons and links. Smithable derives the other twenty-five (cards, borders, muted text, the charts) from those. Everything else has a default, so a theme names only what it changes. This one is for a harbour's boat trips, with serif headings in capitals over a plain sans:
+A theme needs three colors per mode: the background, the text on it and the primary color for buttons and links. Smithable derives the other twenty-five (cards, borders, muted text, the charts) from those. Everything else has a default, so a theme names only what it changes. This one is for a harbour's boat trips, with serif headings in capitals over a plain sans. Save it as `harbour.yml` beside the project's folder, not in it: a new file in the project is an edit of yours, and an operation waits until those are committed.
 
 ```yaml
 # harbour.yml
@@ -53,17 +53,18 @@ The fields and their values are in the spec reference's [Themes](../spec/v0.1.md
 ## 3. Add it
 
 ```console
-$ smithable op addTheme harbour --text @harbour.yml --use
+$ smithable op addTheme harbour --text @../harbour.yml --use
 The theme is refused:
-  themes/harbour.yml:6:11  error  Headings in capitals need normal or wide tracking: tight capitals run together.
+  themes/harbour.yml:7:11  error  Headings in capitals need normal or wide tracking: tight capitals run together.
 ```
 
 A theme is checked before it is added, as the built-in ones are. With `tracking: wide` it goes in:
 
 ```console
-$ smithable op addTheme harbour --text @harbour.yml --use
-Generated 182 files (1 changed, 0 removed).
+$ smithable op addTheme harbour --text @../harbour.yml --use
+Generated 282 files (5 changed, 0 removed).
 Add theme harbour and use it. Undo with: smithable undo
+Not checked: your own code, dependency setup, type check, tests, browser flow. Run smithable verify --depth tests.
 ```
 
 The file is now `themes/harbour.yml` in the project, `smithable.ux.yml` says `theme: { preset: harbour }`, and `smithable themes` lists it under the built-in ones as `themes/`. Without `--use`, the theme is only added, and `smithable op setTheme --preset harbour` uses it later.
@@ -120,7 +121,7 @@ Starting the app at http://localhost:41283…
 Saved 22 pages and 14 files into …/data/static (as admin). Open …/data/static/index.html.
 ```
 
-`--states` adds a list with nothing found, a form with its errors and a record's delete dialog. The pages are the look only: their links and forms lead nowhere. The command needs Playwright, which the app's own smoke test has.
+`--states` adds a list with nothing found, a form with its errors and a record's delete dialog. `--out` names another folder: a new or an empty one, or an earlier export, which is replaced; a folder with other files in it is refused. The pages are the look only: their links and forms lead nowhere. The command needs Playwright, which the app's own smoke test has.
 
 ## 5. A theme for the landing page alone
 

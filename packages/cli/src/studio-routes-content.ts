@@ -1,7 +1,9 @@
 import type { IncomingMessage } from "node:http";
 import { customize } from "./customize.js";
 import type { Io } from "./io.js";
+import type { Outcome } from "./op-flags.js";
 import { labOf, proposalOf, reloadPicture, reloadSamples, reloadTexts } from "./proposal.js";
+import type { UpdateFirst } from "./runtime-preflight.js";
 import { studioToken } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { translate } from "./translate.js";
@@ -25,31 +27,48 @@ export const labAdmin = (
  */
 export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json, body } = x;
-  const { dir, host, capture, changed } = ctx;
+  const { dir, host, capture, changed, restored } = ctx;
   /** A change made by one command, answered with its output; the preview follows when it went through. */
-  const changeBy = async (fn: (io: Io) => number | Promise<number>) => {
-    const result = await capture(fn);
-    if (result.ok) changed({});
-    return json(result);
+  const changeBy = async (fn: (io: Io, update: UpdateFirst) => number | Promise<number>) => {
+    const packages = ctx.installed();
+    const outcome: Outcome = {};
+    const { runtimeChecking, runtimeProgress } = ctx;
+    const result = await capture((io) => fn(io, { outcome, runtimeChecking, runtimeProgress }));
+    // An update made first is there also when the change itself stopped.
+    if (outcome.runtime) restored(packages);
+    else if (result.ok) changed({});
+    return json({
+      ...result,
+      ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
+    });
   };
   if (req.method === "POST" && url.pathname === "/api/customize") {
     const { page } = await body();
-    return await changeBy((io) => customize(dir, io, `page:${String(page)}`));
+    return await changeBy((io, update) =>
+      customize(dir, io, `page:${String(page)}`, undefined, update, {
+        outcome: update.outcome,
+        cutOffApart: true,
+      }),
+    );
   }
   // A language's empty texts drafted by the configured model, as one change.
   if (req.method === "POST" && url.pathname === "/api/translate") {
     const { language } = await body();
-    return await changeBy((io) => translate(dir, io, String(language)));
+    return await changeBy((io, { outcome }) =>
+      translate(dir, io, String(language), { outcome, cutOffApart: true }),
+    );
   }
   // The content view (T2344): what the proposal placed, and a slot's next picture.
   if (req.method === "GET" && url.pathname === "/api/proposal") return json(proposalOf(dir));
   if (req.method === "POST" && url.pathname === "/api/proposal/picture") {
     const { file } = await body();
-    return await changeBy((io) => reloadPicture(dir, io, String(file)));
+    return await changeBy((io, update) => reloadPicture(dir, io, String(file), { update }));
   }
   if (req.method === "POST" && url.pathname === "/api/proposal/samples") {
     const { model } = await body();
-    return await changeBy((io) => reloadSamples(dir, io, String(model)));
+    return await changeBy((io, update) => reloadSamples(dir, io, String(model), { update }));
   }
   // The content lab (T2471): administrators only, its endpoints refuse anyone else.
   if (url.pathname.startsWith("/api/lab")) {
@@ -58,8 +77,10 @@ export async function contentRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     if (req.method === "GET" && url.pathname === "/api/lab") return json(labOf(dir));
     if (req.method === "POST" && url.pathname === "/api/lab/texts") {
       const { page, section } = await body();
-      return await changeBy((io) =>
-        reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section)),
+      return await changeBy((io, { outcome }) =>
+        reloadTexts(dir, io, String(page), section === undefined ? undefined : String(section), {
+          outcome,
+        }),
       );
     }
   }

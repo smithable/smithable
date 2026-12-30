@@ -71,3 +71,12 @@ test("samples/people.yml is not taken for a model's records", () => {
   expect(read.diagnostics).toEqual([]);
   expect(Object.keys(read.samples)).toEqual(["Session"]);
 });
+
+test("a quote left open is reported where it opens, in one line of text", () => {
+  const { diagnostics } = people(
+    '- name: Maja\n  role: member\n  persona: "A regular\n  pace: 2\n',
+  );
+  expect(diagnostics).toMatchObject([
+    { code: "yaml", line: 3, column: 12, message: 'Missing closing "quote' },
+  ]);
+});

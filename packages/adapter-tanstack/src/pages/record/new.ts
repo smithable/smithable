@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  formForVisitors,
   type ModelIR,
   modelAccess,
   type PageIR,
@@ -22,7 +23,7 @@ import {
   parentRefs,
   type Texts,
 } from "../../shared.js";
-import { calendarStart } from "../calendar.js";
+import { calendarStarts } from "../calendar.js";
 
 /**
  * The New page's beforeLoad: the page's rule, then the right to add, the one the list shows its New
@@ -59,21 +60,24 @@ export function newRoute(
       ? optionsFor(model, t, ir, auth)
       : undefined;
   // A model on a calendar: the new form can start at the hour chosen there (?startsAt=…).
-  const start = calendarStart(model, ir);
-  const timed = start?.type.kind === "scalar" && start.type.name === "datetime";
+  // Two calendars may place it by different dates: the form takes the one it is opened with.
+  const starts = calendarStarts(model, ir).map(({ name, type }) => ({
+    name,
+    timed: type.kind === "scalar" && type.name === "datetime",
+  }));
+  const timed = starts.some((start) => start.timed);
   // Opened from a record's related list ("Add line" on an invoice): the reference to that record
   // is filled in and fixed (?invoice=12), and the form goes back to it.
   const parents = parentRefs(model, ir);
   const searched = [
-    ...(start ? [`${start.name}: text(s.${start.name}, 40)`] : []),
+    ...starts.map(({ name }) => `${name}: text(s.${name}, 40)`),
     ...parents.map(({ field }) => `${field.name}: count(s.${field.name})`),
   ];
   const presets = [
-    ...(start
-      ? [
-          `...(search.${start.name} ? { ${start.name}: ${timed ? `instantOf(search.${start.name}, app.timeZone)` : `search.${start.name}`} } : {})`,
-        ]
-      : []),
+    ...starts.map(
+      ({ name, timed }) =>
+        `...(search.${name} ? { ${name}: ${timed ? `instantOf(search.${name}, shownZone(app.timeZone))` : `search.${name}`} } : {})`,
+    ),
     ...parents.map(
       ({ field }) => `...(search.${field.name} ? { ${dataKey(field)}: search.${field.name} } : {})`,
     ),
@@ -96,10 +100,15 @@ export function newRoute(
     : "values";
   const create = payToCreate(ir, model)
     ? // Paid to be created (payments.md §4.1): on to the provider's page.
-      `const made = await ${n.create}({ data: ${sent} });
+      `const made = await ${n.create}({ data: ${sent}, headers: once });
           if (made.pay) return window.location.assign(made.pay);`
-    : `await ${n.create}({ data: ${sent} });`;
-  return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";
+    : `await ${n.create}({ data: ${sent}, headers: once });`;
+  // A visitor may not read what they sent: thanked for here, not led to a list that is not theirs.
+  const thanked = auth !== undefined && formForVisitors(page, auth);
+  // Visitors fill it in about themselves; whoever signs in may be adding someone else.
+  const visitors =
+    auth !== undefined && pageAccess(page, auth).public && modelAccess(model, auth).create.public;
+  return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";${thanked ? '\nimport { useState } from "react";' : ""}
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
 import { ${n.create}, ${n.ui} } from "${n.module}";
@@ -108,7 +117,7 @@ ${options ? `${options.imports.join("\n")}\n` : ""}import { guardPage } from "#/
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
-${timed ? 'import { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(start ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
+${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
 ${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
@@ -117,19 +126,38 @@ ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join
 function ${component}() {
 ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.length ? "  const search = Route.useSearch();\n" : ""}  const navigate = useNavigate();
   const back = () => ${back};
-  return (
+${visitors ? "  const { viewer } = Route.useRouteContext();\n" : ""}${
+  thanked
+    ? `  const [sent, setSent] = useState(false);
+  if (sent)
+    return (
+      <>
+        <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+        <p ref={(thanks) => thanks?.focus()} tabIndex={-1} role="status" className="text-lg outline-none">
+          {w.thankYou}
+        </p>
+      </>
+    );
+`
+    : ""
+}  return (
     <>
       <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
       <ModelForm
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
-${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}
-        onSubmit={async (values) => {
+${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
+        onSubmit={async (values, once) => {
           ${create}
-          await back();
+          ${
+            thanked
+              ? `if (viewer) await back();
+          else setSent(true);`
+              : "await back();"
+          }
         }}
-        onCancel={back}
+        onCancel={${thanked ? "viewer ? back : undefined" : "back"}}
       />
     </>
   );

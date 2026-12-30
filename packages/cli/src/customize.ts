@@ -5,27 +5,34 @@ import {
   customPageSource,
   implementationIndex,
 } from "@smithable/adapter-tanstack";
+import { goBackFirst } from "./ask.js";
 import { withoutGone } from "./custom-code.js";
 import { generate, hashFile, readRecord } from "./generate.js";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, historyReady } from "./git.js";
 import type { Io } from "./io.js";
+import type { GoBack } from "./op-flags.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
-import { loadSpec } from "./validate.js";
+import { askSpec } from "./validate.js";
 
 /**
  * `smithable customize page:<page>`: gives a page its own component in src/custom/pages/,
  * starting from the generated one, or from a hand edit of the generated route, which moves
  * there (ARCHITECTURE §6.5). The route stays generated. A checkpoint, like an operation.
  */
-export function customize(
+export async function customize(
   dir: string,
   io: Io,
   target: string | undefined,
   via = "cli",
+  update?: UpdateFirst,
+  goBack?: GoBack,
 ): Promise<number> {
-  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via));
+  const back = await goBackFirst(dir, io, goBack);
+  if (back !== true) return back;
+  return projectCommand(dir, io, (root) => customizeLocked(root, io, target, via, update));
 }
 
 async function customizeLocked(
@@ -33,13 +40,14 @@ async function customizeLocked(
   io: Io,
   target: string | undefined,
   via: string,
+  update: UpdateFirst | undefined,
 ): Promise<number> {
   const pageId = /^page:([\w-]+)$/.exec(target ?? "")?.[1];
   if (!pageId) {
     io.err("customize needs a page, like: smithable customize page:customers\n");
     return 2;
   }
-  const { ir, auth, content, ux } = loadSpec(dir, io);
+  const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return 1;
   const page = ir.pages.find((p) => p.id === pageId);
   if (!page) {
@@ -58,8 +66,8 @@ async function customizeLocked(
     io.err(`${customPath} already exists: the page is customized. Edit that file.\n`);
     return 1;
   }
-  ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "so this can be undone on its own");
+  if (!historyReady(dir, io)) return 1;
+  const refused = changeRefusal(dir, "so this can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
@@ -89,6 +97,9 @@ async function customizeLocked(
   } else {
     source = customPageSource(ir, pageId, options);
   }
+  // The update refuses a hand edit, and this is the way out of that: the edited route waits for it.
+  if (!(await updateFirst(dir, io, { ...update, ...(edited ? { keep: [routePath] } : {}) })))
+    return 1;
   return withProjectWrites(dir, io, async (writes) => {
     writes.change([
       ...withoutGone(dir),

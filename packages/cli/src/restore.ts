@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { columnOf } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
@@ -9,6 +8,7 @@ import {
   type KeptNames,
   keptConsequences,
   type ModelIR,
+  opensRecords,
   renameKept,
   type SpecIR,
   settleKept,
@@ -16,20 +16,37 @@ import {
   typeKey,
   validateAuth,
   validateKept,
-  validateSpec,
   YamlEditor,
   type YamlValue,
 } from "@smithable/core";
-import { asProject } from "./as-project.js";
-import { BUSY_MS, countValue, countValues, databasePath } from "./database.js";
-import { git, isChangeMessage, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { misfits, retypedFields } from "./convert-fields.js";
+import { countValue, countValues, databasePath, roleHolders } from "./database.js";
+import {
+  changeRefusal,
+  git,
+  HistoryError,
+  history,
+  isChangeMessage,
+  ownRepository,
+  trailer,
+} from "./git.js";
 import type { Io } from "./io.js";
 import { managedAt, managedDiff, managedOnDisk, SPEC_FILES, validateManaged } from "./managed.js";
-import { type FilesPlan, type LockedOperation, type Outcome, runFilesChange } from "./op.js";
+import {
+  type FilesPlan,
+  type LockedOperation,
+  type Outcome,
+  runFilesChange,
+  withOperationMutation,
+} from "./op.js";
+import { namesIn, requiredElsewhere, versionBack } from "./op-data.js";
+import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { mayBeAnother, noteChange, type Remade, stepsDone } from "./recorded-steps.js";
+import { specOf } from "./spec-of.js";
+import { trashGoes } from "./trash-off.js";
 
 /**
  * Apply this version (docs/design/apply-old-version.md): an earlier version's definition made
@@ -52,9 +69,7 @@ export interface Version {
 /** Every change on the main line (first parents), newest first, the undone ones included. */
 export function versions(dir: string): Version[] {
   if (!ownRepository(dir)) return [];
-  const log = git(dir, ["log", "--first-parent", "--format=%H%x1f%ct%x1f%B%x1e"])
-    .out.split("\x1e")
-    .filter((e) => e.trim());
+  const log = history(dir, ["--first-parent", "--format=%H%x1f%ct%x1f%B%x1e"]);
   const reverted = new Set<string>();
   const list: Version[] = [];
   for (const entry of log) {
@@ -125,6 +140,8 @@ export interface RestorePlan {
   rolesGone: { role: string; people: number }[];
   /** What the version does to the rules the owner keeps checked, in words. */
   kept: string[];
+  /** The required fields that come back without a default: a published app with records does not start. */
+  required: string[];
   effects: Effect[];
   /** The renames taken back, for the record. */
   renamed: { model?: string; from: string; to: string }[];
@@ -136,8 +153,17 @@ export interface RestorePlan {
  * sentence. The checks that ask (a loss, a role people hold) are in the plan, for the caller.
  */
 export function restorePlan(dir: string, change: string): RestorePlan | string {
+  try {
+    return planned(dir, change);
+  } catch (error) {
+    if (error instanceof HistoryError) return error.message;
+    throw error;
+  }
+}
+
+function planned(dir: string, change: string): RestorePlan | string {
   if (!ownRepository(dir)) return "There is no version to apply: this project has no history yet.";
-  const refused = uncommittedRefusal(dir, "so applying a version can be undone on its own");
+  const refused = changeRefusal(dir, "so applying a version can be undone on its own");
   if (refused) return refused.trimEnd();
   const branch = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out;
   if (branch.startsWith("fix/"))
@@ -167,12 +193,12 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     return `This version does not fit the app as it is today:\n${problems.map((p) => `  ${p}`).join("\n")}`;
 
   const plugins = loadPlugins(dir);
-  const spec = (text: string | undefined) =>
-    text
-      ? (validateSpec({ path: SPEC_FILES.spec, text }, { plugins }).ir as SpecIR | undefined)
-      : undefined;
-  const today = spec(now[SPEC_FILES.spec]);
-  const target = spec(wanted[SPEC_FILES.spec]);
+  const read = (all: typeof wanted) => {
+    const spec = all[SPEC_FILES.spec];
+    return spec ? specOf({ spec, auth: all[SPEC_FILES.auth], plugins }) : undefined;
+  };
+  const today = read(now);
+  const target = read(wanted);
   if (!today || !target) return "This version does not fit the app as it is today.";
   const renames = recordedRenames(dir, version.sha, today, target);
   if (renames.unresolved) return UNFOLLOWED;
@@ -182,6 +208,7 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
   const holders = roleHolders(dir);
   // What cannot be counted is never taken as nothing to lose.
   if (shape.unread || !holders) return UNREAD;
+  const todayAuth = authOf(auth, today);
   const targetAuth = authOf(wanted[SPEC_FILES.auth], target);
   const rules =
     kept === undefined
@@ -191,11 +218,20 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
           version.sha,
           kept,
           renames,
-          { ir: today, auth: authOf(auth, today) },
+          { ir: today, auth: todayAuth },
           { ir: target, auth: targetAuth },
         );
   if (rules && rules.text !== kept) files[SPEC_FILES.kept] = rules.text;
-  const access = accessBlock(authOf(auth, today), targetAuth, holders);
+  const access = [
+    ...accessBlock(todayAuth, targetAuth, holders),
+    ...(todayAuth && targetAuth
+      ? opensRecords(
+          { ir: today, auth: todayAuth },
+          { ir: target, auth: targetAuth },
+          shape.effects,
+        )
+      : []),
+  ];
   const roles = new Set(targetAuth?.roles.map((r) => r.name) ?? []);
   const rolesGone = [...holders]
     .filter(([role, people]) => people > 0 && !roles.has(role))
@@ -209,6 +245,16 @@ export function restorePlan(dir: string, change: string): RestorePlan | string {
     lost: shape.lost,
     rolesGone,
     kept: rules?.says ?? [],
+    required: [
+      ...requiredElsewhere(today, target, versionBack(shape.effects)),
+      // Those this project's own records lose are named among what is lost.
+      ...retypedFields(today, target, namesIn(shape.effects))
+        .filter(({ was }) => !shape.lost.some((l) => l.key === `${was.model}.${was.field.name}`))
+        .map(
+          ({ model, field }) =>
+            `${model}.${field.name} gets a different type. The records of an app that is already published are not counted here: a value there that does not fit is cleared or changed.`,
+        ),
+    ],
     effects: shape.effects,
     renamed: [
       ...renames.models.map((m) => ({ from: m.now, to: m.was })),
@@ -252,9 +298,13 @@ export function planDigest(plan: RestorePlan): string {
     lost: plan.lost.map((l) => l.key).sort(),
     rolesGone: plan.rolesGone.map((r) => r.role).sort(),
     ...(plan.kept.length ? { kept: plan.kept } : {}),
+    ...(plan.required.length ? { required: plan.required } : {}),
   };
   return createHash("sha256").update(JSON.stringify(seen)).digest("hex").slice(0, 12);
 }
+
+/** Whether a plan that loses nothing asks all the same. */
+const asksFirst = (plan: RestorePlan) => plan.access.length + plan.required.length > 0;
 
 /** How to answer yes to exactly this plan, on the command line or through MCP. */
 const answer = (plan: RestorePlan, mcp?: boolean) =>
@@ -287,8 +337,13 @@ export function planText(plan: RestorePlan): string {
   if (plan.comesBack.length) lines.push("Comes back:", ...plan.comesBack.map((a) => `  ${a}`));
   if (plan.goes.length) lines.push("Goes:", ...plan.goes.map((a) => `  ${a}`));
   if (plan.kept.length) lines.push(keptWords(plan));
+  lines.push(...plan.required);
   const refusal = lossRefusal(plan);
-  lines.push(refusal ?? "Your records stay as they are.");
+  // What a published app's may lose is said above (required).
+  const kept = plan.required.length
+    ? "No record here loses a value."
+    : "Your records stay as they are.";
+  lines.push(refusal ?? kept);
   return `${lines.join("\n")}\n`;
 }
 
@@ -312,6 +367,8 @@ export async function restore(
     /** Studio cannot agree to a loss or apply without the digest it showed. */
     studio?: (review: StudioRestoreReview) => void;
     outcome?: Outcome;
+    /** Studio puts the question about an interrupted change itself: `yes` never answers it. */
+    cutOffApart?: boolean;
   } = {},
   run?: LockedOperation,
 ): Promise<number> {
@@ -350,12 +407,23 @@ export async function restore(
       return 0;
     }
     io.out(planText(plan));
-    const needs = lossRefusal(plan) || plan.access.length;
+    const needs = lossRefusal(plan) || asksFirst(plan);
     io.out(
       `Plan ${planDigest(plan)}${needs ? `: to apply this plan, run again with ${answer(plan, flags.mcp)}` : ""}.\n`,
     );
     return 0;
   }
+  // An agent's plan may be the answer about an interrupted change: spent there, it is none to what
+  // the version asks.
+  if (flags.mcp && !run)
+    return withOperationMutation(dir, io, async (root, locked) => {
+      const went = recoverOrAsk(root, io, flags);
+      if (went === "stop" || stillCutOff(root)) return 1;
+      const { yes: _yes, plan: _plan, ...unanswered } = flags;
+      return restore(root, io, change, went === "answered" ? unanswered : flags, locked);
+    });
+  // Through MCP an agent answers for the user, so its yes counts only with the plan the user saw.
+  const agreed = flags.yes === true && (!flags.mcp || flags.plan !== undefined);
   return runFilesChange(
     dir,
     io,
@@ -376,10 +444,9 @@ export async function restore(
         if (flags.plan !== undefined && flags.plan !== planDigest(plan))
           return `What applying this version does changed since plan ${flags.plan} was seen; nothing was changed. It is now:\n${planText(plan)}Run again with ${answer(plan, flags.mcp)} to apply this.`;
         const refusal = lossRefusal(plan);
-        // Through MCP an agent answers for the user, so its yes counts only with the plan the user saw.
-        const agreed = flags.yes === true && (!flags.mcp || flags.plan !== undefined);
-        // A loss, a role people hold, or access that widens: asked first (§3, §4.5, §4.6).
-        if ((refusal || plan.access.length) && !agreed)
+        // A loss, a role people hold, access that widens, or a required field without a default:
+        // asked first (§3, §4.5, §4.6). The plan says all that the change itself would ask.
+        if ((refusal || asksFirst(plan)) && !agreed)
           return [
             ...(plan.access.length
               ? [`This version lets more in:\n${plan.access.map((a) => `  ${a}`).join("\n")}`]
@@ -390,6 +457,7 @@ export async function restore(
               : []),
             ...(plan.goes.length ? [`Goes:\n${plan.goes.map((a) => `  ${a}`).join("\n")}`] : []),
             ...(plan.kept.length ? [keptWords(plan)] : []),
+            ...plan.required,
             ...(refusal ? [refusal] : []),
             `${plan.rolesGone.length ? "With the answer yes, those people are left without that role. " : ""}Run again with ${answer(plan, flags.mcp)} to apply it${plan.lost.length ? "; those values are deleted" : ""}.`,
           ].join("\n");
@@ -419,11 +487,12 @@ export async function restore(
       },
     },
     {
-      yes: flags.yes === true,
+      yes: agreed,
       ...(flags.expectedRevision ? { expectedRevision: flags.expectedRevision } : {}),
       ...(flags.trailer ? { trailer: flags.trailer } : {}),
       ...(flags.mcp ? { mcp: true } : {}),
       ...(flags.outcome ? { outcome: flags.outcome } : {}),
+      ...(flags.cutOffApart ? { cutOffApart: true } : {}),
     },
     run,
   );
@@ -497,20 +566,15 @@ const NO_NAMES: KeptNames = { model: () => undefined, field: () => undefined };
  * shapes bear them out: a rename is never guessed from the shapes alone (§4.5).
  */
 function recordedRenames(dir: string, version: string, today: SpecIR, then: SpecIR): Renames {
-  const range = git(dir, [
-    "log",
+  const entries = history(dir, [
     "--first-parent",
     "--reverse",
     "--format=%H%x1f%B%x1e",
     `${version}..HEAD`,
-  ]);
-  const entries = range.out
-    .split("\x1e")
-    .filter((e) => e.trim())
-    .map((e) => {
-      const [sha = "", message = ""] = e.trim().split("\x1f");
-      return { sha, message };
-    });
+  ]).map((e) => {
+    const [sha = "", message = ""] = e.trim().split("\x1f");
+    return { sha, message };
+  });
   // Each of the version's models and fields, by the name it has after each rename in turn
   // (undefined once it has gone).
   const models = new Map<string, string | undefined>(then.models.map((m) => [m.name, m.name]));
@@ -572,7 +636,6 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
   // commit's spec under the name followed has gone, and one on that name later is another: its
   // identity ends there and no rename brings today's back as the version's.
   const remade: Remade = { records: false, roles: [] };
-  if (!range.ok) return { models: [], fields: [], names: NO_NAMES, remade, unresolved: true };
   for (const { sha, message } of entries) {
     const done = stepsDone(dir, message);
     const shape = shapeAt(sha);
@@ -623,7 +686,7 @@ function recordedRenames(dir: string, version: string, today: SpecIR, then: Spec
 /**
  * The difference between today's shape and the version's, as effects and in words (§4.5): what
  * comes back, what goes, and what the records lose (a stored field or model with values gone, a
- * field of another type, a choice value in use that is gone).
+ * value that does not fit a field's type there, a choice value in use that is gone).
  */
 function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames) {
   const effects: Effect[] = [];
@@ -652,6 +715,10 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       to: f.was,
       storage: f.reference ? "reference" : "value",
     });
+  const converted = misfits(dir, today, then, {
+    models: renames.models.map((m) => ({ from: m.now, to: m.was })),
+    renames: renames.fields.map((f) => ({ model: f.model, from: f.now, to: f.was })),
+  });
   const stored = (model: ModelIR) => model.fields.filter((f) => storageOf(f) !== "none");
   for (const model of today.models) {
     const name = thenModel(model.name);
@@ -664,6 +731,7 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
         lost.push({ key: model.name, says: `${model.name} (${count(rows, "record", "records")})` });
       continue;
     }
+    if (model.trash && !old.trash) effects.push({ kind: "remove-trash", model: old.name });
     for (const field of stored(model)) {
       const renamed = renames.fields.find((f) => f.model === old.name && f.now === field.name);
       const taken = renames.fields.some((f) => f.model === old.name && f.was === field.name);
@@ -689,11 +757,13 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       const nowType = typeKey(field.type);
       const thenType = typeKey(match.type).replace(/^(\w+)/, (t) => nowModel(t));
       if (nowType !== thenType) {
-        const n = filled();
+        // Values that are plainly of the other type are kept (T5411); a reference has a column of its own.
+        const fit = converted.find((c) => c.model === old.name && c.field.name === match.name);
+        const n = fit ? fit.lost : filled();
         if (n)
           lost.push({
             key: `${model.name}.${field.name}`,
-            says: `${where} (${count(n, "value", "values")} of another type)`,
+            says: `${where} (${count(n, "value that does", "values that do")} not ${fit?.lost && (fit.cut || fit.replaced) ? "go whole into" : "fit"} the type it has there)`,
           });
         continue;
       }
@@ -722,6 +792,8 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
       }
     }
   }
+  for (const { model, n } of trashGoes(dir, today, effects))
+    lost.push({ key: model, says: `${model} in the trash (${count(n, "record", "records")})` });
   for (const model of then.models) {
     const current = today.models.find((m) => m.name === nowModel(model.name));
     if (!current) {
@@ -736,30 +808,6 @@ function shapeChange(dir: string, today: SpecIR, then: SpecIR, renames: Renames)
     }
   }
   return { effects, comesBack, goes, lost, unread };
-}
-
-/** How many people hold each role in the development database (none when there is none). */
-function roleHoldersHere(dir: string): Map<string, number> | undefined {
-  const holders = new Map<string, number>();
-  // No database, or an app without sign-in: nobody holds a role.
-  if (!existsSync(databasePath(dir))) return holders;
-  let db: DatabaseSync | undefined;
-  try {
-    db = new DatabaseSync(databasePath(dir), { readOnly: true, timeout: BUSY_MS });
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user'").get())
-      return holders;
-    const rows = db.prepare('SELECT role, count(*) AS n FROM "user" GROUP BY role').all() as {
-      role: string | null;
-      n: number;
-    }[];
-    for (const row of rows) if (row.role) holders.set(row.role, Number(row.n));
-    return holders;
-  } catch {
-    // Locked or unreadable: unknown, which the plan refuses (never "nobody").
-    return undefined;
-  } finally {
-    db?.close();
-  }
 }
 
 /**
@@ -808,6 +856,3 @@ export function accessBlock(
   }
   return lines;
 }
-
-// Run as the project's user where one is configured (as-project.ts).
-export const roleHolders = asProject("roleHolders", roleHoldersHere);

@@ -1,3 +1,5 @@
+// biome-ignore lint/correctness/noNodejsModules: the test runs the generated reader in Node
+import { stripTypeScriptTypes } from "node:module";
 import {
   type AuthIR,
   type ContentIR,
@@ -17,8 +19,11 @@ const raw = import.meta.glob("../../../examples/invoicing/smithable*.yml", {
 }) as Record<string, string>;
 const at = (file: string) => raw[`../../../examples/invoicing/${file}`] as string;
 
-function route(spec: string, signIn?: AuthIR["signIn"]): string | undefined {
-  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
+function route(spec: string | SpecIR, signIn?: AuthIR["signIn"]): string | undefined {
+  const ir =
+    typeof spec === "string"
+      ? (validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR)
+      : spec;
   const read = validateAuth({ path: "smithable.auth.yml", text: at("smithable.auth.yml") }, ir)
     .auth as AuthIR;
   const auth = signIn ? { ...read, signIn } : read;
@@ -81,6 +86,101 @@ test("a record owned by an address takes the reader's own business details, neve
   expect(doc).not.toContain("columns: { ownerId: true }");
 });
 
+test("an invoice without its owner's details uses the settings page's readable record", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Billing }
+models:
+  Firm: { fields: { name: string! } }
+  Invoice: { fields: { number: string! } }
+pages:
+  settings: { settings: Firm }
+  invoices:
+    crud: Invoice
+    document: { from: [name], show: [number] }
+`,
+  });
+  if (!ir) throw new Error(JSON.stringify(diagnostics));
+  const { auth, diagnostics: authDiagnostics } = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+defaultRole: member
+roles:
+  admin: all
+  desk: { pages: all, read: all, create: all }
+  member: { pages: all, read: [Invoice], create: all }
+`,
+    },
+    ir,
+  );
+  if (!auth) throw new Error(JSON.stringify(authDiagnostics));
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+  const source = files.find((f) => f.path === "src/generated/invoice.document.server.ts")?.content;
+  if (!source) throw new Error("no document reader");
+  const code = stripTypeScriptTypes(source.replace(/^import .*\n|^export /gm, ""));
+
+  type Viewer = { id: string; role: string };
+  const admin = { id: "admin", role: "admin" };
+  const desk = { id: "desk", role: "desk" };
+  const member = { id: "member", role: "member" };
+  const owners = new Map<number, string | null>([
+    [1, admin.id],
+    [2, desk.id],
+    [3, member.id],
+    [4, null],
+  ]);
+  const firms = [{ id: 1, ownerId: desk.id, name: "Desk details" }];
+  const readable = (viewer: Viewer) =>
+    firms.filter((firm) => viewer.role !== "member" || firm.ownerId === viewer.id);
+  const q = {
+    query: {
+      invoices: {
+        findFirst: ({ where }: { where: number }) => ({
+          sync: () => ({ ownerId: owners.get(where) }),
+        }),
+      },
+      firms: {
+        findFirst: ({ where }: { where: string }) => ({
+          sync: () => firms.find((firm) => firm.ownerId === where),
+        }),
+      },
+    },
+  };
+  const firstIn = (_q: typeof q, viewer: Viewer) => readable(viewer)[0] ?? null;
+  const read = new Function(
+    "schema",
+    "eq",
+    "invoiceData",
+    "firmData",
+    "firmAccess",
+    "AccessDenied",
+    `${code}\nreturn readInvoiceDocument;`,
+  )(
+    { invoices: { id: "id" }, firms: { ownerId: "ownerId" } },
+    (_column: string, value: string | number) => value,
+    { getIn: (_q: typeof q, _viewer: Viewer, id: number) => ({ id, number: `INV-${id}` }) },
+    {
+      firstIn,
+      getIn: (_q: typeof q, viewer: Viewer, id: number) =>
+        readable(viewer).find((firm) => firm.id === id) ?? null,
+    },
+    { read: { owner: true } },
+    class AccessDenied extends Error {},
+  ) as (q: unknown, viewer: Viewer, id: number) => unknown;
+
+  expect(read(q, admin, 1)).toMatchObject({ from: { id: 1, name: "Desk details" } });
+  expect(read(q, desk, 1)).toMatchObject({ from: { id: 1, name: "Desk details" } });
+  expect(read(q, member, 3)).toEqual({ refused: "settings" });
+  expect(read(q, member, 2)).toEqual({ refused: "read" });
+  expect(read(q, admin, 4)).toEqual({ refused: "settings" });
+  firms.push({ id: 2, ownerId: admin.id, name: "Admin details" });
+  expect(read(q, desk, 1)).toMatchObject({ from: { id: 2, name: "Admin details" } });
+});
+
 test("a page without a document has no document route", () => {
   const spec = at("smithable.yml").replace(/^ {4}document:\n(?: {6}.*\n)+/m, "");
   expect(route(spec)).toBeUndefined();
@@ -102,6 +202,26 @@ test("a line in the trash is not on the document, so it refuses nothing", () => 
   const spec = at("smithable.yml").replace("  InvoiceLine:\n", "  InvoiceLine:\n    trash: true\n");
   expect(route(spec)).toContain("where: (t, { isNull }) => isNull(t.deletedAt),");
   expect(route(at("smithable.yml"))).not.toContain("isNull(t.deletedAt)");
+});
+
+test("a line that waits for its payment is not on the document either", () => {
+  const paid = (text: string) => {
+    const ir = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    return {
+      ...ir,
+      models: ir.models.map((m) => (m.name === "InvoiceLine" ? { ...m, heldByPayment: true } : m)),
+    } as SpecIR;
+  };
+  expect(route(paid(at("smithable.yml")))).toContain(
+    "where: (t, { isNull }) => isNull(t.payHeldAt),",
+  );
+  const trash = at("smithable.yml").replace(
+    "  InvoiceLine:\n",
+    "  InvoiceLine:\n    trash: true\n",
+  );
+  expect(route(paid(trash))).toContain(
+    "where: (t, { and, isNull }) => and(isNull(t.deletedAt), isNull(t.payHeldAt)),",
+  );
 });
 
 test("without sign-in the business details are the app's, not an owner's", () => {

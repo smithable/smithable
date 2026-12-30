@@ -1,4 +1,4 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, vi } from "vitest";
@@ -24,6 +24,15 @@ test("op editSpec --path … --value null takes the part away", async () => {
   cpSync(fileURLToPath(new URL("../../../examples/crm", import.meta.url)), dir, {
     recursive: true,
   });
+  const specPath = join(dir, "smithable.yml");
+  // The CRM without its saved query, timer and mail: these tests add their own.
+  writeFileSync(
+    specPath,
+    readFileSync(specPath, "utf8")
+      .replace(/^queries:\n[\s\S]*?(?=^pages:)/m, "")
+      .replace(/^ {6}quiet: .*\n/m, ""),
+  );
+  rmSync(join(dir, "src/custom/queries"), { recursive: true, force: true });
   const spec = () => readFileSync(join(dir, "smithable.yml"), "utf8");
   const added = captureIo();
   expect(

@@ -101,7 +101,9 @@ export function readBeta(dir: string):
     // The version as it stands: HEAD, and no uncommitted change (an edit not yet a version is not
     // what was reviewed either; a second reviewer).
     const head = value.release ? git(dir, ["rev-parse", "HEAD"]) : undefined;
-    const dirty = value.release ? git(dir, ["status", "--porcelain"]) : undefined;
+    const dirty = value.release
+      ? git(dir, ["status", "--porcelain", "--untracked-files=normal"])
+      : undefined;
     const current = head?.ok && dirty?.ok && !dirty.out.trim() ? head.out.trim() : undefined;
     const release = releaseOf(value.release, current);
     return {

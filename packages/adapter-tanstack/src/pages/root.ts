@@ -3,6 +3,7 @@ import {
   type AnalyticsSetting,
   type AuthIR,
   type ContentIR,
+  formForVisitors,
   hasAppearance,
   type Icon,
   type PageIR,
@@ -17,6 +18,7 @@ import { hasSignIn } from "../auth.js";
 import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
+  activityRule,
   adminPage,
   dropUnused,
   HEADER,
@@ -142,7 +144,7 @@ export function rootRoute(
     return LUCIDE[page ? pageIcon(ux, page) : "list"];
   };
   // The users page leaves its menu for the last one, Admin, with every trash and the activity
-  // (docs/design/admin.md).
+  // (docs/design/admin.md). A menu the author named admin is that one: its other pages stand in it.
   const team = adminPage(ir);
   const trash = team && trashedLists(ir).length > 0;
   const icons = [
@@ -151,23 +153,40 @@ export function rootRoute(
       ...(team ? ["History", ...(trash ? ["Trash2"] : [])] : []),
     ]),
   ].sort();
-  const item = (to: string, label: string, icon: string, id: string, editable = true) =>
-    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: pageAccess[${JSON.stringify(id)}],${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const item = (
+    to: string,
+    label: string,
+    icon: string,
+    id: string,
+    editable = true,
+    access = `pageAccess[${JSON.stringify(id)}]`,
+  ) =>
+    `      {\n        to: ${JSON.stringify(to)},\n        label: ${label},\n        icon: ${icon},\n        access: ${access},${editable ? `\n        page: ${JSON.stringify(id)},` : ""}\n      },`;
+  const pageItem = (id: string) =>
+    item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id);
+  const own = team && ir.navigation.find((menu) => menu.name === "admin");
+  const ownLabel = own && t.ownMenuLabel(own.name);
   const admin = team
-    ? `  {\n    name: "admin",\n    label: w.admin,\n    items: [\n${[
-        item(team.route, t.pageTitleOf(team.id), iconOf(team.id), team.id),
+    ? `  {\n    name: "admin",\n    label: ${ownLabel === undefined ? "w.admin" : JSON.stringify(ownLabel)},\n    items: [\n${[
+        pageItem(team.id),
+        ...(own?.pages ?? []).filter((id) => id !== team.id).map(pageItem),
         ...(trash
           ? [item(join(team.route, "trash"), "w.trashView", "Trash2", team.id, false)]
           : []),
-        item(join(team.route, "activity"), "w.activity", "History", team.id, false),
+        item(
+          join(team.route, "activity"),
+          "w.activity",
+          "History",
+          team.id,
+          false,
+          activityRule(team),
+        ),
       ].join("\n")}\n    ],\n  },`
     : undefined;
   const menus = ir.navigation.flatMap((menu) => {
     const pages = menu.pages.filter((id) => id !== team?.id);
-    if (pages.length === 0) return [];
-    const items = pages.map((id) =>
-      item(pageRoute.get(id) ?? "/", t.pageTitleOf(id), iconOf(id), id),
-    );
+    if (pages.length === 0 || menu === own) return [];
+    const items = pages.map(pageItem);
     const menuLabel = t.menuLabel(menu.name);
     const label = menuLabel === undefined ? "" : ` label: ${JSON.stringify(menuLabel)},`;
     return [
@@ -180,8 +199,11 @@ export function rootRoute(
   const live = liveModels(ir, auth).length > 0;
   // Browser push (notifications.md §4): the Notifications part under the person's name.
   const pushing = pushEntries(ir, auth).length > 0;
+  // The manifest is asked for with the page's cookies: a browser leaves them out otherwise, and a
+  // demo would count each page load as a new visitor (server.mjs).
   // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
-  const touchIcon = t.logoSrc && !t.logoSrc.endsWith(".svg") ? t.logoSrc : "/apple-touch-icon.png";
+  const touchIcon =
+    t.logoSrc && !/\.svg(\?|$)/.test(t.logoSrc) ? t.logoSrc : "/apple-touch-icon.png";
   // Texts (notifications.md §5): the person's number and their texts, under their name too.
   const texting = smsEntries(ir, auth).length > 0;
   // A person's choice to see what is not on show (show-window.md §5): offered to those who keep
@@ -232,12 +254,8 @@ export function rootRoute(
   // A page that says its frame in the ux file (docs/design/page-sections.md §4) has it for
   // everyone: site, the public frame with its menu; none, no frame at all; app, the shell. The
   // kinds with a frame of their own (landing, onboarding, a public blog) keep it.
-  const ownFrame = (p: PageIR) =>
-    p.pattern.kind === "landing" || p.pattern.kind === "onboarding" || publicArticles(p, { auth });
-  const framed = (frame: "site" | "app" | "none") =>
-    ir.pages.filter((p) => !ownFrame(p) && ux.pages[p.id]?.frame === frame).map((p) => p.route);
-  const sitePages = framed("site");
-  const barePages = [...framed("none"), ...bare];
+  const sitePages = framedRoutes(ir, ux, auth, "site");
+  const barePages = [...framedRoutes(ir, ux, auth, "none"), ...bare];
   // The workspace: the pages in the shell, in the navigation's order; the site frame links to the
   // first the viewer may open.
   const workspace = sitePages.length ? workspaceEntries(ir, ux, auth) : [];
@@ -260,9 +278,12 @@ export function rootRoute(
       : [];
   // A path under a visitor page; under a catalog at "/", only its records and new form.
   const under = `pathname.startsWith(\`\${r}/\`)`;
-  const framedBySite = sites.length
-    ? `landingRoutes.includes(pathname) || siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`
-    : "landingRoutes.includes(pathname)";
+  const framedBySite = [
+    ...(landings.length ? ["landingRoutes.includes(pathname)"] : []),
+    ...(sites.length
+      ? [`siteRoutes.some((r) => pathname === r || pathname.startsWith(\`\${r}/\`))`]
+      : []),
+  ].join(" || ");
   // A page in the site's frame whose placement (its own, else the app's) is none draws no menu
   // links: found by its route, so a page that says auto or top keeps them under the app's none.
   const noMenu = ir.pages
@@ -275,11 +296,15 @@ export function rootRoute(
   const siteProp = noMenu.length
     ? `site={menuNoneRoutes.some((r) => pathname === r || ${catalog ? `(r === "/" ? /^\\/(new|\\d+)$/.test(pathname) : ${under})` : under}) ? { ...site, hidden: [...(site.hidden ?? []), "menu"] } : site}`
     : "site={site}";
-  // The site frame's way in: the workspace for one who may open a page of it, else signing in.
+  // The site frame's way in. With sign-in: a guest signs in, also where they may open a page of
+  // the workspace; one signed in goes to the first page of it they may open.
   const enter = signIn ? `viewer ? undefined : { to: "/sign-in", label: w.signIn }` : "undefined";
-  const siteLink = workspace.length
-    ? `((page) => (page ? { to: page.to, label: w.workspace } : ${enter}))(workspacePages.find((p) => allows(p.access, viewer)))`
-    : enter;
+  const toWorkspace = `((page) => (page ? { to: page.to, label: w.workspace } : undefined))(workspacePages.find((p) => allows(p.access, viewer)))`;
+  const siteLink = !workspace.length
+    ? enter
+    : signIn
+      ? `viewer ? ${toWorkspace} : { to: "/sign-in", label: w.signIn }`
+      : toWorkspace;
   // The review pages (docs/design/file-review.md): the menu shows how many files wait on each.
   const reviews = hasSignIn(auth)
     ? ir.pages.flatMap((p) =>
@@ -296,9 +321,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}isRefusal } from "#/kit/access";
+${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
-import { useDrawnPath } from "#/kit/drawn-path";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
+import { useDrawnPath } from "#/kit/drawn-path";\nimport { SkipLink } from "#/kit/SkipLink";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
 ${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
@@ -308,7 +333,7 @@ clockFrom(() => "${ir.app.clock ?? "24h"}");
 const menus: MenuUi[] = [
 ${menus.join("\n")}
 ];
-${landings.length || sites.length ? `\nconst landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in smithable.ux.yml). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
+${landings.length || sites.length ? "\n" : ""}${landings.length ? `const landingRoutes = ${literal(landings)};\n` : ""}${sites.length ? `/** Public articles: their list and each article have the site's frame. */\nconst siteRoutes = ${literal(sites)};\n` : ""}${visitorPages.length ? `/** Public pages that visitors see in the site's frame (signed in, the app's). */\nconst visitorRoutes = ${literal(visitorPages)};\n` : ""}${noMenu.length ? `/** Pages in the site's frame that draw no menu links (menu placement none in the ux file). */\nconst menuNoneRoutes = ${literal(noMenu)};\n` : ""}${sitePages.length ? `/** Pages in the site's frame for everyone (their frame in the look file). */\nconst sitePageRoutes = ${literal(sitePages)};\n` : ""}${barePages.length ? `/** Pages with no frame: no menu, no header. */\nconst bareRoutes = ${literal(barePages)};\n` : ""}${workspace.length ? `/** The workspace's pages, in the menu's order: the site frame links to the first the viewer may open. */\nconst workspacePages = [\n  ${workspace.join(",\n  ")},\n] as const;\n` : ""}
 ${analytics ? `${analyticsConstants(analytics)}\n` : ""}${live ? `/** The kind of record each page shows: its lists load again when a notice is about one. */\nconst pageModels: Record<string, string> = ${literal(pageModels)};\n\n` : ""}${texting ? `/** The Texts part's server functions. */\nconst SMS = { list: () => smsNotifications(), sendCode: (data: { phone: string }) => sendSmsCode({ data }), confirm: (data: { code: string }) => confirmSmsCode({ data }), remove: () => removeSmsPhone(), set: (data: { entry: string; on: boolean }) => setSmsNotification({ data }) };\n\n` : ""}${windowed.length ? `/** The choice to see what is not on show: its server functions. */\nconst SEES_ALL = { get: () => mySeesAll(), set: (on: boolean) => saveMySeesAll({ data: on }) };\n\n` : ""}${pushing ? `/** The Notifications part's server functions. */\nconst PUSH = { list: () => pushNotifications(), set: (data: Parameters<typeof setPushNotification>[0]["data"]) => setPushNotification({ data }), forget: (data: { endpoint: string }) => forgetPushBrowser({ data }) };\n\n` : ""}/** Each page's route and name, longest route first. */
 const pageRoutes: [string, string][] = ${literal(pageRoutes)};
 
@@ -392,18 +417,15 @@ export const Route = createRootRoute({
       }
     ],
     links: [
-      { rel: "stylesheet", href: appCss },${pushing ? `\n      { rel: "manifest", href: "/manifest.webmanifest" },\n      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },` : ""}
+      { rel: "stylesheet", href: appCss },
+      { rel: "manifest", href: "/manifest.webmanifest", crossOrigin: "use-credentials" },
+      { rel: "apple-touch-icon", href: ${JSON.stringify(touchIcon)} },
       ${literal(t.icon)},
     ],
   }),
   shellComponent: RootDocument,
   // A refusal (a page the role may not open, reached by its address) is said as one, not as a crash.
-  errorComponent: ({ error }) =>
-    isRefusal(error) ? (
-      <ErrorNotice kind="denied" title={w.notAllowedTitle} message={error instanceof Error ? error.message : undefined} />
-    ) : (
-      <ErrorNotice title={w.errorTitle} message={error instanceof Error ? error.message : undefined} hint={w.routeErrorNextStep} />
-    ),
+  errorComponent: ({ error }) => <ErrorNotice {...routeError(error)} />,
   notFoundComponent: () => (
     <ErrorNotice kind="not-found" title={w.notFound} message={w.notFoundNote} />
   ),
@@ -447,16 +469,19 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
         <HeadContent />${t.translated ? "\n        <Alternates path={pathname} />" : ""}
       </head>
       <body data-page={pageOf(pathname)} data-hydrated={hydrated ? "true" : undefined}>
+        {/* The app's live region (kit/announce.ts): on every page, and empty until something is told. */}
+        <div id="announcer" role="status" className="sr-only" />
         {asOf && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            A copy of this app's data as of {asOf.slice(0, 16).replace("T", " ")} UTC: changes made here are not kept.
+            {w.copyOfData(asOf.slice(0, 16).replace("T", " "))}
           </p>
         )}
         {demo && (
           <p role="status" className="bg-warning px-4 py-2 text-center text-sm text-warning-foreground">
-            This is a demo: sign in as anyone and try things; the data is reset every hour.
+            {w.demoNote}
           </p>
-        )}${live ? '\n        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}' : ""}
+        )}
+        ${barePages.length ? `{!bareRoutes.some((r) => pathname === r || ${under}) && <SkipLink />}` : "<SkipLink />"}${live ? '\n        {viewer && <Live key={viewer.id} model={pageModels[pageOf(pathname) ?? ""]} />}' : ""}
         ${
           landings.length ||
           sites.length ||
@@ -512,11 +537,26 @@ ${asking ? `        {asks && <Ask who={viewer?.id ?? "visitor"} ai={ai}${privacy
 }
 
 /**
- * The workspace's pages, in the navigation's order, as code: the pages in the app's shell (not in
- * the site's frame or none, not a landing page or a public blog). The site frame and a landing
- * page link to the first one the viewer may open (page-sections.md §4).
+ * The routes of the pages the ux file gives this frame; the kinds with a frame of their own
+ * (landing, onboarding, a public blog) keep it.
  */
-export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
+function framedRoutes(ir: SpecIR, ux: UxIR, auth: AuthIR, frame: "site" | "app" | "none") {
+  return ir.pages
+    .filter(
+      (p) =>
+        p.pattern.kind !== "landing" &&
+        p.pattern.kind !== "onboarding" &&
+        !publicArticles(p, { auth }) &&
+        ux.pages[p.id]?.frame === frame,
+    )
+    .map((p) => p.route);
+}
+
+/**
+ * The workspace's pages, in the navigation's order: the pages in the app's shell (not in the
+ * site's frame or none, not a landing page or a public blog).
+ */
+function workspacePages(ir: SpecIR, ux: UxIR, auth: AuthIR): PageIR[] {
   return ir.navigation
     .flatMap((m) => m.pages)
     .map((id) => ir.pages.find((p) => p.id === id))
@@ -528,8 +568,29 @@ export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
         !publicArticles(p, { auth }) &&
         !["site", "none"].includes(ux.pages[p.id]?.frame ?? "") &&
         !p.route.includes("$"),
-    )
-    .map((p) => `{ to: ${JSON.stringify(p.route)}, access: pageAccess[${JSON.stringify(p.id)}] }`);
+    );
+}
+
+/**
+ * The workspace's pages as code. The site frame and a landing page link to the first one the
+ * viewer may open (page-sections.md §4).
+ */
+export function workspaceEntries(ir: SpecIR, ux: UxIR, auth: AuthIR): string[] {
+  return workspacePages(ir, ux, auth).map(
+    (p) => `{ to: ${JSON.stringify(p.route)}, access: pageAccess[${JSON.stringify(p.id)}] }`,
+  );
+}
+
+/**
+ * Whether the app has a page in the site's frame and a page of the workspace that a guest may
+ * open: there the header asks a guest to sign in, where it once offered Workspace (T3902).
+ */
+export function siteFrameMeetsGuest(ir: SpecIR, ux: UxIR, auth: AuthIR): boolean {
+  return (
+    hasSignIn(auth) &&
+    framedRoutes(ir, ux, auth, "site").length > 0 &&
+    workspacePages(ir, ux, auth).some((p) => pageAccess(p, auth).public)
+  );
 }
 
 /**
@@ -596,7 +657,7 @@ function HomePage() {
 
 /**
  * /robots.txt from `public`: search engines may read the public pages (and the records under
- * them), nothing else; with nothing public, nothing at all.
+ * them), nothing else; with nothing public, no page at all.
  */
 export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const allowed = ir.pages
@@ -607,7 +668,9 @@ export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
   const parts = allowed.length
     ? ["Allow: /assets/", "Allow: /images/", "Allow: /media/", "Allow: /files/"]
     : [];
-  const text = ["User-agent: *", ...allowed, ...parts, "Disallow: /", ""].join("\n");
+  // Google's servers read an Android app's proof of its site there (smithable android).
+  const proof = "Allow: /.well-known/assetlinks.json";
+  const text = ["User-agent: *", ...allowed, ...parts, proof, "Disallow: /", ""].join("\n");
   // With public pages, the sitemap's address too, at the site's own origin.
   const sitemap = allowed.length
     ? `\`\${ROBOTS}Sitemap: \${originOf(request)}/sitemap.xml\n\``
@@ -650,7 +713,7 @@ export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";${t.translated ? '\nimport { OFFERED } from "#/generated/languages";' : ""}
 ${imports.join("\n")}${imports.length ? "\n" : ""}
-const PAGES = ${JSON.stringify(pages.map((p) => p.route))};
+const PAGES = ${JSON.stringify(pages.map((p) => (formForVisitors(p, auth) ? join(p.route, "new") : p.route)))};
 
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");

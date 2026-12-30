@@ -1,15 +1,15 @@
 // A split (../actions.ts): one record becomes two.
+
 import { type Entry, type ParseContext, readNameList, readString } from "../../context.js";
 import {
   type FieldIR,
   type ModelIR,
+  notCopied,
   type SemanticText,
   type StandardActionIR,
-  storesFiles,
-  storesPictures,
 } from "../../ir.js";
 import { capitalize } from "../../naming.js";
-import { didYouMean } from "../../suggest.js";
+import { missingIn, missingName } from "../../plain.js";
 
 /**
  * A split (docs/design/intents.md §4): `split: <Model>` with `move`, the list whose picked records
@@ -38,7 +38,8 @@ export function readSplitAction(
       entry.value,
       "unknown-model",
       `There is no model named "${name}".`,
-      didYouMean(
+      ...missingName(
+        "model",
         name,
         models.map((m) => m.name),
       ),
@@ -63,28 +64,17 @@ export function readSplitAction(
       moveEntry.value,
       "invalid-action",
       `"move" of ${where}: ${name} has no list named "${move}".`,
-      didYouMean(
+      ...missingIn(
+        name,
+        "list",
         move,
         model.fields.filter(isList).map((f) => f.name),
       ),
     );
     return undefined;
   }
-  // Why a field is not copied: it is no stored value of its own, or the new record gets its own.
-  const uncopiable = (f: FieldIR) =>
-    f.formula
-      ? "it is computed"
-      : isList(f)
-        ? "it is a list"
-        : f.unique
-          ? "it is unique, so the new record gets its own"
-          : f.sequence || f.byApp
-            ? "the app gives it"
-            : storesPictures(f)
-              ? "it is a picture"
-              : storesFiles(f)
-                ? "it is a document"
-                : undefined;
+  // What no copy takes, and what the app fills.
+  const uncopiable = (f: FieldIR) => notCopied(f) ?? (f.byApp ? "the app gives it" : undefined);
   const copyEntry = byKey.get("copy");
   const copy: string[] = [];
   if (!copyEntry) copy.push(...model.fields.filter((f) => !uncopiable(f)).map((f) => f.name));
@@ -98,7 +88,9 @@ export function readSplitAction(
           at,
           "unknown-field",
           `"copy" of ${where}: ${name} has no field named "${key}".`,
-          didYouMean(
+          ...missingIn(
+            name,
+            "field",
             key,
             model.fields.filter((f) => !uncopiable(f)).map((f) => f.name),
           ),

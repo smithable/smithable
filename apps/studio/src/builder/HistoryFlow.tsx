@@ -2,6 +2,7 @@
 // rule (history.ts), answered with the Changes window's own lines, and an undo run only after one
 // confirmation Studio writes from the undo check, never a model's words. The undo itself goes
 // through the X's route (/api/undo), the newest first, stopping at the first refusal.
+import { signInsGoneText } from "@smithable/core";
 import { type ReactNode, useState } from "react";
 import { api, type TraceEntry } from "../api";
 import {
@@ -38,6 +39,8 @@ interface Confirm {
   ids: string[];
   undoConfirmation?: string;
   move?: { id: string; name: string };
+  /** The digest of what a redo would lose, as it was shown. */
+  redo?: string;
   /** The history's newest change when it was asked: moved since, it is asked again. */
   head: string;
   /** What comes after it in a mixed request ("… and add a notes field"). */
@@ -103,9 +106,12 @@ export function useHistoryFlow({
     const gone = found.filter((e) => e.undone);
     if (gone.length) setAnswer({ request, text: gone.map(undoneAlready).join(" ") });
     setBusy(true);
-    const check = await api
-      .undoCheck(first)
-      .catch((e: Error) => ({ ok: false, output: e.message, undoPreview: undefined }));
+    const check = await api.undoCheck(first).catch((e: Error) => ({
+      ok: false,
+      output: e.message,
+      undoPreview: undefined,
+      summary: undefined,
+    }));
     setBusy(false);
     const group = grouped(entries).find((g) => g.some((e) => e.id === first)) ?? [entry];
     if (!check.ok) {
@@ -115,8 +121,10 @@ export function useHistoryFlow({
     const isNewest = entries.find((e) => !e.isUndo && !e.undone)?.id === first;
     const back =
       isNewest && entry.snapshot
-        ? "the files and the records as they were before it"
-        : "the files only; the records stay as they are now";
+        ? "the files and the preview's records as they were before it"
+        : check.summary
+          ? "the files"
+          : "the files only; the records stay as they are now";
     const later = grouped(entries.slice(0, entries.indexOf(group[0] as TraceEntry))).filter(
       (g) => !g[0]?.isUndo && g.some((e) => !e.undone),
     );
@@ -126,7 +134,7 @@ export function useHistoryFlow({
           .slice(0, 3)
           .map(label)
           .join("; ")}${later.length > 3 ? `; and ${later.length - 3} more` : ""}.`;
-    const lost = check.undoPreview?.warning ?? /It deletes [^.]*\./.exec(check.output)?.[0] ?? "";
+    const lost = check.undoPreview?.warning ?? check.summary ?? "";
     const what =
       ids.length > 1 && ids.every((id) => group.some((g) => g.id === id))
         ? label(group)
@@ -143,6 +151,30 @@ export function useHistoryFlow({
       head: entries[0]?.id ?? "",
       ...(after ? { after } : {}),
     });
+  };
+
+  /** The last undo taken back; one that takes values away is asked first, in the operation's words. */
+  const redo = async (request: string, after?: string, digest?: string) => {
+    setBusy(true);
+    const result: Awaited<ReturnType<typeof api.redo>> = await api
+      .redo(digest)
+      .catch((e: Error) => ({ ok: false, output: e.message }));
+    setBusy(false);
+    if (result.confirmation)
+      return setConfirm({
+        request,
+        text: `Redo? ${result.confirmation.impact}`,
+        ids: [],
+        redo: result.confirmation.digest,
+        head: "",
+        ...(after ? { after } : {}),
+      });
+    if (result.ok) onDone?.();
+    reply(
+      request,
+      { text: result.ok ? "Done: the last undo is taken back." : result.output },
+      after,
+    );
   };
 
   const run = async (request: string, read: HistoryRequest, after?: string) => {
@@ -202,13 +234,7 @@ export function useHistoryFlow({
       return say({ text: "", lines: [{ text: parts.join(" "), id: e.id }] });
     }
     // Redo: the last undo taken back, as the Redo button does.
-    if (read.kind === "redo") {
-      setBusy(true);
-      const result = await api.redo().catch((e: Error) => ({ ok: false, output: e.message }));
-      setBusy(false);
-      if (result.ok) onDone?.();
-      return say({ text: result.ok ? "Done: the last undo is taken back." : result.output });
-    }
+    if (read.kind === "redo") return redo(request, after);
     if (read.kind === "undo") {
       if ("last" in read) {
         const group = lastLine(entries);
@@ -346,6 +372,8 @@ export function useHistoryFlow({
     const c = confirm;
     if (!c) return;
     setConfirm(undefined);
+    // Bound to what was shown: when that has changed, it is asked again.
+    if (c.redo) return redo(c.request, c.after, c.redo);
     setBusy(true);
     const entries = await latest();
     if (!entries) {
@@ -367,27 +395,53 @@ export function useHistoryFlow({
       return reply(c.request, { text: result.ok ? `Moved "${c.move.name}" here.` : result.output });
     }
     const undid: string[] = [];
+    const warnings = new Set<string>();
     let refused = "";
+    let gone = 0;
+    const askAgain = (at: number, subject: string, warning: string, confirmation?: string) => {
+      setConfirm({
+        ...c,
+        text: [...warnings, `Undo “${subject}”? ${warning}`].join(" "),
+        ids: c.ids.slice(at),
+        undoConfirmation: confirmation,
+        head: "",
+      });
+      setBusy(false);
+      if (undid.length) onDone?.();
+    };
     for (const [at, id] of c.ids.entries()) {
-      const result = await api
-        .undoChange(id, true, at === 0 ? c.undoConfirmation : undefined)
-        .catch((e: Error) => ({
+      // The question named what the first of them does to the records; another's is asked for itself.
+      // Without an answer to that nothing more is undone: nobody has seen what it would take.
+      let agreed = c.undoConfirmation;
+      if (at > 0) {
+        const check = await api.undoCheck(id).catch((e: Error) => ({
           ok: false,
           output: e.message,
-          needsConfirm: false,
+          summary: undefined,
           undoPreview: undefined,
         }));
+        if (!check.ok) {
+          refused = byNumbers(check.output, entries);
+          break;
+        }
+        agreed = check.undoPreview?.confirmation;
+        const warning = check.undoPreview?.warning || check.summary;
+        if (warning) {
+          const e = entries.find((x) => x.id === id);
+          return askAgain(at, e ? label([e]) : id, warning, agreed);
+        }
+      }
+      const result = await api.undoChange(id, true, agreed).catch((e: Error) => ({
+        ok: false,
+        output: e.message,
+        needsConfirm: false,
+        undoPreview: undefined,
+        signInsGone: undefined,
+        undoWarning: undefined,
+      }));
       if (result.needsConfirm && result.undoPreview) {
-        setConfirm({
-          ...c,
-          text: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
-          ids: c.ids.slice(at),
-          undoConfirmation: result.undoPreview.confirmation,
-          head: "",
-        });
-        setBusy(false);
-        if (undid.length) onDone?.();
-        return;
+        const { subject, warning, confirmation } = result.undoPreview;
+        return askAgain(at, subject, warning, confirmation);
       }
       if (!result.ok) {
         refused = byNumbers(result.output, entries);
@@ -395,13 +449,21 @@ export function useHistoryFlow({
       }
       const e = entries.find((x) => x.id === id);
       if (e) undid.push(label([e]));
+      if (result.undoWarning) warnings.add(result.undoWarning);
+      gone += result.signInsGone ?? 0;
     }
     setBusy(false);
     onDone?.();
     reply(
       c.request,
       {
-        text: `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${refused ? ` Not undone: ${refused}` : ""}`.trim(),
+        text: [
+          `${undid.length ? `Undid: ${undid.join("; ")}.` : ""}${signInsGoneText(gone)}`.trim(),
+          ...warnings,
+          refused ? `Not undone: ${refused}` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       },
       c.after,
     );
@@ -410,7 +472,13 @@ export function useHistoryFlow({
     const c = confirm;
     setConfirm(undefined);
     if (c)
-      reply(c.request, { text: c.move ? "It stays where it was." : "Nothing undone." }, c.after);
+      reply(
+        c.request,
+        {
+          text: c.move ? "It stays where it was." : c.redo ? "Nothing redone." : "Nothing undone.",
+        },
+        c.after,
+      );
   };
 
   const view: ReactNode = (

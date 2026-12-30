@@ -1,16 +1,28 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { draftSamples, type Provider } from "@smithable/ai";
+import { draftSamples, type Provider, route } from "@smithable/ai";
 import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "@smithable/core";
-import { applyProposal, pausedText, proposeFor, providersFor, usageLine } from "./ask.js";
+import {
+  applyProposal,
+  goBackFirst,
+  pausedText,
+  proposeFor,
+  providersFor,
+  unsaidLocations,
+  usageLine,
+} from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { generate } from "./generate.js";
-import { discardChanges, ensureRepository, git, ownRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, discardChanges, git, historyReady } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
+import type { Outcome } from "./op-flags.js";
+import { recoverRuntime, stillCutOff } from "./op-recovery.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import { projectPolicy } from "./project-policy.js";
+import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
@@ -84,7 +96,7 @@ function linked(dir: string, path: string): boolean {
  * is committed or discarded with the reload.
  */
 function writeRefusal(dir: string, paths: string[]): string | undefined {
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) return refused;
   const link = paths.find((p) => linked(dir, p));
   return link
@@ -108,19 +120,30 @@ async function oneChange(
     write: () => void;
     description: string;
     regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
   },
 ): Promise<boolean> {
   try {
     return await withProjectMutation(dir, async () => {
+      if (!recoverRuntime(dir, io)) return false;
+      // One interrupted while the reload was made: committed over, it would never go back.
+      if (stillCutOff(dir)) {
+        io.err("Another change was interrupted meanwhile. Nothing was changed: try again.\n");
+        return false;
+      }
       if (headOf(dir) !== change.head) {
         io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
         return false;
       }
-      const refused = writeRefusal(dir, change.paths);
-      if (refused) {
-        io.err(refused);
-        return false;
-      }
+      const clean = () => {
+        const refused = writeRefusal(dir, change.paths);
+        if (refused) io.err(refused);
+        return !refused;
+      };
+      if (!clean()) return false;
+      // The app's own files are the same after it, so what was asked and prepared still fits. It can
+      // take minutes: what someone saved meanwhile is theirs, neither committed nor put back here.
+      if (!(await updateFirst(dir, io, change.update)) || !clean()) return false;
       // The tree was clean at the check: any failure from here puts it back, still under the lock.
       try {
         change.write();
@@ -207,7 +230,11 @@ export async function reloadPicture(
   dir: string,
   io: Io,
   file: string,
-  deps: { fetchFn?: Fetch; regenerate?: (dir: string, io: Io) => Promise<number> } = {},
+  deps: {
+    fetchFn?: Fetch;
+    regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
+  } = {},
 ): Promise<number> {
   if (!SLOT.test(file) && !WEBSITE_PICTURE.test(file)) {
     io.err(`${file} is not a picture the library placed.\n`);
@@ -215,12 +242,10 @@ export async function reloadPicture(
   }
   // A project just built may have no history yet (T2466): its start is made here, as a change
   // does, so the reload is one change undo takes back.
-  ensureRepository(dir);
-  if (!ownRepository(dir)) {
-    io.err("This project has no history yet, so a reload could not be undone.\n");
-    return 1;
-  }
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  if (!historyReady(dir, io)) return 1;
+  const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
+  if (back !== true) return back;
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
@@ -322,6 +347,7 @@ export async function reloadPicture(
     ],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    ...(deps.update ? { update: deps.update } : {}),
     write: () => {
       if (managed && replacement) {
         const manifest = parseAssetManifest({
@@ -365,6 +391,7 @@ export async function reloadSamples(
   deps: {
     providers?: Provider[];
     regenerate?: (dir: string, io: Io) => Promise<number>;
+    update?: UpdateFirst;
   } = {},
 ): Promise<number> {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(model) || !existsSync(join(dir, "samples", `${model}.yml`))) {
@@ -373,12 +400,10 @@ export async function reloadSamples(
   }
   // A project just built may have no history yet (T2466): its start is made here, as a change
   // does, so the reload is one change undo takes back.
-  ensureRepository(dir);
-  if (!ownRepository(dir)) {
-    io.err("This project has no history yet, so a reload could not be undone.\n");
-    return 1;
-  }
-  const refused = uncommittedRefusal(dir, "so the reload can be undone on its own");
+  if (!historyReady(dir, io)) return 1;
+  const back = await goBackFirst(dir, io, { outcome: deps.update?.outcome, cutOffApart: true });
+  if (back !== true) return back;
+  const refused = changeRefusal(dir, "so the reload can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
@@ -389,9 +414,14 @@ export async function reloadSamples(
     io.err("The spec does not load: fix it before reloading records.\n");
     return 1;
   }
-  const providers = deps.providers ?? providersFor();
+  const providers = deps.providers
+    ? route(deps.providers, projectPolicy(dir))
+    : providersFor(process.env, dir);
   if (!providers.length) {
-    io.err("No model is allowed by the AI policy, so no records can be written.\n");
+    const unsaid = unsaidLocations(process.env, dir);
+    io.err(
+      `No model is allowed by the AI policy, so no records can be written. Check ai.policy and SMITHABLE_AI_POLICY.${unsaid ? ` ${unsaid}` : ""}\n`,
+    );
     return 1;
   }
   const drafted = await draftSamples({
@@ -460,6 +490,7 @@ export async function reloadSamples(
     paths: [written.path, ...remapped.map((file) => file.path)],
     description,
     ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
+    ...(deps.update ? { update: deps.update } : {}),
     write: () => {
       for (const file of [written, ...remapped]) writeTreeFile(join(dir, file.path), file.text);
     },
@@ -550,8 +581,11 @@ export async function reloadTexts(
   io: Io,
   page: string,
   section: string | undefined,
-  deps: { propose?: typeof proposeFor; apply?: typeof applyProposal } = {},
+  deps: { propose?: typeof proposeFor; apply?: typeof applyProposal; outcome?: Outcome } = {},
 ): Promise<number> {
+  const asked = { outcome: deps.outcome, cutOffApart: true };
+  const back = await goBackFirst(dir, io, asked);
+  if (back !== true) return back;
   const place = labOf(dir).texts.find((t) => t.page === page && t.section === section);
   if (!place) {
     io.err(`${section ? `${page}, ${section}` : page} has no texts to draft again.\n`);
@@ -584,7 +618,7 @@ export async function reloadTexts(
     io.err("The model did not write those texts again. Nothing was changed.\n");
     return 1;
   }
-  const code = await (deps.apply ?? applyProposal)(dir, io, request, proposal);
+  const code = await (deps.apply ?? applyProposal)(dir, io, request, proposal, undefined, asked);
   if (code === 0) io.out("Texts drafted again. Undo puts the last ones back.\n");
   return code;
 }

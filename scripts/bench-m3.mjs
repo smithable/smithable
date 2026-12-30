@@ -2,7 +2,7 @@
 // (A) Smithable operations and (B) Claude Code headless. Both are checked the same way.
 // Run after `pnpm build`: `node scripts/bench-m3.mjs`. Writes docs/benchmarks/m3-mini.md.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,7 +22,7 @@ const TASKS = [
     id: "email-required",
     prompt: "Make the customer email required.",
     ops: [["changeField", "Customer", "email", "email!", "unique"]],
-    check: (db) => db.notNull("customers", "email"),
+    check: (db) => db.required("customers", "email"),
     page: ["/customers/new", "Email"],
   },
   {
@@ -66,8 +66,12 @@ function database(dir) {
     );
   return {
     columns: (t) => q(`select name from pragma_table_info('${t}')`).map((c) => c.name),
-    notNull: (t, c) =>
-      q(`select "notnull" n from pragma_table_info('${t}') where name='${c}'`)[0]?.n === 1,
+    // By the app's schema, which its forms and server go by: the database's own column may be
+    // looser, so that a published app with records without a value still starts.
+    required: (t, c) =>
+      new RegExp(
+        `sqliteTable\\(\\s*"${t}"(?:(?!sqliteTable\\()[^])*?\\n\\s*${c}: \\w+\\((?:[^\\n]|\\n\\s*(?=\\.))*?\\.notNull\\(\\)`,
+      ).test(readFileSync(join(dir, "src/db/schema.ts"), "utf8")),
     rows: (t) => q(`select count(*) n from ${t}`)[0]?.n,
   };
 }

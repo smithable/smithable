@@ -1,7 +1,15 @@
 // The fields a look shows and how they are entered (../ux.ts): an inline list's row, a record's
 // picture and a card's cover and line, a week's date, the controls a field takes, a filter's pick.
-import type { FieldIR, ModelIR } from "../ir.js";
-import type { PageUx } from "../ux.js";
+import {
+  type FieldIR,
+  isLongText,
+  isUpload,
+  type ModelIR,
+  type SpecIR,
+  storesPictures,
+  titleField,
+} from "../ir.js";
+import type { PageUx, UxIR } from "../ux.js";
 
 /**
  * The fields a row of an inline list shows (`record.lists: { lines: inline }`, A 215): its values,
@@ -19,18 +27,13 @@ export function inlineFields(target: ModelIR, parent: string): FieldIR[] {
       !f.byApp &&
       f.name !== target.ownedBy &&
       !(f.type.kind === "relation" && f.type.many) &&
-      !(f.type.kind === "scalar" && ["file", "files", "picture", "pictures"].includes(f.type.name)),
+      !isUpload(f),
   );
 }
 
 /** The field a record's pictures come from (record.pictures, A 215): its first picture field, by type. */
 export function recordPicture(model: ModelIR): FieldIR | undefined {
-  return model.fields.find(
-    (f) =>
-      !f.formula &&
-      f.type.kind === "scalar" &&
-      (f.type.name === "picture" || f.type.name === "pictures"),
-  );
+  return model.fields.find((f) => !f.formula && storesPictures(f));
 }
 
 /**
@@ -45,6 +48,48 @@ export function cardCover(
   if (named) return { field: named, byRule: false };
   const first = recordPicture(model);
   return first && { field: first, byRule: true };
+}
+
+/** A model's long texts but the one it is titled by: a card would say the same thing twice. */
+export const cardTexts = (model: ModelIR): FieldIR[] => {
+  const title = model.nameParts ? undefined : titleField(model);
+  return model.fields.filter((f) => isLongText(f) && f.name !== title);
+};
+
+/**
+ * The long text a list's cards say under the title: the one `text` names, none for `false`, else
+ * the model's first required one in the spec's order: never one picked by its name, nor an optional
+ * note.
+ */
+export function cardText(
+  model: ModelIR,
+  look: Pick<PageUx, "cardText"> | undefined,
+): { field?: FieldIR; byRule: boolean } {
+  const texts = cardTexts(model);
+  if (look?.cardText !== undefined) {
+    const field = texts.find((f) => f.name === look.cardText);
+    return { ...(field ? { field } : {}), byRule: false };
+  }
+  const field = texts.find((f) => f.required);
+  return { ...(field ? { field } : {}), byRule: true };
+}
+
+/**
+ * The text of a model's cards where no list page of its own shows them (a record's related
+ * records): as its first list page that says one has it, else by the rule.
+ */
+export function modelCardText(
+  ir: SpecIR,
+  ux: UxIR | undefined,
+  model: ModelIR,
+): FieldIR | undefined {
+  const page = ir.pages.find(
+    ({ id, pattern }) =>
+      pattern.kind === "crud" &&
+      pattern.model === model.name &&
+      ux?.pages[id]?.cardText !== undefined,
+  );
+  return cardText(model, page && ux?.pages[page.id]).field;
 }
 
 /**
@@ -119,16 +164,37 @@ export function controlUnfit(field: FieldIR, control: Control): string | undefin
 }
 
 /**
- * The field a records card shows as its second line (`line`): a stored field read as words, a
- * choice or a number, never a picture, a file or a list.
+ * The fields a records card shows as its second line (`line`): a stored field read as words, a
+ * choice, a number or a date, never a picture, a file or a list; or two dates (or two date-times),
+ * a start and an end.
  */
-export function cardLine(model: ModelIR, line?: string): FieldIR | undefined {
-  const f = line === undefined ? undefined : model.fields.find((x) => x.name === line);
-  if (!f) return undefined;
-  if (f.type.kind === "choice") return f;
-  return f.type.kind === "scalar" &&
-    ["string", "text", "int", "decimal", "email", "phone", "url"].includes(f.type.name)
-    ? f
+export function cardLine(model: ModelIR, line?: string | string[]): FieldIR[] | undefined {
+  // A list is always the two: one field is written by its name alone, as the JSON Schema has it.
+  if (Array.isArray(line) && line.length !== 2) return undefined;
+  const names = typeof line === "string" ? [line] : (line ?? []);
+  const fields = names.flatMap((name) => model.fields.find((f) => f.name === name) ?? []);
+  const [first, second] = fields;
+  if (!first || fields.length !== names.length) return undefined;
+  const kind = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
+  if (second)
+    return first !== second &&
+      kind(first) === kind(second) &&
+      ["date", "datetime"].includes(kind(first))
+      ? fields
+      : undefined;
+  return [
+    "choice",
+    "string",
+    "text",
+    "int",
+    "decimal",
+    "email",
+    "phone",
+    "url",
+    "date",
+    "datetime",
+  ].includes(kind(first))
+    ? fields
     : undefined;
 }
 
@@ -142,6 +208,22 @@ export function weekBy(model: ModelIR, by?: string): FieldIR | undefined {
   return by === undefined
     ? model.fields.find(dated)
     : model.fields.find((f) => f.name === by && dated(f));
+}
+
+/**
+ * What a records section laid out as dates goes by: the date each record is shown at and ordered
+ * by (`by`, else the model's first, by type; a computed one is no column to ask the database by),
+ * and its end where `line` names the two, so a record under way stays until it is over.
+ */
+export function datesBy(
+  model: ModelIR,
+  look: { by?: string; line?: string | string[] },
+): { starts: FieldIR; ends?: FieldIR } | undefined {
+  const stored = { ...model, fields: model.fields.filter((f) => !f.formula) };
+  const starts = weekBy(stored, look.by);
+  if (!starts) return undefined;
+  const [first, ends] = (Array.isArray(look.line) && cardLine(stored, look.line)) || [];
+  return first === starts && ends ? { starts, ends } : { starts };
 }
 
 /**

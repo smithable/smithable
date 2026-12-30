@@ -39,9 +39,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
     // Being edited: an outline only, so the text keeps its own colors (a hero's white title on a pale box could not be read).
     "[data-sm-text][contenteditable=true]{outline:2px solid #e8590c!important;outline-offset:2px}" +
     // What the last change touched, outlined briefly and fading (motion.md 9a); still, without motion.
-    "@keyframes sm-flash{from{outline-color:#e8590c}to{outline-color:transparent}}" +
-    "[data-sm-flash]{outline:3px solid #e8590c!important;outline-offset:3px;animation:sm-flash 1.6s ease-out forwards}" +
-    "@media (prefers-reduced-motion:reduce){[data-sm-flash]{animation:none}}";
+    "@keyframes sm-flash-a{from{outline-color:#e8590c}to{outline-color:transparent}}" +
+    "@keyframes sm-flash-b{from{outline-color:#e8590c}to{outline-color:transparent}}";
+  const baseStyle = style.textContent;
   document.head.append(style);
   // Studio's origin, learned from its first message; until then only "ready" and "errored"
   // (which carry nothing of the app) go out, to any origin.
@@ -273,11 +273,22 @@ if (typeof window !== "undefined" && window.parent !== window) {
 
   // What a change touched: its field, table or form, or text, flashed once. What the page does
   // not show yet (a renamed field, until the update reaches the page) flashes when it appears.
-  const flashing = new WeakMap();
-  const flash = (element) => {
-    clearTimeout(flashing.get(element));
-    element.setAttribute("data-sm-flash", "");
-    flashing.set(element, setTimeout(() => element.removeAttribute("data-sm-flash"), 1600));
+  // React may hydrate nested boundaries after the body's hydration marker. Style the matching
+  // elements without changing their server-rendered attributes, even in the ten-second fallback.
+  const flashing = new Map();
+  let flashVersion = 0;
+  const paintFlashes = () => {
+    style.textContent = baseStyle + [...flashing].map(([selector, entry]) =>
+      selector + "{outline:3px solid #e8590c!important;outline-offset:3px;animation:sm-flash-" + entry.name + " 1.6s ease-out forwards}" +
+      "@media (prefers-reduced-motion:reduce){" + selector + "{animation:none}}"
+    ).join("");
+  };
+  const flash = (selector) => {
+    clearTimeout(flashing.get(selector)?.timer);
+    const name = ++flashVersion % 2 ? "a" : "b";
+    const timer = setTimeout(() => { flashing.delete(selector); paintFlashes(); }, 1600);
+    flashing.set(selector, { name, timer });
+    paintFlashes();
   };
   let watching = null;
   let pending = null;
@@ -298,7 +309,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
       const now = document.querySelectorAll(selector);
       if ((document.body.dataset.hydrated !== "true" || !now.length) && Date.now() < late)
         return void (pending = setTimeout(done, 100));
-      now.forEach(flash);
+      if (now.length) flash(selector);
       // What the change touched is brought into view: a new field below the fold was flashed
       // where nobody saw it while the guide said "here it is" (T1668). Nothing moves when it shows,
       // and only the page scrolls: scrollIntoView would move Studio around the preview too.
@@ -533,11 +544,41 @@ if (typeof window !== "undefined" && window.parent !== window) {
     hovered?.setAttribute("data-sm-hover", "");
     if (hovered?.dataset.smPart === "column") hovered.draggable = true;
   }, true);
+  // What was pressed is what is picked. The page can move under a pointer that stays: its scroll is
+  // put back after a load, or a bar of Studio's above the preview goes away. The browser then gives
+  // the click to the nearest part around both places, and the whole section was picked instead of
+  // its button (T6115). Only then: on a page that stayed, or when the pointer itself moved (by its
+  // place on the screen), what is picked is the browser's word, as anywhere.
+  let press = null;
+  const underPointer = (element, event) => {
+    const { left, top } = element.getBoundingClientRect();
+    return { left: left - event.clientX, top: top - event.clientY };
+  };
+  document.addEventListener("pointerdown", (event) => {
+    const on = event.target;
+    press = event.isPrimary && event.button === 0 && on instanceof Element
+      ? { on, x: event.screenX, y: event.screenY, at: underPointer(on, event) }
+      : null;
+  }, true);
+  const strayed = (event) => Math.hypot(event.screenX - press.x, event.screenY - press.y) > 4;
+  // Moved off and back again is moved too.
+  document.addEventListener("pointermove", (event) => {
+    if (press && strayed(event)) press = null;
+  }, true);
+  const pickedBy = (event) => {
+    if (!press || !event.isTrusted || !event.detail) return event.target;
+    const { on, at } = press;
+    if (!on.isConnected || !(event.target instanceof Node) || !event.target.contains(on)) return event.target;
+    if (strayed(event)) return event.target;
+    const now = underPointer(on, event);
+    return Math.hypot(now.left - at.left, now.top - at.top) > 8 ? on : event.target;
+  };
   // A text marked with its place in smithable.content.yml is changed in place: Enter or
   // leaving it saves, Escape cancels.
   document.addEventListener("click", (event) => {
-    if (designOnly() || !canPick(event)) return;
-    const text = textAt(event.target);
+    const target = pickedBy(event);
+    if (designOnly() || !canPick({ target, shiftKey: event.shiftKey })) return;
+    const text = textAt(target);
     if (!text || text.isContentEditable) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -573,14 +614,15 @@ if (typeof window !== "undefined" && window.parent !== window) {
     text.addEventListener("blur", blur);
   }, true);
   document.addEventListener("click", (event) => {
-    if (designOnly() || !canPick(event)) return;
-    const marked = menuItemAt(event.target) ?? markedAt(event.target);
+    const target = pickedBy(event);
+    if (designOnly() || !canPick({ target, shiftKey: event.shiftKey })) return;
+    const marked = menuItemAt(target) ?? markedAt(target);
     event.preventDefault();
     event.stopPropagation();
     if (!marked) {
-      const section = sectionAt(event.target);
+      const section = sectionAt(target);
       // A click on the section's picture opens its form at the picture.
-      const picture = event.target instanceof Element && event.target.closest("img, picture");
+      const picture = target instanceof Element && target.closest("img, picture");
       if (section) selectPart(section.element, section.concept, picture ? "picture" : null);
       return;
     }
@@ -613,6 +655,16 @@ if (typeof window !== "undefined" && window.parent !== window) {
     post({ type: "columns", page: target.dataset.smPage, columns: order.map(fieldOf) });
     dragged = null;
   });
+  // That the person clicks or types here, and no more than that: Smith offers an idea unasked only
+  // after a while of it, and never in the middle.
+  let toldUse = 0;
+  const used = (event) => {
+    if (designOnly() || !event.isTrusted || Date.now() - toldUse < 1000) return;
+    toldUse = Date.now();
+    post({ type: "used" });
+  };
+  document.addEventListener("pointerdown", used, true);
+  document.addEventListener("keydown", used, true);
   // Ctrl+Z (Cmd+Z) outside a text field undoes the last change, as it does in Studio. Heard as
   // the key goes down to the page, so a page that stops a key on its way back up never hides it.
   document.addEventListener("keydown", (event) => {
@@ -921,7 +973,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
         return clearInterval(again);
       // Not there yet, or still busy with the sign-in before this one. A page whose sign-in worked
       // keeps its buttons off as it leaves: sent back before it had left, it is loaded again.
-      const button = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin");
+      const button = document.querySelector('[data-dev-role="admin"]');
       const waited = Date.now() - since;
       if (waited < (button ? 3000 : 20000) && (!button || button.disabled)) return;
       clearInterval(again);
@@ -939,21 +991,32 @@ if (typeof window !== "undefined" && window.parent !== window) {
       else button.click();
     }, 100);
   }
+  // A press can come to nothing (its request fails, the page is changed under it), so what came of it is
+  // looked at: while the page is still here with its button on, it is pressed again, after 3 seconds and
+  // 12 more, three times in all (T5056).
+  let pressed = 0;
+  let pressedAt = 0;
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
     // Any later arrival is signInAgain's, with its limits, also one before this first looked.
     if (!loadedThere || location.pathname !== "/sign-in" || leaving || sampleUser) return clearInterval(signIn);
     if (document.body.dataset.hydrated !== "true") return;
-    clearInterval(signIn);
+    if (pressed && Date.now() - pressedAt < 3000 * pressed ** 2) return;
     // Studio's Follow asks for a sample user (?as=, sampleUser above too): the page signs in as them,
     // never as admin (T1752).
-    if (new URLSearchParams(location.search).has("as")) return;
+    if (new URLSearchParams(location.search).has("as")) return clearInterval(signIn);
     try {
-      if (sessionStorage.getItem(SIGNED_OUT)) return;
+      if (sessionStorage.getItem(SIGNED_OUT)) return clearInterval(signIn);
     } catch {
-      return;
+      return clearInterval(signIn);
     }
-    [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Sign in as admin")?.click();
+    const button = document.querySelector('[data-dev-role="admin"]');
+    if (!button) return clearInterval(signIn);
+    // Off while a sign-in is under way, this one or another the person chose.
+    if (button.disabled) return;
+    pressedAt = Date.now();
+    if (++pressed === 3) clearInterval(signIn);
+    button.click();
   }, 100);
   // A page whose stylesheet did not come (the theme's variables are missing once it has loaded)
   // says so: the dev server can keep failing it until it starts again (Studio review finding 3).

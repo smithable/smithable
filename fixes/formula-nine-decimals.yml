@@ -1,0 +1,8 @@
+id: formula-nine-decimals
+title: The result of a computed decimal field, and the numbers a formula compares, were not taken to nine decimals as ROUND takes them.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/formula.ts]
+migration: none

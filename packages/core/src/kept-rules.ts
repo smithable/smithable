@@ -11,10 +11,9 @@ import type { Diagnostic } from "./diagnostics.js";
 import { YamlEditor } from "./edit.js";
 import { textHash } from "./hash.js";
 import type { SpecIR } from "./ir.js";
-import { humanize } from "./naming.js";
+import { article, humanize } from "./naming.js";
 import type { Effect } from "./operation.js";
 import { FIELD_NAME_PATTERN } from "./sections/names.js";
-import { article } from "./sections/timers.js";
 import { rejectYamlFeatures } from "./spec.js";
 import { rejectUnsafeText } from "./text-safety.js";
 

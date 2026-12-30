@@ -15,7 +15,9 @@ const theme = (files: Record<string, string>) => {
 test("without an area or a seed a starter's look stays as it is", () => {
   expect(withArea(product)).toBe(product);
   // A seed alone reorders only a starter's own area; this one says none.
-  expect(withArea(product, undefined, 1)).toBe(product);
+  const said: string[] = [];
+  expect(withArea(product, undefined, 1, (line) => said.push(line))).toBe(product);
+  expect(said).toEqual(["The seed was not used: this starter has no theme area.\n"]);
 });
 
 test("an area given: its first look in the picker's order, and the area written", () => {
@@ -36,7 +38,9 @@ test("a look the starter's pages cannot take leaves its own, with the area, and 
   const said: string[] = [];
   const made = theme(withArea(product, "trades", undefined, (line) => said.push(line)));
   expect(made).toMatchObject({ preset: "editorial", font: "Inter", area: "trades" });
-  expect(said).toEqual(["The nordic look does not fit this starter's pages; it keeps its own.\n"]);
+  expect(said).toEqual([
+    "The nordic look could not be applied: setTheme would make smithable.ux.yml invalid. The starter keeps its own.\n",
+  ]);
 });
 
 test("a body face the files already set is kept; a seed turns a starter's own area", () => {

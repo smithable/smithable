@@ -23,6 +23,8 @@ export interface Ready {
   apply: (op: string, args: Record<string, unknown>) => void;
 }
 
+export type ReadyPrompt = "next" | "publish" | "add" | "access" | "idea";
+
 /** The ready prompts, under the box: resting while words are in it, and saying so. */
 export function ReadyChips({
   open,
@@ -35,6 +37,7 @@ export function ReadyChips({
   history = [],
   onSay,
   onFeedback,
+  ideas = false,
 }: {
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -49,11 +52,14 @@ export function ReadyChips({
   /** The draft's assumptions nobody answered: offered again ("You left open: …"). */
   leftOpen?: Assumption[];
   onReask?: (a: Assumption) => void;
-  onPick: (prompt: "next" | "publish" | "add" | "access") => void;
+  /** Whether Smith has ideas for whoever is here: the app's owner. */
+  ideas?: boolean;
+  onPick: (prompt: ReadyPrompt) => void;
 }) {
-  const chips: ["next" | "publish" | "add" | "access", string][] = [
+  const chips: [ReadyPrompt, string][] = [
     ["access", "Who can do what?"],
     ["next", "What should I do next?"],
+    ...(ideas ? [["idea", "Do you have an idea for my app?"] satisfies [ReadyPrompt, string]] : []),
     ["add", "Help me add…"],
     ["publish", "How do I publish?"],
   ];

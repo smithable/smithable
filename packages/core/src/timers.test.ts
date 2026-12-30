@@ -98,7 +98,7 @@ test("a timer says itself in one sentence", () => {
   const words = Object.fromEntries(timers.map((t) => [t.name, timerText(t)]));
   expect(words).toEqual({
     remind:
-      "A day before a booking's session's starts at, where status is confirmed: raises its event, for outgoing to tell someone.",
+      "A day before a booking's session starts, where status is confirmed: a moment that messages or custom code can act on.",
     markOverdue: "7 days after an invoice's due on, where status is sent: runs “Mark overdue”.",
     publish: "When a post's publish at comes: runs “Publish”.",
     weeklyDigest: "Every Monday at 08:00: runs “Send digest”.",
@@ -106,6 +106,7 @@ test("a timer says itself in one sentence", () => {
   });
   expect(cronText("30 7 * * 1")).toBe("at 07:30 on Mondays");
   expect(cronText("0 0 1 1 *")).toBe("at 00:00 on the 1st of January");
+  expect(cronText("0 8,16 * * *")).toBe("at 08:00 and 16:00 every day");
   expect(cronText("*/15 * * * *")).toBe('on the schedule "*/15 * * * *"');
 });
 
@@ -189,8 +190,12 @@ test("addTimer, setTimer and removeTimer write the section; a listening outgoing
     "  payroll:\n    run: closePayroll\n    every: month\n    at: 06:00\n",
   );
   expect(moved.files.spec).not.toContain("cron:");
-  const quiet = applyOperation({ spec }, "setTimer", { name: "remind", where: "none" as never });
-  expect(quiet.ok && quiet.files.spec).not.toContain("where: { status: confirmed }");
+  // `--where none` on the command line arrives as a pair with nothing after it.
+  for (const where of [{ none: "" }, {}]) {
+    const quiet = applyOperation({ spec }, "setTimer", { name: "remind", where });
+    if (!quiet.ok) throw new Error(quiet.message);
+    expect(quiet.files.spec).not.toContain("where: { status: confirmed }");
+  }
   expect(applyOperation({ spec }, "removeTimer", { name: "remind" })).toMatchObject({
     ok: false,
     message: expect.stringContaining('"reminder" under outgoing listens to the timer "remind"'),

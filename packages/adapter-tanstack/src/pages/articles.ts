@@ -69,13 +69,13 @@ function shared(page: ArticlesPage, ctx: GenContext) {
 // The row type from the model's module: a type of the data function would keep its server
 // import in the page's code.
 type Row = ${model.name}Row;
-
+${
+  p.date
+    ? `
 const dateText = (row: Row) =>
-  ${
-    p.date
-      ? `row.${p.date} ? ${dated ? `dayText(String(row.${p.date}), { month: "long", year: true })` : `instantText(row.${p.date}, app.timeZone, { month: "long", year: true })`} : undefined`
-      : "undefined"
-  };
+  row.${p.date} ? ${dated ? `dayText(String(row.${p.date}), { month: "long", year: true })` : `instantText(row.${p.date}, app.timeZone, { month: "long", year: true })`} : undefined;`
+    : ""
+}
 /** An article's address under the page: its ${p.address ?? "id"}. */
 const addressOf = (row: Row) => ${p.address ? `row.${p.address} || String(row.id)` : "String(row.id)"};
 const hrefOf = (row: Row) => \`${page.route === "/" ? "" : page.route}/\${encodeURIComponent(addressOf(row))}\`;
@@ -90,7 +90,7 @@ const cardOf = (row: Row) => ({
   href: hrefOf(row),
   title: String(row.${p.title} ?? ""),
   summary: summaryOf(row),
-  date: dateText(row),${model.window ? `\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone${fromWord}),` : ""}
+  date: ${p.date ? "dateText(row)" : "undefined"},${model.window ? `\n  badge: windowMark(row.windowFrom, row.windowUntil, app.timeZone${fromWord}),` : ""}
   picture: ${picture},
 });
 `;
@@ -127,7 +127,7 @@ function listRoute(page: ArticlesPage, ctx: GenContext): string {
       .add("#/generated/app", "app")
       .add("#/generated/site", "site");
   else imports.add("#/kit/AppShell", "PageHeader");
-  const header = `<h1 className="mb-6 text-3xl font-bold">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
+  const header = `<h1 className="mb-6 text-3xl">{${ctx.t.pageTitleOf(page.id)}}</h1>`;
   return `${HEADER}${imports.render()}${code}
 const getArticles = createServerFn()
   .validator(z.number().int().min(1))

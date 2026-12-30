@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { validateSpec } from "@smithable/core";
+import { type Effect, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { databasePath } from "./database.js";
 import { requiredButEmpty } from "./op.js";
@@ -43,6 +43,12 @@ test("a replacement required column needs a value for each existing row", () => 
     expect(requiredButEmpty(dir, before, spec("string"), [])).toBeUndefined();
     expect(requiredButEmpty(dir, before, spec("string! = general"), [])).toBeUndefined();
     expect(requiredButEmpty(dir, before, before, [])).toBeUndefined();
+    // Renamed from another field its values come along; when they stay in the app's own column,
+    // it starts empty.
+    const renamed = { kind: "rename-field", model: "Request", from: "subject", to: "category" };
+    const effect = (storage: "value" | "none") => [{ ...renamed, storage }] as Effect[];
+    expect(requiredButEmpty(dir, before, after, effect("value"))).toBeUndefined();
+    expect(requiredButEmpty(dir, before, after, effect("none"))).toContain("a value for each");
   } finally {
     db.close();
   }

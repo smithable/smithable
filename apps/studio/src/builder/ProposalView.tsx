@@ -1,3 +1,4 @@
+import type { Consequence } from "@smithable/core";
 import { useState } from "react";
 import type { Proposal, TraceEntry } from "../api";
 import { ReportThis } from "../Feedback";
@@ -47,23 +48,8 @@ export function ProposalView({
   const custom =
     proposal.kind === "change" ? proposal.operations.flatMap((o) => customFile(o.op, o.args)) : [];
   const all = proposal.kind === "change" ? (proposal.verification?.consequences ?? []) : [];
-  const codes = all.filter((c) => c.about === "custom-code");
-  const code = codes.length > 0;
   // A rule the owner asked to keep: its own question, with an answer for each side of it (§6).
   const rules = all.filter((c) => c.about === "kept");
-  const consequences = [
-    ...all.filter((c) => c.about !== "custom-code" && c.about !== "kept"),
-    ...(code
-      ? [
-          {
-            about: "custom-code",
-            says: "Code written for this app uses what changes; check it still works afterwards.",
-            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
-            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
-          },
-        ]
-      : []),
-  ];
   return (
     <section
       aria-label="Proposal"
@@ -111,39 +97,7 @@ export function ProposalView({
             ))}
           </ol>
           {custom.length > 0 && <CustomCode files={custom} />}
-          {consequences.length > 0 && (
-            // What else it touches (change-verified.md §5.2), above Apply, in the owner's words:
-            // the app's own code is one line, never its file names.
-            <section
-              aria-label="What else it touches"
-              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm"
-            >
-              <h4 className="font-medium">What else it touches</h4>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {consequences.map((c) => (
-                  <li key={`${c.about}:${c.says}`}>
-                    {c.says}
-                    {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {rules.length > 0 && (
-            <section
-              aria-label="Rules you keep"
-              className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm ring-1 ring-accent/30"
-            >
-              <h4 className="font-medium">It changes a rule you asked to keep</h4>
-              {rules.map((c) => (
-                <p key={c.says}>{c.says}</p>
-              ))}
-              <p className="text-muted">
-                If you change it, confirm the rule again beside its deadline in Settings. Until then
-                it is shown as an open question.
-              </p>
-            </section>
-          )}
+          <Consequences all={all} />
           <div className="flex flex-wrap gap-2">
             {rules.length > 0 && (
               <Button onClick={onCancel} disabled={busy}>
@@ -223,7 +177,7 @@ export function ProposalView({
       {proposal.kind === "none" && <p className="text-sm">{proposal.reason}</p>}
       {proposal.kind === "failed" && (
         <>
-          <p className="text-sm text-red-700">{plainFailure(proposal.message)}</p>
+          <p className="text-sm text-red-700">{plainFailure(proposal)}</p>
           {proposal.report && <ReportThis of={{ id: proposal.id, kind: "failed", scope }} />}
         </>
       )}
@@ -397,4 +351,62 @@ export function pausedWords(paused: {
       ? "Free building with a model is paused for everyone for a while"
       : `You have used this ${paused.reason}'s free building with a model`;
   return `${why}. It continues ${until}. Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
+}
+
+/** What a proposed change does beside itself: what else it touches, and the kept rules it changes. */
+export function Consequences({ all }: { all: Consequence[] }) {
+  const codes = all.filter((c) => c.about === "custom-code");
+  const code = codes.length > 0;
+  // A rule the owner asked to keep: its own question, with an answer for each side of it (§6).
+  const rules = all.filter((c) => c.about === "kept");
+  const consequences = [
+    ...all.filter((c) => c.about !== "custom-code" && c.about !== "kept"),
+    ...(code
+      ? [
+          {
+            about: "custom-code",
+            says: "Code written for this app uses what changes; check it still works afterwards.",
+            // The strictest undo of the grouped entries, so "cannot be undone" is never lost.
+            undo: codes.some((c) => c.undo === "none") ? "none" : codes[0]?.undo,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <>
+      {consequences.length > 0 && (
+        // What else it touches (change-verified.md §5.2), above Apply, in the owner's words:
+        // the app's own code is one line, never its file names.
+        <section
+          aria-label="What else it touches"
+          className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm"
+        >
+          <h4 className="font-medium">What else it touches</h4>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {consequences.map((c) => (
+              <li key={`${c.about}:${c.says}`}>
+                {c.says}
+                {c.undo === "none" && <span className="text-red-700"> (cannot be undone)</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {rules.length > 0 && (
+        <section
+          aria-label="Rules you keep"
+          className="space-y-1 rounded-md bg-subtle px-3 py-2 text-sm ring-1 ring-accent/30"
+        >
+          <h4 className="font-medium">It changes a rule you asked to keep</h4>
+          {rules.map((c) => (
+            <p key={c.says}>{c.says}</p>
+          ))}
+          <p className="text-muted">
+            If you change it, confirm the rule again under Behavior, beside its deadline in
+            Capacity. Until then it is shown as an open question.
+          </p>
+        </section>
+      )}
+    </>
+  );
 }

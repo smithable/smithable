@@ -38,14 +38,15 @@ test("a page of sections draws its chart from numbers the server works out", () 
   const route = file("src/routes/report/index.tsx") ?? "";
   // One read of the model, as the viewer may read it, and only the buckets sent to the page.
   expect(route).toContain("const getReportCharts = createServerFn().handler(async () => {");
-  expect(route.match(/await sampleData\.list\(viewer\)\.catch\(denied\)/g)).toHaveLength(1);
+  // Added up in the query, no record read.
+  expect(route).not.toContain("sampleData.list(");
   expect(route).toContain(
-    '"intake": samplesCharted === null ? null : aggregate(samplesCharted, "count", () => 1, { by: "period", date: (row) => row.receivedOn, period: "month", timeZone: "UTC" }),',
+    '"intake": await sampleData.tally(viewer, { key: schema.samples.receivedOn }).then((found) => chart(found, "count", { by: "period", period: "month", timeZone: "UTC" })).catch(denied),',
   );
   expect(route).toContain(
-    '"methods": samplesCharted === null ? null : aggregate(samplesCharted, "sum", (row) => row.volume, { by: "choice", choice: (row) => row.method, values: ["spin", "drip", "soak"] }),',
+    '"methods": await sampleData.tally(viewer, { key: schema.samples.method, value: schema.samples.volume }).then((found) => chart(found, "sum", { by: "choice", values: ["spin", "drip", "soak"] })).catch(denied),',
   );
-  expect(route).toContain("const charts = await getReportCharts();");
+  expect(route).toContain("charts: await getReportCharts() }),");
   // Under a key of their own: a chart's name never meets another section's rows.
   expect(route).not.toContain("...charts");
   expect(route).toContain('{data.charts["intake"] && (');
@@ -104,6 +105,32 @@ test("a dashboard tile takes a view; one without draws bars as before", () => {
   );
   expect(route).toContain("<BarChart");
   expect(file("src/kit/Chart.tsx")).toBeDefined();
+});
+
+test("a dashboard and a section draw signed bars and shares with the same kit", () => {
+  const file = app(`  overview:
+    dashboard:
+      volume: { sum: Sample.volume, by: method }
+      shares: { sum: Sample.volume, by: method, view: pie }
+  report:
+    sections:
+      volume: { chart: { sum: Sample.volume, by: method } }
+      shares: { chart: { sum: Sample.volume, by: method, view: donut } }
+`);
+  const dashboard = file("src/routes/overview/index.tsx");
+  const section = file("src/routes/report/index.tsx");
+  expect(dashboard).toContain(
+    '<BarChart label="Volume" kind="decimal" app={app} bars={data.volume.buckets}',
+  );
+  expect(dashboard).toContain(
+    '<Chart view="pie" label="Shares" kind="decimal" app={app} buckets={data.shares.buckets}',
+  );
+  expect(section).toContain(
+    '<BarChart label="Volume" kind="decimal" app={app} bars={data.charts["volume"].buckets}',
+  );
+  expect(section).toContain(
+    '<Chart view="donut" label="Shares" kind="decimal" app={app} buckets={data.charts["shares"].buckets}',
+  );
 });
 
 test("a chart beside a kind's own page is refused", () => {

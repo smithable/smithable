@@ -4,6 +4,7 @@
 // here, removes this browser's subscription. Nobody turns it on for someone else.
 import { useEffect, useState } from "react";
 import { askInTheTap, homeScreenFirst, type Prepared, prepare, supported } from "./push-browser";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 interface Browser {
@@ -97,7 +98,7 @@ export function PushChoices({ api }: { api: PushApi }) {
         entries: list.entries.map((e) => ({ ...e, on: left.includes(e.entry) })),
       });
     } catch (error) {
-      setProblem((error as Error).message);
+      setProblem(refusalText(error, w.tryAgain));
     }
   };
   return (

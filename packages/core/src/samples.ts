@@ -16,12 +16,24 @@ import {
 import type { AuthIR } from "./auth.js";
 import { type ContentIR, PICTURE_KINDS, type PictureKind } from "./content.js";
 import { ParseContext } from "./context.js";
+import { finder } from "./csv.js";
 import type { Diagnostic } from "./diagnostics.js";
-import { type FieldIR, type ModelIR, PICTURES_MAX, type SpecIR, USER_MODEL } from "./ir.js";
+import {
+  type Condition,
+  type FieldIR,
+  isSound,
+  type ModelIR,
+  PICTURES_MAX,
+  type SpecIR,
+  storesFiles,
+  titleField,
+  USER_MODEL,
+} from "./ir.js";
 import { humanize } from "./naming.js";
 import type { PersonIR } from "./people.js";
+import { recordNames, type StoredRow } from "./record-name.js";
 import { didYouMean } from "./suggest.js";
-import { convertValue } from "./values.js";
+import { convertValue, valueFault } from "./values.js";
 
 /** A sample picture: a file under public/images/samples/ and its description. */
 export interface SamplePicture {
@@ -50,27 +62,7 @@ export const PEOPLE_FILE = "people";
 /** The Ask check's questions, samples/ask.yml (ask-samples.ts), skipped here too. */
 export const ASK_FILE = "ask";
 
-/**
- * The field that names a record: the one the model's `namedBy` says; else, by the fields' types
- * and order (docs/design/inference.md), its first short text, else its first long text (a
- * message: its words), which the app cuts to its first line (the kit's titleOf); else its number.
- * Never a field's name: what a field is called says nothing to the engine.
- */
-export function titleField(model: ModelIR): string {
-  if (model.namedBy) return model.namedBy;
-  return titleFieldByRule(model);
-}
-
-/** The title rule alone, what `titleField` settles when the spec says nothing. */
-export function titleFieldByRule(model: ModelIR): string {
-  const kind = (f: { type: ModelIR["fields"][number]["type"] }, ...names: string[]) =>
-    f.type.kind === "scalar" && names.includes(f.type.name);
-  const stored = model.fields.filter((f) => !f.formula);
-  return (
-    (stored.find((f) => kind(f, "string")) ?? stored.find((f) => kind(f, "text", "markdown")))
-      ?.name ?? "id"
-  );
-}
+export { titleField };
 
 /**
  * The project's sample files, checked against the spec: each file a model's, each record's
@@ -87,9 +79,13 @@ export function validateSamples(
   const parsed: { model: ModelIR; ctx: ParseContext; items: ParsedNode[] }[] = [];
   for (const file of files) {
     const counter = new LineCounter();
-    const doc = parseDocument(file.text, { lineCounter: counter, keepSourceTokens: true });
+    const doc = parseDocument(file.text, {
+      lineCounter: counter,
+      keepSourceTokens: true,
+      prettyErrors: false,
+    });
     const ctx = new ParseContext(file.path, counter);
-    for (const error of doc.errors) ctx.error(null, "yaml", error.message);
+    ctx.yamlErrors(doc);
     const name = file.path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
     // samples/people.yml is the sample users and samples/ask.yml the Ask check's questions
     // (validatePeople, validateAsk), not records of a model.
@@ -138,6 +134,7 @@ export function validateSamples(
       }),
     );
   }
+  const find = sampleFinder(ir, content, parsed, titles);
   const samples: SamplesIR = {};
   // Where each record was written, for what is said of it once all are read.
   const at = new WeakMap<object, ParsedNode>();
@@ -197,14 +194,21 @@ export function validateSamples(
           field,
           pair.value as ParsedNode,
           titles,
+          find,
           content,
           row,
           record,
         );
         if (value !== undefined) row[field.name] = value;
       }
+      // A number counting up is the app's to give: the seed takes the next one.
       for (const field of fields)
-        if (field.required && field.default === undefined && !given.has(field.name))
+        if (
+          field.required &&
+          !field.sequence &&
+          field.default === undefined &&
+          !given.has(field.name)
+        )
           ctx.error(
             item,
             "missing-field",
@@ -222,6 +226,60 @@ export function validateSamples(
     diagnostics.push(...ctx.diagnostics.slice(before));
   }
   return { samples, diagnostics };
+}
+
+/**
+ * The sample records a text names, by their numbers: by the whole name as the app writes it, then
+ * by the title alone, the rule its imports have (finder in csv.ts).
+ */
+function sampleFinder(
+  ir: SpecIR,
+  content: ContentIR | undefined,
+  parsed: { model: ModelIR; items: ParsedNode[] }[],
+  titles: ReadonlyMap<string, string[]>,
+): (model: string, text: string) => number[] {
+  const rows = new Map(
+    parsed.map(({ model, items }) => [
+      model.name,
+      new Map<string | number, StoredRow>(
+        items.map((item, i) => {
+          const row: StoredRow = {};
+          for (const field of model.fields) {
+            const value: unknown = isMap(item) ? item.get(field.name) : undefined;
+            const read = field.type.kind === "relation" ? { value } : undefined;
+            const given = read ?? convertValue(model, field, value, content);
+            if ("value" in given) row[field.name] = given.value;
+          }
+          return [i + 1, row];
+        }),
+      ),
+    ]),
+  );
+  const finders = new Map<string, (text: string) => number[]>();
+  const find = (name: string, text: string): number[] => {
+    let own = finders.get(name);
+    if (!own) {
+      // Two models may name each other: while one's names are written, its titles stand for them.
+      const known = (titles.get(name) ?? []).map((title, i) => ({ id: i + 1, name: title }));
+      finders.set(name, finder(known));
+      const model = ir.models.find((m) => m.name === name);
+      own = model ? names.find(model) : finder(known);
+      finders.set(name, own);
+    }
+    return own(text);
+  };
+  const names = recordNames(
+    ir,
+    content,
+    (model) => rows.get(model) ?? new Map(),
+    // One that several records answer to names none of them; its own record says so.
+    (model, value) => {
+      if (typeof value !== "string") return value;
+      const found = find(model.name, value);
+      return found.length === 1 ? found[0] : undefined;
+    },
+  );
+  return find;
 }
 
 /**
@@ -255,7 +313,7 @@ function withinCapacity(
   const counts = (row: Record<string, unknown>) =>
     Object.entries(capacity.where ?? {}).every(([name, want]) => {
       const value = row[name] ?? model.fields.find((f) => f.name === name)?.default;
-      return Array.isArray(want) ? want.includes(value as string) : value === want;
+      return meets(value, want);
     });
   const counted = new Map<number, number>();
   (samples[model.name] ?? []).forEach((row, i) => {
@@ -279,6 +337,12 @@ function withinCapacity(
       );
   });
 }
+
+/** Whether a sample's value is what a condition wants, as the app tests it: an empty yes/no is no. */
+const meets = (value: unknown, want: Condition[string]) =>
+  Array.isArray(want)
+    ? want.includes(value as string)
+    : (typeof want === "boolean" ? Boolean(value) : value) === want;
 
 /**
  * A model that occupies a resource's time is seeded from its file alone, so no two of its sample
@@ -316,13 +380,15 @@ function noOverlap(
   const holds = (row: Record<string, unknown>) =>
     Object.entries(o.while ?? {}).every(([name, want]) => {
       const value = fieldOf(model, row, name);
-      return Array.isArray(want) ? want.includes(value as string) : value === want;
+      return meets(value, want);
     });
   // By record, so a clash names its record; a record that takes no time leaves a hole.
   const taken: ({ n: unknown; from: number; until: number } | undefined)[] = [];
   (samples[model.name] ?? []).forEach((row, i) => {
     const n = row[resource.name];
-    const from = Date.parse(String(row[o.starts] ?? ""));
+    // A wall time (values.ts wrote it with a T), compared as one: read as UTC, so no machine's own
+    // clock change comes between two.
+    const from = Date.parse(`${row[o.starts] ?? ""}Z`);
     const minutes = minutesOf(row);
     if (typeof n !== "number" || Number.isNaN(from) || typeof minutes !== "number" || !holds(row))
       return;
@@ -386,6 +452,7 @@ function sampleValue(
   field: FieldIR,
   node: ParsedNode,
   titles: Map<string, string[]>,
+  find: (model: string, text: string) => number[],
   content: ContentIR | undefined,
   row: Record<string, SampleRecordValue>,
   record: string,
@@ -397,7 +464,7 @@ function sampleValue(
   };
   if (value === null) return null;
   if (field.type.kind === "relation") {
-    // The referenced record by its title, or by its number among the generated ones.
+    // The referenced record by its name or its title, or by its number among the generated ones.
     const target = field.type.model;
     if (target === "User") {
       ctx.error(
@@ -417,8 +484,17 @@ function sampleValue(
       );
       return undefined;
     }
-    const at = typeof value === "string" ? (known?.indexOf(value) ?? -1) : -1;
-    if (at >= 0) return at + 1;
+    const found = known && typeof value === "string" ? find(target, value) : [];
+    if (found.length > 1) {
+      ctx.error(
+        node,
+        "several-records",
+        `${record}: ${found.length} records of samples/${target}.yml are called "${String(value)}".`,
+        `Name one by its number: ${found.join(" or ")}.`,
+      );
+      return undefined;
+    }
+    if (found.length) return found[0];
     ctx.error(
       node,
       "unknown-record",
@@ -429,12 +505,12 @@ function sampleValue(
     );
     return undefined;
   }
-  // A document is sent by someone: sample data has none, and a `files` field starts empty.
-  if (field.type.kind === "scalar" && (field.type.name === "file" || field.type.name === "files")) {
+  // A document or a sound is sent by someone: sample data has none, and the field starts empty.
+  if (storesFiles(field)) {
     ctx.error(
       node,
       "invalid-value",
-      `${record}: "${field.name}" is a document, which sample data does not have: leave it out.`,
+      `${record}: "${field.name}" is a ${isSound(field) ? "sound" : "document"}, which sample data does not have: leave it out.`,
     );
     return undefined;
   }
@@ -453,9 +529,27 @@ function sampleValue(
       return wrong(`at most ${field.max ?? PICTURES_MAX} pictures`);
     return pictures as SamplePicture[];
   }
+  // YAML reads +46701234501 as a number and drops its plus, or the zero a number starts with.
+  if (field.type.kind === "scalar" && field.type.name === "phone" && typeof value === "number")
+    ctx.warning(
+      node,
+      "phone-as-number",
+      `${record}: "${field.name}" is written as a number, so it is kept as ${value}, without a plus or a zero at its start.`,
+      `Put it in quotes: ${field.name}: ${JSON.stringify((isScalar(node) && node.source) || String(value))}.`,
+    );
   const converted = convertValue(model, field, value, content);
-  return "value" in converted ? converted.value : wrong(converted.expected);
+  if (!("value" in converted)) return wrong(converted.expected);
+  // What the app's own form would refuse is said, and stays: sample data that was taken before is.
+  const fault = valueFault(field, converted.value);
+  if (fault)
+    ctx.warning(
+      node,
+      "invalid-value",
+      `${record}: "${field.name}" ${fault}. It is seeded, but the app's form will not save it like that.`,
+    );
+  return converted.value;
 }
+
 /** A sample picture: a file under public/images/samples/, with a description (or the title). */
 function samplePicture(
   node: ParsedNode,

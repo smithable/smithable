@@ -88,3 +88,26 @@ test("setHeroButtons takes a section, of this page when no page is given", () =>
     applyOperation({ spec }, "setHeroButtons", { page: "home", buttonSection: "nowhere" }).ok,
   ).toBe(false);
 });
+
+test("setHeroButtons sets the button of a call to action or a picture with text, by its name", () => {
+  const more = applied("addSection", { page: "home", section: "callToAction", button: "about" });
+  const partOf = (text: string) =>
+    check(text)
+      .ir?.pages.find((p) => p.id === "home")
+      ?.sections.find((s) => s.name === "callToAction");
+  const at = { page: "home", section: "callToAction" };
+  const led = applied("setHeroButtons", { ...at, buttonSection: "visit" }, more);
+  expect(partOf(led)).toMatchObject({ button: "home", buttonSection: "visit" });
+  expect(heroOf(led)).toEqual(heroOf(more));
+  const refused = (args: Record<string, string>) => {
+    const result = applyOperation({ spec: more }, "setHeroButtons", { page: "home", ...args });
+    return result.ok ? "" : result.message;
+  };
+  // Without a page of its own it would still open the app's first.
+  expect(refused({ section: "callToAction", button: "none" })).toContain("remove the section");
+  expect(refused({ section: "visit", button: "about" })).toContain("has no button");
+  expect(refused({ section: "nothing", button: "about" })).toContain("no section named");
+  expect(refused({ section: "callToAction", secondButton: "about" })).toContain(
+    "Only a hero section has a second button",
+  );
+});

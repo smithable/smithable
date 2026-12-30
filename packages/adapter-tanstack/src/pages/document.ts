@@ -15,6 +15,7 @@ import {
 import { hasSignIn } from "../auth.js";
 import {
   addressOwned,
+  allOf,
   attr,
   creatorOwned,
   guard,
@@ -27,6 +28,7 @@ import {
   ownerKey,
   SCHEMA_IMPORT,
   type Texts,
+  there,
 } from "../shared.js";
 
 /** The route file's name beside the record's own ($id.tsx): not nested in it. */
@@ -113,7 +115,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     body.push(`  // Who it is for, by their own read rule.
   const toId = record.${doc.to.ref}Id;
   const to: Found | null = toId == null ? null : ${tn.data}.getIn(q, viewer, Number(toId));
-  if (toId != null && !to) return READ;`);
+  if (toId != null && !to) return { refused: "read" as const };`);
     check("to", target, doc.to.show, true);
     result.push(`to: to && pick(to, ${literal(keysOf(target, doc.to.show))})`);
     props.push(
@@ -124,6 +126,7 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     const list = fieldOf(model, doc.lines.list);
     const listed = modelNamed(ir, list.type.kind === "relation" ? list.type.model : "");
     const ln = names(listed, t);
+    const live = there(listed, "t");
     add(serverImports, server(listed), ln.data);
     add(uiImports, ln.module, ln.ui);
     body.push(`  // Each live line by its own read rule: one the person may not read refuses the document.
@@ -131,13 +134,13 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     .findFirst({
       where: eq(${n.table}.id, id),
       columns: { id: true },
-      with: { ${doc.lines.list}: { columns: { id: true },${listed.trash ? " where: (t, { isNull }) => isNull(t.deletedAt)," : ""} orderBy: (t, { asc }) => [asc(t.id)] } },
+      with: { ${doc.lines.list}: { columns: { id: true },${live.length ? ` where: (t, { ${live[1] ? "and, " : ""}isNull }) => ${allOf(live)},` : ""} orderBy: (t, { asc }) => [asc(t.id)] } },
     })
     .sync();
   const lines: Found[] = [];
   for (const line of listed?.${doc.lines.list} ?? []) {
     const read = ${ln.data}.getIn(q, viewer, line.id);
-    if (!read) return READ;
+    if (!read) return { refused: "read" as const };
     lines.push(read);
   }`);
     const worked = workedOut(listed, doc.lines.show, t);
@@ -156,24 +159,22 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     add(serverImports, server(settings), sn.data, sn.access);
     add(uiImports, sn.module, sn.ui);
     add(serverImports, "#/kit/access", "AccessDenied");
-    // Whose business details: where they are each person's own, those of the record's owner, read
-    // from the row itself, since a reader by another rule sees no owner on the record (a record
-    // with no owner, a seeded sample, is from whoever reads or sends it: their own, never another
-    // member's); where they are the app's, the app's. A record owned by an address has no member
-    // as its owner: the reader's own, as for one without an owner (T1013).
-    const own =
-      hasSignIn(auth) && !addressOwned(settings) && creatorOwned(settings)
-        ? `  if (${sn.access}.read.owner) {${
-            addressOwned(model)
-              ? `
+    // Read the owner from the row itself: a reader by another rule sees no owner on the record.
+    // An ownerless or address-owned record takes the reader's own details (T1013).
+    const personal = hasSignIn(auth) && !addressOwned(settings) && creatorOwned(settings);
+    const addressOwner = addressOwned(model);
+    const own = personal
+      ? `  if (${sn.access}.read.owner) {${
+          addressOwner
+            ? `
     const owner = viewer?.id;`
-              : `
+            : `
     const row = q.query.${n.tableKey}
       .findFirst({ where: eq(${n.table}.id, id), columns: { ${ownerKey(model)}: true } })
       .sync();
     if (!row) return null;
     const owner = row.${ownerKey(model)} ?? viewer?.id;`
-          }
+        }
     const theirs =
       owner == null
         ? undefined
@@ -184,21 +185,25 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
               orderBy: (t, { asc }) => [asc(t.id)],
             })
             .sync();
-    if (!theirs) return SETTINGS;
-    from = ${sn.data}.getIn(q, viewer, theirs.id);
-    if (!from) return READ;
-  } else {
+    if (theirs) {
+      from = ${sn.data}.getIn(q, viewer, theirs.id);
+      if (!from) return { refused: "read" as const };
+    } else${addressOwner ? "" : ` if (row.${ownerKey(model)} == null)`} {
+      return { refused: "settings" as const };
+    }
+  }
+  if (!from) {
 `
-        : "  {\n";
+      : "  {\n";
     body.push(`  // Who it is from: the business details on the settings page.
-  let from: Found | null;
+  let from: Found | null${personal ? " = null" : ""};
 ${own}    try {
       from = ${sn.data}.firstIn(q, viewer);
     } catch (error) {
-      if (error instanceof AccessDenied) return READ;
+      if (error instanceof AccessDenied) return { refused: "read" as const };
       throw error;
     }
-    if (!from) return SETTINGS;
+    if (!from) return { refused: "settings" as const };
   }`);
     check("from", settings, doc.from);
     result.push(`from: pick(from, ${literal(keysOf(settings, doc.from))})`);
@@ -208,7 +213,7 @@ ${own}    try {
   }
   // Whether a part may be refused (not readable, the settings missing, a value not there yet):
   // a document of the record's own stored fields alone never is.
-  const reads = body.some((line) => line.includes("return READ"));
+  const reads = body.some((line) => line.includes('refused: "read"'));
   const refuses = reads || Boolean(settings) || checks.length > 0;
   return {
     doc,
@@ -220,7 +225,6 @@ ${own}    try {
     result,
     props,
     settings,
-    reads,
     refuses,
   };
 }
@@ -246,7 +250,7 @@ export function documentReader(
 ): string | undefined {
   const parts = documentParts(page, model, ir, t, auth);
   if (!parts) return undefined;
-  const { doc, n, serverImports, checks, body, result, settings, reads, refuses } = parts;
+  const { doc, n, serverImports, checks, body, result, settings, refuses } = parts;
   return `${HEADER}${doc.lines || settings ? 'import { eq } from "drizzle-orm";\n' : ""}import type { db } from "#/db";
 ${doc.lines || settings ? `${SCHEMA_IMPORT}\n` : ""}${importLines(serverImports)}
 import type { Viewer } from "#/kit/access";
@@ -256,7 +260,6 @@ type Found = { id: number } & Record<string, unknown>;
 type Value = string | number | boolean | null | Date | Value[] | { [key: string]: Value };
 type Picked = { id: number } & { [key: string]: Value };
 
-${reads ? 'const READ = { refused: "read" as const };\n' : ""}${settings ? 'const SETTINGS = { refused: "settings" as const };\n' : ""}
 /** The named fields of a part, and nothing else. */
 function pick(row: Found, keys: string[]): Picked {
   return { id: row.id, ...Object.fromEntries(keys.map((k) => [k, (row[k] ?? null) as Value])) };

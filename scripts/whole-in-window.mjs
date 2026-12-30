@@ -1,9 +1,14 @@
-/** Fails unless the whole box is inside the window with nothing over it: its corners and middle. */
+/**
+ * Fails unless the whole box is inside the window with nothing over it (its corners and middle) and
+ * it cuts none of its contents off: taller contents must be there to scroll to.
+ */
 export async function wholeInWindow(box, what) {
   const wrong = await box.evaluate((el) => {
     const { left, right, top, bottom } = el.getBoundingClientRect();
     if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight)
       return `is at ${[left, top, right, bottom].map(Math.round)} in ${innerWidth}x${innerHeight}`;
+    if (/hidden|clip/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1)
+      return `cuts its contents off: ${el.scrollHeight} px of them in ${el.clientHeight}`;
     // In from the edge, past the rounded corners.
     const points = [
       [left + 8, top + 8],

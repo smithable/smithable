@@ -1,12 +1,14 @@
 // Smithable app kit: a button that runs an action on a record, then shows the record as it is now.
 // An action that asks for values opens a dialog with the form's own fields first; one that asks
 // before it runs (record-documents.md §6) puts its question first, filled from the record as it is.
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { ModelForm } from "./ModelForm";
 import { type AppUi, type ModelUi, type Options, textMarker } from "./model";
+import { RowName } from "./Overflow";
+import { newOnce, type Once } from "./once";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
@@ -24,7 +26,7 @@ export function ActionButton({
   /** The action in the app description ("action:identified"), for the preview editor: development only. */
   concept?: string;
   /** Runs the action, with the asked values when it asks for any. */
-  onRun: (values?: Record<string, unknown>) => Promise<unknown>;
+  onRun: (values: Record<string, unknown> | undefined, once: Once) => Promise<unknown>;
   /** What the action asks for: the dialog's fields, their schema, and the record they start from. */
   ask?: {
     ui: ModelUi;
@@ -37,16 +39,20 @@ export function ActionButton({
   /**
    * Asks before it runs: the content file's text, its {placeholders} filled with what `load`
    * gives (the record as it is now, its values written out), else the label and the title. A
-   * message that would reach nobody is said instead, and the action is not offered.
+   * message to an address the record lacks is said instead, and the action is not offered; that
+   * it names no person to tell is said after the question.
    */
   confirm?: {
     text?: string;
-    load?: () => Promise<{ values: Record<string, string> } | { noRecipient: true }>;
+    load?: () => Promise<
+      { values: Record<string, string>; toldNobody?: boolean } | { noRecipient: true }
+    >;
   };
 }) {
   // The app's texts in the language now (languages.md §4).
   const label = tx(own);
   const help = ownHelp && tx(ownHelp);
+  const rowName = useContext(RowName);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -62,42 +68,56 @@ export function ActionButton({
         "noRecipient" in got
           ? { text: w.asksFirst.noRecipient, offered: false }
           : {
-              text: confirm?.text
-                ? fill(tx(confirm.text), got.values)
-                : w.asksFirst.question(label, got.values.title),
+              text: `${
+                confirm?.text
+                  ? fill(tx(confirm.text), got.values)
+                  : w.asksFirst.question(label, got.values.title)
+              }${"toldNobody" in got && got.toldNobody ? ` ${w.asksFirst.toldNobody}` : ""}`,
               offered: true,
             },
       );
       asking.current?.showModal();
     } catch (error) {
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+      setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label }));
     } finally {
       setBusy(false);
     }
   };
   const go = () => (ask ? void open() : run());
   const open = async () => {
-    if (ask?.loadOptions && !options) {
+    let choices = options;
+    if (ask?.loadOptions && !choices) {
       setBusy(true);
+      setFailure(undefined);
       try {
-        setOptions(await ask.loadOptions());
+        choices = await ask.loadOptions();
+        setOptions(choices);
       } catch (error) {
-        setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+        setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label }));
         return;
       } finally {
         setBusy(false);
       }
     }
-    dialog.current?.showModal();
+    // A person it needs whom this person may not choose: said here, since the form leaves it out.
+    const fields = ask?.ui.fields ?? [];
+    const barred = fields.find(
+      (f) => choices?.[f.name] === null && (f.required || fields.length === 1),
+    );
+    if (barred) setFailure(w.notYoursToFill(barred.label));
+    else dialog.current?.showModal();
   };
+  const once = useRef<Once>(undefined);
   const run = async () => {
     setBusy(true);
     setFailure(undefined);
     try {
-      await onRun();
+      once.current ??= newOnce();
+      await onRun(undefined, once.current);
+      once.current = undefined;
     } catch (error) {
       // A worked-out value the mail names with no value, a booking full, … (refusal.ts).
-      setFailure(refusalText(error, w.somethingWentWrong, { label: ask?.ui.label }));
+      setFailure(refusalText(error, w.tryAgain, { label: ask?.ui.label, changes: true }));
     }
     setBusy(false);
   };
@@ -111,6 +131,8 @@ export function ActionButton({
         type="button"
         variant="outline"
         title={help}
+        // In a list's row, the record too; a description stands in for the title, so it has the help.
+        aria-description={rowName ? [rowName, help].filter(Boolean).join(". ") : undefined}
         disabled={busy}
         onClick={() => (confirm ? void confirmFirst() : go())}
       >
@@ -128,10 +150,10 @@ export function ActionButton({
         <dialog
           ref={asking}
           aria-label={label}
-          className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-md whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg font-semibold">{label}</h2>
+            <h2 className="text-lg">{label}</h2>
             <p className="text-sm">{question?.text}</p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => asking.current?.close()}>
@@ -156,11 +178,11 @@ export function ActionButton({
         <dialog
           ref={dialog}
           aria-label={label}
-          className="m-auto w-full max-w-lg bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-lg whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
         >
           <Card className="space-y-4 rounded-xl p-card text-left">
             <div className="space-y-1">
-              <h2 className="text-lg font-semibold">{label}</h2>
+              <h2 className="text-lg">{label}</h2>
               {help && <p className="text-sm text-muted-foreground">{help}</p>}
             </div>
             <ModelForm
@@ -170,9 +192,9 @@ export function ActionButton({
               initial={ask.initial}
               {...(options ? { options } : {})}
               submitLabel={label}
-              onSubmit={async (values) => {
+              onSubmit={async (values, sent) => {
                 // A refusal stays in the form, which shows it; done, the dialog closes.
-                await onRun(values as Record<string, unknown>);
+                await onRun(values as Record<string, unknown>, sent);
                 dialog.current?.close();
               }}
               onCancel={() => dialog.current?.close()}

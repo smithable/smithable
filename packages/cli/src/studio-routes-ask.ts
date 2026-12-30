@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { LOSS_NO, type Proposal, partOf, searchPhrases } from "@smithable/ai";
-import { applyProposal, proposalOutcome, proposeFor, providersFor, usageLine } from "./ask.js";
+import {
+  applyProposal,
+  goBackFirst,
+  proposalOutcome,
+  proposeFor,
+  providersFor,
+  usageLine,
+} from "./ask.js";
 import { type BuildOffer, buildOffer, buildRest } from "./build-work.js";
 import { logTokens } from "./context.js";
 import type { Outcome } from "./op.js";
 import { projectRevision } from "./project-revision.js";
+import { heldOther, saysUnfit } from "./proposal-shown.js";
 import { runtimeContinues } from "./runtime-preflight.js";
 import { smithReportOffered } from "./smith-report.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
@@ -51,11 +59,11 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       return json({ ok: true });
     }
   }
-  // Search phrases for a question (T755): the page searches the docs with them beside the
-  // question. The cheapest model the AI policy allows; with none, the question alone.
+  // Search phrases for a question no rule answered (T755): the page searches the docs with them
+  // beside the question. The cheapest model the AI policy allows; with none, the question alone.
   if (req.method === "POST" && url.pathname === "/api/docs-phrases") {
     const { text } = await body();
-    const cheapest = providersFor()[0];
+    const cheapest = providersFor(process.env, dir)[0];
     if (!cheapest || typeof text !== "string" || !text.trim()) return json({ phrases: [] });
     const usage: Parameters<typeof searchPhrases>[2] = [];
     const phrases = await searchPhrases(cheapest, text, usage);
@@ -66,7 +74,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so
     // far and the docs' parts the page found go with the request (A 152), each cut short.
-    const { request, conversation, docs, scope, place, dictated, turn } = await body();
+    const { request, conversation, docs, scope, place, dictated, turn, rulesOnly } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const text = (value: unknown, max: number) =>
       typeof value === "string" ? value.slice(0, max) : undefined;
@@ -92,9 +100,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       },
     );
     const quiet = { out: () => {}, err: (t: string) => log(t) };
-    // A proposal shown and never applied was declined.
     const previous = pending[slot];
-    if (previous) proposalOutcome(dir, previous.id, "declined");
     const id = randomUUID();
     // "No, keep it" to a question about access the plan took away: that plan without those
     // steps, kept with the question, and no second model call (T4661).
@@ -107,16 +113,26 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // The revision the plan is made against, taken before it is made: an edit while the model
     // answers moves it, and Apply then checks the plan again (change-verified.md §4.1).
     const asked = kept ? previous?.base : projectRevision(dir);
+    // The rules alone, before the page asks a model for search phrases: when they do not settle it
+    // the page is told so and asks again with the docs' parts. Nothing has changed until then.
+    const ruled =
+      rulesOnly === true && !kept
+        ? await proposeFor(dir, quiet, String(request ?? ""), id, { rulesOnly: true })
+        : undefined;
+    if (rulesOnly === true && !kept && !ruled) return json({ kind: "unsettled" });
+    // A proposal shown and never applied was declined.
+    if (previous) proposalOutcome(dir, previous.id, "declined");
     const proposal: Proposal | undefined = kept
       ? { kind: "change", ...kept, usage: [], generator: "kept access" }
-      : await proposeFor(dir, quiet, String(request ?? ""), id, {
+      : (ruled ??
+        (await proposeFor(dir, quiet, String(request ?? ""), id, {
           conversation: turns,
           docs: parts,
           dictated: dictated === true,
           onCloser: () => {
             if (typeof turn === "string") ctx.lookingCloser?.(turn.slice(0, 60));
           },
-        });
+        })));
     const steps =
       proposal?.kind === "change"
         ? proposal.operations
@@ -127,7 +143,14 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // A kept plan was made when the question was asked: its base is that one's.
     const base = steps || proposal?.kind === "plan" ? asked : undefined;
     pending[slot] = proposal
-      ? { id, request: String(request), proposal, ...(base ? { base } : {}) }
+      ? {
+          id,
+          request: String(request),
+          proposal,
+          ...(base ? { base } : {}),
+          ...(before?.held ? { held: before.held } : {}),
+          ...(before?.failed ? { unseen: true as const } : {}),
+        }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
     if (proposal.kind === "style") {
@@ -182,13 +205,15 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         id,
       });
     const usage = current.proposal.usage;
+    const { verification, held, failed: unseen } = proposalVerification(part.operations);
     // The plan's own base stays: an app that changed since is found at Apply, and asked again.
     pending[slot] = {
       ...current,
+      ...(held ? { held } : {}),
+      ...(unseen ? { unseen } : {}),
       proposal: { ...part, usage },
       ...(current.proposal.kind === "plan" ? { plan: current.proposal } : {}),
     };
-    const { verification } = proposalVerification(part.operations);
     return json({
       ...part,
       files: undefined,
@@ -214,12 +239,17 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // It takes minutes, longer than some browsers wait for a silent answer: a space now and then,
     // which JSON lets stand before the answer, keeps it coming.
     x.res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    const packages = ctx.installed();
+    const outcome: Outcome = {};
+    const { runtimeChecking, runtimeProgress } = ctx;
     const alive = setInterval(() => x.res.write(" "), 20_000);
     let ok = false;
     // What it took, or why it was not made: not the lines about files a terminal wants.
     let output = "";
     try {
-      const built = await capture((io) => {
+      const built = await capture(async (io) => {
+        const back = await goBackFirst(dir, io, { outcome, cutOffApart: true });
+        if (back !== true) return back;
         const err = (line: string) => {
           output += line;
           io.err(line);
@@ -227,7 +257,10 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         const onBuilt = (took: string) => {
           output = took;
         };
-        return buildRest(dir, { ...io, err }, current.request, plan.work, base, { onBuilt });
+        return buildRest(dir, { ...io, err }, current.request, plan.work, base, {
+          onBuilt,
+          update: { outcome, runtimeChecking, runtimeProgress },
+        });
       });
       ok = built.ok;
       output = output.trim() || built.output;
@@ -236,8 +269,16 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     } finally {
       clearInterval(alive);
     }
+    // Asked about an interrupted change first: nothing was built, and the plan stays.
+    if (outcome.cutOff) {
+      if (!pending[slot]) pending[slot] = current;
+      x.res.end(JSON.stringify({ ok, output, cutOff: outcome.cutOff }));
+      return true;
+    }
     proposalOutcome(dir, current.id, ok ? "applied" : "failed");
-    if (ok) changed({ description: output });
+    // An update made first is there also when the build itself stopped.
+    if (outcome.runtime) ctx.restored(packages);
+    else if (ok) changed({ description: output });
     const failed: Proposal = {
       kind: "failed",
       message: output,
@@ -251,6 +292,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       JSON.stringify({
         ok,
         output,
+        ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
         ...(!ok && smithReportOffered(failed) ? { report: "offer" } : {}),
       }),
     );
@@ -258,7 +300,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   }
   if (req.method === "POST" && url.pathname === "/api/ask/apply") {
     // The id must still be the latest proposal for the requesting surface.
-    const { id, scope } = await body();
+    const { id, scope, again } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const current = pending[slot];
     const confirmed = current?.id === id ? current : undefined;
@@ -269,20 +311,52 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         output: "That proposal is no longer the latest one; describe the change again.",
       });
     const proposal = confirmed.proposal;
-    // A plan whose base moved is not applied as it was shown (change-verified.md §4.1):
-    // its consequences are worked out again on the app as it is now, and asked again.
-    if (
-      confirmed.base &&
+    // A plan is not applied as it was shown (change-verified.md §4.1) when its base moved, or when it
+    // takes something away and the records changed: worked out again on the app as it is now, and
+    // asked again. Each question has a name of its own, so a second press on the one before it
+    // answers nothing.
+    const now = proposalVerification(proposal.operations);
+    if (now.failed) {
+      pending[slot] = confirmed;
+      return json({
+        ok: false,
+        retry: true,
+        output:
+          "What this takes away could not be worked out, so nothing was changed. Try again in a moment.",
+      });
+    }
+    if (now.unfit) {
+      proposalOutcome(dir, confirmed.id, "failed");
+      return json({ ok: false, output: saysUnfit(now.unfit) });
+    }
+    const moved =
+      !!confirmed.base &&
       confirmed.base !== projectRevision(dir) &&
-      !runtimeContinues(dir, confirmed.base)
-    ) {
-      const now = proposalVerification(proposal.operations);
-      pending[slot] = { ...confirmed, base: now.base };
+      !runtimeContinues(dir, confirmed.base);
+    const what = moved
+      ? "The app changed since this was proposed."
+      : confirmed.unseen
+        ? "What this does could not be worked out when it was proposed."
+        : heldOther(confirmed.held, now)
+          ? "Records in the app changed since this was proposed."
+          : confirmed.again !== again
+            ? "This was asked again meanwhile."
+            : undefined;
+    if (what) {
+      const next = randomUUID();
+      const { held: _held, unseen: _unseen, ...rest } = confirmed;
+      pending[slot] = {
+        ...rest,
+        ...(confirmed.base ? { base: now.base } : {}),
+        ...(now.held ? { held: now.held } : {}),
+        again: next,
+      };
       return json({
         ok: false,
         stale: true,
-        output:
-          "The app changed since this was proposed. Here is what it does now; apply again if you still want it.",
+        again: next,
+        why: what,
+        output: `${what} Here is what it does now; apply again if you still want it.`,
         ...(now.verification ? { verification: now.verification } : {}),
       });
     }
@@ -295,14 +369,18 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           after = revision;
         },
         outcome,
+        cutOffApart: true,
         runtimeChecking: ctx.runtimeChecking,
         runtimeProgress: ctx.runtimeProgress,
       }),
     );
+    // Asked about an interrupted change first: nothing was tried, and the proposal stays.
+    const asks = !result.ok && outcome.cutOff !== undefined;
     const retry =
-      !result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir));
+      asks ||
+      (!result.ok && (outcome.runtimeFailed || outcome.runtime?.revision === projectRevision(dir)));
     if (retry && !pending[slot]) pending[slot] = confirmed;
-    proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
+    if (!asks) proposalOutcome(dir, confirmed.id, result.ok ? "applied" : "failed");
     if (outcome.runtime) ctx.restored(packages);
     else if (result.ok) changed({ description: result.output });
     // The part is in: what is left of its plan can be built now, on the app the part left. One that
@@ -332,6 +410,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ...result,
       ...(rest ? { rest } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
+      ...(outcome.plain ? { plain: outcome.plain } : {}),
+      ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
+      ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
       ...(retry ? { retry } : {}),
     });
   }

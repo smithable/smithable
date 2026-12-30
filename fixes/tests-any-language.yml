@@ -1,0 +1,8 @@
+id: tests-any-language
+title: An app in another language failed two of its own tests, which looked for the English sign-in page and invitation.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none

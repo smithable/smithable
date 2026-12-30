@@ -3,6 +3,7 @@
 // observer. See docs/design/paging.md.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
+import { announce } from "./announce";
 import { w } from "./words";
 
 export function MoreOnScroll({
@@ -45,6 +46,12 @@ export function MoreOnScroll({
     observer.observe(element);
     return () => observer.disconnect();
   }, [left]);
+  // Said once the next ones are on the page, however they were asked for.
+  const before = useRef(shown);
+  useEffect(() => {
+    if (shown > before.current) announce(w.shownOf(shown, total));
+    before.current = shown;
+  }, [shown, total]);
   if (!left) return null;
   return (
     <div ref={sentinel} data-part="more" className="flex justify-center py-4">

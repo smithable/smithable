@@ -23,21 +23,10 @@ import { StudioOverlay } from "../StudioOverlay";
 import { Button, Input, useMedia } from "../ui";
 import type { Run } from "./ChangeForms";
 import { usePendingEdit } from "./pending-edit";
+import { sampleRecordsOf } from "./sample-records";
 
 /** A field a placeholder or a mail's list can name, as core's validator has it. */
 const sendable = (f: FieldIR) => !f.formula && !notSendable(f);
-
-/** A model's sample records (samples/<Model>.yml), or none when the file is missing or broken. */
-function records(samples: Record<string, string>, model: string): Record<string, unknown>[] {
-  try {
-    const list = parse(samples[model] ?? "");
-    return Array.isArray(list)
-      ? list.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === "object")
-      : [];
-  } catch {
-    return [];
-  }
-}
 
 /** The placeholders an entry on `model` may use, as the validator's list has them. */
 function placeholders(model: ModelIR, changed: boolean): string[] {
@@ -81,13 +70,16 @@ const shown = (value: unknown): string | undefined =>
 export type Labels = {
   model: (model: string) => string;
   field: (model: string, field: string) => string;
+  action: (action: string) => string;
 };
 type ContentLabels = {
   models?: Record<string, { label?: string; fields?: Record<string, { label?: string }> }>;
+  actions?: Record<string, { label?: string }>;
 };
 export const labelsOf = (content: ContentLabels | undefined): Labels => ({
   model: (m) => content?.models?.[m]?.label ?? humanize(m),
   field: (m, f) => content?.models?.[m]?.fields?.[f]?.label ?? humanize(f),
+  action: (a) => content?.actions?.[a]?.label ?? humanize(a),
 });
 
 /**
@@ -116,7 +108,8 @@ export function defaultWords(
 /**
  * The subject the app sends when the template has none of its own, by the generator's rule
  * (adapter-tanstack outgoing.ts): a mail thread's records keep the thread's title, which replies
- * hang on; any other record its model's label and title; a list mail its entry's name.
+ * hang on; any other record its model's label and title; a custom action's its label, else its
+ * name in words; a list mail its entry's name.
  */
 export function appSubject(
   entry: OutgoingIR,
@@ -124,6 +117,7 @@ export function appSubject(
   ir: SpecIR,
   labels: Labels = labelsOf(undefined),
 ): { subject: string; thread: boolean } {
+  if ("custom" in entry.when) return { subject: labels.action(entry.when.custom), thread: false };
   if (!model || entry.list) return { subject: humanize(entry.name), thread: false };
   for (const i of ir.incoming ?? []) {
     if (!i.reply || !i.create) continue;
@@ -339,7 +333,7 @@ export function OutgoingTemplate({
       setSaving(false);
     }
   };
-  const sampleRecords = on ? records(samples, on) : [];
+  const sampleRecords = on ? sampleRecordsOf(samples, on) : [];
   const sample = sampleRecords[0] ?? {};
   const further = model && !list ? hops(model, o, ir, auth) : [];
   // What the validator says about the texts' placeholders, warnings included ({by} to an address).
@@ -373,7 +367,7 @@ export function OutgoingTemplate({
     const target =
       type?.kind === "relation" ? ir.models.find((m) => m.name === type.model) : undefined;
     if (!target) return undefined;
-    const named = records(samples, target.name).find((r) => r[titleField(target)] === v);
+    const named = sampleRecordsOf(samples, target.name).find((r) => r[titleField(target)] === v);
     return shown(named?.[second]);
   };
   // A placeholder goes in at the cursor of the field last used, subject or text.
@@ -532,8 +526,8 @@ export function OutgoingTemplate({
                 {sampleRecords.length
                   ? list
                     ? "Using the sample records"
-                    : `From the first sample ${model.name.toLowerCase()}`
-                  : `No sample ${model.name.toLowerCase()} yet (samples/${model.name}.yml)`}
+                    : `From the first sample ${labels.model(model.name).toLowerCase()}`
+                  : `Add a sample ${labels.model(model.name).toLowerCase()} to fill in this preview.`}
               </p>
             )}
             <div className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm whitespace-pre-wrap wrap-break-word">

@@ -1,4 +1,4 @@
-import { draftAfterApply, draftIsEmpty, type LookDraft } from "./first-look";
+import { draftIsEmpty, type LookDraft } from "./first-look";
 
 // Look's target (T4296, H590): one draft at a time, for the whole app or for the current page.
 // What may happen while the draft holds unapplied changes, and which replies still belong to it,
@@ -173,12 +173,6 @@ export const visitFailed = (visit: Visit): Visit => ({
  * that was asked for another target, or another page, is dropped and applies to nothing.
  */
 export const belongs = (state: LookState, asked: LookTarget) => sameTarget(state.target, asked);
-
-/** The draft after an Apply of `applied` for `asked`: a change made meanwhile stays, and nothing else is touched. */
-export function afterApply(state: LookState, asked: LookTarget, applied: LookDraft): LookState {
-  if (!belongs(state, asked)) return state;
-  return { ...state, draft: draftAfterApply(state.draft, applied) };
-}
 
 /** A change in the draft, for the open target. */
 export function edit(state: LookState, change: LookDraft): LookState {

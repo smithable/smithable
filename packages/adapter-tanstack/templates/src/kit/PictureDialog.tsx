@@ -60,9 +60,11 @@ export function PictureDialog({
             className="mx-auto w-fit"
           >
             <img
+              data-photo="full"
               src={current.image.src}
               alt={current.image.alt}
-              className="mx-auto block max-h-[80vh] max-w-full rounded-lg object-contain"
+              // Never rounder than a card: fully round corners would cut the picture's ends away.
+              className="mx-auto block max-h-[80vh] max-w-full rounded-[min(var(--picture-radius,var(--radius-lg)),var(--radius-lg))] object-contain"
             />
           </AiMarked>
           {(current.caption || current.action) && (

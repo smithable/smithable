@@ -6,18 +6,12 @@ import {
   type Diagnostic,
   EDITABLE_FILES,
   type EditableFile,
-  type Language,
+  readProject,
   resolvePlugin,
   type SpecIR,
   type SpecPlugin,
-  sectionImages,
   type ThemeIR,
   type UxIR,
-  validateAuth,
-  validateContent,
-  validateContext,
-  validateSpec,
-  validateUx,
 } from "@smithable/core";
 import { useEffect, useMemo, useState } from "react";
 import type { Project } from "./api";
@@ -33,29 +27,21 @@ export function checkFile(
   plugins: SpecPlugin[] = [],
   themes: ThemeIR[] = [],
 ): { diagnostics: Diagnostic[]; roles?: string[] } {
-  if (file === "smithable.yml") {
-    const { diagnostics, auth } = readSpec(files, text, plugins, themes);
+  const { auth, diagnostics, findings } = readSpec(
+    { ...files, [EDITABLE_FILES[file]]: text },
+    undefined,
+    plugins,
+    themes,
+  );
+  if (file === "smithable.yml")
     return { diagnostics, ...(auth ? { roles: auth.roles.map((r) => r.name) } : {}) };
-  }
-  const key = EDITABLE_FILES[file];
-  const spec = readSpec({ ...files, [key]: text }, undefined, plugins, themes);
-  const own =
-    file === "smithable.auth.yml"
-      ? validateAuth({ path: file, text }, spec.ir).diagnostics
-      : file === "smithable.context.yml"
-        ? validateContext({ path: file, text })
-        : !spec.ir
-          ? []
-          : file === "smithable.ux.yml"
-            ? validateUx(
-                { path: file, text },
-                spec.ir,
-                themes,
-                spec.auth,
-                sectionImages(spec.content),
-              ).diagnostics
-            : validateContent({ path: file, text }, spec.ir).diagnostics;
-  return { diagnostics: [...own, ...spec.diagnostics.filter((d) => d.severity === "error")] };
+  const own = findings.filter(
+    (d) =>
+      d.file === file ||
+      // Said of the content file, and the look's layout decides it: either edit can mend it.
+      (file === "smithable.ux.yml" && d.code === "cutout-place"),
+  );
+  return { diagnostics: [...own, ...diagnostics.filter((d) => d.severity === "error")] };
 }
 
 export interface Spec {
@@ -70,57 +56,75 @@ export interface Spec {
   diagnostics?: Diagnostic[];
 }
 
+/** The project as core reads it (readProject); `findings` are those of every file the tab has. */
 export function readSpec(
   files: Project["files"],
   specText = files.spec ?? "",
   plugins: SpecPlugin[] = [],
   themes: ThemeIR[] = [],
-): Spec & { diagnostics: Diagnostic[] } {
-  const auth = files.auth
-    ? validateAuth({ path: "smithable.auth.yml", text: files.auth }).auth
-    : undefined;
-  const roles = auth?.roles.map((r) => r.name);
-  const { ir, diagnostics } = validateSpec(
-    { path: "smithable.yml", text: specText },
-    { ...(roles ? { roles } : {}), plugins },
-  );
-  const own =
-    ir && files.content
-      ? validateContent({ path: "smithable.content.yml", text: files.content }, ir).content
-      : undefined;
-  // The other languages' files, read against the app's own (the Languages tab).
-  const content =
-    own && ir && files.translations
-      ? {
-          ...own,
-          translations: Object.fromEntries(
-            Object.entries(files.translations).flatMap(([language, text]) => {
-              const read = validateContent(
-                { path: `smithable.content.${language}.yml`, text },
-                ir,
-                { of: own, language: language as Language },
-              ).content;
-              return read ? [[language, read]] : [];
-            }),
-          ),
-        }
-      : own;
-  const ux = ir
-    ? validateUx(
-        { path: "smithable.ux.yml", text: files.ux ?? "" },
-        ir,
-        themes,
-        auth,
-        sectionImages(content),
-      ).ux
-    : undefined;
+): Spec & { diagnostics: Diagnostic[]; findings: Diagnostic[] } {
+  const {
+    ir,
+    auth,
+    content,
+    ux,
+    files: read,
+  } = readProject({ ...files, spec: specText }, { plugins, themes });
   return {
     ...(ir ? { ir } : {}),
     ...(auth ? { auth } : {}),
     ...(content ? { content } : {}),
     ...(ux ? { ux } : {}),
     plugins,
-    diagnostics,
+    diagnostics: read.find((f) => f.name === "smithable.yml")?.diagnostics ?? [],
+    findings: read.flatMap((f) => f.diagnostics),
+  };
+}
+
+type Loaded = { plugins: SpecPlugin[] } | { refused: string[] };
+
+const importPlugin = async (name: string, version: number): Promise<unknown> =>
+  (
+    (await import(/* @vite-ignore */ `/api/plugins/${name}.mjs?v=${version}`)) as {
+      default: unknown;
+    }
+  ).default;
+
+/** The declared plugins, or, when any of them did not load, why: in the words the CLI uses. */
+export async function loadPlugins(
+  declared: Project["plugins"],
+  exported = importPlugin,
+): Promise<Loaded> {
+  const read = await Promise.all(
+    declared.map(async (p) => {
+      if ("refused" in p) return p.refused;
+      try {
+        return resolvePlugin(await exported(p.name, p.version), p.path, p.name);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    }),
+  );
+  const refused = read.filter((r) => typeof r === "string");
+  return refused.length ? { refused } : { plugins: read.filter((r) => typeof r !== "string") };
+}
+
+/**
+ * The spec of a project with a plugin that did not load: only why, as in the CLI. Nothing is
+ * validated without the plugin: its section would look unknown.
+ */
+export function refusedSpec(refused: string[], context = ""): Spec {
+  const line = context.split("\n").findIndex((l) => l.startsWith("plugins:")) + 1;
+  return {
+    diagnostics: refused.map((message) => ({
+      severity: "error",
+      code: "plugin-not-loaded",
+      message,
+      plain: { message, path: [] },
+      file: "smithable.context.yml",
+      line: line || 1,
+      column: 1,
+    })),
   };
 }
 
@@ -128,39 +132,33 @@ export function readSpec(
  * The project's plugins (ARCHITECTURE §5.1), imported from Studio's server: each is one
  * module without imports, so the tab runs the same code as the CLI. Undefined while loading.
  */
-function usePlugins(declared: Project["plugins"] = []): SpecPlugin[] | undefined {
+function usePlugins(declared: Project["plugins"] = []): Loaded | undefined {
   // The list as a string: a refresh brings a new but equal list, which loads nothing.
   const key = JSON.stringify(declared);
-  const [loaded, setLoaded] = useState<{ key: string; plugins: SpecPlugin[] }>();
+  const [loaded, setLoaded] = useState<{ key: string; result: Loaded }>();
   useEffect(() => {
     let current = true;
-    void Promise.all(
-      (JSON.parse(key) as Project["plugins"]).map(async (p) =>
-        resolvePlugin(
-          (
-            (await import(/* @vite-ignore */ `/api/plugins/${p.name}.mjs?v=${p.version}`)) as {
-              default: unknown;
-            }
-          ).default,
-          p.name,
-        ),
-      ),
-    ).then((plugins) => current && setLoaded({ key, plugins }));
+    void loadPlugins(JSON.parse(key) as Project["plugins"]).then(
+      (result) => current && setLoaded({ key, result }),
+    );
     return () => {
       current = false;
     };
   }, [key]);
-  if (declared.length === 0) return [];
-  return loaded?.key === key ? loaded.plugins : undefined;
+  if (declared.length === 0) return NO_PLUGINS;
+  return loaded?.key === key ? loaded.result : undefined;
 }
+const NO_PLUGINS: Loaded = { plugins: [] };
 
 export function useSpec(project?: Pick<Project, "files" | "plugins" | "ownThemes">): Spec {
-  const plugins = usePlugins(project?.plugins);
+  const loaded = usePlugins(project?.plugins);
   const files = project?.files;
   const themes = project?.ownThemes;
   // Until the plugins are in, nothing is validated: their sections would look unknown.
-  return useMemo(
-    () => (files && plugins ? readSpec(files, undefined, plugins, themes) : {}),
-    [files, plugins, themes],
-  );
+  return useMemo(() => {
+    if (!files || !loaded) return {};
+    return "refused" in loaded
+      ? refusedSpec(loaded.refused, files.context)
+      : readSpec(files, undefined, loaded.plugins, themes);
+  }, [files, loaded, themes]);
 }

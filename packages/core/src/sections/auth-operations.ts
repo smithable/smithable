@@ -1,8 +1,10 @@
 import { PROVIDERS } from "../auth.js";
 import { conditionArgs, conditionText } from "../condition.js";
 import type { YamlValue } from "../edit.js";
-import { humanize, plural } from "../naming.js";
+import { humanize, listed, plural } from "../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../operation.js";
+import { noAuthFile, noSuch, plainMissing } from "../plain.js";
+import { didYouMean } from "../suggest.js";
 
 const setSignUp: Operation<{ who: "anyone" | "invited" }> = {
   name: "setSignUp",
@@ -26,7 +28,7 @@ const setSignUp: Operation<{ who: "anyone" | "invited" }> = {
     who === "invited" ? "Only invited people may sign in" : "Anyone may sign up",
   destructive: () => false,
   apply({ auth }, { who }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so nobody signs up.");
     const path = ["signIn", "selfSignUp"];
@@ -57,7 +59,7 @@ const setProviders: Operation<{ providers: string[] }> = {
     `Sign in with ${[...new Set(providers)].map((p) => (p === "email" ? "a code by email" : humanize(p))).join(" or ")}`,
   destructive: () => false,
   apply({ auth }, { providers }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so it has no sign-in methods.");
     // The schema allows only the known methods; a repeated one counts once.
@@ -100,7 +102,7 @@ const setDomains: Operation<{ domains: string[] }> = {
   },
   destructive: () => false,
   apply({ auth }, { domains }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so it has no email domains.");
     const list = domainList(domains);
@@ -141,7 +143,7 @@ const setDefaultAccess: Operation<{ access: "shared" | "private" }> = {
       : "Everyone sees and changes only their own records",
   destructive: () => false,
   apply({ auth }, { access }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so there is nobody to share with.");
     auth.put(["defaultAccess"], access);
@@ -173,7 +175,7 @@ const setAdmins: Operation<{ admins: string[] }> = {
       : `Make ${admins.join(", ")} the administrators`,
   destructive: () => false,
   apply({ auth }, { admins }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (auth.get(["signIn"]) === "none")
       throw new OperationError("This app has no sign-in, so it has no administrators.");
     const list = [...new Set(admins.map((a) => a.trim().toLowerCase()))];
@@ -213,7 +215,7 @@ const setRoles: Operation<{ roles: Record<string, string>; defaultRole?: string 
     `Set roles ${Object.keys(roles).join(", ")}${defaultRole ? ` (new users: ${defaultRole})` : ""}`,
   destructive: () => false,
   apply({ auth }, { roles, defaultRole }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     const names = Object.keys(roles);
     for (const name of names)
       if (!ROLE_NAME.test(name) || name === "owner")
@@ -251,7 +253,11 @@ const setRoles: Operation<{ roles: Record<string, string>; defaultRole?: string 
       );
     const chosen = wanted ?? (others.length === 1 ? others[0] : undefined);
     if (chosen !== undefined) {
-      if (!names.includes(chosen)) throw new OperationError(`There is no role named "${chosen}".`);
+      if (!names.includes(chosen))
+        throw new OperationError(`There is no role named "${chosen}".`, {
+          hint: didYouMean(chosen, names),
+          plain: plainMissing("role", chosen, names),
+        });
       auth.put(["defaultRole"], chosen);
     } else if (auth.has(["defaultRole"])) auth.removeAndPrune(["defaultRole"], 0);
     return [];
@@ -295,17 +301,15 @@ const setPublic: Operation<{ pages?: string[]; read?: string[]; create?: string[
       .join("; ")}`,
   destructive: () => false,
   apply({ auth }, args) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     if (Object.keys(args).length === 0)
       throw new OperationError("Say what to set: pages, read or create.");
     // What was open and no longer is, said in the confirmation: closing something is rarely what
     // a request for something else meant (a model asked that "only our team posts incidents"
     // once took the public listing away too).
     const closed: string[] = [];
-    const several = (names: string[]) =>
-      names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     const kinds = (models: string[]) =>
-      several(models.map((m) => humanize(plural(m)).toLowerCase()));
+      listed(models.map((m) => humanize(plural(m)).toLowerCase()));
     for (const key of ["pages", "read", "create"] as const) {
       const given = args[key];
       if (given === undefined) continue;
@@ -320,7 +324,7 @@ const setPublic: Operation<{ pages?: string[]; read?: string[]; create?: string[
       if (gone.length)
         closed.push(
           key === "pages"
-            ? `open the ${several(gone)} ${gone.length > 1 ? "pages" : "page"}`
+            ? `open the ${listed(gone)} ${gone.length > 1 ? "pages" : "page"}`
             : `${key === "read" ? "read" : "add"} ${kinds(gone)}`,
         );
       const list = given.map(
@@ -362,9 +366,8 @@ const setPublicWhere: Operation<{
       : `Let visitors read every ${model} record`,
   destructive: () => false,
   apply({ auth }, { model, where }, ir) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
-    if (!ir.models.some((m) => m.name === model))
-      throw new OperationError(`There is no model named "${model}".`);
+    if (!auth) throw noAuthFile();
+    if (!ir.models.some((m) => m.name === model)) throw noSuch("model", model, ir);
     const path = ["public", "read"];
     const items = auth.has(path) ? (auth.get(path) as unknown[]) : [];
     const index = items.findIndex(
@@ -439,11 +442,11 @@ const setApi: Operation<{
     if (!models.length) return "Turn the API off";
     const what = models.includes("all")
       ? "every model, also ones added later,"
-      : list(models.map((m) => humanize(plural(m)).toLowerCase()));
+      : listed(models.map((m) => humanize(plural(m)).toLowerCase()));
     const run = actions.includes("all")
       ? ", and let them run every standard action"
       : actions.length
-        ? `, and let them run ${list(actions.map((a) => humanize(a).toLowerCase()))}`
+        ? `, and let them run ${listed(actions.map((a) => humanize(a).toLowerCase()))}`
         : "";
     const tools =
       assistants === true
@@ -455,7 +458,7 @@ const setApi: Operation<{
   },
   destructive: () => false,
   apply({ auth }, { models = [], actions = [], except = [], assistants, assistantsDelete }, ir) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     const path = ["api"];
     if (!models.length) {
       if (actions.length || except.length || assistants || assistantsDelete)
@@ -479,8 +482,7 @@ const setApi: Operation<{
     if (except.length && !all)
       throw new OperationError('"except" leaves models out of "all"; with a list, leave it out.');
     for (const name of [...(all ? [] : models), ...except])
-      if (!ir.models.some((m) => m.name === name))
-        throw new OperationError(`There is no model named "${name}".`);
+      if (!ir.models.some((m) => m.name === name)) throw noSuch("model", name, ir);
     const allActions = actions.includes("all");
     if (allActions && actions.length > 1)
       throw new OperationError('"all" is every standard action: give it alone.');
@@ -494,13 +496,6 @@ const setApi: Operation<{
     return [];
   },
 };
-
-/** "a", "a and b", "a, b and c". */
-function list(items: string[]): string {
-  return items.length < 2
-    ? (items[0] ?? "")
-    : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-}
 
 const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
   name: "setAssistant",
@@ -536,12 +531,12 @@ const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
       ? "Anyone, visitors too,"
       : who.includes("signed-in")
         ? "Everyone who signs in"
-        : list(who.map((r) => humanize(r)));
+        : listed(who.map((r) => humanize(r)));
     return `${whom} can ask the app questions; ${may === "change" ? "it may also add and change records and run actions, each confirmed by the person" : "it changes nothing"}`;
   },
   destructive: () => false,
   apply({ auth }, { for: who = [], may }) {
-    if (!auth) throw new OperationError("This project has no smithable.auth.yml.");
+    if (!auth) throw noAuthFile();
     const path = ["assistant"];
     if (!who.length) {
       if (may) throw new OperationError('Say who gets "Ask": roles, signed-in or anyone.');

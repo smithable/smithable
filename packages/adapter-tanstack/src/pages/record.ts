@@ -14,17 +14,26 @@ import {
   pascal,
   recordSummary,
   type SpecIR,
+  sendable,
   USER_MODEL,
   type UxIR,
 } from "@smithable/core";
 import { actionNames, askedFields, askOptions } from "../actions.js";
 import { hasSignIn } from "../auth.js";
-import { cancelNames, isMessageModel, reserveElement, savedToggle, trashNames } from "../data.js";
+import { costFields } from "../data/paid.js";
+import {
+  cancelNames,
+  closedBy,
+  closingLists,
+  isMessageModel,
+  reserveElement,
+  savedToggle,
+  trashNames,
+} from "../data.js";
 import { hasKeys } from "../keys.js";
 import { nameFunction } from "../names.js";
 import { actionGivesUp, byRole, closing, keepsPlace, movingKeys } from "../occupies.js";
 import "../payments.js";
-import { sendable } from "../outgoing.js";
 import {
   addable,
   addressOwnedForm,
@@ -51,6 +60,8 @@ import {
   mergeActions,
   modelNamed,
   names,
+  openArgs,
+  opensAt,
   optionsFor,
   ownerArg,
   ownerKey,
@@ -65,6 +76,7 @@ import {
   type Within,
 } from "../shared.js";
 import { splitList } from "../split.js";
+import { readingProps } from "./reading.js";
 import "./calendar.js";
 
 export { actionButton } from "./record/action-button.js";
@@ -160,16 +172,16 @@ function ${component}() {
         readOnly={!canSave}
         hold={fetching}${options ? "\n        options={options}" : ""}
         submitLabel={w.saveChanges}
-        onSubmit={async (values) => {
+        onSubmit={async (values, once) => {
           setSaved(false);
           if (row) await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
-          else await ${n.create}({ data: values });
+          else await ${n.create}({ data: values, headers: once });
           await router.invalidate();
           setSaved(true);
         }}
       />
       <p role="status" className="mt-4 text-sm font-semibold">
-        {saved ? "Saved." : ""}
+        {saved ? w.savedNow : ""}
       </p>
     </>
   );
@@ -223,7 +235,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
       stepTitle={current.title}${steps.some((s) => s.includes("text:")) ? '\n      stepText={"text" in current ? current.text : undefined}' : ""}
       footer={
         <Link to=${attr(start)} className="font-semibold underline-offset-4 hover:underline">
-          Do this later
+          {w.doThisLater}
         </Link>
       }
     >
@@ -233,18 +245,18 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
         app={app}
         schema={current.schema}
         initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
-        submitLabel={step === steps.length - 1 ? "Finish" : "Continue"}
-        onSubmit={async (stepValues) => {
+        submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
+        onSubmit={async (stepValues, once) => {
           const all = { ...values, ...stepValues };
           if (step < steps.length - 1) {
             setValues(all);
             setStep(step + 1);
             return;
           }
-          // Every required field is asked for in some step (smithable validate checks it).
-          await ${n.create}({ data: all as ${n.values} });
+          // Every required field is asked for in some step (the spec's check sees to it).
+          await ${n.create}({ data: all as ${n.values}, headers: once });
           await navigate({ to: ${JSON.stringify(start)} });
-        }}${'\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel="Back"'}
+        }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
     </OnboardingLayout>
   );
@@ -333,10 +345,10 @@ export function detailRoute(
   const offered = within ? [] : standardActions(page, ir);
   for (const action of offered)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
-      `${action.name}Access`,
-      `${action.name}Fits`,
-      ...(askedFields(action).length ? [`${action.name}AskUi`, `${action.name}Asks`] : []),
+      actionNames(action).call,
+      actionNames(action).access,
+      actionNames(action).fits,
+      ...(askedFields(action).length ? [actionNames(action).askUi, actionNames(action).asks] : []),
       ...(askOptions(action, ir, t) ? [actionNames(action).askOptions] : []),
       ...(action.confirm ? [actionNames(action).questionFn] : []),
     ]);
@@ -347,7 +359,7 @@ export function detailRoute(
     !within && ir.actions.some((a) => !a.custom && a.merge?.into === "new" && a.on === model.name);
   for (const action of merges)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       actionNames(action).keep,
       actionNames(action).previewFn,
@@ -368,7 +380,7 @@ export function detailRoute(
         .slice(0, 1);
   for (const action of splits)
     imports.set(`#/generated/actions/${kebab(action.name)}`, [
-      action.name,
+      actionNames(action).call,
       actionNames(action).access,
       ...(model.trash ? [actionNames(action).undoFn] : []),
     ]);
@@ -377,6 +389,27 @@ export function detailRoute(
     const cn = names(splitList(ir, action).child, t);
     imports.set(cn.module, [...new Set([...(imports.get(cn.module) ?? []), cn.ui])]);
   }
+  // Its parts read one at a time (docs/design/reading-view.md): the rows the page has read already.
+  const read = within ? undefined : ux.pages[page.id]?.recordRead;
+  if (read) {
+    imports.set("#/kit/Reading", ["Reading"]);
+    if (read.model) {
+      const part = names(modelNamed(ir, read.model), t);
+      imports.set(part.module, [...(imports.get(part.module) ?? []), part.ui]);
+    }
+  }
+  const reading = read
+    ? `<Reading
+              key={row.id}
+              title={String(${heading})}
+              ui={${read.model ? names(modelNamed(ir, read.model), t).ui : n.ui}}
+              ${read.model ? `rows={row.${read.parts}}` : `rows={[row]}\n              pictures="${read.parts}"`}${read.order ? `\n              order="${read.order.field}"${read.order.descending ? "\n              descending" : ""}` : ""}${readingProps(read, read.model ? read.picture && read.model : model.name, "canWrite", 14)}
+            />`
+    : !within && ux.pages[page.id]?.listRead
+      ? // From one record of a list into the list's own view, unfiltered, where this one stands.
+        `<ReadFrom to=${JSON.stringify(page.route)} id={row.id}${page.defaultFilter ? ` all={${literal(Object.keys(page.defaultFilter))}}` : ""} />`
+      : undefined;
+  if (!read && reading) imports.set("#/kit/Reading", ["ReadFrom"]);
   const contact =
     page.contact && auth && hasSignIn(auth) && !within
       ? contactParts(page, model, t, ir)
@@ -411,11 +444,12 @@ export function detailRoute(
   let sided = false;
   let inlines = false;
   let totals = false;
+  const closers = closingLists(ir, model).filter((c) => adds.some((a) => a.list === c.list));
+  const inClosed = closedBy(ir, model).length > 0;
   // Each inline list's choices for its rows' references, loaded with the record.
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
-  let gated = false;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -424,15 +458,20 @@ export function detailRoute(
       .filter((f) => f.type.model === model.name)
       .map(dataKey);
     // A related record opens on its own page; inside a data page, in the data page.
-    const targetRoute = within
-      ? within.models.includes(target.name)
-        ? dataRoute(within, target.name)
-        : undefined
-      : ir.pages.find((p) => pageModel(p) === target.name)?.route;
+    const targetPage = within ? undefined : ir.pages.find((p) => pageModel(p) === target.name);
+    const targetRoute = within?.models.includes(target.name)
+      ? dataRoute(within, target.name)
+      : targetPage?.route;
     const open = targetRoute
-      ? `\n          onOpen={(item) => navigate({ to: ${JSON.stringify(join(targetRoute, "$id"))}, params: { id: String(item.id) } })}`
+      ? opensAt(targetRoute, "item", target, auth, targetPage && [page, targetPage])
+          .map((line) => `\n          ${line}`)
+          .join("")
       : "";
     const label = t.field(model, field).label ?? humanize(field.name);
+    // Closed by its record (closed-lines.md §5): one line where its button would be.
+    const closedNote = closers.some((c) => c.list === field)
+      ? `{listsClosed.${field.name} && <p data-part="list-closed" className="text-sm text-muted-foreground">{listsClosed.${field.name}}</p>}`
+      : "";
     // "Add line" on an invoice, for whoever may create one: the new form with this record filled
     // in. Without it, the list says only that there are none.
     const add = adds.find((a) => a.list === field);
@@ -444,7 +483,6 @@ export function detailRoute(
       addPage && auth && hasSignIn(auth)
         ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
         : "";
-    if (opens) gated = true;
     // Whoever may not open it, a visitor above all, goes to the public order page that adds the
     // same record from this one (order: { from: this model, into: the related one }), if any.
     const order = opens
@@ -495,16 +533,16 @@ export function detailRoute(
       }
       const reply =
         thread.replies && ref
-          ? `canAdd?.${field.name} ? async (text) => {
-              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never });
+          ? `canAdd?.${field.name} ? async (text, once) => {
+              await ${tn.create}({ data: { ${thread.text}: text, ${dataKey(ref)}: row.id${side} } as never, headers: once });
               await router.invalidate();
             } : undefined`
           : "undefined";
       const lead = ux.pages[page.id]?.recordFirst === "thread";
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
-          ${add?.route && !thread.replies ? `{${button}}` : ""}
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          ${add?.route && !thread.replies ? `{${button}}` : ""}${closedNote}
         </div>
         <Thread
           ui={${tn.ui}}
@@ -541,7 +579,7 @@ export function detailRoute(
               }
               const o = names(modelNamed(ir, to), t);
               imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
-              return `${dataKey(f)}: await ${o.options}()`;
+              return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
             })
             .join(", ")} }`,
         );
@@ -555,22 +593,36 @@ export function detailRoute(
       );
       if (total) totals = true;
       const changes = (call: string) => `canAdd?.${field.name}
-              ? async (${call}) => {
-                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
+              ? async (${call === "values" ? "values, once" : call}) => {
+                  await ${call === "values" ? `${tn.create}({ data: { ...values, ${ref}: row.id } as never, headers: once })` : call === "id, values" ? `${tn.update}({ data: { id, values: { ...values, ${ref}: row.id } as never } })` : `${tn.remove}({ data: { id } })`};
                   await router.invalidate();
                 }
               : undefined`;
       return `      <section className="mt-10">
-        <h2 className="mb-3 text-lg font-semibold">{${JSON.stringify(label)}}</h2>
+        ${
+          closedNote
+            ? `<div className="mb-3 flex items-center justify-between gap-3">
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          ${closedNote}
+        </div>`
+            : `<h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>`
+        }
         <InlineRows
           ui={${tn.ui}}
           app={app}
+          beside={beside}
+          under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
           label=${attr(tn.label.toLowerCase())}
           create={${changes("values")}}
           update={${changes("id, values")}}
           remove={${changes("id")}}${
+            // A row another record of its own closes can only be read, in an open list too.
+            closedBy(ir, target).some((c) => c.list !== field)
+              ? `\n          closed={closedRows.${field.name}}`
+              : ""
+          }${
             total
               ? `
           sum={{ label: ${n.ui}.fields.find((f) => f.name === "${total.name}")?.label ?? "", value: formatValue(${n.ui}.fields.find((f) => f.name === "${total.name}") as never, row.${total.name}, app) }}`
@@ -582,8 +634,8 @@ export function detailRoute(
     tables = true;
     return `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{${JSON.stringify(label)}}</h2>
-          ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}
+          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}${closedNote}
         </div>
         <ModelTable
           ui={${tn.ui}}
@@ -628,17 +680,34 @@ export function detailRoute(
       : "";
   if (summary) imports.set("#/kit/RecordSummary", ["RecordSummary"]);
   if (threads) imports.set("#/kit/Thread", ["Thread"]);
-  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows"]);
+  if (inlines) imports.set("#/kit/InlineRows", ["InlineRows", "useRows"]);
   if (totals) imports.set("#/kit/format", [...(imports.get("#/kit/format") ?? []), "formatValue"]);
   // A copy opens the new record instead of reloading this one: it needs no router.
   // A record paid for (payments.md §3.3): its payments box, and Pay and Refund.
   const paid = ir.payments.some((p) => p.on === model.name);
+  // The fields shown and not changed: those closed to its owner, and what it costs once it is paid.
+  const cost = paid ? costFields(ir, model) : [];
+  const fixedNow = !cost.length
+    ? fixed.length
+      ? `closed ? ${literal(fixed)} : undefined`
+      : ""
+    : fixed.length
+      ? `[...(closed ? ${literal(fixed)} : []), ...(paid ? ${literal(cost)} : [])]`
+      : `paid ? ${literal(cost)} : undefined`;
   const router = favorite || trash || threads || inlines || paid || offered.some((a) => !a.copy);
   // The record's own lines in the audit log (docs/design/logging.md §3.3), for administrators.
   const history = Boolean(auth && hasSignIn(auth) && !within);
+  if (history)
+    imports.set("#/kit/format", [
+      ...(imports.get("#/kit/format") ?? []),
+      "detailTexts",
+      "fieldTexts",
+    ]);
   const keys = history && auth ? hasKeys(ir, auth) : false;
   // A page visitors open: what is empty and when it changed are not theirs to read.
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
+  // An "Add" link stands only where the list has one: rows edited in place do not (T5494).
+  const gated = sections.some((s) => s.includes("allows(pageAccess["));
   const viewer =
     visitors ||
     contact ||
@@ -649,9 +718,10 @@ export function detailRoute(
     merges.length > 0 ||
     splits.length > 0;
   const buttons = [
+    ...(reading ? [reading] : []),
     ...offered.map(
       (a) =>
-        `{allows(${a.name}Access, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${a.name}Fits(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(`${a.name}Access`)})` : ""} && (
+        `{allows(${actionNames(a).access}, viewer${ownerArg(Boolean(auth && hasSignIn(auth)), model, n)}) && ${actionNames(a).fits}(row, viewer)${keeps && actionGivesUp(a, model) ? ` && !(closed && !${byRole(actionNames(a).access)})` : ""} && (
               ${actionButton(a, "row", page.route, t, ir)}
             )}`,
     ),
@@ -666,7 +736,7 @@ export function detailRoute(
                 mode={${actionNames(a).keep}}
                 into={{ record: { id: row.id, title: String(${heading}) }, loadOptions: ${n.options} as never }}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
-                run={(ids, choices) => ${a.name}({ data: { ids, choices } })}
+                run={(ids, choices) => ${actionNames(a).call}({ data: { ids, choices } })}
                 onDone={async (merged) => {${model.trash ? `\n                  const [other] = merged.others;\n                  if (merged.goes === "trash" && other) rememberTrashed(${JSON.stringify(model.name)}, other.id, other.title);` : ""}
                   await navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(merged.kept.id) } });
                 }}
@@ -683,7 +753,7 @@ export function detailRoute(
                 title={String(${heading})}
                 plural={${names(child, t).ui}.pluralLabel}
                 children={(row.${list.name} ?? []).map((item: { id: number } & Record<string, unknown>) => ({ id: item.id, title: String(item[${JSON.stringify(titleKey)}] ?? item.id) }))}
-                run={(picked) => ${a.name}({ data: { id: row.id, picked } })}
+                run={(picked) => ${actionNames(a).call}({ data: { id: row.id, picked } })}
                 onDone={(id) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(id) } })}
               />
             )}`;
@@ -700,6 +770,11 @@ export function detailRoute(
         ]
       : []),
   ];
+  // The form's choices bring their own imports: a name they bring is not taken twice.
+  const importLines = [...imports].flatMap(([module, fns]) => {
+    const taken = [...new Set(fns)].filter((name) => !options?.names.includes(name)).sort();
+    return taken.length ? [`import { ${taken.join(", ")} } from "${module}";`] : [];
+  });
   return `${HEADER}import { createFileRoute, ${links || document ? "Link, " : ""}notFound, useNavigate${router ? ", useRouter" : ""}, useRouterState } from "@tanstack/react-router";
 ${
   // The contact block imports some of the same: each name once.
@@ -713,9 +788,9 @@ ${
         (keys ? "apiKey, auditLog, user" : "auditLog, user") +
         ' } from "#/db/schema";\n'
     : ""
-}import { app } from "#/generated/app";
+}${history ? 'import { did } from "#/generated/activity.server";\n' : ""}import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-${[...imports].map(([module, fns]) => `import { ${[...new Set(fns)].sort().join(", ")} } from "${module}";`).join("\n")}
+${importLines.join("\n")}
 ${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
@@ -734,7 +809,7 @@ const getHistory = createServerFn()
         ? `
     // A key's lines name the key ("key:3" is the key made as "Uptime monitor").
     for (const k of db.select({ id: apiKey.id, name: apiKey.name }).from(apiKey).all())
-      people.set(\`key:\${k.id}\`, \`key "\${k.name}"\`);`
+      people.set(\`key:\${k.id}\`, w.keyNamed(k.name));`
         : ""
     }
     return db
@@ -747,10 +822,10 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" || r.who === "the app" ? r.who : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
-        action: r.action,
-        fields: r.fields,
-        details: r.details ? Object.fromEntries(Object.entries(r.details).map(([k, v]) => [k, String(v)])) : null,
+        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        action: did(r.action),
+        fields: fieldTexts(r.fields, ${n.ui}.fields),
+        details: detailTexts(r.details, did, r.action),
       }));
   });
 
@@ -773,8 +848,8 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
-  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}
+  const { row, canWrite, canDelete${paid ? ", paid" : ""}${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
@@ -897,7 +972,17 @@ function ${component}() {
       )}`
           : ""
       }
-${sections
+${
+  inClosed
+    ? `      {closedIn && <p role="status" data-part="record-closed" className="mb-6 text-sm text-muted-foreground">{closedIn}</p>}
+`
+    : ""
+}${
+  paid
+    ? `      {paid && canWrite && <p role="status" data-part="record-paid" className="mb-6 text-sm text-muted-foreground">{w.paidKept}</p>}
+`
+    : ""
+}${sections
   .filter((_, i) => leading.has(i))
   .map((s) => `${s}\n`)
   .join("")}      ${
@@ -911,8 +996,8 @@ ${sections
         app={app}
         schema={${n.schema}}${order}
         initial={row}
-        readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixed.length ? `\n        fixed={closed ? ${literal(fixed)} : undefined}` : ""}
-        hold={fetching}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
+        readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixedNow ? `\n        fixed={${fixedNow}}` : ""}
+        hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
 ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
@@ -958,7 +1043,7 @@ ${
     ? `
       {history && history.length > 0 && (
         <section className="mt-10 max-w-3xl">
-          <h2 className="mb-3 text-lg font-semibold">{w.history}</h2>
+          <h2 className="mb-3 text-lg">{w.history}</h2>
           <ActivityLog lines={history} app={app} />
         </section>
       )}`
@@ -1060,7 +1145,7 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
     const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
-${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)} cannot be reached.");\n`}`
+${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.stringify(recipient)}));\n`}`
     : "";
   const mail = mails
     ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
@@ -1068,8 +1153,8 @@ ${whole ? "" : `    if (!to?.email) throw new Error("The ${quotedText(recipient)
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,
       replyTo: \`"\${sender.name.replace(/["\\\\<>\\r\\n]/g, "")}" <\${sender.email}>\`,
-      subject: \`About “\${name}”\`,
-      text: \`\${sender.name} (\${sender.email}) wrote about “\${name}”:\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
+      subject: w.contactSubject(name),
+      text: \`\${w.contactWrote(\`\${sender.name} (\${sender.email})\`, name)}\\n\\n\${sender.message}\\n\\n${more.length ? "${more}" : ""}\${process.env.BETTER_AUTH_URL ?? ""}\${path}\\n\`,
     });
 `
     : "";
@@ -1091,7 +1176,7 @@ const contact${model.name} = createServerFn({ method: "POST" })
     const viewer = await currentViewer();
     writeAllowed(viewer, getRequestHeaders());
     const row = await ${n.data}.get(viewer, data.id);
-    if (!row) throw new Error("This ${quotedText(n.label.toLowerCase())} is not there any more.");
+    if (!row) throw new Error(w.recordGone(${n.ui}.label));
 ${reaches}${asks ? "    const { id: _id, _once, ...fields } = data;\n" : ""}    const sender = viewer ? { name: viewer.name, email: viewer.email, message: data.message } : data;
 ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewer?.id, ${asks ? "{ ...fields, ...sender }" : "sender"}], async () => {${
       kn && keep
@@ -1122,6 +1207,7 @@ ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewe
             app={app}
             schema={keptSchema${linkKey ? `.omit({ ${linkKey}: true })` : ""}}${linkKey || keep?.window ? `\n            options={{ ${[...(linkKey ? [`${linkKey}: null`] : []), ...(keep?.window ? ["windowFrom: null", "windowUntil: null"] : [])].join(", ")} }}` : ""}
             preset={viewer ? { name: viewer.name, email: viewer.email } : undefined}
+            ownDetails
             stickyActions={false}
             submitLabel={button}
             onSubmit={async (values) => sent((await contact${model.name}({ data: { ...values, id: row.id, _once: once } })).kept)}

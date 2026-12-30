@@ -95,6 +95,20 @@ describe("an edited description", () => {
     expect(closed.files.auth).not.toMatch(/read: \[Item\]/);
   });
 
+  test("our question's yes wins over an edit that reads as closed; its other changes stay (T4980)", () => {
+    const shut = text("marketplace")
+      .replace("a public catalog", "a catalog")
+      .concat(" Nothing is public.");
+    const open = readEdit("marketplace", shut, filesOf("marketplace"), true);
+    if (open.kind !== "edit") throw new Error(JSON.stringify(open));
+    expect(open.steps).toEqual([]);
+    expect(open.files).toEqual(filesOf("marketplace"));
+    // It opens nothing the starter did not show, and says nothing of another kind of edit.
+    const opened = text("crm").replace("with nothing public", "with a public customer list");
+    for (const mayLook of [false, true])
+      expect(readEdit("crm", opened, filesOf("crm"), mayLook).kind).toBe("rewrite");
+  });
+
   test("what the reader cannot do safely is a new description, and it says why", () => {
     const why = (starter: string, edited: string) => {
       const edit = readEdit(starter, edited, filesOf(starter));

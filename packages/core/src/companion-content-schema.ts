@@ -195,6 +195,13 @@ const section: JsonSchema = {
   },
 };
 
+// A page's own key that is also a name a landing page's section may have. anyOf, not oneOf: an empty
+// map fits both. The key's own shape is first: Studio's form shows the first that fits.
+const orSection = (description: string, own: JsonSchema): JsonSchema => ({
+  description,
+  anyOf: [own, section],
+});
+
 export const CONTENT_SCHEMA: JsonSchema = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `https://docs.smithable.ai/schema/smithable-content-${CONTENT_VERSION}.json`,
@@ -314,24 +321,25 @@ export const CONTENT_SCHEMA: JsonSchema = {
           description: text(
             "What search engines show under the page's name, one or two sentences; for a public page.",
           ),
-          reviewed: {
-            type: "object",
-            description:
-              "A privacy page: the owner's review of its description of the app, written by reviewPrivacyPage: the facts' fingerprint and the day.",
-            additionalProperties: false,
-            properties: {
-              facts: {
-                type: "string",
-                pattern: "^[0-9a-f]{16}$",
-                description: "The fingerprint of the facts reviewed: sixteen hexadecimal digits.",
-              },
-              on: {
-                type: "string",
-                pattern: "^\\d{4}-\\d{2}-\\d{2}$",
-                description: "The day it was reviewed, UTC.",
+          reviewed: orSection(
+            "A privacy page: the owner's review of its description of the app, written by reviewPrivacyPage: the facts' fingerprint and the day. Elsewhere, a section named reviewed.",
+            {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                facts: {
+                  type: "string",
+                  pattern: "^[0-9a-f]{16}$",
+                  description: "The fingerprint of the facts reviewed: sixteen hexadecimal digits.",
+                },
+                on: {
+                  type: "string",
+                  pattern: "^\\d{4}-\\d{2}-\\d{2}$",
+                  description: "The day it was reviewed, UTC.",
+                },
               },
             },
-          },
+          ),
           keeps: {
             type: "object",
             description:
@@ -380,32 +388,35 @@ export const CONTENT_SCHEMA: JsonSchema = {
               print: text("The button that prints it."),
             },
           },
-          form: {
-            type: "object",
-            description:
-              "The form's sections' headings: { sections: { contact: { title: How to reach them } } }.",
-            additionalProperties: false,
-            properties: {
-              sections: {
-                type: "object",
-                description: "Each section's heading, by the section's name in smithable.ux.yml.",
-                additionalProperties: {
+          form: orSection(
+            "The form's sections' headings: { sections: { contact: { title: How to reach them } } }. Elsewhere, a section named form.",
+            {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                sections: {
                   type: "object",
-                  additionalProperties: false,
-                  properties: { title: { type: "string" } },
+                  description: "Each section's heading, by the section's name in smithable.ux.yml.",
+                  additionalProperties: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: { title: { type: "string" } },
+                  },
                 },
               },
             },
-          },
-          fields: {
-            type: "object",
-            description: "A calculator page's fields' labels and help.",
-            additionalProperties: {
+          ),
+          fields: orSection(
+            "A calculator page's fields' labels and help. Elsewhere, a section named fields.",
+            {
               type: "object",
-              additionalProperties: false,
-              properties: { label: { type: "string" }, help: { type: "string" } },
+              additionalProperties: {
+                type: "object",
+                additionalProperties: false,
+                properties: { label: { type: "string" }, help: { type: "string" } },
+              },
             },
-          },
+          ),
           results: {
             type: "object",
             description: "A calculator page's results heading.",
