@@ -198,7 +198,10 @@ function fixture() {
       queueContact(mail: object, kept?: object): void;
       sendAgain(viewer: object, again: { call: number }): void;
       waitingCalls(target: string): number;
-      workedOut(fields: [string, string, () => unknown, (v: unknown) => string][]): {
+      workedOut(
+        fields: [string, string, () => unknown, (v: unknown) => string][],
+        said?: string[],
+      ): {
         labels: [string, string][];
         values: Record<string, string>;
       };
@@ -559,7 +562,7 @@ test("worked-out values a mail names: written as the page writes them; one its o
       throw new Error("no lines");
     },
   ]) {
-    const named = [
+    const named: Parameters<typeof workedOut>[0] = [
       ["number", "Number", () => "2026-001", String],
       ["total", "Total", missing, money],
     ];
