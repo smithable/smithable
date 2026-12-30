@@ -36,7 +36,7 @@ export function Visualize({
             ["nav", "Navigation"],
             ["acts", "What happens"],
             ["card", "Card"],
-            ["own", "Your own code"],
+            ["own", "Your code"],
           ]}
           value={view}
           onChange={setView}
@@ -45,7 +45,8 @@ export function Visualize({
       <div className="min-h-0 flex-1">
         {view === "own" ? (
           // Also with a mistake in the description: the list says then what it cannot tell.
-          <div className="h-full overflow-auto p-3">
+          <div className="h-full space-y-3 overflow-auto p-3">
+            <h2 className="font-semibold">Your own code</h2>
             <YourCode dir={dir} changed={ir} />
           </div>
         ) : !ir ? (

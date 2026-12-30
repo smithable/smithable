@@ -148,7 +148,7 @@ It is one change, which `smithable undo` takes back, and `smithable own src/cust
 
 ### Which files are yours
 
-`smithable own --list` lists the app's own code: each file in `src/custom/` as written by you, as Smithable started it, outside the list by your choice, or a link; files of code you added elsewhere in the project (what Git tracks or would, or `src/` without Git); files Smithable made that were changed by hand; and the packages and plugins you added. Where one of these cannot be told, it says so. Studio shows the same list under Map, Your own code.
+`smithable own --list` lists the app's own code: each file in `src/custom/` as written by you, as Smithable started it, outside the list by your choice, or a link; files of code you added elsewhere in the project (what Git tracks or would, or `src/` without Git); files Smithable made that were changed by hand; and the packages and plugins you added. Where one of these cannot be told, it says so. Studio shows the same list under Map, Your code.
 
 If you host apps for others and allow no such files, `smithable custom-code --no-own` holds them to the list like any other.
 

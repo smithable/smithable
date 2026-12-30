@@ -2024,7 +2024,7 @@ try {
     "Your own code: each file under src/custom/ with what it is, on a phone's width too",
     async () => {
       await openReview("Map");
-      await sub("Your own code");
+      await sub("Your code");
       const list = reviewDialog.locator('[data-part="your-code"]');
       const action = "src/custom/actions/schedule-follow-ups.ts";
       await list.getByText(action, { exact: true }).waitFor({ timeout: 30000 * P });
