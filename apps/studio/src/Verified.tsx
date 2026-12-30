@@ -96,6 +96,8 @@ export function Verified({
   const codeMode = useCodeModeOn();
   const [open, setOpen] = useState(openAtFirst);
   const depth = newest ? nextDepth(verification) : undefined;
+  // Held here, so that a test under way is still shown after the checks are folded and opened.
+  const test = useTest(verification.revision, onTested);
   const failed = verification.checks.some((c) => c.state === "failed");
   return (
     <div data-verified className="text-xs">
@@ -132,58 +134,75 @@ export function Verified({
               ))}
             </ul>
           )}
-          {depth && <TestIt depth={depth} of={verification.revision} onTested={onTested} />}
+          {depth && <TestButton depth={depth} {...test} />}
         </div>
       )}
     </div>
   );
 }
 
-/** "Test it", with what came instead of a result when none did. */
-export function TestIt({
-  depth,
-  of,
-  onTested,
-}: {
-  depth: "tests" | "browser";
+/** A test under way, and what came instead of a result when none did. */
+function useTest(
   /** The revision the result belongs under; without one, whatever was tested is taken. */
-  of?: string;
-  onTested?: (v: Verification) => void;
-}) {
-  const codeMode = useCodeModeOn();
+  of: string | undefined,
+  onTested: ((v: Verification) => void) | undefined,
+) {
   const [testing, setTesting] = useState(false);
-  // What came instead of a result: to an owner, and in Code mode as the command wrote it.
+  // To an owner, and in Code mode as the command wrote it.
   const [said, setSaid] = useState<{ owner: string; code: string }>();
+  const run = (depth: "tests" | "browser") => {
+    setTesting(true);
+    setSaid(undefined);
+    void api
+      .verify(depth)
+      .then(
+        (r) => {
+          // Tested on the newest revision: filed under this change only when it is that.
+          if (r.verification && (of === undefined || r.verification.revision === of))
+            onTested?.(r.verification);
+          else if (r.verification) {
+            const newer = "A newer change came since; it was tested instead.";
+            setSaid({ owner: newer, code: newer });
+          } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
+        },
+        (e: Error) => setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
+      )
+      .finally(() => setTesting(false));
+  };
+  return { testing, said, run };
+}
+
+function TestButton({
+  depth,
+  testing,
+  said,
+  run,
+}: { depth: "tests" | "browser" } & ReturnType<typeof useTest>) {
+  const codeMode = useCodeModeOn();
   return (
     <>
       <button
         type="button"
         disabled={testing}
         className="rounded border border-line px-2 py-0.5 text-accent hover:border-accent disabled:opacity-50"
-        onClick={() => {
-          setTesting(true);
-          setSaid(undefined);
-          void api
-            .verify(depth)
-            .then(
-              (r) => {
-                // Tested on the newest revision: filed under this change only when it is that.
-                if (r.verification && (of === undefined || r.verification.revision === of))
-                  onTested?.(r.verification);
-                else if (r.verification) {
-                  const newer = "A newer change came since; it was tested instead.";
-                  setSaid({ owner: newer, code: newer });
-                } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
-              },
-              (e: Error) =>
-                setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
-            )
-            .finally(() => setTesting(false));
-        }}
+        onClick={() => run(depth)}
       >
         {testing ? "Testing…" : "Test it"}
       </button>
       {said && <p className="text-red-700">{codeMode ? said.code : said.owner}</p>}
     </>
   );
+}
+
+/** "Test it" where nothing is kept to fold it under. */
+export function TestIt({
+  depth,
+  of,
+  onTested,
+}: {
+  depth: "tests" | "browser";
+  of?: string;
+  onTested?: (v: Verification) => void;
+}) {
+  return <TestButton depth={depth} {...useTest(of, onTested)} />;
 }
