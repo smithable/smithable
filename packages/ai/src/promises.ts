@@ -35,6 +35,8 @@ export interface Unkept {
    * when it is the person's to say (opening something to visitors).
    */
   fix?: string;
+  /** The changes of a field `fix` offers: a draft's round applies these and no others. */
+  longer?: Longer[];
 }
 
 interface App {
@@ -321,31 +323,38 @@ const says = (field: FieldIR) => {
 const takesWords = ({ ir }: App, model: string) =>
   ir.models.some((m) => m.name === model && m.fields.some(says));
 
+/** A `changeField` that the repair offers: a form's one line made long. */
+export interface Longer {
+  model: string;
+  field: string;
+  type: "text" | "text!";
+}
+
 /**
  * The line of a record without room that its message may be in: the only one beside the title, with
- * nothing that the field's shorthand would lose. It is the one field a promise's round may make long.
+ * nothing that the field's shorthand would lose.
  */
-export function lineToLengthen(model: ModelIR): FieldIR | undefined {
-  if (model.fields.some(says)) return undefined;
+function longer({ ir }: App, name: string): Longer | undefined {
+  const model = ir.models.find((m) => m.name === name);
+  if (!model || model.fields.some(says)) return undefined;
   const [line, ...more] = model.fields.filter(
     (f) => isLine(f) && !f.byApp && !f.formula && f.name !== titleField(model),
   );
   if (!line || more.length) return undefined;
   const { unique, default: value, defaultFormula, min, max } = line;
   const bare = [value, defaultFormula, min, max].every((set) => set === undefined);
-  return bare && !unique ? line : undefined;
+  if (!bare || unique) return undefined;
+  return { model: name, field: line.name, type: line.required ? "text!" : "text" };
 }
 
 /**
  * For a form whose message may be in that line: it is made long, not doubled. Whether it is where
  * the message goes is the model's to judge.
  */
-function lengthened({ ir }: App, name: string): string {
-  const model = ir.models.find((m) => m.name === name);
-  const line = model && lineToLengthen(model);
-  if (!line) return "";
-  const step = { model: name, field: line.name, type: line.required ? "text!" : "text" };
-  return `${name}'s ${line.name} is one line, too short for a message. If it is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it; otherwise add a text field (addField). `;
+function lengthened(app: App, name: string): string {
+  const step = longer(app, name);
+  if (!step) return "";
+  return `${name}'s ${step.field} is one line, too short for a message. If it is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it; otherwise add a text field (addField). `;
 }
 
 /** How each of these gets its room: a line made long, else `added`, said for those without one. */
@@ -583,7 +592,12 @@ function formMissing(app: App, own: string): Unkept | undefined {
   const bare = may.filter((m) => !takesWords(app, m));
   // A page has one contact section: where each has a form already, there is no place for another.
   const free = open.find((p) => !p.sections.some((s) => s.kind === "contact" && s.form));
-  if (!may.length || !free) return { what, ...(room ? { fix: `${room}${NO_ACCESS}` } : {}) };
+  const offer = (models: string[]) => {
+    const steps = models.flatMap((m) => longer(app, m) ?? []);
+    return steps.length ? { longer: steps } : {};
+  };
+  if (!may.length || !free)
+    return { what, ...(room ? { fix: `${room}${NO_ACCESS}`, ...offer(placed) } : {}) };
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
     .flatMap((m) =>
@@ -592,6 +606,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
     .join(", ");
   return {
     what,
+    ...offer([...placed, ...bare]),
     fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: ${roomIn(app, bare, (rest) => `${rest.length < bare.length ? `For ${rest.join(", ")}, ` : ""}give it a text field first (addField). `)}` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }

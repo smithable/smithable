@@ -1007,6 +1007,32 @@ test("a promise's round may make a visitor's line long, and changes nothing else
   expect(draft.spec).toContain("message: text!");
   expect(draft.spec).not.toContain("name: text");
   expect(draft.missing).not.toContain(FORM);
+  // A round that offered no change takes none: here the form has its room, and only photos lack,
+  // beside a newsletter whose one line is a surname.
+  const photos = await drafted([
+    [
+      ...FIRST,
+      // A form cannot be with a link, so it goes first: the form then has its room.
+      UNLINK,
+      {
+        op: "addModel",
+        args: {
+          model: "Newsletter",
+          fields: { name: "string!", surname: "string!", email: "email!" },
+        },
+      },
+      { op: "setPublic", args: { ...PUBLIC, create: ["Enquiry", "Newsletter"] } },
+      ADD_FORM,
+    ],
+    // The flaws' round first (nobody reads the newsletter), left as it is.
+    [],
+    [change("Newsletter", "surname", "text!"), ADD_PHOTOS],
+  ]);
+  expect(photos.prompts[2]).toContain("a place for photos");
+  expect(photos.prompts[2]).not.toContain("changeField");
+  expect(photos.spec).toContain("form: Enquiry");
+  expect(photos.spec).toContain("surname: string!");
+  expect(photos.spec).toContain("photos: pictures");
 });
 
 test("no number of missing things outweighs one that exposes somebody", () => {

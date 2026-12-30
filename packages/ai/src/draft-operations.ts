@@ -65,7 +65,7 @@ import {
 } from "./draft-repairs.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
-import { A_FORM, lineToLengthen, REACHES, unkeptPromises } from "./promises.js";
+import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
 import { ModelTimeoutError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -588,7 +588,7 @@ const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
  * form the same answer adds: a contact section without one on its page, and a field that links its
  * record to another.
  */
-function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
+function addingSteps(files: ProjectFiles, steps: Step[], offered: Longer[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
   const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
   const field = ({ args }: Step) =>
@@ -597,16 +597,12 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
-  /** A record visitors may add has its line made long for their message: nothing else changes. */
   const lengthens = ({ op, args }: Step) => {
-    if (op !== "changeField" || !ir) return false;
     const { model, field: name, type, ...rest } = args;
-    const found = ir.models.find((m) => m.name === model);
-    const line = found && lineToLengthen(found);
-    if (!line || line.name !== name || Object.keys(rest).length) return false;
-    const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
     return (
-      !!auth?.public.create.includes(String(model)) && type === (line.required ? "text!" : "text")
+      op === "changeField" &&
+      !Object.keys(rest).length &&
+      offered.some((o) => o.model === model && o.field === name && o.type === type)
     );
   };
   const content = new YamlEditor(files.content ?? "");
@@ -886,6 +882,8 @@ export async function draftProjectByOperations(options: {
     let explained = 0;
     // Whether the round is only about promises, so its answer may add and never open anything.
     let adding = false;
+    // The changes of a field the unkept promises' remedies offer.
+    let offered: Longer[] = [];
     // The promises that wait while a round is about flaws.
     let waiting: string[] = [];
     // The refusals that wait for a round about promises, and the flaws the draft had before it.
@@ -937,7 +935,7 @@ export async function draftProjectByOperations(options: {
     while (round < MAX_ROUNDS) {
       round += 1;
       let answer: { operations?: unknown; assumptions?: unknown };
-      const answering = adding && prompt.includes("(changeField, ") ? lengthening : schema;
+      const answering = adding && offered.length ? lengthening : schema;
       const ask = () =>
         completeDraftJson(provider, { system, user: prompt, schema: answering }, usage);
       try {
@@ -988,7 +986,7 @@ export async function draftProjectByOperations(options: {
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]).map(withArgs);
       const room = MAX_OPERATIONS - done.length;
-      const wanted = adding ? addingSteps(files, answered) : answered;
+      const wanted = adding ? addingSteps(files, answered, offered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.
       const steps = (
         adding && wanted.length > room ? wanted.filter((step) => !TAKES.has(step.op)) : wanted
@@ -1070,6 +1068,7 @@ export async function draftProjectByOperations(options: {
             imported || (critique && round === 1)
               ? []
               : unkeptPromises(toFiles(files), options.description, options.teamSendsForm);
+          offered = unkept.flatMap((u) => u.longer ?? []);
           const flawed = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
           const broken = [
             ...flawed,
