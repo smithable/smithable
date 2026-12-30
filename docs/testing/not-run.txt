@@ -206,6 +206,8 @@ T5914 smithable.ux.yml.assistant.voice= formal|friendly|plain
 T5914 smithable.ux.yml.cards= glass-clear|glass-frosted|none
 T5914 smithable.ux.yml.chrome= dark|light
 T5914 smithable.ux.yml.field= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
+T5958 smithable.ux.yml.field. look|strength|variant
+T5958 smithable.ux.yml.field.look= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
 T5914 smithable.ux.yml.header. bar|look|menu|signIn
 T5914 smithable.ux.yml.header.look= flat-contrast|flat-tint|floating-glass|none|own-design|seamless-line|translucent|translucent-own
 T5914 smithable.ux.yml.menu. placement|tone
@@ -219,6 +221,8 @@ T5914 smithable.ux.yml.pages.*.calendar.view= agenda|week
 T5914 smithable.ux.yml.pages.*. cards|field|frame|header|icon|menu|record|sections|table|theme|width
 T5914 smithable.ux.yml.pages.*.cards= glass-clear|glass-frosted|none
 T5914 smithable.ux.yml.pages.*.field= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
+T5958 smithable.ux.yml.pages.*.field. look|strength|variant
+T5958 smithable.ux.yml.pages.*.field.look= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
 T5914 smithable.ux.yml.pages.*.filters.look= default
 T5914 smithable.ux.yml.pages.*.filters. pick
 T5914 smithable.ux.yml.pages.*.filters.pick.*= list|search
@@ -257,6 +261,8 @@ T5914 smithable.ux.yml.pages.*.sections.*.cards= glass-clear|glass-frosted|none
 T5914 smithable.ux.yml.pages.*.sections.*.columns= 1|2|3|4|5|6
 T5914 smithable.ux.yml.pages.*.sections.*.eyebrow= address|hours
 T5914 smithable.ux.yml.pages.*.sections.*.field= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
+T5958 smithable.ux.yml.pages.*.sections.*.field. look|strength|variant
+T5958 smithable.ux.yml.pages.*.sections.*.field.look= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
 T5914 smithable.ux.yml.pages.*.sections.*.figure= false
 T5914 smithable.ux.yml.pages.*.sections.*.fit= contain|cover
 T5914 smithable.ux.yml.pages.*.sections.*.focal= bottom|center|left|right|top

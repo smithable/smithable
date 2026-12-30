@@ -52,6 +52,23 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
 });
 
+test("short and long field settings produce identical files", () => {
+  const short = `smithableUx: 0.1
+field: aurora
+pages:
+  home:
+    field: rays-soft
+    sections:
+      hero: { layout: plain, field: soft-pools }
+`;
+  const long = short.replace(/field: (aurora|rays-soft|soft-pools)/g, "field: { look: $1 }");
+  const files = generate(short);
+  expect(files.find((f) => f.path === "src/routes/index.tsx")?.content).toContain(
+    'field="soft-pools"',
+  );
+  expect(generate(long)).toEqual(files);
+});
+
 test("the landing foot is flat unless the app has a field that moves: the fade is its own kit file", () => {
   const home = (lines: string) =>
     `smithableUx: 0.1\ntheme: { preset: modern }\npages:\n  home:\n${lines}`;

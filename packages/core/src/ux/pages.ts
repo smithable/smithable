@@ -20,7 +20,7 @@ import {
   type SpecIR,
   storesPictures,
 } from "../ir.js";
-import { CARDS_LOOKS, FIELD_LOOKS } from "../look-plugins.js";
+import { CARDS_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
 import { pageModel } from "../patterns.js";
 import { missingIn, missingName } from "../plain.js";
@@ -29,6 +29,7 @@ import type { ThemeIR } from "../theme.js";
 import type { MenuUx, PageUx, UxIR } from "../ux.js";
 import { MENU_PLACEMENTS, MENU_TONES } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
+import { readFieldLook } from "./field-look.js";
 import { CONTROLS, type Control, controlUnfit, notPickable } from "./fields.js";
 import { ICONS, type Icon } from "./icons.js";
 import { readListReading } from "./read.js";
@@ -105,20 +106,16 @@ export function readMenu(
 
 function readField(read: PageRead, part: Entry): void {
   const { ctx, page, spec, where, result } = read;
-  const field = readString(ctx, part.value, `"field" of ${where}`);
-  if (spec.pattern.kind !== "landing")
+  if (spec.pattern.kind !== "landing") {
     ctx.error(
       part.keyNode,
       "invalid-key",
       `A field is for a landing page's sections; ${page.key} is not one.`,
     );
-  else if (field !== undefined && !(FIELD_LOOKS as readonly string[]).includes(field))
-    ctx.error(
-      part.value,
-      "invalid-value",
-      `"field" of ${where} is one of ${FIELD_LOOKS.join(", ")}.`,
-    );
-  else if (field !== undefined) {
+    return;
+  }
+  const field = readFieldLook(ctx, part.value, `"field" of ${where}`);
+  if (field !== undefined) {
     result.field = field;
     read.pageField = part.value;
   }

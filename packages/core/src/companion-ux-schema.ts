@@ -1,7 +1,8 @@
 import { strings, text } from "./companion-schema-fields.js";
-import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
+import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
+import { fieldLookSchema } from "./ux/field-look.js";
 import { READ_OPENS, READ_SECONDS, READ_TURNS } from "./ux/read.js";
 import {
   CONTROLS,
@@ -85,7 +86,9 @@ const look = Object.fromEntries(
                         "Models whose records are counted in a row of figures under the hero's text (on a public page, ones visitors may read).",
                     }
                   : {
-                      enum: [...values],
+                      ...(option === "field"
+                        ? fieldLookSchema("A field look by name or as a map.")
+                        : { enum: [...values] }),
                       description:
                         kind === "records" && option === "columns"
                           ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
@@ -105,11 +108,13 @@ const look = Object.fromEntries(
                                         ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
                                         : option === "measure"
                                           ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
-                                          : option === "field" || option === "cards"
-                                            ? `A ${option} look by name, or none. Unsaid, the page's, the app's or the theme's.`
-                                            : option === "mark" || kind === "footer"
-                                              ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
-                                              : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
+                                          : option === "field"
+                                            ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
+                                            : option === "cards"
+                                              ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
+                                              : option === "mark" || kind === "footer"
+                                                ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                                : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),
@@ -501,11 +506,9 @@ export const UX_SCHEMA: JsonSchema = {
             enum: ["contained", "wide", "full"],
             description: `A landing page's width: contained (72rem), wide (80rem) or full (edge to edge, the page's gutter kept). ${UNSAID} contained.`,
           },
-          field: {
-            enum: [...FIELD_LOOKS],
-            description:
-              "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band): a field look by name, or none. A section's own field wins.",
-          },
+          field: fieldLookSchema(
+            "A landing page's field, for each of its sections that takes one (a plain hero, a mediaText on an inverse band, a call to action under no band). A section's own field wins.",
+          ),
           cards: {
             enum: [...CARDS_LOOKS],
             description:
@@ -573,11 +576,9 @@ export const UX_SCHEMA: JsonSchema = {
         },
       },
     },
-    field: {
-      enum: [...FIELD_LOOKS],
-      description:
-        "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it.",
-    },
+    field: fieldLookSchema(
+      "The field behind every landing page's sections that take one, unless a page or a section says its own; none stops it.",
+    ),
     cards: {
       enum: [...CARDS_LOOKS],
       description:
