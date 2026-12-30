@@ -29,6 +29,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "ink-wash-worker.ts": "the prepared offer in Studio's private scratch folder",
   "kept-run.ts":
     "removes its own scratch parent outside the project after the copy is removed through removeTree",
+  "kept-upgrade.ts":
+    "removes its commit's own index, inside .git (never in the tree); git itself makes the folder",
   "look-sheet.ts":
     "the look sheet in the cache folder, checked on real paths never to be the project",
   "managed.ts": "its own scratch folder (wx)",
