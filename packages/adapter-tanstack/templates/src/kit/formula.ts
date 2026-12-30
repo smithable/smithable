@@ -6,9 +6,37 @@ import { instantOf, wallTime } from "./zoned";
 
 type Value = unknown;
 
-/** A number, or 0 for a blank value. */
+/** Thrown inside a formula that has no value, like a division by zero: `value` gives none for the whole. */
+class NoValue extends Error {}
+
+/** A formula's value, or null where it has none: never Infinity or NaN, and never 0 in its place. */
+function value<T>(formula: () => T): T | null {
+  try {
+    return finite(formula());
+  } catch (error) {
+    if (error instanceof NoValue) return null;
+    throw error;
+  }
+}
+
+/** The value, unless it is a number that is none. */
+function finite<T>(value: T): T {
+  if (typeof value === "number" && !Number.isFinite(value)) throw new NoValue();
+  return value;
+}
+
+const div = (a: number, b: number) => finite(a / b);
+
+/** Another formula's value: a formula that reads one without a value has none itself. */
+function of<T>(value: T | null): T {
+  if (value === null) throw new NoValue();
+  return finite(value);
+}
+
+/** A number, or 0 for a blank value; a stored number that is none is blank too. */
 function n(value: Value): number {
-  return typeof value === "number" ? value : value == null || value === "" ? 0 : Number(value);
+  const number = value == null || value === "" ? 0 : Number(value);
+  return Number.isFinite(number) ? number : 0;
 }
 
 /** A number to nine decimals and, below the limit, fifteen digits, as the noise grows with the number; + 0 makes -0 plain 0. From 1e13 fifteen digits no longer hold the cents. */
@@ -116,7 +144,9 @@ function DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): 
     ).getUTCDate();
     value.setUTCDate(Math.min(day, last)); // 31 January + 1 month is 28 or 29 February
   }
-  return value.toISOString().slice(0, 10);
+  // An amount that leaves the calendar gives no date.
+  const year = value.getUTCFullYear();
+  return year >= 0 && year <= 9999 ? value.toISOString().slice(0, 10) : "";
 }
 
 /**
@@ -173,6 +203,9 @@ const fromCents = (value: Value) => n(value) / 100;
 const toCents = (value: number) => Math.round(ROUND(value, 2) * 100);
 
 export const F = {
+  value,
+  div,
+  of,
   n,
   decimal,
   t,

@@ -40,24 +40,65 @@ function decimalsOf(value: number): number {
 }
 
 /**
+ * Whether a formula may have no value: it divides by something that may be zero, or reads a formula
+ * that does. The others compile as they always have, to a value that is always there.
+ */
+export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
+  const named = (model: ModelIR, name?: string): boolean => {
+    const formula = model.fields.find((f) => f.name === name)?.formula;
+    return formula !== undefined && mayLack(formula, model, ir);
+  };
+  const may = (x: Expr) => mayLack(x, owner, ir);
+  switch (e.kind) {
+    case "field":
+      return named(owner, e.name);
+    case "unary":
+      return may(e.operand);
+    case "binary":
+      return may(e.left) || may(e.right) || (e.op === "/" && !dividesByNumber(e.right));
+    case "call":
+      return e.name === "PMT" || e.args.some(may);
+    case "aggregate": {
+      const listed = listedModel(owner, e.list, ir);
+      return (
+        (e.name !== "COUNT" && listed !== undefined && named(listed, e.field)) ||
+        (e.value !== undefined && may(e.value))
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+const dividesByNumber = (e: Expr) => e.kind === "number" && e.value !== 0;
+
+/** Whether a computed field may have no value. */
+export const lacksValue = (field: FieldIR, owner: ModelIR, ir: SpecIR): boolean =>
+  field.formula !== undefined && mayLack(field.formula, owner, ir);
+
+/**
  * Compiles checked formulas to TypeScript that works on records as stored: money in cents.
  * Formulas themselves work in whole currency units, like a spreadsheet.
  */
 export function formulasModuleSource(model: ModelIR, ir: SpecIR): string {
-  const { compile, stored, imports } = formulaCompiler(model, ir, model);
+  const { compile, stored, whole, valued, imports } = formulaCompiler(model, ir, model);
 
   const computed = model.fields.filter((f) => f.formula);
   const defaults = model.fields.filter((f) => f.defaultFormula);
   // A formula that reads no field, like TODAY(), gets an "_r" parameter (unused on purpose).
-  const entry = (f: FieldIR, expr: Expr) => {
-    const code = stored(f, compile(expr, model, "r"));
+  const none = (f: FieldIR, expr: Expr) =>
+    mayLack(expr, model, ir) ? `${tsType(f)} | null` : tsType(f);
+  const entry = (f: FieldIR, expr: Expr, kept: typeof stored) => {
+    const code = valued(expr, kept(f, compile(expr, model, "r")));
     const param = /\br\b/.test(code) ? "r" : "_r";
-    return `  ${f.name}: (${param}: Row): ${tsType(f)} => ${code},`;
+    return `  ${f.name}: (${param}: Row): ${none(f, expr)} => ${code},`;
   };
-  const computedEntries = computed.map((f) => entry(f, f.formula as Expr));
-  const defaultEntries = defaults.map((f) => entry(f, f.defaultFormula as Expr));
+  const computedEntries = computed.map((f) => entry(f, f.formula as Expr, stored));
+  const defaultEntries = defaults.map((f) =>
+    entry(f, f.defaultFormula as Expr, (of, code) => whole(of, stored(of, code))),
+  );
   const withType = computed.length
-    ? `T & { ${computed.map((f) => `${f.name}: ${tsType(f)}`).join("; ")} }`
+    ? `T & { ${computed.map((f) => `${f.name}: ${none(f, f.formula as Expr)}`).join("; ")} }`
     : "T";
   const withBody = computed.length
     ? `{ ...row, ${computed.map((f) => `${f.name}: ${formulasName(model)}.${f.name}(row)`).join(", ")} }`
@@ -233,12 +274,13 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     // A computed field is read through its formula; another model's formulas are imported.
     if (field.formula && owner !== home) imports.add(owner);
     const worked = `${formulasName(owner)}.${name}(${row})`;
+    const read = lacksValue(field, owner, ir) ? `F.of(${worked})` : worked;
     // A listed record as a page shows it carries its total without the list it was worked out from.
     const raw = !field.formula
       ? `${row}.${name}`
       : listed && totalsOf(owner).includes(field)
-        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${worked})`
-        : worked;
+        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${read})`
+        : read;
     if (field.type.kind === "choice") return `F.t(${raw})`;
     if (field.type.kind !== "scalar") return raw;
     switch (field.type.name) {
@@ -277,6 +319,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         const l = compile(e.left, owner, row);
         const r = compile(e.right, owner, row);
         if (e.op === "&") return `(F.t(${l}) + F.t(${r}))`;
+        if (e.op === "/" && !dividesByNumber(e.right)) return `F.div(${l}, ${r})`;
         if (["+", "-", "*", "/"].includes(e.op)) return `(${l} ${e.op} ${r})`;
         return `F.compare(${JSON.stringify(e.op)}, ${l}, ${r})`;
       }
@@ -349,6 +392,14 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
   const stored = (field: FieldIR, code: string) =>
     isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
+  /** A value a whole-number field is to hold: rounded, half away from zero. One only shown keeps its fraction. */
+  const whole = (field: FieldIR, code: string) =>
+    field.type.kind === "scalar" && field.type.name === "int" ? `F.ROUND(${code})` : code;
+
+  /** The code of a formula that may have no value, as one that gives null for it. */
+  const valued = (formula: Expr, code: string) =>
+    mayLack(formula, model, ir) ? `F.value(() => ${code})` : code;
+
   /** Whether a formula that gives a date or a text may give none, or an empty one. */
   const mayBeNone = (e: Expr, unmade: boolean): boolean => {
     const may = (x: Expr) => mayBeNone(x, unmade);
@@ -367,16 +418,18 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
    * the row is an empty one, of a record not made yet, where a required field is empty too.
    */
   const given = (field: FieldIR, formula: Expr, row: string, unmade = false): string => {
-    const code = stored(field, compile(formula, model, row));
+    const code = valued(formula, whole(field, stored(field, compile(formula, model, row))));
+    const lacks = mayLack(formula, model, ir);
     const moment = field.type.kind === "scalar" && field.type.name === "datetime";
     // A date and time is stored as a Date; a formula gives its ISO text, or an empty one.
-    if (!mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
+    if (!lacks && !mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
     const text = /^F\.(t|d|DATEADD)\(/.test(code) ? code : `F.t(${code})`;
-    if (moment) return field.required ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
+    if (moment)
+      return field.required && !lacks ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
     return emptyAsNone(field, text) ?? code;
   };
 
-  return { compile, stored, given, imports };
+  return { compile, stored, whole, valued, given, imports };
 }
 
 /**

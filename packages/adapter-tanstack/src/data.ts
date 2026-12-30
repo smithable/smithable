@@ -46,6 +46,7 @@ import {
   type ListTree,
   listedModel,
   listTree,
+  mayLack,
   totalsOf,
   withFormulasName,
 } from "./formulas.js";
@@ -889,7 +890,11 @@ export function dataModule(
     // NOW() is an ISO text; a datetime column is written from a Date, as a form or an import gives it.
     const value = `${defaultsName(model)}.${f.name}(values)`;
     const instant = f.type.kind === "scalar" && f.type.name === "datetime";
-    return `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${instant ? `new Date(${value})` : value};`;
+    const missing = `  if (values.${dataKey(f)} === undefined)`;
+    // A formula without a value leaves the date empty, never a day in 1970.
+    if (instant && f.defaultFormula && mayLack(f.defaultFormula, model, ir))
+      return `${missing} { const at = ${value}; values.${dataKey(f)} = at ? new Date(at) : null; }`;
+    return `${missing} values.${dataKey(f)} = ${instant ? `new Date(${value})` : value};`;
   });
   // Before them, the plain defaults that they read.
   const theyRead = new Set(
