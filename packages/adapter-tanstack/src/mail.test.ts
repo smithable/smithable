@@ -30,7 +30,14 @@ test("every app gets the mail kit and its library, and the README says how to se
 test("MAIL_MODE holds mail unless it is testers or all, and Import says which mode the app runs with", () => {
   const ir = validateSpec({
     path: "smithable.yml",
-    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item:\n    fields: { name: string! }\n",
+    text: `smithable: 0.1
+app: { name: Shop }
+models:
+  Item:
+    fields: { name: string! }
+pages:
+  items: { crud: Item, import: true }
+`,
   }).ir as SpecIR;
   const auth = validateAuth({
     path: "smithable.auth.yml",

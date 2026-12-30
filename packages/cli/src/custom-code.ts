@@ -177,6 +177,23 @@ function customSources(
   return { files, links: links.sort(), types };
 }
 
+/** Kit modules used by code that is already in the app, including copied pages. */
+export function customKitImports(dir: string): string[] {
+  if (linkIn(dir, "src/custom")) return [];
+  const { files, types } = customSources(dir, true);
+  const modules = new Set<string>();
+  for (const file of [...files, ...types]) {
+    try {
+      for (const { module } of importsOf(file)) {
+        if (module.startsWith("#/kit/")) modules.add(module);
+      }
+    } catch {
+      // The custom-code check reports invalid source.
+    }
+  }
+  return [...modules].sort();
+}
+
 /** The files of code in src/custom/ that the code scan is to read, so not its tests, and the links there. */
 export function ownSources(dir: string): { files: string[]; links: string[] } {
   const { files, links } = customSources(dir, true);

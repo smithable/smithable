@@ -280,7 +280,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   const schema = files.find((f) => f.path === "src/db/schema.ts");
   const clash = schema && tableClash(schema.content, ir.models);
   if (clash) throw new Error(clash);
-  return keepImportedKit(files, importedKit).sort((a, b) =>
+  return keepImportedKit(files, importedKit, options.customKitModules ?? []).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
 }
@@ -289,6 +289,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
 function keepImportedKit(
   files: GeneratedFile[],
   importedKit: ReadonlySet<string>,
+  customKitModules: readonly string[],
 ): GeneratedFile[] {
   const candidates = new Map(
     files
@@ -305,6 +306,7 @@ function keepImportedKit(
   };
   for (const { module, when } of SURFACE)
     if (!when && module.startsWith("#/kit/")) keep(`src/${module.slice(2)}`);
+  for (const module of customKitModules) keep(`src/${module.slice(2)}`);
   for (const { path, content } of queue) {
     if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
     for (const module of localImports(content)) {
