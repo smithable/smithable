@@ -119,10 +119,13 @@ export interface Loaded {
 const OWN_CONTRACT = "src/custom/auth.ts";
 
 /**
- * Every file under src/custom/, sorted, with its size: the one walk that lists them. A link is
- * named and never followed, src/custom itself too.
+ * Every file under a folder, src/custom/ unless said, sorted, with its size: the one walk that
+ * lists them. A link is named and never followed, the folder itself too.
  */
-export function customTree(dir: string): { path: string; bytes: number; link: boolean }[] {
+export function customTree(
+  dir: string,
+  root = "src/custom",
+): { path: string; bytes: number; link: boolean }[] {
   const found: { path: string; bytes: number; link: boolean }[] = [];
   const visit = (path: string) => {
     const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
@@ -130,7 +133,7 @@ export function customTree(dir: string): { path: string; bytes: number; link: bo
     if (!stat.isDirectory()) found.push({ path, bytes: stat.size, link: stat.isSymbolicLink() });
     else for (const name of readdirSync(join(dir, path)).sort()) visit(`${path}/${name}`);
   };
-  visit("src/custom");
+  visit(root);
   return found;
 }
 

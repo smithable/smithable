@@ -1,14 +1,19 @@
 // The owner's own code in an app (already-tested.md §7): each file under src/custom/ with one
-// kind, and Smithable's files changed by hand. Told from where a file is and what the files say,
-// never from a name. No file's content is given, and nothing here speaks of testing.
+// kind, the files of code added elsewhere, Smithable's files changed by hand and the packages
+// added. Told from where a file is, what the generator makes and what the files say, never from a
+// list of names. No file's content is given, and nothing here speaks of testing.
+import { lstatSync } from "node:fs";
 import { join, posix } from "node:path";
 import { CUSTOM_CODE, customTree, ownFiles } from "./custom-code.js";
 import { appFiles, declaredPackages, editedByHand, lostRecord, readRecord } from "./generate.js";
+import { git, ownRepository, ROUTE_TREE } from "./git.js";
 import type { Io } from "./io.js";
+import { declaredPlugins } from "./plugins.js";
 import { readTreeOrNone } from "./secrets.js";
+import { isCode } from "./surface-check.js";
 import { loadSpec } from "./validate.js";
 
-export type OwnKind = "yours" | "starter" | "outside" | "edited" | "link";
+export type OwnKind = "yours" | "starter" | "added" | "outside" | "edited" | "link";
 
 export interface OwnCode {
   groups: {
@@ -18,15 +23,18 @@ export interface OwnCode {
     /** `with`: the file's tests and types of the same kind. */
     files: { path: string; with: string[] }[];
   }[];
+  /** The names of the packages and plugins the owner added. */
+  packages: string[];
   /** What could not be told, each in a sentence. With any, the list is not said to be empty. */
   unknown: string[];
-  /** Said instead of the list, when all could be told and nothing is the owner's. */
+  /** Said when all could be told and nothing is the owner's but files left as they were started. */
   none?: string;
 }
 
 const KINDS: { kind: OwnKind; title: string; note?: string }[] = [
   { kind: "yours", title: "Written by you" },
   { kind: "starter", title: "As Smithable started it" },
+  { kind: "added", title: "Added by you, outside src/custom/" },
   { kind: "outside", title: "Outside the approved surface, by your choice" },
   {
     kind: "edited",
@@ -36,7 +44,7 @@ const KINDS: { kind: OwnKind; title: string; note?: string }[] = [
   { kind: "link", title: "Links, which are not followed" },
 ];
 
-const NONE = "Everything in this app is made by Smithable.";
+const NONE = "You have no code of your own in this app.";
 
 const quiet: Io = { out: () => {}, err: () => {} };
 
@@ -64,6 +72,57 @@ function listReadable(dir: string): boolean {
   }
 }
 
+/**
+ * The project's files outside src/custom/: what Git tracks, or would as it is not ignored, and
+ * without a repository what is under src/. Undefined when Git cannot say.
+ */
+function elsewhere(dir: string): string[] | undefined {
+  if (!ownRepository(dir)) return customTree(dir, "src").map((f) => f.path);
+  const listed = git(dir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  return listed.ok ? listed.out.split("\0").filter(Boolean) : undefined;
+}
+
+/**
+ * The files of code and links outside src/custom/ that the generator does not make, into `kinds`.
+ * `made` is its whole set, once-only files too; the router's tool writes one more.
+ */
+function addAdded(
+  dir: string,
+  made: ReadonlySet<string>,
+  kinds: Map<string, OwnKind>,
+  unknown: string[],
+): void {
+  const paths = elsewhere(dir);
+  if (!paths) {
+    unknown.push(
+      "Git cannot list the project's files, so code outside src/custom/ cannot be told.",
+    );
+    return;
+  }
+  for (const path of paths) {
+    if (path === "src/custom" || path.startsWith("src/custom/")) continue;
+    if (made.has(path) || path === ROUTE_TREE) continue;
+    const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
+    if (!stat) continue;
+    if (stat.isSymbolicLink()) {
+      if (isCode(path) || path.startsWith("src/")) kinds.set(path, "link");
+    } else if (stat.isDirectory())
+      unknown.push(`${path} is a repository of its own and was not read.`);
+    else if (isCode(path)) kinds.set(path, "added");
+  }
+}
+
+/** The names of the packages and plugins the context file adds; undefined when it cannot say. */
+function addedPackages(dir: string): string[] | undefined {
+  try {
+    const packages = declaredPackages(dir);
+    if (typeof packages === "string") return undefined;
+    return [...new Set([...Object.keys(packages), ...declaredPlugins(dir)])].sort();
+  } catch {
+    return undefined;
+  }
+}
+
 /** The file a test or a file of types belongs to, when it is one and that file is there. */
 function ownerOf(path: string, all: ReadonlySet<string>): string | undefined {
   const base = /^(.*?)(?:\.(?:test|spec)\.[cm]?[jt]sx?|\.d\.[cm]?ts)$/.exec(path)?.[1];
@@ -78,7 +137,8 @@ export function ownCode(dir: string): OwnCode {
     unknown.push(
       "The app's description has a mistake, so a file as Smithable started it cannot be told from one you wrote.",
     );
-  if (lostRecord(dir))
+  const lost = Boolean(lostRecord(dir));
+  if (lost)
     unknown.push(
       ".smithable/files.json is missing or cannot be read, so which of Smithable's files were changed by hand cannot be told.",
     );
@@ -105,9 +165,20 @@ export function ownCode(dir: string): OwnCode {
             : "yours",
     );
   }
+  // Without both nobody can tell the generator's files from added ones.
+  const record = readRecord(dir).files;
+  if (files || !lost)
+    addAdded(
+      dir,
+      new Set([...(files ?? []).map((f) => f.path), ...Object.keys(record)]),
+      kinds,
+      unknown,
+    );
+  else unknown.push("Which code outside src/custom/ is yours cannot be told.");
+  const packages = addedPackages(dir);
+  if (!packages) unknown.push("The packages you added cannot be read from smithable.context.yml.");
   const writing = new Map((files ?? []).map((f) => [f.path, f.content]));
-  for (const path of editedByHand(dir, readRecord(dir).files, writing))
-    kinds.set(posix.normalize(path), "edited");
+  for (const path of editedByHand(dir, record, writing)) kinds.set(posix.normalize(path), "edited");
 
   const all = new Set(kinds.keys());
   const under = new Map<string, string[]>();
@@ -123,16 +194,18 @@ export function ownCode(dir: string): OwnCode {
       ? [{ ...group, files: paths.map((path) => ({ path, with: under.get(path) ?? [] })) }]
       : [];
   });
-  return { groups, unknown, ...(!groups.length && !unknown.length ? { none: NONE } : {}) };
+  const nothing = !unknown.length && !packages?.length && groups.every((g) => g.kind === "starter");
+  return { groups, packages: packages ?? [], unknown, ...(nothing ? { none: NONE } : {}) };
 }
 
 /** The list as `smithable own --list` writes it. */
-export function ownCodeText({ groups, unknown, none }: OwnCode): string {
+export function ownCodeText({ groups, packages, unknown, none }: OwnCode): string {
   const parts = groups.map(
     ({ title, note, files }) =>
       `${title}:\n${files
         .flatMap(({ path, with: more }) => [`  ${path}\n`, ...more.map((p) => `    ${p}\n`)])
         .join("")}${note ? `${note}\n` : ""}`,
   );
+  if (packages.length) parts.push(`Packages you added: ${packages.join(", ")}\n`);
   return [...parts, ...unknown.map((u) => `${u}\n`), ...(none ? [`${none}\n`] : [])].join("\n");
 }

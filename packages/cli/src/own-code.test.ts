@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { CUSTOM_CODE } from "./custom-code.js";
 import { generate } from "./generate.js";
+import { git } from "./git.js";
 import { ownCode } from "./own-code.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -41,15 +42,19 @@ const kinds = (dir: string) =>
     ),
   );
 
+const NONE = "You have no code of your own in this app.";
+
 test("an app with only what Smithable started has no file written by the owner", async () => {
   const dir = await app();
+  expect(ownCode(dir).none).toBe(NONE);
   expect(kinds(dir)[PLAN]).toBe("starter");
   expect(Object.values(kinds(dir)).every((k) => k === "starter")).toBe(true);
   rmSync(join(dir, "src/custom"), { recursive: true });
   expect(ownCode(dir)).toEqual({
     groups: [],
+    packages: [],
     unknown: [],
-    none: "Everything in this app is made by Smithable.",
+    none: NONE,
   });
 });
 
@@ -104,7 +109,7 @@ test("what cannot be told is said, and the app is never said to be all Smithable
   expect(damaged.unknown).toHaveLength(2);
   expect(damaged.none).toBeUndefined();
   writeFileSync(join(dir, "smithable.yml"), "app: [\n");
-  expect(ownCode(dir).unknown).toHaveLength(3);
+  expect(ownCode(dir).unknown).toHaveLength(4);
 });
 
 test("own --list writes the list and changes nothing", async () => {
@@ -113,4 +118,40 @@ test("own --list writes the list and changes nothing", async () => {
   const io = captureIo();
   expect(await run(["own", "--list", "--dir", dir], io)).toBe(0);
   expect(io.stdout).toContain(`Written by you:\n  ${PLAN}\n`);
+});
+
+test("code added outside src/custom/ is listed, tracked or not, and not what Git ignores", async () => {
+  const dir = await app();
+  git(dir, ["init", "-q"]);
+  put(dir, "src/lib/mine.ts", "export const mine = 1;\n");
+  put(dir, "scripts/seed.mjs", "// seed\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "start"]);
+  put(dir, "src/lib/later.ts", "export const later = 1;\n");
+  put(dir, "dist/out.js", "// ignored\n");
+  put(dir, "src/routeTree.gen.ts", "// the router's tool\n");
+  put(dir, "public/photo.svg", "<svg/>\n");
+  const list = ownCode(dir);
+  expect(list.groups.find((g) => g.kind === "added")?.files.map((f) => f.path)).toEqual([
+    "scripts/seed.mjs",
+    "src/lib/later.ts",
+    "src/lib/mine.ts",
+  ]);
+  expect(list.none).toBeUndefined();
+});
+
+test("without Git, src/ is what is read", async () => {
+  const dir = await app();
+  put(dir, "src/lib/mine.ts", "export const mine = 1;\n");
+  put(dir, "scripts/seed.mjs", "// seed\n");
+  expect(kinds(dir)["src/lib/mine.ts"]).toBe("added");
+  expect(kinds(dir)["scripts/seed.mjs"]).toBeUndefined();
+});
+
+test("an added package and plugin are named, and the app is not said to have none", async () => {
+  const dir = await app();
+  put(dir, "smithable.context.yml", 'smithableContext: 0.1\npackages:\n  nanoid: "5.1.0"\n');
+  const list = ownCode(dir);
+  expect(list.packages).toEqual(["nanoid"]);
+  expect(list.none).toBeUndefined();
 });

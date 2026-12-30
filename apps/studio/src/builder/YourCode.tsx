@@ -52,6 +52,11 @@ export function YourCode({ dir, changed }: { dir?: string; changed?: unknown }) 
           {note && <p className="text-xs text-muted">{note}</p>}
         </section>
       ))}
+      {list.packages.length > 0 && (
+        <p data-kind="packages" className="break-words">
+          Packages you added: {list.packages.join(", ")}
+        </p>
+      )}
       {list.unknown.map((line) => (
         <p key={line} className="text-muted">
           {line}

@@ -652,11 +652,12 @@ export interface AskAround {
 /** The owner's own code, as `smithable own --list` writes it. */
 export interface OwnCodeList {
   groups: {
-    kind: "yours" | "starter" | "outside" | "edited" | "link";
+    kind: "yours" | "starter" | "added" | "outside" | "edited" | "link";
     title: string;
     note?: string;
     files: { path: string; with: string[] }[];
   }[];
+  packages: string[];
   unknown: string[];
   none?: string;
 }
