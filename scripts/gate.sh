@@ -95,11 +95,6 @@ touch "$turns" "$lock"
 mkdir -p "$home/.gate-failed"
 # The sessions and CI's runner are different users of one group.
 chmod g+ws "$home/.gate-failed" 2>/dev/null || true
-# Folders the tests, the apps' checks and the lab left under /tmp: dropped once a day old, so a
-# machine that runs gates all day does not fill up (the tests now remove their own as they end).
-# One that a process still uses is left (scripts/sweep-tmp.sh).
-"$(dirname "${BASH_SOURCE[0]}")/sweep-tmp.sh" >/dev/null 2>&1 || true
-
 # The waiting gates in the order of their turns: "<ticket> <session> <worktree>" a line. A
 # ticket is "<arrival>.<pid>" and holds "session<TAB>worktree"; one whose process is gone is dropped.
 waiting() {
@@ -249,6 +244,9 @@ if [ "${1:-}" = --queue ]; then
   verifying | awk -F'\t' '{ print "unit run: " $1 " in " $2 }'
   exit 0
 fi
+
+# Only an actual gate start sweeps old folders. Status and plan queries stay quick.
+"$(dirname "${BASH_SOURCE[0]}")/sweep-tmp.sh" >/dev/null 2>&1 || true
 
 # A format error found after a heavy run costs the run again (T1780): before a place in the queue
 # is taken, for a gate or a GATE_RUN job alike, biome reads the files this worktree changed against

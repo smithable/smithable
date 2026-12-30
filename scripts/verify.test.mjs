@@ -191,7 +191,12 @@ test("--lint builds for a Studio or example change, and leaves the starter tests
   assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);
   assert.deepEqual(run("apps/studio/src/a.ts").calls, ["lint", "build", "marked"]);
   const example = run("examples/barbers/smithable.yml");
-  assert.deepEqual(example.calls, ["lint", "build", "marked"]);
+  assert.deepEqual(example.calls, [
+    "lint",
+    "build",
+    "exec vitest run packages/core/src/spec.test.ts",
+    "marked",
+  ]);
   assert.match(
     example.out,
     /starter are left to CI's units job: packages\/cli\/src\/from\.test\.ts\n/,
@@ -200,6 +205,13 @@ test("--lint builds for a Studio or example change, and leaves the starter tests
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
   const units = ci.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith("units:"));
   assert.match(units, /\n {6}- run: pnpm test\n/);
+});
+
+test("a changed example spec runs core's example snapshots", () => {
+  const result = run("examples/crm/smithable.yml", { args: [] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.includes("exec vitest run --maxWorkers=4 packages/core/src/spec.test.ts"));
+  assert.ok(!result.calls.includes("marked-tests"));
 });
 
 test("--lint compares the committed schemas when core changed, with no build", () => {
@@ -291,7 +303,6 @@ test("the unit tests are the test files the change touched, never a package's wh
   for (const [file, end] of [
     ["packages/cli/src/a.ts", false],
     ["packages/cli/package.json", false],
-    ["examples/crm/smithable.yml", false],
     ["pnpm-lock.yaml", true],
     ["vitest.config.ts", true],
     ["docs/a.md", true],
