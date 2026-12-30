@@ -66,7 +66,7 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
 import { scratchPrefix } from "./stale-work.js";
-import { migrationsOf, takenBack as pairs, projectMigrations } from "./taken-back.js";
+import { migrationsOf, takenBack as pairs, projectMigrations, startOf } from "./taken-back.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -80,7 +80,17 @@ import {
   undoMigration,
 } from "./undo-forward.js";
 import { undoLookFields } from "./undo-look-fields.js";
-import { installing } from "./vite-cache.js";
+import {
+  dropOlderStartNote,
+  KEEPS,
+  keepStart,
+  noteOlderStart,
+  olderStartNoted,
+  olderStartSays,
+  oursNow,
+  startFits,
+} from "./undone-start.js";
+import { installing, PACKAGE_INPUTS } from "./vite-cache.js";
 
 /** A change in the history that can still be undone, newest first. */
 interface Change {
@@ -749,6 +759,7 @@ async function undoLocked(
   let gone: string | undefined;
   // What the next publish deletes in the published app, which this project's copy cannot show.
   let deletes: string | undefined;
+  let older: string | undefined;
   try {
     const rows = target.snapshot
       ? snapshotRows(dir, target.snapshot, target.imported, SIGN_IN_ROWS, undefined, OWN_TIMES)
@@ -764,7 +775,11 @@ async function undoLocked(
             flags.studio ? (words) => (gap = words) : undefined,
           )
         : undefined;
-    deletes = target.runtime ? undefined : deletesPublished(dir, target.sha);
+    // Tried before: the newer start does not work with the version from before this change.
+    older = target.runtime ? undefined : olderStartNoted(dir, target.sha);
+    deletes = target.runtime
+      ? undefined
+      : [deletesPublished(dir, target.sha), older].filter(Boolean).join(" ") || undefined;
     const counted = rows && (rows.tables.length || rows.unknown.length || gone) ? rows : undefined;
     if (counted || deletes) {
       const rows: SnapshotRows = counted ?? { tables: [], unknown: [], reshaped: [] };
@@ -885,6 +900,7 @@ async function undoLocked(
   const forward = !target.runtime && carriesMigration(dir, target.sha);
   const packages = touched.includes("package.json") || touched.includes("pnpm-lock.yaml");
   let ended = 0;
+  let keeps = false;
   if (target.runtime && (packages || touched.includes("pnpm-workspace.yaml"))) {
     if (!undoRuntimePackages(dir, io, target)) return 1;
   } else {
@@ -896,10 +912,17 @@ async function undoLocked(
       forward,
       had,
       flags.studio,
-      waits,
+      { waits, older: older !== undefined },
     );
     if (!reverted) return 1;
+    if (reverted === "older start") {
+      // All of it is back as it was. No yes so far was to this: it is asked with what is now known.
+      const { confirmation: _, ...unanswered } = flags;
+      return undoLocked(dir, io, { ...unanswered, yes: false }, expectedChange);
+    }
+    dropOlderStartNote(dir);
     ended = reverted.signInsGone;
+    keeps = reverted.keeps;
     // A change that swapped packages (e.g. a theme's font) removed some from node_modules.
     if (!forward && packages && installing(dir, () => exec("pnpm", ["install", "--silent"], dir))) {
       io.err("Reinstalling the packages failed: run pnpm install.\n");
@@ -927,7 +950,9 @@ async function undoLocked(
       : restored
         ? " The dev database is back as it was before."
         : "";
-  io.out(`Undid: ${target.subject}.${records}${signInsGoneText(ended)}${again}\n`);
+  io.out(
+    `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${keeps ? ` ${KEEPS}` : ""}${again}\n`,
+  );
   const left = detachedNote(dir);
   if (left) io.out(left);
   return 0;
@@ -967,7 +992,9 @@ const notReverted = (dir: string, said: string) =>
  * after the change's own, so it has run on real records before anyone publishes it; then the copy is
  * put back once more and gets what it has yet to run, as a published app does at its start: not the
  * change and its undo, which leave the values alone (taken-back.ts). Each time, a session that ended
- * since goes out of the copy first; the answer is how many sign-ins since are gone with it. All of it
+ * since goes out of the copy first; the answer is how many sign-ins since are gone with it. A start
+ * that would run both is not brought back (undone-start.ts), unless its owner said so (`older`); when
+ * the newer one does not fit, all of it goes back and the answer says that. All of it
  * or nothing: a marker is there from the first write to the commit, and stays while the way back is
  * not whole. A change that `waits` never ran here: the copy is then today's, so nothing entered since
  * goes, and its migration and the undo's have to be a pair that is listed and not run.
@@ -980,13 +1007,13 @@ async function revertNewest(
   forward: boolean,
   before: number,
   studio?: StudioUndoWords,
-  waits = false,
-): Promise<{ signInsGone: number } | undefined> {
+  { waits = false, older = false } = {},
+): Promise<{ signInsGone: number; keeps: boolean } | "older start" | undefined> {
   const id = randomUUID();
   const database = existsSync(databasePath(dir));
-  const older = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
-  const snapshot = database && (forward || older !== undefined) && snapshotDatabase(dir, id);
-  const copy = waits && snapshot ? id : older;
+  const was = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
+  const snapshot = database && (forward || was !== undefined) && snapshotDatabase(dir, id);
+  const copy = waits && snapshot ? id : was;
   const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
   let reopenWarning: string | undefined;
   const warn = (line: string) => {
@@ -995,6 +1022,15 @@ async function revertNewest(
   let ended = true;
   // Before the undo's first write there, the database is as people left it and stays.
   let written = false;
+  const ours = forward && !older && startOf(dir).pairs ? oursNow(dir) : undefined;
+  let keeps = false;
+  let installed = false;
+  const putBackPackages = () => {
+    const args = ["install", "--frozen-lockfile", "--prefer-offline", "--silent"];
+    if (installed && installing(dir, () => exec("pnpm", args, dir)))
+      io.err("The app's own packages could not be put back: run pnpm install.\n");
+    installed = false;
+  };
   const partial =
     "Undo stopped. Some changes may remain. Report the problem before trying Undo again.";
   const unchanged =
@@ -1013,7 +1049,9 @@ async function revertNewest(
       );
       return undefined;
     }
+    if (back) putBackPackages();
     if (studio && (!back || sayInStudio)) studio.output = back && restored ? unchanged : partial;
+    if (!why) return undefined;
     io.err(
       `${why} ${back ? "Nothing was undone." : "Its files could not all be put back: look at git status, then commit or discard them."}\n`,
     );
@@ -1055,6 +1093,21 @@ async function revertNewest(
     if ((forward || !copy) && git(dir, ["diff", "--quiet", "HEAD"]).ok)
       return fail(`Cannot undo "${target.subject}": nothing of it is left to take back.`);
     git(dir, ["revert", "--quit"]);
+    const first = projectMigrations(dir).findIndex(
+      (f) => f.tag === migrationsOf(dir, target.sha)[0],
+    );
+    /** Nothing of it stays, and what it would take is written down for the question. */
+    const unfit = () => {
+      const says = olderStartSays(dir, target.sha, first);
+      fail("");
+      if (!ended || uncommitted(dir).length > 0) return undefined;
+      noteOlderStart(dir, target.sha, says);
+      return "older start" as const;
+    };
+    if (ours && first > 0 && !startOf(dir).pairs) {
+      if (!keepStart(dir, ours)) return unfit();
+      keeps = true;
+    }
     written = true;
     markWrite(dir);
     if (copy) restoreDatabase(dir, copy, today, warn);
@@ -1066,6 +1119,8 @@ async function revertNewest(
         replay,
         trial: true,
       };
+      installed =
+        existsSync(join(dir, "node_modules")) && touched.some((p) => PACKAGE_INPUTS.includes(p));
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
       const files = projectMigrations(dir);
@@ -1075,6 +1130,7 @@ async function revertNewest(
           `"${target.subject}" cannot be taken back without running what it does to your records first.`,
           true,
         );
+      if (keeps && !startFits(dir, first, copy)) return unfit();
       if (
         copy &&
         database &&
@@ -1092,11 +1148,11 @@ async function revertNewest(
       "-q",
       "--allow-empty",
       "-m",
-      `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n`,
+      `Revert "smithable: ${target.subject}"\n\nThis reverts commit ${target.sha}.\n${keeps ? `\n${KEEPS}\n` : ""}`,
     ]);
     if (!commit.ok) return fail(`Could not commit the undo: ${commit.out}`, true);
     if (studio && reopenWarning) studio.warning = reopenWarning;
-    return { signInsGone: gone };
+    return { signInsGone: gone, keeps };
   } catch (error) {
     return fail(`The undo stopped (${error instanceof Error ? error.message : String(error)}).`);
   } finally {

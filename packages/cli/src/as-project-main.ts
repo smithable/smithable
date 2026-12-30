@@ -13,6 +13,8 @@ const HOME: Record<string, () => Promise<unknown>> = {
   tellCutOff: () => import("./database.js"),
   copyForTrial: () => import("./database.js"),
   dropTrial: () => import("./database.js"),
+  sweepTrials: () => import("./database.js"),
+  databaseText: () => import("./database.js"),
   replayedMigrations: () => import("./database.js"),
   migratedSince: () => import("./database.js"),
   migrationsWait: () => import("./database.js"),

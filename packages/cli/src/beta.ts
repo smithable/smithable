@@ -51,6 +51,8 @@ export interface ReleaseProgress {
   reviewed: string | null;
   staging: "locked" | "todo" | "building" | "failed" | "ready" | "confirmed" | "replaced";
   production: "locked" | "todo" | "live";
+  /** The commit the published app runs, whatever is under review; none before the first publish. */
+  live?: string;
   changed: boolean;
 }
 const STAGING = ["locked", "todo", "building", "failed", "ready", "confirmed", "replaced"] as const;
@@ -76,6 +78,7 @@ export function releaseOf(value: unknown, head: string | undefined): ReleaseProg
     reviewed,
     staging: v.staging as ReleaseProgress["staging"],
     production: v.production as ReleaseProgress["production"],
+    ...(typeof v.live === "string" && /^[0-9a-f]{40}$/.test(v.live) ? { live: v.live } : {}),
     changed: reviewed !== null && head !== reviewed,
   };
 }

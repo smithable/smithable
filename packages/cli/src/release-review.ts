@@ -33,10 +33,12 @@ import { noSignIn, summarize } from "@smithable/index";
 import { readBeta } from "./beta.js";
 import { leftNames } from "./carried-names.js";
 import { customNew, outsideLines, ownFiles } from "./custom-code.js";
+import { recordedFixes } from "./generation-lock.js";
 import { gitRead } from "./git.js";
 import type { Io } from "./io.js";
 import { maintenanceInfo } from "./maintenance.js";
 import { showAt } from "./managed.js";
+import { publishOpens } from "./new-fixes.js";
 import { lostFields } from "./op.js";
 import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
@@ -45,6 +47,7 @@ import { type Dropped, journalOf, publishLosses, sayDrops } from "./publish-drop
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
+import { projectMigrations, startOf } from "./taken-back.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
@@ -67,6 +70,8 @@ type Deployment = {
   files: Files;
   /** The migrations the version had, in order: what the published app has run. */
   migrations?: string[];
+  /** The fixes it was generated with, when its lock listed them. */
+  fixes?: string[];
 };
 const files = (dir: string): Files => ({
   spec: treeText(join(dir, "smithable.yml")),
@@ -157,6 +162,9 @@ function deploymentRecord(dir: string): Deployment | undefined {
       spec: value.files.spec,
       ...(typeof value.files.auth === "string" ? { auth: value.files.auth } : {}),
     },
+    ...(Array.isArray(value.fixes)
+      ? { fixes: value.fixes.filter((id) => typeof id === "string") }
+      : {}),
   };
 }
 /** The writer's lock: this process's own file, outside the tree the project can change. */
@@ -309,12 +317,14 @@ export function recordChecks(
   });
 }
 export function deploymentSnapshot(dir: string): Deployment {
+  const fixes = recordedFixes(dir);
   return {
     version: 1,
     at: new Date().toISOString(),
     revision: releaseRevision(dir),
     files: files(dir),
     migrations: journalOf(dir).map((e) => e.tag),
+    ...(fixes ? { fixes: [...fixes] } : {}),
   };
 }
 /**
@@ -338,6 +348,15 @@ export function publishedMigrations(dir: string): number | undefined {
  */
 export interface PublishDeletes {
   deletes: (Dropped & { says: string })[];
+}
+/** What is said beside it when this version's start deletes without asking. */
+export const NOT_ASKED =
+  "This version's own start does not ask first: an earlier Smithable made it. Run smithable upgrade before publishing, and the app asks, with the number of records, before anything goes.";
+/** The word that agrees to it where the start does not ask: of these migrations and no others. */
+export function publishWord(dir: string): string {
+  const files = projectMigrations(dir).map(({ tag, when, sql }) => [tag, when, sql]);
+  const all = JSON.stringify([publishedMigrations(dir), files]);
+  return createHash("sha256").update(all).digest("hex").slice(0, 32);
 }
 export function deletesSince(dir: string, published: number, was: Files): PublishDeletes {
   const lost = publishLosses(dir, published);
@@ -399,8 +418,8 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
   if (!json)
     io.out(
       found.deletes.length
-        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first.\n`
-        : "Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. The app's start compares the records itself, and asks before any is lost.\n",
+        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}${startOf(dir).asks ? "The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first." : NOT_ASKED}\n`
+        : `Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. ${startOf(dir).asks ? "The app's start compares the records itself, and asks before any is lost." : "This version's own start does not look for that, and does not ask."}\n`,
     );
   return 0;
 }
@@ -582,6 +601,12 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
   const current = loadSpec(dir, { out: () => {}, err: () => {} }, [], found);
   const baseline = recorded.deployment;
   const release = readBeta(dir)?.release;
+  // The version visitors use now: the service's word on a hosted app, else the last deploy here.
+  const live =
+    release?.live ?? (release?.production === "live" ? (release.reviewed ?? undefined) : undefined);
+  const published = live
+    ? recordedFixes(dir, () => showAt(dir, live, "smithable.lock") ?? "")
+    : baseline?.fixes && new Set(baseline.fixes);
   const plugins = loadPlugins(dir);
   const before =
     baseline?.revision && plugins.length === 0
@@ -603,6 +628,7 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
   const deleted = deletedByPublish(dir);
   for (const { says } of deleted?.deletes ?? [])
     migrations.push(`Publishing deletes ${says} in the published app; they do not come back.`);
+  if (deleted?.deletes.length && !startOf(dir).asks) migrations.push(NOT_ASKED);
   if (before && beforeAuth && current.ir && current.auth) {
     const none: Allowed = { public: false, roles: [], owner: false };
     if (JSON.stringify(beforeAuth.signIn) !== JSON.stringify(current.auth.signIn))
@@ -700,6 +726,8 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
         JSON.stringify(accessFacts(before, beforeAuth)) ===
           JSON.stringify(accessFacts(current.ir, current.auth)),
     ),
+    // Beside the comparison, which a hosted app has none of: the rules may be the same.
+    opens: live || baseline ? publishOpens(dir, published, current) || undefined : undefined,
     currentAccess:
       current.ir && current.auth
         ? summarize(current.ir, current.auth, current.content, plugins).find(
@@ -740,7 +768,7 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
     // about it. A hosted app's publish leaves no record here: the service says which version is live.
     leftNames: leftNames(dir, {
       at: baseline?.at,
-      commit: release?.production === "live" ? (release.reviewed ?? undefined) : undefined,
+      commit: live,
     }),
     assets: assetReview(dir),
     // Generated pictures that would present the owner's work, each with a choice (§6 of picture-kinds.md).
