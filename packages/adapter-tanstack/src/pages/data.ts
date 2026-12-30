@@ -474,7 +474,7 @@ ${plain ? `${SCHEMA_IMPORT}\n` : ""}${models.map(({ n }) => `import { ${n.ui} } 
   .map(({ model, n }) => `import { ${nameFunction(model)} } from "${n.module}.name";\n`)
   .join(
     "",
-  )}${steps ? 'import { canContinueTimer } from "#/generated/timers.server";\n' : ""}import { detailTexts, didText, fieldTexts } from "#/kit/format";
+  )}${steps ? 'import { canContinueTimer } from "#/generated/timers.server";\n' : ""}import { detailTexts, didText, fieldTexts, whoText } from "#/kit/format";
 import { ${t.translated ? "tx, " : ""}w } from "#/kit/words";
 
 /** Each model's label, for the filter and the lines. */
@@ -536,16 +536,7 @@ ${
     named.set(\`key:\${k.id}\`, w.keyNamed(k.name));
 `
     : ""
-}    // A key's line once keys are gone from the app (the API turned off) still says it was a key;
-  // a timer's line names the timer (docs/design/timed-actions.md §2).
-  const removedUser = (id: string) =>
-    named.get(id) ??
-    (id.startsWith("key:")
-      ? w.aKey(id.slice(4))
-      : id.startsWith("timer:")
-        ? w.byTimer(id.slice(6))
-        : w.aRemovedUser(id));
-  const lines = rows.map((r) => {
+}  const lines = rows.map((r) => {
     const label = r.model ? LABELS[r.model] : undefined;
     const now = r.model && r.recordId != null ? titles.get(r.model)?.get(r.recordId) : undefined;
     const gone = label && r.recordId != null && now === undefined;
@@ -560,7 +551,7 @@ ${
     return {
       id: r.id,
       at: r.at,
-      who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : removedUser(r.who),
+      who: whoText(r.who, named),
       action: did(r.action),
       record: now
         ? \`\${label} "\${now}"\`
