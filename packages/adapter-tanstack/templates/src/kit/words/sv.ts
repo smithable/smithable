@@ -699,7 +699,7 @@ export const w = {
       "eller",
       "men",
     ],
-    whose: /^vad är (.+?)s (.+)$/,
+    whose: /^vad är (?<field>.+?) för (?<record>.+)$/,
     fieldSuffix: / (nummer|adress)$/,
     count: /^hur många /,
     sum: /^vad är (?:summan|totalen)(?: av)? /,

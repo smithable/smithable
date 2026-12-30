@@ -255,6 +255,21 @@ test("Swedish questions can use a localized month and bounds and leave unsupport
     where: { total: { over: 5000 } },
     limit: 50,
   });
+  const customers = crm
+    .filter((kind) => kind.model === "Customer")
+    .map((kind) => ({
+      ...kind,
+      fields: kind.fields.map((field) =>
+        field.name === "phone" ? { ...field, label: "Telefon" } : field,
+      ),
+    }));
+  expect(ask("Vad är telefon för Lars?", customers)).toEqual({
+    tool: "find",
+    kind: "Customer",
+    search: "lars",
+    fields: ["phone"],
+    limit: 3,
+  });
   expect(ask("Visa alla ordrar utom de som är placerade", kinds)).toBeUndefined();
   expect(ask("Hur många ordrar i Mariehamn finns det?", kinds)).toBeUndefined();
 });

@@ -235,10 +235,10 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
   const done = (read: Read | undefined) => (read && read.left.length === 0 ? read : undefined);
 
   // "What is Nordic Timber's credit limit?": one field of the record a name finds.
-  const whose = rules.whose.exec(text);
-  if (whose) {
+  const whose = rules.whose.exec(text)?.groups;
+  if (whose?.record && whose.field) {
     // "phone number" and "email address" are the fields people call phone and email.
-    const asked = [whose[2] as string, (whose[2] as string).replace(rules.fieldSuffix, "")];
+    const asked = [whose.field, whose.field.replace(rules.fieldSuffix, "")];
     const owners = kinds.flatMap((k) =>
       k.fields
         .filter((f) => [phrase(f.label), phrase(f.name)].some((p) => asked.includes(p.join(" "))))
@@ -249,7 +249,7 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
       return {
         tool: "find",
         kind: k.model,
-        search: whose[1] as string,
+        search: whose.record,
         fields: [f.name],
         limit: 3,
       };

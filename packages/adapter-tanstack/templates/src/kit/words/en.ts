@@ -726,7 +726,7 @@ export const w = {
       ["below", "under"],
     ] as [string, "over" | "under"][],
     blocked: ["not", "no", "never", "without", "except", "and", "or", "but"],
-    whose: /^what is (.+?)'s? (.+)$/,
+    whose: /^what is (?<record>.+?)'s? (?<field>.+)$/,
     fieldSuffix: / (number|address)$/,
     count: /^how many /,
     sum: /^what is the (?:total|sum) (?:of )?/,
