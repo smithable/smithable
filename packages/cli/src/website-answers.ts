@@ -3,27 +3,22 @@
 // the privacy boundary is kept, never a request, a page or the private map.
 
 import { createHmac, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir } from "node:os";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Completion, CompletionRequest, Provider } from "@smithable/ai";
 import type { SitePersonalMap } from "./site-personal.js";
+import {
+  SAVED_ANSWERS_LIFE_MS as LIFE_MS,
+  privateText,
+  savedAnswersRoot,
+  sweepSavedAnswers,
+} from "./stale-work.js";
 import { STARTERS } from "./starters.gen.js";
 import { inertSampleContactText } from "./website-personal-files.js";
 
 /** Raised when the entry format, or what the privacy boundary does to an answer, changes. */
 const FORMAT = 1;
 const BOUNDARY = 1;
-const LIFE_MS = 24 * 60 * 60 * 1000;
 
 type Miss = "none saved" | "expired" | "changed input or settings" | "damaged entry";
 
@@ -72,14 +67,6 @@ function privateDir(path: string): void {
   if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()))
     throw new Error("The saved answers' folder is not this user's own.");
   chmodSync(path, 0o700);
-}
-
-/** A file's text, only when it is an ordinary file of this user's. */
-function privateText(path: string): string {
-  const stat = lstatSync(path);
-  if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid()) || stat.size > 4 << 20)
-    throw new Error("Not a saved answer.");
-  return readFileSync(path, "utf8");
 }
 
 function writePrivate(path: string, text: string): void {
@@ -156,9 +143,6 @@ export function mayKeep(text: string, map: SitePersonalMap, site: string): boole
   );
 }
 
-const root = () =>
-  join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "smithable", "website-answers");
-
 function secretOf(dir: string): Buffer {
   const path = join(dir, "secret");
   try {
@@ -169,22 +153,6 @@ function secretOf(dir: string): Buffer {
   const hex = privateText(path);
   if (!/^[a-f\d]{64}$/.test(hex)) throw new Error("The saved answers' secret is damaged.");
   return Buffer.from(hex, "hex");
-}
-
-/** Removes every run past its life, whatever else is wrong with it, but the one being retried. */
-function sweep(dir: string, now: number, retried?: string): void {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === retried) continue;
-    const run = join(dir, entry.name);
-    let made: number;
-    try {
-      made = Number(JSON.parse(privateText(join(run, "run.json"))).createdAt);
-    } catch {
-      made = lstatSync(run).mtimeMs;
-    }
-    if (!(now - made < LIFE_MS && made <= now + 60_000))
-      rmSync(run, { recursive: true, force: true });
-  }
 }
 
 interface Run {
@@ -217,11 +185,11 @@ export function savedAnswers(options: {
   const mac = (...parts: unknown[]) =>
     createHmac("sha256", secret).update(ordered(parts)).digest("hex");
   try {
-    base = root();
+    base = savedAnswersRoot();
     privateDir(base);
     secret = secretOf(base);
     id = mac("run", address.href, resolve(options.dir));
-    sweep(base, now(), retry ? id : undefined);
+    sweepSavedAnswers(now(), retry ? id : undefined);
   } catch {
     if (retry) throw new SavedAnswerMiss("none saved");
     tell("The model's answers cannot be saved here, so no retry without a model will be possible.");
@@ -387,7 +355,8 @@ export function savedAnswers(options: {
     failure: () => miss,
     done: remove,
     kept() {
-      if (retry) return miss ? undefined : folder;
+      // A retry that ran past the life may have had its folder deleted by another command.
+      if (retry) return miss || now() - run.createdAt >= LIFE_MS ? undefined : folder;
       if (!broken && !unkept && !unmade.size) return saved ? folder : undefined;
       remove();
       tell(

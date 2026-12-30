@@ -71,7 +71,8 @@ From the command line: `smithable op addIncoming monitorDown --create Incident -
 
 - **The secret** is a setting, `INCOMING_<NAME>_SECRET`, for example `INCOMING_SUPPORT_SECRET` (the name in capitals: `monitorDown` reads `INCOMING_MONITORDOWN_SECRET`); without it every call is refused with `401`. The caller sends it as `Authorization: Bearer <secret>`. With `signed: sha256`, it sends a signature of the body in `X-Signature-256` instead; a service's own form of that signature is said in the entry (§4). On smithable.ai, the secret is set in the **Calls in** card on the project's page ([Integrations](integrations.md#on-smithableai-and-on-your-own-server)).
 - **Repeats:** services try again when they don't hear back. A call carrying an id the app saw in the last day, in the `Idempotency-Key` header or in the value `id` names, is answered as received and not acted on again.
-- **Answers:** `201` with the new record's id; `200` for a repeat or a custom call; `401` for a wrong secret or signature; `422` when the record is refused, for example a required field left empty.
+- **Answers:** `201` with the new record's id; `200` for a repeat or a custom call; `401` for a wrong secret or signature; `422` when the record is refused, for example a required field left empty. If the app fails, it answers `500`. Send the same id again to retry. In custom code, throw `BadInput` from `#/kit/refusal` to refuse a value with `422`.
+- **Activity** shows one line a day for each address and reason when calls fail or are refused. The line leaves out the contents of the call.
 
 ## 4. Chat and ticket services
 

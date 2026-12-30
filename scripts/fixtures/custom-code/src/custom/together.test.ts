@@ -255,15 +255,25 @@ test("a call delivered twice acts once, also when a hook failed after it was sav
   expect(await customers.list(admin, { where: { name: "Twice Ab" } })).toHaveLength(1);
 
   const failing = { from: "Fails Ab", number: "FAILS9" };
-  expect((await deliver("two", failing)).status).toBe(422);
+  const failed = await deliver("two", failing);
+  expect(failed.status).toBe(500);
+  expect(await failed.json()).toEqual({ error: "The call was refused." });
   expect(await (await deliver("two", failing)).json()).toEqual({ received: true, repeat: true });
   expect(await customers.list(admin, { where: { name: "Fails Ab" } })).toHaveLength(1);
 });
 
 test("a call that was refused can be sent again", async () => {
-  const before = kept();
-  expect((await deliver("three", { from: "Again Ab", number: null })).status).toBe(422);
-  expect(kept()).toEqual(before);
+  const before = kept() as number[];
+  for (let i = 0; i < 2; i++)
+    expect((await deliver("three", { from: "Again Ab", number: null })).status).toBe(422);
+  // Only the daily refusal is kept. Both records and their mail rolled back.
+  expect(kept()).toEqual(before.map((n, i) => (i === 2 ? n + 1 : n)));
+  expect(db.select().from(auditLog).orderBy(desc(auditLog.id)).get()).toMatchObject({
+    action: "refused incoming calls",
+    details: { incoming: "orderReceived", error: "the app refused the values" },
+    address: null,
+    browser: null,
+  });
   expect((await deliver("three", { from: "Again Ab", number: "I3" })).status).toBe(200);
 });
 
