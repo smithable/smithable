@@ -7,7 +7,15 @@ import { columnOf, plural } from "@smithable/adapter-tanstack";
 import { humanize, type SpecIR, storageOf, validateContent } from "@smithable/core";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
-import { keyOf, madeAt, plain, projectMigrations, type Tables, takenBack } from "./taken-back.js";
+import {
+  keyOf,
+  madeAt,
+  plain,
+  projectMigrations,
+  startOf,
+  type Tables,
+  takenBack,
+} from "./taken-back.js";
 
 export interface Dropped {
   table: string;
@@ -94,7 +102,8 @@ const ALONG =
  * names it knows them under. A change and its undo that are both still to come are not run
  * (taken-back.ts) and lose nothing; with another migration between them they are, and what the
  * change dropped comes back empty. The app's own start carries the same rule (deletes in
- * templates/src/db/index.ts), and counts what is there before and after.
+ * templates/src/db/index.ts), and counts what is there before and after; one that does not know the
+ * rule runs them all.
  */
 export const publishDrops = (dir: string, published: number): Dropped[] =>
   publishLosses(dir, published).filter((l) => !l.changes);
@@ -104,7 +113,9 @@ export function publishLosses(dir: string, published: number): Dropped[] {
   if (published < 1) return [];
   const files = projectMigrations(dir);
   const shape = (i: number) => madeAt(dir, i);
-  const { open } = takenBack(files, published);
+  const open = startOf(dir).pairs
+    ? takenBack(files, published).open
+    : files.map((_, i) => i).slice(published);
   if (!open.length) return [];
   // Each name on the way, and the one the published app has it under.
   const names = new Map(shape(published - 1).map((name) => [name, name]));

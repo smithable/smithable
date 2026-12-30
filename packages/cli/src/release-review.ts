@@ -47,6 +47,7 @@ import { type Dropped, journalOf, publishLosses, sayDrops } from "./publish-drop
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
+import { projectMigrations, startOf } from "./taken-back.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
@@ -348,6 +349,15 @@ export function publishedMigrations(dir: string): number | undefined {
 export interface PublishDeletes {
   deletes: (Dropped & { says: string })[];
 }
+/** What is said beside it when this version's start deletes without asking. */
+export const NOT_ASKED =
+  "This version's own start does not ask first: an earlier Smithable made it. Run smithable upgrade before publishing, and the app asks, with the number of records, before anything goes.";
+/** The word that agrees to it where the start does not ask: of these migrations and no others. */
+export function publishWord(dir: string): string {
+  const files = projectMigrations(dir).map(({ tag, when, sql }) => [tag, when, sql]);
+  const all = JSON.stringify([publishedMigrations(dir), files]);
+  return createHash("sha256").update(all).digest("hex").slice(0, 32);
+}
 export function deletesSince(dir: string, published: number, was: Files): PublishDeletes {
   const lost = publishLosses(dir, published);
   if (!lost.length) return { deletes: [] };
@@ -408,8 +418,8 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
   if (!json)
     io.out(
       found.deletes.length
-        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first.\n`
-        : "Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. The app's start compares the records itself, and asks before any is lost.\n",
+        ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}${startOf(dir).asks ? "The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first." : NOT_ASKED}\n`
+        : `Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. ${startOf(dir).asks ? "The app's start compares the records itself, and asks before any is lost." : "This version's own start does not look for that, and does not ask."}\n`,
     );
   return 0;
 }
@@ -618,6 +628,7 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
   const deleted = deletedByPublish(dir);
   for (const { says } of deleted?.deletes ?? [])
     migrations.push(`Publishing deletes ${says} in the published app; they do not come back.`);
+  if (deleted?.deletes.length && !startOf(dir).asks) migrations.push(NOT_ASKED);
   if (before && beforeAuth && current.ir && current.auth) {
     const none: Allowed = { public: false, roles: [], owner: false };
     if (JSON.stringify(beforeAuth.signIn) !== JSON.stringify(current.auth.signIn))
