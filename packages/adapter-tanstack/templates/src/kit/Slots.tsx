@@ -336,8 +336,7 @@ export function CancelOwn({
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  // The button and its question replace each other, and the focus goes along: to the answer that
-  // changes nothing, so Enter pressed twice cancels nothing, and back.
+  // The focus goes along as button and question replace each other: Enter twice cancels nothing.
   const cancelButton = useRef<HTMLButtonElement>(null);
   const keepButton = useRef<HTMLButtonElement>(null);
   const ask = (on: boolean) => {
