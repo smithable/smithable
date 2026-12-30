@@ -57,8 +57,10 @@ test("the record's page hands the rows it has read to the view, each key as said
   expect(file(files, "src/kit/Reading.tsx")).toBeDefined();
   expect(file(files, "src/kit/turning.ts")).toBeDefined();
   expect(file(files, "src/kit/sounding.ts")).toBeDefined();
-  // The parts are shown on the page too, as before, and are read by the rule they had.
-  expect(file(files, page)).toContain("rows={row.steps}\n          hide=");
+  // The parts are shown on the page too, and are read by the rule they had; with none for a
+  // visitor, who reads only those that are ready, the page does not say so.
+  expect(file(files, page)).toMatch(/rows=\{row\.steps\}\n +hide=/);
+  expect(file(files, page)).toContain("{(row.steps.length > 0 || saysEmpty.steps) && (");
   expect(file(files, "src/generated/recipe.server.ts")).toContain(
     "steps: { where: stepData.readable(viewer)",
   );
@@ -184,20 +186,26 @@ test("a list sorted by a text has one order, the server's, for its table and its
   const content = file(files, "src/routes/shelf/index.tsx") ?? "";
   expect(content).toContain(
     // The view's own call sorts the list once, in `around`.
-    'recipeData.page(viewer, where, data.around ? undefined : { by: "title" }, ',
+    'recipeData.page(viewer, where, data.around ? undefined : orderOf({ field: schema.recipes.title }, "field", "en"), ',
   );
-  expect(content).toContain('recipeData.around(viewer, data.at, where, { by: "title" })');
-  // The table shows the rows as they came; without a view it sorts its page itself, as before.
+  expect(content).toContain(
+    'recipeData.around(viewer, data.at, where, orderOf({ field: schema.recipes.title }, "field", "en"))',
+  );
+  const recipes = file(files, "src/generated/recipe.server.ts") ?? "";
+  expect(recipes).toContain("order?: SQL | { by: string; descending?: boolean }");
+  expect(recipes).toContain("async sorted(");
+  // The table shows the query order with or without a reading view.
   expect(content).toContain("rows={rows}");
   expect(content).not.toContain("sortRows");
   const alone = file(
     app("smithableUx: 0.1\npages:\n  shelf: { table: { sort: title } }\n"),
     "src/routes/shelf/index.tsx",
   );
-  expect(alone).toContain('rows={sortRows(rows, "title")}');
+  expect(alone).toContain("rows={rows}");
+  expect(alone).not.toContain("sortRows");
   // Where the reader may choose another order too, the view's call still sorts once.
   expect(file(files, "src/routes/words/index.tsx")).toContain(
-    'stepData.page(viewer, where, data.around ? undefined : order ?? { by: "text" }, ',
+    'stepData.page(viewer, where, data.around ? undefined : order ?? orderOf({ field: schema.steps.text }, "field", "en"), ',
   );
   // By a number the query's own order does for both.
   const steps = file(files, list) ?? "";

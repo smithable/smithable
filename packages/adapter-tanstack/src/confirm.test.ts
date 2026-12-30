@@ -112,9 +112,8 @@ test("without a text it asks with the title only; without confirm there is no qu
     "\n",
   );
   const { server, page } = files(at("smithable.yml"), content);
-  expect(server).toContain(
-    '"title": shown(invoiceUi, invoiceUi.titleField, row) || String(row.id),',
-  );
+  expect(server).toContain('"title": row.number?.toString().trim() || String(row.id),');
+  expect(server).not.toContain("function shown(");
   expect(server).not.toContain('"client.email":');
   expect(server).not.toContain('"number":');
   expect(page).toContain("confirm={{ load: () => sendInvoice_question({ data: row.id }) }}");

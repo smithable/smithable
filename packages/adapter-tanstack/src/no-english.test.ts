@@ -67,7 +67,7 @@ test("a Swedish app's first-time setup and activity log take their words from th
   // The record's own history says the same.
   const record = files.get("src/routes/start/$id.tsx") ?? "";
   expect(record).toContain("action: did(r.action)");
-  expect(record).toContain('r.who === "visitor" ? w.visitor');
+  expect(record).toContain("who: whoText(r.who, people)");
 });
 
 test("an action is said by its label, an event by the app's words, else by its name", async () => {

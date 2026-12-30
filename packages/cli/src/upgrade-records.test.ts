@@ -135,7 +135,8 @@ function app(): string {
     "src/db/schema.ts": schema("allergens"),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
-    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
+    "src/kit/people-match.ts":
+      "export const fold = (text) => text;\nexport const sortKey = fold;\n",
     "drizzle/0000_start.sql":
       "CREATE TABLE `dishes` (`id` integer PRIMARY KEY, `name` text NOT NULL, `allergens` text);",
     "drizzle/meta/_journal.json": JSON.stringify({
