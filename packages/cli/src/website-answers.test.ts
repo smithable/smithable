@@ -5,6 +5,7 @@ import type { Provider } from "@smithable/ai";
 import { beforeEach, expect, test, vi } from "vitest";
 import { siteBundleResult } from "./site-bundle.js";
 import { readSite } from "./site-fetch.js";
+import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
 import { mayKeep, SavedAnswerMiss, savedAnswers } from "./website-answers.js";
 import { websitePrivateProviders } from "./website-providers.js";
@@ -46,6 +47,24 @@ test("only an answer with nothing to reach anyone by, and no credential, is kept
     `sk-${"a1".repeat(20)}`,
     `password=${"z".repeat(12)}`,
     "-----BEGIN PRIVATE KEY-----",
+  ])
+    expect(mayKeep(text, personalMap, SITE), text).toBe(false);
+});
+
+test("a draft that carries a starter's own made-up contacts over is kept, another number is not", () => {
+  // With nothing held from a site: the made-up one here shares a word with a starter.
+  for (const [name, files] of Object.entries(STARTERS))
+    expect(
+      mayKeep(JSON.stringify(files), { ...personalMap, entries: [], handles: [] }, SITE),
+      name,
+    ).toBe(true);
+  for (const text of ["+358 18 123 456", "mailto:hello@stillwater.example", "+358 18 123 456."])
+    expect(mayKeep(text, personalMap, SITE), text).toBe(true);
+  for (const text of [
+    "+358 18 123 4567",
+    "+358 18 123 456 78",
+    "+358 18 123 457",
+    "mailto:torvald@stillwater.example",
   ])
     expect(mayKeep(text, personalMap, SITE), text).toBe(false);
 });
@@ -103,11 +122,12 @@ test("a run with a repair is replayed in its order, through the same boundary, w
 
 test("an answer that may not be kept leaves the retry a miss, and no request is on disk", async () => {
   const dir = tempDir("website-answers-app-");
+  const saving = open(dir, false);
   const [save] = websitePrivateProviders(
     [provider(['{"note":"kept"}', '{"note":"write to someone@company.fi"}'])],
     personalMap,
     false,
-    open(dir, false),
+    saving,
   );
   await save?.complete({ system: "one", user: "A secret request.", schema: {} });
   await save?.complete({ system: "two", user: "Another.", schema: {} });
@@ -117,6 +137,35 @@ test("an answer that may not be kept leaves the retry a miss, and no request is 
     .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
   expect(written).toHaveLength(2);
   expect(written.join("")).not.toMatch(/company\.fi|secret request/);
+  // No retry could get past that answer, so none is offered and nothing stays.
+  expect(saving.kept()).toBeUndefined();
+  expect(readdirSync(root)).toEqual(["secret"]);
+});
+
+test("a failed call takes the retry away only where it was never made again", async () => {
+  for (const again of [true, false]) {
+    const saving = open(tempDir("website-answers-app-"), false);
+    const answers = provider(['{"note":"one"}']);
+    let calls = 0;
+    const [save] = websitePrivateProviders(
+      [
+        {
+          ...answers,
+          complete: async (request) => {
+            if (++calls === 1) throw new Error("busy");
+            return answers.complete(request);
+          },
+        },
+      ],
+      personalMap,
+      false,
+      saving,
+    );
+    const request = { system: "draft", user: "A shop.", schema: {} };
+    await expect(save?.complete(request)).rejects.toThrow("could not finish");
+    await save?.complete(again ? request : { ...request, user: "Another." });
+    expect(saving.kept() !== undefined).toBe(again);
+  }
 });
 
 test("a folder that is a link is not used: a run goes on unsaved, a retry is a miss", () => {

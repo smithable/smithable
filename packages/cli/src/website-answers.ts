@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Completion, CompletionRequest, Provider } from "@smithable/ai";
 import type { SitePersonalMap } from "./site-personal.js";
+import { STARTERS } from "./starters.gen.js";
 import { inertSampleContactText } from "./website-personal-files.js";
 
 /** Raised when the entry format, or what the privacy boundary does to an answer, changes. */
@@ -42,6 +43,10 @@ export interface SavedAnswers {
   readonly personalKey: string;
   /** The day sample records are asked around (YYYY-MM-DD). */
   readonly day: string;
+  /** An answer of a saving run that is not one to keep: no retry could go past it. */
+  lost(): void;
+  /** A call of a saving run that failed: a retry could not go past it unless it is made again. */
+  failed(provider: Provider, request: CompletionRequest): void;
   /** The saved answer of a retry's request; a miss is thrown and remembered. */
   take(provider: Provider, request: CompletionRequest): Completion;
   /** Told before every call of a saving run: its last run's answers go. */
@@ -56,7 +61,7 @@ export interface SavedAnswers {
   failure(): Error | undefined;
   /** The run made its app: nothing is left to retry. */
   done(): void;
-  /** The folder of what was kept, when anything was. */
+  /** The folder a retry can use. What no retry could use is removed, and said so. */
   kept(): string | undefined;
 }
 
@@ -98,6 +103,16 @@ const ordered = (value: unknown): string =>
 
 const RESERVED_HOST = /(?:^|\.)(?:example(?:\.(?:com|org|net))?|test|invalid)$/i;
 
+/** The made-up addresses and numbers of our own starters, which a draft may carry over. */
+const STARTER_CONTACTS = [
+  ...new Set(
+    Object.values(STARTERS)
+      .flatMap((files) => Object.values(files))
+      .join("\n")
+      .match(/[\w.+-]+@[\w.-]+\.(?:example|invalid)\b|\+\d[\d ]{5,18}\d/g),
+  ),
+];
+
 /**
  * Whether an answer may be written to disk: nothing of the map that stands on its own, the site's
  * address, another address, a number to call, or what reads as a credential. A single word of a
@@ -108,6 +123,12 @@ export function mayKeep(text: string, map: SitePersonalMap, site: string): boole
   let rest = text;
   for (const sample of [...samples].sort((a, b) => b.length - a.length))
     rest = rest.split(sample).join(" ");
+  // Only as they stand: a longer number or address that begins the same is another one.
+  for (const own of STARTER_CONTACTS)
+    rest = rest.replace(
+      new RegExp(`(?<![\\w.+-])${own.replace(/[.+]/g, "\\$&")}(?![\\w-]|[ .]?\\d)`, "g"),
+      " ",
+    );
   const lower = rest.normalize("NFKC").toLowerCase();
   const originals = [
     ...map.entries
@@ -245,6 +266,15 @@ export function savedAnswers(options: {
   let cleared = false;
   let saved = false;
   let broken = false;
+  let unkept = false;
+  const unmade = new Set<string>();
+  const remove = () => {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      tell(`The saved answers could not be removed: ${folder}`);
+    }
+  };
   const identity = (provider: Provider, request: CompletionRequest) =>
     ordered({
       provider: [
@@ -286,6 +316,12 @@ export function savedAnswers(options: {
     retry,
     personalKey: mac("personal-key", run.seed),
     day: run.day,
+    lost() {
+      unkept = true;
+    },
+    failed(provider, request) {
+      unmade.add(identity(provider, request));
+    },
     take(provider, request) {
       if (miss) throw miss;
       if (now() - run.createdAt >= LIFE_MS) missed("expired");
@@ -323,7 +359,11 @@ export function savedAnswers(options: {
       }
     },
     keep(provider, request, answer, map) {
-      if (retry || broken || !mayKeep(answer.text, map, address.href)) return;
+      if (retry || broken) return;
+      if (!mayKeep(answer.text, map, address.href)) {
+        unkept = true;
+        return;
+      }
       const asked = identity(provider, request);
       const n = counts.get(asked) ?? 0;
       const name = nameOf(asked, n);
@@ -338,20 +378,21 @@ export function savedAnswers(options: {
         if (!saved) writePrivate(join(folder, "run.json"), ordered({ ...run, mac: signed(run) }));
         writePrivate(join(folder, name), ordered({ ...entry, mac: sign(name, entry) }));
         counts.set(asked, n + 1);
+        unmade.delete(asked);
         saved = true;
       } catch {
         broken = true;
-        tell("A model's answer could not be saved, so a retry may need a new call.");
       }
     },
     failure: () => miss,
-    done() {
-      try {
-        rmSync(folder, { recursive: true, force: true });
-      } catch {
-        tell(`The saved answers could not be removed: ${folder}`);
-      }
+    done: remove,
+    kept() {
+      if (retry) return miss ? undefined : folder;
+      if (!broken && !unkept && !unmade.size) return saved ? folder : undefined;
+      remove();
+      tell(
+        "Not every model answer of this run could be saved, so running it again takes new model calls.",
+      );
     },
-    kept: () => (saved || (retry && !miss) ? folder : undefined),
   };
 }
