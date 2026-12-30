@@ -883,7 +883,9 @@ ${values.join("\n")}
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
-        if (count) imports.add("#/kit/format", "numberText");
+        if (count?.numberFormat !== undefined)
+          imports.add("#/kit/number-display", "fieldNumberText");
+        else if (count) imports.add("#/kit/format", "numberText");
         // A card without a picture shows the icon of the model's own list page, when the model
         // has pictures at all.
         const icon = picture ? LUCIDE[listPage ? pageIcon(ux, listPage) : "list"] : undefined;
@@ -978,7 +980,7 @@ ${values.join("\n")}
             amount: row.${money.name} == null ? undefined : moneyText(row.${money.name}, app.currency),`
                 : count
                   ? `
-            amount: row.${count.name} == null ? undefined : numberText(row.${count.name})${figure ? ` + ${JSON.stringify(` ${figure}`)}` : ""},`
+            amount: row.${count.name} == null ? undefined : ${count.numberFormat === undefined ? `numberText(row.${count.name})` : `fieldNumberText(row.${count.name}, ${JSON.stringify(count.numberFormat)})`}${figure ? ` + ${JSON.stringify(` ${figure}`)}` : ""},`
                   : ""
             }${
               dayField
@@ -1529,6 +1531,10 @@ function lineCode(
     `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
   if (type === "int" || type === "decimal") {
     imports.add(n.module, n.ui);
+    if (field.numberFormat !== undefined) {
+      imports.add("#/kit/number-display", "fieldNumberText");
+      return labelled(`fieldNumberText(${value}, ${JSON.stringify(field.numberFormat)})`);
+    }
     if (type === "decimal") imports.add("#/kit/format", "numberText");
     return labelled(type === "int" ? `String(${value})` : `numberText(${value})`);
   }

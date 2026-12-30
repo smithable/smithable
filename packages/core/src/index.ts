@@ -144,6 +144,7 @@ export type {
   MergeRule,
   ModelIR,
   NamePartIR,
+  NumberFormat,
   OccupiesIR,
   OnboardingStep,
   OutgoingIR,

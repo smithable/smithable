@@ -2,6 +2,7 @@
 
 import { FORMATS, MINUS, numberText } from "./formats";
 import type { AppUi, FieldUi, RecordFieldUi } from "./model";
+import { fieldNumberText } from "./number-display";
 import { clockText, dateText, shownZone, whenAt, whenOf } from "./time-text";
 import { language, w } from "./words";
 import { instantOf, wallTime } from "./zoned";
@@ -178,7 +179,7 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
       return moneyText(Number(value), app.currency);
     case "int":
     case "decimal":
-      return numberText(Number(value));
+      return fieldNumberText(Number(value), field.numberFormat);
     case "bool":
       return value ? w.yes : w.no;
     case "picture":

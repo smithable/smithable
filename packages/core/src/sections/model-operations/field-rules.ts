@@ -5,6 +5,7 @@ import type { YamlEditor, YamlValue } from "../../edit.js";
 import { isUpload } from "../../ir.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { FIELD_NAME_PATTERN } from "../names.js";
+import { DECIMAL_PLACES, NUMBER_FORMAT_SCHEMA, supportsNumberFormat } from "../number-format.js";
 import { field, fieldPath, name } from "./shared.js";
 
 /** A condition argument as setAction's --when takes one: field=value, a list as "a | b". */
@@ -219,6 +220,53 @@ function withLong(
         : `${String(long.type)} = ${String(long.default)}`,
   );
 }
+
+export const setNumberFormat: Operation<{
+  model: string;
+  field: string;
+  format?: "plain" | "percent" | "default";
+  decimals?: number;
+}> = {
+  name: "setNumberFormat",
+  sets: [
+    "smithable.yml:models.*.fields.*.numberFormat",
+    "smithable.yml:pages.*.calculator.fields.*.numberFormat",
+  ],
+  summary:
+    "Show an int or decimal field without grouping, as percent without scaling, or with an exact number of decimal places. Default removes the display choice.",
+  schema: {
+    type: "object",
+    required: ["model", "field"],
+    additionalProperties: false,
+    properties: {
+      model: refTo({ ref: "model", label: "Kind of record" }),
+      field: refTo({ ref: "field", model: "model", label: "Field" }),
+      format: {
+        enum: ["plain", "percent", "default"],
+        description:
+          'Use "plain" for years and other numbers without grouping, "percent" to show 25 as 25 %, or "default" to restore the app format.',
+      },
+      decimals: { ...DECIMAL_PLACES, description: "Exact number of decimal places to show." },
+    },
+  },
+  positional: ["model", "field", "format"],
+  describe: ({ model, field, format, decimals }) =>
+    `Set the number display for ${model}.${field} to ${format ?? `${decimals} decimal places`}`,
+  destructive: () => false,
+  apply({ spec }, { model: m, field: f, format, decimals }, ir) {
+    const found = field(ir, m, f);
+    if (!supportsNumberFormat(found.type))
+      throw new OperationError(NUMBER_FORMAT_SCHEMA.description);
+    const setting = format ?? decimals;
+    if (setting === undefined || (format !== undefined && decimals !== undefined))
+      throw new OperationError("Say either plain, percent or default, or use --decimals.");
+    withLong(spec, fieldPath(m, f, ir), (long) => {
+      if (setting === "default") delete long.numberFormat;
+      else long.numberFormat = setting;
+    });
+    return [];
+  },
+};
 
 /**
  * A field's default (T727): the value a new record starts with. Written as the spec writes it: a
