@@ -493,7 +493,12 @@ test("a line of text is no room for a message, whatever it is called", () => {
   expect(one?.fix).toContain(
     '(changeField, e.g. {"model":"Entry","field":"viesti","type":"text!"})',
   );
-  for (const fields of ["name: string!, email: email!", "a: string!, b: string!, c: string!"])
+  for (const fields of [
+    "name: string!, email: email!",
+    "a: string!, b: string!, c: string!",
+    // What the change would lose keeps the line as it is: a field is added instead.
+    "name: string!, email: email!, about: string! unique",
+  ])
     expect(unkeptPromises(form(fields), text)[0]?.fix).not.toContain("changeField");
 });
 
@@ -989,7 +994,9 @@ test("a promise's round may make a visitor's line long, and changes nothing else
     first,
     [
       // Optional where it was required, and a record visitors may not add: both left out.
-      change("Enquiry", "name", "text"),
+      change("Enquiry", "message", "text"),
+      // The title, asked for as it stands: not the line that holds a message.
+      change("Enquiry", "name", "text!"),
       change("Project", "name", "text!"),
       change("Enquiry", "message", "text!"),
       ADD_FORM,

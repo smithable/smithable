@@ -322,16 +322,28 @@ const takesWords = ({ ir }: App, model: string) =>
   ir.models.some((m) => m.name === model && m.fields.some(says));
 
 /**
- * For a form whose message may be in its one line of text beside the record's title: that line is
- * made long, not doubled. Whether it is where the message goes is the model's to judge.
+ * The line of a record without room that its message may be in: the only one beside the title, with
+ * nothing that the field's shorthand would lose. It is the one field a promise's round may make long.
+ */
+export function lineToLengthen(model: ModelIR): FieldIR | undefined {
+  if (model.fields.some(says)) return undefined;
+  const [line, ...more] = model.fields.filter(
+    (f) => isLine(f) && !f.byApp && !f.formula && f.name !== titleField(model),
+  );
+  if (!line || more.length) return undefined;
+  const { unique, default: value, defaultFormula, min, max } = line;
+  const bare = [value, defaultFormula, min, max].every((set) => set === undefined);
+  return bare && !unique ? line : undefined;
+}
+
+/**
+ * For a form whose message may be in that line: it is made long, not doubled. Whether it is where
+ * the message goes is the model's to judge.
  */
 function lengthened({ ir }: App, name: string): string {
   const model = ir.models.find((m) => m.name === name);
-  const [line, ...more] =
-    model?.fields.filter(
-      (f) => isLine(f) && !f.byApp && !f.formula && f.name !== titleField(model),
-    ) ?? [];
-  if (!line || more.length) return "";
+  const line = model && lineToLengthen(model);
+  if (!line) return "";
   const step = { model: name, field: line.name, type: line.required ? "text!" : "text" };
   return `${name}'s ${line.name} is one line, too short for a message. If it is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it; otherwise add a text field (addField). `;
 }

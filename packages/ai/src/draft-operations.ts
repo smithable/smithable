@@ -65,7 +65,7 @@ import {
 } from "./draft-repairs.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
-import { A_FORM, REACHES, unkeptPromises } from "./promises.js";
+import { A_FORM, lineToLengthen, REACHES, unkeptPromises } from "./promises.js";
 import { ModelTimeoutError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -597,22 +597,16 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
-  /** A line of a record visitors may add, made long for their message: nothing else of it changes. */
-  const lengthens = (step: Step) => {
-    const now = step.op === "changeField" ? field(step) : undefined;
-    if (!ir || now?.type.kind !== "scalar" || now.type.name !== "string") return false;
+  /** A record visitors may add has its line made long for their message: nothing else changes. */
+  const lengthens = ({ op, args }: Step) => {
+    if (op !== "changeField" || !ir) return false;
+    const { model, field: name, type, ...rest } = args;
+    const found = ir.models.find((m) => m.name === model);
+    const line = found && lineToLengthen(found);
+    if (!line || line.name !== name || Object.keys(rest).length) return false;
     const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
-    const { model, field: name, type, ...rest } = step.args;
     return (
-      !!auth?.public.create.includes(String(model)) &&
-      type === (now.required ? "text!" : "text") &&
-      !Object.keys(rest).length &&
-      // What the shorthand would not carry over.
-      now.unique === false &&
-      now.default === undefined &&
-      now.max === undefined &&
-      now.min === undefined &&
-      !now.byApp
+      !!auth?.public.create.includes(String(model)) && type === (line.required ? "text!" : "text")
     );
   };
   const content = new YamlEditor(files.content ?? "");
