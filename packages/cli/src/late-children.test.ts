@@ -170,6 +170,8 @@ test.skipIf(windows)("a late child restores, keeps and cleans up no snapshot", (
   lateThenInTime("keepForPerson", [dir, "op"], inSnapshots);
   for (const folder of ["drizzle", "node_modules"]) mkdirSync(join(dir, folder));
   lateThenInTime("copyForTrial", [dir, []], () => files().length);
+  lateThenInTime("sweepTrials", [dir], () => files().length);
+  lateThenInTime("copyForTrial", [dir, [], { first: 0, older: "op" }], () => files().length);
   lateThenInTime("restoreDatabase", [dir, "op"], () => sql("SELECT name FROM customers"));
   expect(snapshotDatabase(dir, "old")).toBe(true);
   lateThenInTime("pruneSnapshots", [dir, new Set(["op"])], inSnapshots);
