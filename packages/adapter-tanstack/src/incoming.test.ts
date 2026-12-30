@@ -277,9 +277,13 @@ outgoing:
   expect(route).toContain(
     "fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);",
   );
-  expect(route).toContain("if (row && fromKnown)");
-  // Decided in the insert's guard, before the reply joins and counts its own sender.
-  expect(route.indexOf("fromKnown = !!now")).toBeLessThan(route.indexOf("madeId = added.id"));
+  expect(route).toContain(
+    "const row = automatic || !fromKnown ? null : requestData.getIn(tx, caller, to);",
+  );
+  // Decided before the reply joins and counts its own sender.
+  expect(route.indexOf("fromKnown = !!now")).toBeLessThan(
+    route.indexOf("messageData.createNow(caller, joining.data)"),
+  );
   expect(at("src/db/schema.ts")).toContain('"mail_threads"');
   const outgoing = at("src/generated/outgoing.server.ts");
   expect(outgoing).toContain("tag: `[${app.name} #${record}]`,");
@@ -333,11 +337,9 @@ incoming:
   );
   expect(route).toContain('import { committed } from "#/generated/hooks";');
   expect(route).toContain("if (committed(error)) acted = true;");
-  // A reply whose own hook failed answers with the id the hook's mark carries.
-  expect(route).toContain("madeId ??= kept.id as number | undefined;");
-  // The reply is kept from the moment it is made, whatever its record's change does after.
-  expect(route).toContain("madeId = added.id;\n                acted = true;");
-  expect(route).toContain("if (acted) {");
+  // The reply is kept from the moment it is saved, whatever the hooks do after.
+  expect(route).toMatch(/acted = true;\s*for \(const follow of after\)/);
+  expect(route).toContain("await follow().catch(");
   // The thread again on the record as it is once the attachments are saved.
   const saved = route.indexOf("replyFiles = kept;");
   const again = route.indexOf("const still = await requestData.get(caller, thread);");
@@ -376,7 +378,7 @@ test("a repeat while the first call is pending is asked to come back; a pending 
   expect(schema).toContain('done: integer({ mode: "boolean" }).notNull().default(true),');
 });
 
-test("a reply's thread is checked once more inside the reply's own insert; a change between refuses it (T2244)", () => {
+test("a reply's thread is checked once more inside the reply's own step; a change between refuses it (T2244)", () => {
   const threaded = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -410,19 +412,28 @@ incoming:
   expect(data).toContain(
     "createGuarded(viewer: Viewer | null, values: MessageSettable, guard: (tx: Tx) => void)",
   );
-  // The reply's insert reads the thread's record in that transaction, as the caller may read it,
-  // and refuses when it is gone or its sender no longer belongs to it.
-  expect(route).toContain(
-    "const added = await messageData.createGuarded(caller, joining.data, (tx) => {",
-  );
+  // The reply's step reads the thread's record in its transaction, as the caller may read it, and
+  // refuses when it is gone or its sender no longer belongs to it; what the reply changes and the
+  // mail's id in the thread are in the same one (T5599).
+  const step = [
+    "const { reply, after } = db.transaction((tx) => {",
+    "claim(tx);",
+    "throw new ThreadMoved();",
+    "messageData.createNow(caller, joining.data);",
+    "requestData.updateNow(caller, to,",
+    "keep(to, fromKnown",
+    "acted = true;",
+    "await follow()",
+  ].map((code) => route.indexOf(code, route.indexOf("const { reply, after }")));
+  expect(step).not.toContain(-1);
+  expect(step).toEqual([...step].sort((a, b) => a - b));
   expect(route).toContain(
     "tx.select().from(schema.requests).where(and(eq(schema.requests.id, to), requestData.readable(caller))).get();",
   );
   expect(route).toContain("if (!now || (byTag && !fromKnown)) throw new ThreadMoved();");
   expect(route).toContain("class ThreadMoved extends Conflict {}");
   // A refused reply gives its id back with 409, so the service's retry reads the thread afresh.
-  const refused = route.indexOf("if (error instanceof ThreadMoved) return answer(409,");
-  expect(refused).toBeGreaterThan(route.indexOf("if (acted) {"));
+  expect(route).toContain("if (error instanceof ThreadMoved) return answer(409,");
   expect(route).toContain('import * as schema from "#/db/schema";');
 });
 
@@ -552,7 +563,7 @@ incoming:
   expect(app).toContain("const joining = messageSettable.safeParse({");
   // Its values alone: the record's other fields are not written back as they were read.
   expect(app).toMatch(
-    /requestData\.update\(caller, to, requestSettable\.partial\(\)\.parse\(\{\s*status: "open",\s*\}\)\)/,
+    /requestData\.updateNow\(caller, to, requestSettable\.partial\(\)\.parse\(\{\s*status: "open",\s*\}\)\)/,
   );
   expect(app).not.toMatch(/requestSchema|messageSchema/);
   const form = route("");
@@ -738,6 +749,7 @@ function deliveries() {
       createHash,
       timingSafeEqual,
       BadInput,
+      ZodError: class extends Error {},
       Gone: class extends Error {},
       NotFound: class extends Error {},
       Conflict: class extends Error {},

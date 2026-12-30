@@ -12,6 +12,7 @@ import { replaceSitePersonalText, type SitePersonalMap } from "./site-personal.j
 import { isHeldService } from "./site-personal-held.js";
 import { mayHoldPerson, namesService } from "./site-personal-service.js";
 import { answerContext, type Declared, declare, draftAnswer } from "./website-answer.js";
+import { SavedAnswerMiss, type SavedAnswers } from "./website-answers.js";
 
 /**
  * Whether `path` in a sample-records answer ({ Model: [{ field: value }] }) is the name of a
@@ -65,6 +66,8 @@ export function websitePrivateProviders(
   providers: Provider[],
   map: SitePersonalMap,
   full = false,
+  /** Keeps the answers for a retry, or is the retry: then no provider is called. */
+  saved?: SavedAnswers,
 ): Provider[] {
   if (full) return providers;
   const signature = [
@@ -128,13 +131,26 @@ export function websitePrivateProviders(
       (path, text) => ofServiceRecord(answer, path) && isHeldService(text, map),
     );
   };
+  const stable = (text: string) => {
+    try {
+      return JSON.stringify(safeAnswer(JSON.parse(text))) === text;
+    } catch {
+      return false;
+    }
+  };
   return providers.map((provider) => {
     if (privateProviders.get(provider) === signature) return provider;
     const wrapped: Provider = {
       ...provider,
       async complete(request) {
         try {
-          const answer = await provider.complete(safe(request, () => "code") as typeof request);
+          const asked = safe(request, () => "code") as typeof request;
+          let answer: Completion;
+          if (saved?.retry) answer = saved.take(provider, asked);
+          else {
+            saved?.starting();
+            answer = await provider.complete(asked);
+          }
           let parsed: unknown;
           let json = false;
           try {
@@ -144,8 +160,12 @@ export function websitePrivateProviders(
             /* Non-JSON repair text still uses the same known-set pass. */
           }
           const text = json ? JSON.stringify(safeAnswer(parsed)) : answerText(answer.text, "text");
+          // Kept only where a second replacement leaves it as it is, so a retry reads the same.
+          if (saved && !saved.retry && json && stable(text))
+            saved.keep(provider, asked, { ...answer, text }, map);
           return { ...answer, text };
         } catch (error) {
+          if (error instanceof SavedAnswerMiss) throw error;
           const known = knownFailure(error);
           if (known) throw known;
           const clean = new Error(UNFINISHED);

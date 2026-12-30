@@ -228,6 +228,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { and, ${reply ? "desc, " : ""}eq, gte${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
+import { ZodError } from "zod";
 import { db } from "#/db";
 import { auditLog, incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
@@ -442,14 +443,17 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
   )
   .join("")}
 
+const refused = (error: unknown) =>
+  error instanceof BadInput || error instanceof Conflict || error instanceof NotFound || error instanceof Gone || error instanceof ZodError;
+
 async function respond(run: () => Promise<Response>) {
   try {
     return await run();
   } catch (error) {
     if (error instanceof ClaimLost) return pending();
     if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not ${n ? "add one" : "do that"}." });
-    if (error instanceof BadInput || error instanceof Conflict || error instanceof NotFound || error instanceof Gone)
-      return answer(422, { error: !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
+    if (refused(error))
+      return answer(422, { error: !(error instanceof ZodError) && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
     return answer(500, { error: "The call was refused." });
   }
 }
@@ -694,50 +698,51 @@ ${lines.map((l) => `            ${l}`).join("\n")}
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => ${wrong(missed)}).join("; ") });
           }
           const to = thread;
-          let madeId: number | undefined;
-          // Whether the sender was known before this reply joined: the reply itself would count.
-          let fromKnown = false;
           try {
+            // The reply, what it changes on its record (then) and the mail's id in the thread are one
+            // step: a stop leaves none of them, and the mail sent again makes them all (T5599).
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              // The thread once more inside the reply's own insert: a change to the record since
-              // (its owner, its address) refuses the reply instead of letting it join (T2244).
-              const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+              const { reply, after } = db.transaction((tx) => {
                 claim(tx);
+                // The thread once more in the reply's own step: a change to the record since
+                // (its owner, its address) refuses the reply instead of letting it join (T2244).
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
-                fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                const fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
                 if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
+                const added = ${rn.data}.createNow(caller, joining.data);
+                const after = [added.after];${
+                  update.length
+                    ? `
+                // What a reply changes on its record (then), unless it is an automatic one or from an
+                // address the record does not know: a matching Message-ID may have been passed on, so it
+                // joins the thread but changes nothing. A change that is refused leaves the reply, and
+                // Activity says so on the record.
+                const row = automatic || !fromKnown ? null : ${on.data}.getIn(tx, caller, to);
+                if (row)
+                  try {
+                    after.push(${on.data}.updateNow(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                      ...row,"}
+${update.map((l) => `                      ${l}`).join("\n")}
+                    })).after);
+                  } catch (error) {
+                    // An app fault rolls the step back so the sender can retry the same id.
+                    if (!(error instanceof AccessDenied) && !refused(error)) throw error;
+                    const reason = error instanceof AccessDenied ? "the role is not allowed" : "the app refused the values";
+                    log.warn("A reply's change was refused", { incoming: NAME, error: reason });
+                    audit(tx, caller, { action: "reply changed nothing", model: ${JSON.stringify(owner.name)}, record: to, details: { error: reason } });
+                  }`
+                    : ""
+                }
+                keep(to, fromKnown ? address(mail.from) : "");
+                return { reply: added.row, after };
               });
-              // The reply is made: from here the id is kept whatever else fails (T2187).
-              madeId = added.id;
-              acted = true;${
-                update.length
-                  ? `
-              // What a reply changes on its record (then), unless it is an automatic one or from an
-              // address the record does not know: a matching Message-ID may have been passed on, so it
-              // joins the thread but changes nothing.
-              const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row && fromKnown)
-                await ${on.data}.update(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                  ...row,"}
-${update.map((l) => `                  ${l}`).join("\n")}
-                }));`
-                  : ""
-              }
-              return added;
+              // Saved: from here the id is kept whatever else fails, and the reply is not made twice (T2187).
+              acted = true;
+              for (const follow of after)
+                await follow().catch(() => report("a reply was kept but what followed it failed", true));
+              return reply;
             });
-            keep(to, fromKnown ? address(mail.from) : "");
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
-            // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
-            const kept = committed(error);
-            if (kept) {
-              madeId ??= kept.id as number | undefined;
-              acted = true;
-            }
-            if (acted) {
-              report("a reply was kept but what followed it failed", true);
-              keep(to, fromKnown ? address(mail.from) : "");
-              return answer(201, { id: madeId, thread: to });
-            }
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
             if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." }, {}, "the mail thread changed");
             throw error;
@@ -748,7 +753,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
   const replyFrom = reply.mail.from;
   const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
+import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${update.length ? '\nimport { audit } from "#/kit/audit.server";' : ""}${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
 /** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
  * layer's refusal passes it on as it is (T2408). */

@@ -1,0 +1,158 @@
+import { mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import type { Provider } from "@smithable/ai";
+import { beforeEach, expect, test, vi } from "vitest";
+import { siteBundleResult } from "./site-bundle.js";
+import { readSite } from "./site-fetch.js";
+import { tempDir } from "./test-dir.js";
+import { mayKeep, SavedAnswerMiss, savedAnswers } from "./website-answers.js";
+import { websitePrivateProviders } from "./website-providers.js";
+
+const SITE = "https://harbour-barbers.example.org/";
+const html =
+  '<script type="application/ld+json">{"@type":"LocalBusiness","name":"Harbour","employee":{"@type":"Person","name":"Torvald Lindgren"}}</script><h1>Harbour</h1><p>Owner Torvald Lindgren welcomes visitors.</p><a href="tel:+3581812345">Call</a><a href="mailto:torvald@harbour-barbers.example.org">Email</a>';
+const bytes = Buffer.byteLength(html);
+const { personalMap } = siteBundleResult({
+  version: 1,
+  startUrl: SITE,
+  pages: [{ id: "p1", url: SITE, html, fetchedAt: "2026-12-30T00:00:00.000Z", bytes, depth: 0 }],
+  crawl: { pages: 1, bytes, elapsedMs: 0, diagnostics: [] },
+});
+
+let cache = "";
+beforeEach(() => {
+  cache = tempDir("website-answers-");
+  vi.stubEnv("XDG_CACHE_HOME", cache);
+});
+
+test("only an answer with nothing to reach anyone by, and no credential, is kept", () => {
+  expect(personalMap.entries.map((entry) => entry.original)).toContain("Torvald Lindgren");
+  const sample = personalMap.entries.find((entry) => entry.kind === "email")?.replacement;
+  for (const text of [
+    "A quiet barber shop, open 09.00-17.00 since 2026-12-30.",
+    `Write to ${sample} or see https://source.invalid/ref/1.`,
+    '{"price": 25, "minutes": 30}',
+  ])
+    expect(mayKeep(text, personalMap, SITE), text).toBe(true);
+  for (const text of [
+    "Ask Torvald Lindgren.",
+    "torvald@harbour-barbers.example.org",
+    "See harbour-barbers.example.org today",
+    "Write to someone@company.fi",
+    "See https://company.fi/about",
+    "Call +358 40 765 4321",
+    "tel:12345",
+    `sk-${"a1".repeat(20)}`,
+    `password=${"z".repeat(12)}`,
+    "-----BEGIN PRIVATE KEY-----",
+  ])
+    expect(mayKeep(text, personalMap, SITE), text).toBe(false);
+});
+
+/** A provider that answers each request in turn with the next of `answers`. */
+function provider(answers: string[], asked: string[] = []): Provider {
+  return {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    complete: async (request) => {
+      asked.push(request.user);
+      return { text: answers.shift() ?? "{}", model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+}
+
+const open = (dir: string, retry: boolean) => {
+  const saved = savedAnswers({ site: SITE, dir, retry, day: "2026-12-30", tell: () => {} });
+  if (!saved) throw new Error("no store");
+  return saved;
+};
+
+test("a run with a repair is replayed in its order, through the same boundary, with no call", async () => {
+  const dir = tempDir("website-answers-app-");
+  const first = open(dir, false);
+  const [save] = websitePrivateProviders(
+    [provider(['{"note":"first"}', '{"note":"again"}', '{"note":"repaired"}'])],
+    personalMap,
+    false,
+    first,
+  );
+  const request = { system: "draft", user: "A shop of Torvald Lindgren.", schema: {} };
+  const repair = { ...request, user: "Repair it.", repair: true };
+  for (const asked of [request, request, repair]) await save?.complete(asked);
+
+  const asked: string[] = [];
+  const again = open(dir, true);
+  expect(again.personalKey).toBe(first.personalKey);
+  const [replay] = websitePrivateProviders([provider([], asked)], personalMap, false, again);
+  for (const [ask, note] of [
+    [request, "first"],
+    [request, "again"],
+    [repair, "repaired"],
+  ] as const) {
+    const answer = await replay?.complete(ask);
+    expect(answer).toMatchObject({ text: `{"note":"${note}"}`, cached: true });
+  }
+  // A third time the same request was not asked: a miss, and it stays.
+  await expect(replay?.complete(request)).rejects.toThrow(SavedAnswerMiss);
+  await expect(replay?.complete(repair)).rejects.toThrow("changed input or settings");
+  expect(again.failure()).toBeInstanceOf(SavedAnswerMiss);
+  expect(asked).toEqual([]);
+});
+
+test("an answer that may not be kept leaves the retry a miss, and no request is on disk", async () => {
+  const dir = tempDir("website-answers-app-");
+  const [save] = websitePrivateProviders(
+    [provider(['{"note":"kept"}', '{"note":"write to someone@company.fi"}'])],
+    personalMap,
+    false,
+    open(dir, false),
+  );
+  await save?.complete({ system: "one", user: "A secret request.", schema: {} });
+  await save?.complete({ system: "two", user: "Another.", schema: {} });
+  const root = join(cache, "smithable", "website-answers");
+  const written = readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name !== "secret")
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8"));
+  expect(written).toHaveLength(2);
+  expect(written.join("")).not.toMatch(/company\.fi|secret request/);
+});
+
+test("a folder that is a link is not used: a run goes on unsaved, a retry is a miss", () => {
+  const elsewhere = tempDir("website-answers-elsewhere-");
+  mkdirSync(join(cache, "smithable"));
+  symlinkSync(elsewhere, join(cache, "smithable", "website-answers"));
+  const told: string[] = [];
+  const dir = tempDir("website-answers-app-");
+  const options = { site: SITE, dir, day: "2026-12-30", tell: (line: string) => told.push(line) };
+  expect(savedAnswers({ ...options, retry: false })).toBeUndefined();
+  expect(told.join("")).toContain("cannot be saved here");
+  expect(() => savedAnswers({ ...options, retry: true })).toThrow("none saved");
+  expect(readdirSync(elsewhere)).toEqual([]);
+});
+
+test("the reader builds its private map with the key it is given (T3985)", async () => {
+  const server = createServer((request, response) => {
+    response.setHeader("Content-Type", "text/html");
+    response.end(
+      request.url === "/robots.txt"
+        ? "User-agent: *\nAllow: /"
+        : '<a href="mailto:torvald@harbour.example">Email</a>',
+    );
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("fixture server");
+    const personalKey = "ab".repeat(32);
+    const site = await readSite(`http://127.0.0.1:${address.port}/`, {
+      refuse: () => false,
+      ports: [address.port],
+      personalKey,
+    });
+    expect(site.reading.personalMap.key).toBe(personalKey);
+  } finally {
+    await new Promise((done) => server.close(done));
+  }
+});

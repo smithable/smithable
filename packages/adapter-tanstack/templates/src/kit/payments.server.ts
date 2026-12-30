@@ -579,7 +579,8 @@ function recordEvent(
 /**
  * A refund the provider made or refused (§4.4), as a line under the Payment: the line the app
  * asked for (by its reference, or the one still waiting for its reference when the provider's call
- * comes first), or a line of its own for one made in the provider's dashboard, with its amount.
+ * comes first, for the same amount), or a line of its own for one made in the provider's dashboard,
+ * with its amount.
  * The Payment is refunded once the whole amount is back. A refusal concerns the line it names; it
  * returns the Payment to paid only when that line was the one in flight.
  */
@@ -604,7 +605,10 @@ function refunded(tx: Tx, payment: Payment, event: PaymentEvent) {
       ),
     )
     .get();
-  const line = byReference ?? inFlight;
+  // Another amount than the app asked for is another refund: made at the provider, not by the app.
+  const line =
+    byReference ??
+    (event.amount === undefined || event.amount === inFlight?.amount ? inFlight : undefined);
   if (event.kind === "refund-refused") {
     if (line)
       refusedRefund(tx, payment, line, event.reason ?? null, event.refund ?? line.reference);
@@ -627,12 +631,18 @@ function refunded(tx: Tx, payment: Payment, event: PaymentEvent) {
       })
       .run();
   const back = refundedOf(tx, payment.id);
+  const waits = tx
+    .select({ id: paymentRefunds.id })
+    .from(paymentRefunds)
+    .where(and(eq(paymentRefunds.paymentId, payment.id), eq(paymentRefunds.status, "asked")))
+    .get();
   tx.update(payments)
     .set(
       back >= payment.amount
         ? { status: "refunded", refundedAt: new Date() }
-        : // Part of it back (a partial refund in the dashboard): still paid, the rest refundable.
-          { status: "paid" },
+        : // Part of it back (a partial refund in the dashboard): still paid, the rest refundable,
+          // unless the app's own refund still waits for its answer.
+          { status: waits ? "refunding" : "paid" },
     )
     .where(eq(payments.id, payment.id))
     .run();

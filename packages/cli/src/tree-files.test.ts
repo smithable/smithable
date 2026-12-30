@@ -73,6 +73,8 @@ const WRITES_ITSELF: Record<string, string> = {
   "undone-start.ts": "a note for the next question, inside .git (never in the tree)",
   "validate.ts": "the command line's validate --write",
   "verify.ts": "--out; the kept result goes through changeTree; test runs are the command line's",
+  "website-answers.ts":
+    "a per-user cache of model answers outside every project, private folders, links refused",
   "website-assets.ts":
     "a new app's assets (from new.ts) and review-assets --approve, wx and checked links",
   "website-generation.ts": "a new app's site (from new.ts)",
