@@ -5,7 +5,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { focusAfter } from "./focus";
+import { focusAfter, focusIfLost, useAfterDraw } from "./focus";
 import { formatValue } from "./format";
 import { ModelTable } from "./ModelTable";
 import type { AppUi, ModelUi, RecordUi, Row } from "./model";
@@ -62,6 +62,7 @@ export function TrashNotice({
   }, [model]);
   const undo = useRef<HTMLDivElement>(null);
   const notice = useRef<HTMLParagraphElement>(null);
+  const afterDraw = useAfterDraw();
   // After undoing a merge: what was changed since stays, and is said (intents.md §3).
   if (stayed)
     return (
@@ -92,8 +93,9 @@ export function TrashNotice({
           try {
             const result = await onUndo(moved.id);
             setMoved(undefined);
-            if (page) focusAfter(() => notice.current ?? page.querySelector("h1"));
             setStayed((result as { stayed?: number } | undefined)?.stayed || undefined);
+            if (page)
+              afterDraw(() => focusIfLost(() => notice.current ?? page.querySelector("h1")));
           } catch (error) {
             setRefused(refusalText(error, w.tryAgain, ui));
           }

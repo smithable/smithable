@@ -516,7 +516,7 @@ export function detailRoute(
         ? `canAdd?.${field.name} && (allows(pageAccess[${JSON.stringify(addPage?.id)}], viewer) ? (
               ${addLink}
             ) : (
-              <Link to=${attr(order.route)} className={buttonVariants({ variant: "outline" })}>
+              <Link to=${attr(order.route)} search={{ from: row.id }} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
               </Link>
             ))`

@@ -63,6 +63,9 @@ type Token = {
   at: number;
 };
 
+// Said where what was written reads as an attempt at a double quote inside a text.
+const QUOTE_HINT = `A text in a formula cannot hold a double quote: neither "" nor \\" writes one. Single quotes can stand inside it, like "say 'hi'".`;
+
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
@@ -76,7 +79,13 @@ function tokenize(source: string): Token[] {
       i += m[0].length;
     } else if (c === '"') {
       const end = source.indexOf('"', i + 1);
-      if (end === -1) throw new FormulaError("A text value is missing its closing quote.", i);
+      if (end === -1)
+        throw new FormulaError(
+          "A text value is missing its closing quote.",
+          i,
+          // `"6\" pipe"`: the text ended at the quote the backslash was meant to keep.
+          tokens.some((t) => t.type === "str" && t.text.endsWith("\\")) ? QUOTE_HINT : undefined,
+        );
       tokens.push({ type: "str", text: source.slice(i + 1, end), at: i });
       i = end + 1;
     } else if (/[A-Za-z_]/.test(c)) {
@@ -98,7 +107,9 @@ function tokenize(source: string): Token[] {
             ? "Use NOT(…) and OR(…) instead."
             : c === "'"
               ? 'Write text in double quotes, like "standard".'
-              : undefined,
+              : c === "\\"
+                ? QUOTE_HINT
+                : undefined,
         );
       }
       tokens.push({ type: "op", text: op, at: i });
@@ -176,12 +187,19 @@ export function parseFormula(source: string): Expr {
   let pos = 0;
   const peek = () => tokens[pos] as Token;
   const next = () => tokens[pos++] as Token;
+  // Something written right against a text's closing quote, as in `"say ""hi"""` or `"say "hi""`.
+  const quoteHint = (t: Token) => {
+    const before = tokens[tokens.indexOf(t) - 1];
+    const against = before?.type === "str" && before.at + before.text.length + 2 === t.at;
+    return against && ["str", "id", "num"].includes(t.type) ? QUOTE_HINT : undefined;
+  };
   const expect = (type: Token["type"], what: string) => {
     const t = next();
     if (t.type !== type)
       throw new FormulaError(
         `Expected ${what}${t.type === "end" ? " at the end" : `, found "${t.text}"`}.`,
         t.at,
+        quoteHint(t),
       );
     return t;
   };
@@ -279,7 +297,8 @@ export function parseFormula(source: string): Expr {
   };
 
   const expr = comparison();
-  if (peek().type !== "end") throw new FormulaError(`Unexpected "${peek().text}".`, peek().at);
+  if (peek().type !== "end")
+    throw new FormulaError(`Unexpected "${peek().text}".`, peek().at, quoteHint(peek()));
   return expr;
 }
 

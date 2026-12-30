@@ -86,5 +86,8 @@ pages:
   });
   const page = files.find((f) => f.path === "src/routes/courses/$id.tsx")?.content ?? "";
   expect(page).toContain('canAdd?.requests && (allows(pageAccess["requests"], viewer) ? (');
-  expect(page).toContain('<Link to="/ask"');
+  // The link carries the record, and the order page takes it, a whole number only.
+  expect(page).toContain('<Link to="/ask" search={{ from: row.id }}');
+  const ask = files.find((f) => f.path === "src/routes/ask/index.tsx")?.content ?? "";
+  expect(ask).toContain("validateSearch: (s: Search) => optional({ from: count(s.from) }),");
 });

@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import { focusReturned, openSmith } from "./studio-form-checks.mjs";
 
+/**
+ * What holds the focus and whether the voice panel is open, for a failure's message. It has its
+ * own short time limit: a page that stopped answering must not hold back the first error.
+ */
+export async function focusHeld(page, limit = 5_000) {
+  const silent = "the page did not answer";
+  let timer;
+  const asked = page
+    .evaluate(() => {
+      const button = document.querySelector('[aria-label="Voice settings"]');
+      const at = document.activeElement;
+      return [
+        `focus on ${at?.tagName.toLowerCase()} ${at?.getAttribute("aria-label") ?? ""}`.trim(),
+        button ? `panel open ${button.getAttribute("aria-expanded")}` : "no settings button",
+      ].join(", ");
+    })
+    .catch(() => silent);
+  const late = new Promise((resolve) => {
+    timer = setTimeout(resolve, limit, silent);
+  });
+  return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+}
+
 export async function checkStudioSpeech(
   browser,
   base,
@@ -325,18 +348,7 @@ export async function checkStudioSpeech(
         .waitFor()
         .catch(async (cause) => {
           // What held the focus instead, and whether the panel was open (T6423).
-          const found = await page
-            .evaluate(() => {
-              const button = document.querySelector('[aria-label="Voice settings"]');
-              const at = document.activeElement;
-              return [
-                `focus on ${at?.tagName.toLowerCase()} ${at?.getAttribute("aria-label") ?? ""}`.trim(),
-                button
-                  ? `panel open ${button.getAttribute("aria-expanded")}`
-                  : "no settings button",
-              ].join(", ");
-            })
-            .catch(() => "the page did not answer");
+          const found = await focusHeld(page);
           throw new Error(
             `Pressing Escape should return focus to Voice settings (${support}: ${found}).`,
             { cause },

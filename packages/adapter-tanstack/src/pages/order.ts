@@ -98,6 +98,7 @@ export function orderRoute(
     .add("#/kit/limit", "writeAllowed")
     .add("#/kit/once.server", "once")
     .add("#/kit/OrderPage", "type Menu", "OrderPage")
+    .add("#/kit/params", "count", "optional", "type Search")
     .add("#/kit/refusal", "BadInput")
     .add("#/lib/viewer.server", "currentViewer");
   const row = (key: string) => `r.${key}`;
@@ -190,7 +191,8 @@ const placeOrder = createServerFn({ method: "POST" })
   });
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, from, ctx.auth))}${t.head(page)}  loader: () => readMenu(),
+${guard(`pageAccess[${JSON.stringify(page.id)}]`, closedToVisitors(page, from, ctx.auth))}${t.head(page)}  validateSearch: (s: Search) => optional({ from: count(s.from) }),
+  loader: () => readMenu(),
   component: OrderRoute,
 });
 

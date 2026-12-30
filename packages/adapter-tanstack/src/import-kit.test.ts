@@ -2,10 +2,28 @@
 // a renamed header, repeated column names, an ignored column, a forged choice and a required field
 // left out, and the request without a choice reading the headers as before. Then a column's whole
 // name before the loose match, the columns the app works out, and one date order per column.
+import { LANGUAGES } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 
 // csv-read.ts is core's csv.ts, copied into each app (scripts/embed.mjs).
 vi.mock("./csv-read", () => import("../../core/src/csv.js"));
+
+const display = vi.hoisted(() => ({ language: "en" }));
+vi.mock("../templates/src/kit/words.ts", async (original) => {
+  const words = Object.fromEntries(
+    await Promise.all(
+      LANGUAGES.map(async (language) => {
+        const path: string = `../templates/src/kit/words/${language}.ts`;
+        const { w } = (await import(path)) as { w: Record<string, unknown> };
+        return [language, w] as const;
+      }),
+    ),
+  );
+  return {
+    ...(await original<object>()),
+    w: new Proxy({}, { get: (_, key: string) => words[display.language]?.[key] }),
+  };
+});
 
 // The kit as the generated apps get it: a template file, outside this package's build.
 const path: string = "../templates/src/kit/import.ts";
@@ -19,7 +37,12 @@ type Plan = {
 };
 const formatsPath: string = "../templates/src/kit/formats.ts";
 const { FORMATS } = (await import(formatsPath)) as { FORMATS: { date: string } };
-const { planImport, plainDate } = (await import(path)) as {
+const formatPath: string = "../templates/src/kit/format.ts";
+const { dayText } = (await import(formatPath)) as {
+  dayText: (day: string, shown: { month: "short" | "long"; year: true }) => string;
+};
+const { convertCell, planImport, plainDate } = (await import(path)) as {
+  convertCell: (field: Field, text: string, lookup: () => undefined) => unknown;
   plainDate: (text: string) => string | undefined;
   planImport: (
     model: { fields: Field[] },
@@ -171,6 +194,7 @@ test("a column of a field the app works out is left out and said, with a choice 
 
 afterEach(() => {
   FORMATS.date = "day-month";
+  display.language = "en";
 });
 
 test("a date in numbers is read in the app's order alone, one with the month's name in either", () => {
@@ -187,6 +211,39 @@ test("a date in numbers is read in the app's order alone, one with the month's n
       expect(plainDate(text), `${text}, ${order}`).toBe("2026-11-05");
     expect(plainDate("Feb 30, 2026")).toBeUndefined();
   }
+});
+
+test.each(LANGUAGES)("dates written by an app in %s can be imported", (language) => {
+  display.language = language;
+  for (const order of ["day-month", "month-day"]) {
+    FORMATS.date = order;
+    for (const month of ["short", "long"] as const) {
+      for (let n = 1; n <= 12; n++) {
+        const day = `2026-${String(n).padStart(2, "0")}-09`;
+        const shown = dayText(day, { month, year: true });
+        expect(plainDate(shown), shown).toBe(day);
+      }
+    }
+  }
+});
+
+test("the importer reads localized month names and yes/no words independently of the app language", () => {
+  expect(plainDate("9 MAJ 2026")).toBe("2026-05-09");
+  expect(plainDate("9 okt. 2026")).toBe("2026-10-09");
+  expect(plainDate("9 Sept 2026")).toBe("2026-09-09");
+  expect(plainDate("31 juni 2026")).toBeUndefined();
+  const field = { name: "ready", label: "Ready", kind: "bool", required: false };
+  for (const text of [" YES ", "JA", "true", "1", "x", "y", "j"])
+    expect(
+      convertCell(field, text, () => undefined),
+      text,
+    ).toEqual({ value: true });
+  for (const text of [" NO ", "NEJ", "false", "0", "n"])
+    expect(
+      convertCell(field, text, () => undefined),
+      text,
+    ).toEqual({ value: false });
+  expect(convertCell(field, "maybe", () => undefined)).toHaveProperty("problem");
 });
 
 // The server side, with the app's database, the activity log and the mail mode stood in.

@@ -10,6 +10,7 @@ UGX USD UYU UZS VED VES VND VUV WST XAF XCD XCG XOF XPF YER ZAR ZMW ZWG`.split(/
 
 /**
  * The codes whose smallest unit is a thousandth (ISO 4217 minor units 3): an amount stored in
- * hundredths cannot hold it, so a `payments` section refuses them (docs/design/payments.md §3.4).
+ * hundredths cannot hold it, so validation warns, and a `payments` section refuses them
+ * (docs/design/payments.md §3.4).
  */
 export const THREE_DECIMAL_CURRENCIES = ["BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"];

@@ -1,0 +1,8 @@
+id: import-localized-cells
+title: CSV import refused some dates written with Swedish month names.
+severity: fix
+exposure: none
+introduced: 523ec7bb9
+affects:
+  kit: [src/kit/import.ts]
+migration: none

@@ -6,6 +6,7 @@
 // help) are not here: they live in the content file.
 
 import { numberText } from "../formats";
+import { cellWords } from "./cells";
 
 const legalLogs = (days: number, lines: number, access: number | null, annual: boolean) =>
   `${access === null ? "A log of requests is kept, with your address, your browser and, when you are signed in, which user you are. Whoever runs the app decides for how long." : `A log of requests is kept for ${access} ${access === 1 ? "day" : "days"}, with your address, your browser and, when you are signed in, which user you are.`} Changes to records, and signing in where the app has it, are kept in the activity log for ${annual ? "12 months" : `${lines} ${lines === 1 ? "day" : "days"}`}, with who did it, their address and their browser. Addresses, browsers and the names of deleted records are removed from it after ${days} ${days === 1 ? "day" : "days"}.`;
@@ -24,21 +25,8 @@ export const w = {
   millionShort: "M",
   billionShort: "B",
   /** Month and weekday names, as dates write them (formats.md §2); weekdays from Monday. */
-  months: [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ],
-  monthsShort: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  months: cellWords.en.months,
+  monthsShort: cellWords.en.monthsShort,
   weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
   weekdaysShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
   agenda: "Agenda",
@@ -612,7 +600,7 @@ export const w = {
   latestFirst: "Latest first",
   next: "Next",
   nextPicture: "Next picture",
-  no: "No",
+  no: cellWords.en.no,
   noActivityInPeriod: "No activity in this period.",
   showValues: "Show the numbers",
   chartEarlier: "Scroll left to see earlier periods.",
@@ -861,7 +849,7 @@ export const w = {
   whatItIsFor: "What it is for",
   withdraw: "Withdraw",
   write: "Write",
-  yes: "Yes",
+  yes: cellWords.en.yes,
   yesCancelIt: "Yes, cancel it",
   /** The activity log: a record that is gone, by its id. */
   aDeletedOne: (label: string, id: string) => `a deleted ${label.toLowerCase()} (#${id})`,
@@ -1297,6 +1285,9 @@ export const w = {
   paymentDecline: "Decline",
   paymentUnavailable: "Payment is not possible right now. Please try again.",
   paymentGone: "This payment is no longer open.",
+  amountUnknown:
+    "The amount to pay could not be worked out. Check the numbers it comes from and try again.",
+  amountMissing: (label: string) => `${label} could not be worked out, so nothing can be paid.`,
   /** The page a pay link opens (payments.md §4.1). */
   payLinkEnded: "This link no longer works. Ask the sender for a new one.",
   payLinkViews: "views of a payment link",
