@@ -152,6 +152,19 @@ test("a permitted edit that empties the field before a later lock is followed", 
   );
 });
 
+test("a shorter way with no edit is the one shown", () => {
+  const text = held
+    .replace(
+      "  hold:",
+      "  skip: { on: Ticket, when: { stage: draft }, set: { stage: sent } }\n  hold:",
+    )
+    .replace("[submit] }", "[submit, skip] }")
+    .replace("actions: [submit] }", "actions: [submit, skip] }");
+  const access = auth.replace("actions: [submit] }", "actions: [submit, skip] }");
+  const steps = check(text, undefined, access).paths[0]?.steps;
+  expect(steps?.map((s) => s.action)).toEqual(["create", "skip", "hold", "finish"]);
+});
+
 test("a field that stays locked or is never locked needs no edit", () => {
   for (const lock of ["locked: { stage: [sent, held] }, ", "locked: true, ", ""])
     expect(check(held.replace("locked: { stage: held }, ", lock)).paths[0]?.verdict, lock).toBe(

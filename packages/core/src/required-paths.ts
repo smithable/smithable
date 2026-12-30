@@ -142,10 +142,12 @@ function search(
   if (field.default !== undefined && !field.byApp)
     uncertainty ||= "The person may change the default in the form.";
   let reached = false;
-  // Lines of a list that closes may refuse the edit, and a checkbox is never empty.
+  // Lines of a list that closes may refuse the edit, a checkbox is never empty, and a list's
+  // records are not emptied by the form.
   const editable =
     !model.ownedBy &&
     !(field.type.kind === "scalar" && field.type.name === "bool") &&
+    !(field.type.kind === "relation" && field.type.many) &&
     !closedLists(ir).some((c) => c.child.name === model.name);
   // A later action can lock the field after a form edit has emptied it.
   const clear = (state: State) => {
@@ -176,7 +178,6 @@ function search(
     seen.add(key);
     queue.push(state);
     if (matches(wanted, state.value)) reached = true;
-    else if (state.filled && !field.byApp && !field.required) clear(state);
   };
   for (const { role, page } of paths.starts) {
     for (const value of initial) {
@@ -192,6 +193,9 @@ function search(
     }
   }
   for (const state of queue) {
+    // Here and not in visit, so a shorter way to the same state is taken first.
+    if (!matches(wanted, state.value) && state.filled && !field.byApp && !field.required)
+      clear(state);
     for (const { action, role, page, own } of paths.moves) {
       if (own && (state.owner !== role || model.ownedBy)) continue;
       if (action.merge || action.split || action.copy) continue;
