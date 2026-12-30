@@ -100,7 +100,7 @@ export { starterSources } from "./generate/starters.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import "./generate/app-files.js";
 import { edit } from "./generate/edit.js";
-import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
+import { importsTx, localImports, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import {
   CELL_WORDS_FILE,
   FORMATS_FILE,
@@ -307,11 +307,7 @@ function keepImportedKit(
     if (!when && module.startsWith("#/kit/")) keep(`src/${module.slice(2)}`);
   for (const { path, content } of queue) {
     if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
-    // Generated and kit modules use quoted imports, including multiline declarations and re-exports.
-    const imports =
-      /(?:^[ \t]*(?:import|export)[ \t]+(?:[^;\n]*?\bfrom[ \t]+)?|^[ \t]*\}[ \t]+from[ \t]+|\bimport\(\s*)["']((?:#\/|\.{1,2}\/)[^"'\\\r\n]+)["']/gm;
-    for (const [, module] of content.matchAll(imports)) {
-      if (!module) continue;
+    for (const module of localImports(content)) {
       if (module.startsWith("#/")) {
         keep(`src/${module.slice(2)}`);
         continue;
