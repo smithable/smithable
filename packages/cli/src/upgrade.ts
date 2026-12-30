@@ -3,16 +3,17 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { closedLists, conditionText, migrateSpec, type SpecIR } from "@smithable/core";
-import { goBackFirst } from "./ask.js";
+import { askReading, goBackFirst, stillAsked } from "./ask.js";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { copiesBehind } from "./copies.js";
 import { databasePath, reopenDatabase } from "./database.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
-import { generate, projectProfile, readRecord } from "./generate.js";
+import { generate, hash, projectProfile, readRecord } from "./generate.js";
 import { changeRefusal, historyReady, ROUTE_TREE } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io } from "./io.js";
 import { endKept, KEPT_BRANCH, keepUpgrade, mendedCode, onKept } from "./kept-upgrade.js";
+import { fixesSaid, fixesShown, type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
 import { pendingStops } from "./pending-first.js";
@@ -34,12 +35,12 @@ import { installing, PACKAGE_INPUTS } from "./vite-cache.js";
 
 /**
  * For a host whose person cannot start the app with a yes (Studio): the update is kept only with
- * its database change on the records. One that deletes or changes some is offered first, with
- * nothing kept, and made when it comes back with the digest of exactly that.
+ * its database change on the records. One that deletes or changes some, or lets visitors read more,
+ * is offered first, with nothing kept, and made when it comes back with the digest of exactly that.
  */
 export interface AskFirst {
   agreed?: string;
-  offer: (digest: string, says: string) => void;
+  offer: (digest: string, asks: { records?: string; reading?: string }) => void;
   /** An update that was not kept had put other packages in place: a running app has to start again. */
   onPackages?: () => void;
 }
@@ -58,10 +59,17 @@ export async function upgrade(
 ): Promise<number> {
   const back = await goBackFirst(dir, io, goBack);
   if (back !== true) return back;
-  return projectCommand(dir, io, (root) => upgradeLocked(root, io, askFirst));
+  const asked = askFirst ? "" : await askReading(dir, io, goBack?.yes === true);
+  if (typeof asked === "number") return asked;
+  return projectCommand(dir, io, (root) => upgradeLocked(root, io, asked, askFirst));
 }
 
-async function upgradeLocked(dir: string, io: Io, askFirst?: AskFirst): Promise<number> {
+async function upgradeLocked(
+  dir: string,
+  io: Io,
+  asked: string,
+  askFirst?: AskFirst,
+): Promise<number> {
   if (!historyReady(dir, io)) return 1;
   const refused = changeRefusal(dir, "so the upgrade can be undone on its own");
   if (refused) {
@@ -74,6 +82,8 @@ async function upgradeLocked(dir: string, io: Io, askFirst?: AskFirst): Promise<
     );
     return 1;
   }
+  const news = newFixes(dir);
+  if (!askFirst && !stillAsked(news, asked, io)) return 1;
   // What the database has yet to run goes first, as before any change made there.
   const stops = askFirst && pendingStops(dir);
   if (stops) {
@@ -90,7 +100,7 @@ async function upgradeLocked(dir: string, io: Io, askFirst?: AskFirst): Promise<
   let writes: ProjectWrites | undefined;
   const code = await withProjectWrites(dir, io, (own) => {
     writes = own;
-    return upgradeFiles(dir, io, own, records, askFirst);
+    return upgradeFiles(dir, io, own, records, news, askFirst);
   });
   // The files went back; what they had installed goes back too, for the app that runs meanwhile
   // and the next start. The service's rebuild throws its folder away.
@@ -115,6 +125,7 @@ async function upgradeFiles(
   io: Io,
   writes: ProjectWrites,
   records: UpgradeRecords,
+  news: NewFixes,
   askFirst?: AskFirst,
 ): Promise<number> {
   const from = projectProfile(dir) ?? "unknown";
@@ -209,19 +220,30 @@ async function upgradeFiles(
   // Rows it changes, such as those that go by an earlier name, are more than an addition here.
   const adds = migrationKind(written) === "additive" ? written : undefined;
   let ranHere = false;
-  if (askFirst && records.snapshot && migration !== "none") {
-    if (!tried.ran) {
-      io.err(
-        "The update's database change could not be tried on a copy of your records, since the app's start was edited (src/db/index.ts or a file it uses). Nothing was changed. \"smithable upgrade\" in a terminal makes it without the trial.\n",
-      );
-      return 1;
-    }
-    const digest = tried.asks && lossDigest(tried.asks, written);
-    if (tried.asks && digest && digest !== askFirst.agreed) {
-      askFirst.offer(digest, tried.asks.says);
-      io.err(`The update ${tried.asks.says}. Nothing has changed yet.\n`);
-      return 1;
-    }
+  const onRecords = askFirst && records.snapshot && migration !== "none";
+  if (onRecords && !tried.ran) {
+    io.err(
+      "The update's database change could not be tried on a copy of your records, since the app's start was edited (src/db/index.ts or a file it uses). Nothing was changed. \"smithable upgrade\" in a terminal makes it without the trial.\n",
+    );
+    return 1;
+  }
+  // One question for all of it: what goes from the records, and what visitors may read from now on.
+  const loss = tried.asks;
+  const reading = opensSaid(news);
+  const digest = [loss ? lossDigest(loss, written) : "", reading ? hash(reading) : ""]
+    .filter(Boolean)
+    .join("-");
+  if (askFirst && digest && digest !== askFirst.agreed) {
+    askFirst.offer(digest, {
+      ...(loss ? { records: loss.says } : {}),
+      ...(reading ? { reading } : {}),
+    });
+    io.err(
+      `${loss ? `The update ${loss.says}. ` : ""}${reading ? `${reading} ` : ""}Nothing has changed yet.\n`,
+    );
+    return 1;
+  }
+  if (onRecords) {
     if (tried.asks || !adds) {
       const refused = runOnRecords(dir, records, tried.asks, written);
       if (refused) {
@@ -234,7 +256,7 @@ async function upgradeFiles(
   records.named = migration !== "none";
   // The route tree as it is now: a preview that runs may have written it first, as in any change.
   const commit = writes.commit(
-    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
+    `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}${news.fixes.length ? `${fixesSaid(news)}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}), ...(news.opens.length ? { opens: news.opens.map((fix) => fix.id) } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
     [ROUTE_TREE],
   );
   if (!commit.ok) {
@@ -258,7 +280,7 @@ async function upgradeFiles(
         : migration === "additive"
           ? "The database change only adds: the build before this one still runs on it.\n"
           : "The database change is not only additive: the build before this one may not run on it.\n"
-    }${database}${endKept(dir, mended)}`,
+    }${database}${endKept(dir, mended)}${fixesShown(news)}`,
   );
   return 0;
 }

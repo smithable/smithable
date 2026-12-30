@@ -3,6 +3,7 @@ title: A yes/no field left empty counted as no in an app's buttons and forms, bu
 severity: fix
 exposure: none
 owner_action: If visitors may read records where a yes/no field is no, look through the records where that field is empty, since visitors now see them too. Timers and mails sent where such a field is no now take those records as well, older ones included.
+opens: [read:empty-no]
 introduced: unknown
 affects:
   features: [field:bool]

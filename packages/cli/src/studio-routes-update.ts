@@ -5,8 +5,8 @@ import { upgrade } from "./upgrade.js";
 
 /**
  * Update the app (POST /api/update): `smithable upgrade` for a person in Studio, a change of its own
- * and never a part of theirs. What it would delete or change in their records is asked first, by the
- * digest of exactly that, with nothing kept until the yes. True when it answered.
+ * and never a part of theirs. What it would delete or change in their records, or let visitors read
+ * from then on, is asked first, by the digest of exactly that, with nothing kept until the yes. True when it answered.
  */
 export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json, body } = x;
@@ -32,12 +32,20 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
           onPackages: () => {
             swapped = true;
           },
-          offer: (digest, says) => {
+          offer: (digest, { records, reading }) => {
             // The app's start says this for one that has no Undo.
-            const goes = says.replace(/, and (?:they do|what they were does) not come back/g, "");
+            const goes = records?.replace(
+              /, and (?:they do|what they were does) not come back/g,
+              "",
+            );
             confirmation = {
               digest,
-              impact: `Updating the app ${goes}. It was tried on a copy: your records are as they were, and the app is not updated yet. If you update it, Undo brings back what goes, until you make another change.`,
+              impact: [
+                ...(reading ? [reading] : []),
+                goes
+                  ? `Updating the app ${goes}. It was tried on a copy: your records are as they were, and the app is not updated yet. If you update it, Undo brings back what goes, until you make another change.`
+                  : "The app is not updated yet.",
+              ].join(" "),
             };
           },
         },

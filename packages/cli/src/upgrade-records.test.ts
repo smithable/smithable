@@ -787,7 +787,7 @@ async function fromStudio(dir: string, agreed?: string) {
   let asked: { digest: string; says: string } | undefined;
   const ask: AskFirst = {
     ...(agreed ? { agreed } : {}),
-    offer: (digest, says) => {
+    offer: (digest, { records: says = "" }) => {
       asked = { digest, says };
     },
     onPackages: () => {

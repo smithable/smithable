@@ -8,7 +8,7 @@ import { isScalar, LineCounter, type ParsedNode, parseDocument } from "yaml";
 import type { AuthIR } from "./auth.js";
 import type { ContentIR } from "./content.js";
 import "./brand.js";
-import { checkKeys, mapEntries, type ParseContext, readBoolean, readString } from "./context.js";
+import { checkKeys, mapEntries, readBoolean, readString } from "./context.js";
 import { UxDefaultContext } from "./default-context.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
 import { reportOtherVersion } from "./format-version.js";
@@ -16,7 +16,7 @@ import type { NamePartIR, PageIR, SpecIR } from "./ir.js";
 import { finishUxDefaults, prepareUxDefaults, type UxInherited } from "./look-defaults.js";
 import { pageModel } from "./patterns.js";
 import "./section-looks.js";
-import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
+import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { Band } from "./section-looks.js";
 import "./sections/name-parts.js";
 import { didYouMean } from "./suggest.js";
@@ -82,6 +82,7 @@ import {
   checkMenuTones,
   type FieldAt,
 } from "./ux/contrast.js";
+import { readFieldLook } from "./ux/field-look.js";
 import { type Control, type RecordList, recordPicture } from "./ux/fields.js";
 import type { Icon } from "./ux/icons.js";
 import { readMenu, readPages } from "./ux/pages.js";
@@ -519,14 +520,20 @@ export function validateUx(
   // The app's looks are read before the pages, which inherit them.
   const appNodes: { field?: ParsedNode; cards?: ParsedNode; look?: ParsedNode } = {};
   for (const { key, value } of known) {
-    if (key === "field" || key === "cards") {
-      const looks: readonly string[] = key === "field" ? FIELD_LOOKS : CARDS_LOOKS;
-      const said = readString(ctx, value, `"${key}"`);
-      if (said !== undefined && looks.includes(said)) {
-        ux[key] = said;
-        appNodes[key] = value as ParsedNode;
+    if (key === "field") {
+      const said = readFieldLook(ctx, value, '"field"');
+      if (said !== undefined) {
+        ux.field = said;
+        appNodes.field = value as ParsedNode;
+      }
+    }
+    if (key === "cards") {
+      const said = readString(ctx, value, '"cards"');
+      if (said !== undefined && CARDS_LOOKS.includes(said)) {
+        ux.cards = said;
+        appNodes.cards = value as ParsedNode;
       } else if (said !== undefined)
-        ctx.error(value, "invalid-value", `"${key}" is one of ${looks.join(", ")}.`);
+        ctx.error(value, "invalid-value", `"cards" is one of ${CARDS_LOOKS.join(", ")}.`);
     }
     if (key === "header")
       for (const option of checkKeys(ctx, mapEntries(ctx, value, '"header"') ?? [], '"header"', {

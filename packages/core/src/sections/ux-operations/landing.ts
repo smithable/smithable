@@ -6,6 +6,7 @@ import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.j
 import { type Operation, OperationError, refTo } from "../../operation.js";
 import { noSection, noSuch } from "../../plain.js";
 import { HERO_ACROSS } from "../../section-looks.js";
+import { type FieldLookSetting, fieldLookObject } from "../../ux/field-look.js";
 import {
   HEADER_LOOKS,
   hasSite,
@@ -14,6 +15,12 @@ import {
   type SiteHeaderPart,
 } from "../../ux.js";
 import { UX_CAPABILITIES } from "../../ux-capabilities.js";
+
+const lookArgument = (description: string) => ({
+  ...fieldLookObject,
+  type: ["string", "object"],
+  description,
+});
 
 export const removeLookOverride: Operation<{ page: string; section?: string }> = {
   name: "removeLookOverride",
@@ -131,9 +138,14 @@ export const setLandingWidth: Operation<{
  * The app's looks for every landing page (docs/design/look-plugins.md §5): its sections' field
  * and cards and its header's look, under what a page or a section says; default removes the key.
  */
-export const setAppLook: Operation<{ slot: string; look: string }> = {
+export const setAppLook: Operation<{ slot: string; look: string | FieldLookSetting }> = {
   name: "setAppLook",
-  sets: ["smithable.ux.yml:field", "smithable.ux.yml:cards", "smithable.ux.yml:header.look"],
+  sets: [
+    "smithable.ux.yml:field",
+    "smithable.ux.yml:field.*",
+    "smithable.ux.yml:cards",
+    "smithable.ux.yml:header.look",
+  ],
   summary: `Give every landing page a look, under what a page or a section says of its own: field (${FIELD_LOOKS.join(", ")}) behind the sections that take one, cards (${CARDS_LOOKS.join(", ")}) for the sections that draw cards, or header (${HEADER_MATERIALS.join(", ")}) for the top bar; none stops it, "default" removes it.`,
   schema: {
     type: "object",
@@ -141,17 +153,18 @@ export const setAppLook: Operation<{ slot: string; look: string }> = {
     additionalProperties: false,
     properties: {
       slot: { type: "string", enum: ["field", "cards", "header"] },
-      look: {
-        type: "string",
-        description: "A look the slot takes, or default to remove the app's.",
-      },
+      look: lookArgument(
+        "A look the slot takes, or default to remove the app's. A field also takes a look map.",
+      ),
     },
   },
   positional: ["slot", "look"],
-  describe: ({ slot, look }) =>
-    look === "default" || look === "inherit"
+  describe: ({ slot, look }) => {
+    const name = typeof look === "string" ? look : look.look;
+    return look === "default" || look === "inherit"
       ? `Leave the landing pages without the app's ${slot === "header" ? "header look" : slot}`
-      : `Give every landing page's ${slot === "field" ? "sections the" : slot === "cards" ? "sections" : "header the"} ${look}${slot === "cards" ? " cards" : slot === "field" ? " field" : " look"}`,
+      : `Give every landing page's ${slot === "field" ? "sections the" : slot === "cards" ? "sections" : "header the"} ${name}${slot === "cards" ? " cards" : slot === "field" ? " field" : " look"}`;
+  },
   destructive: () => false,
   apply(editors, { slot, look }) {
     const looks: readonly string[] =
@@ -159,7 +172,9 @@ export const setAppLook: Operation<{ slot: string; look: string }> = {
     const reset = look === "default" || look === "inherit";
     if (!["field", "cards", "header"].includes(slot))
       throw new OperationError(`The app's looks are field, cards and header; not "${slot}".`);
-    if (!reset && !looks.includes(look))
+    if (typeof look !== "string" && slot !== "field")
+      throw new OperationError("Only a field takes a look map.");
+    if (!reset && !looks.includes(typeof look === "string" ? look : look.look))
       throw new OperationError(`The app's ${slot} is one of ${looks.join(", ")}.`);
     editors.ux.put(slot === "header" ? ["header", "look"] : [slot], reset ? undefined : look, {
       prune: 0,
@@ -241,7 +256,7 @@ export const setSectionLook: Operation<{
   page: string;
   section: string;
   key: string;
-  value: string;
+  value: string | FieldLookSetting;
 }> = {
   name: "setSectionLook",
   summary:
@@ -258,6 +273,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.band",
     "smithable.ux.yml:pages.*.sections.*.overlay",
     "smithable.ux.yml:pages.*.sections.*.field",
+    "smithable.ux.yml:pages.*.sections.*.field.*",
     "smithable.ux.yml:pages.*.sections.*.mark",
     "smithable.ux.yml:pages.*.sections.*.eyebrow",
     "smithable.ux.yml:pages.*.sections.*.facts",
@@ -271,6 +287,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.sections.*.cards",
     "smithable.ux.yml:pages.*.field",
+    "smithable.ux.yml:pages.*.field.*",
     "smithable.ux.yml:pages.*.cards",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",
@@ -293,16 +310,15 @@ export const setSectionLook: Operation<{
         description:
           "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
-      value: {
-        type: "string",
-        description:
-          'A value the key allows, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
-      },
+      value: lookArgument(
+        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
+      ),
     },
   },
   positional: ["page", "section", "key", "value"],
-  describe: ({ page, section, key, value }) =>
-    section === "page" && (key === "field" || key === "cards")
+  describe: ({ page, section, key, value: choice }) => {
+    const value = typeof choice === "string" ? choice : choice.look;
+    return section === "page" && (key === "field" || key === "cards")
       ? value === "default" || value === "inherit"
         ? `Leave the sections of ${page} without ${key === "field" ? "a field" : "cards"} of the page's`
         : `Give the sections of ${page} the ${value} ${key === "field" ? "field" : "cards"}`
@@ -312,9 +328,13 @@ export const setSectionLook: Operation<{
           : `Show the header of ${page} with ${key} ${value}`
         : value === "default"
           ? `Show the ${section} section of ${page} with its own ${key}`
-          : `Show the ${section} section of ${page} with ${key} ${value}`,
+          : `Show the ${section} section of ${page} with ${key} ${value}`;
+  },
   destructive: () => false,
-  apply(editors, { page, section, key, value }, ir) {
+  apply(editors, { page, section, key, value: choice }, ir) {
+    if (typeof choice !== "string" && key !== "field")
+      throw new OperationError("Only a field takes a look map.");
+    const value = typeof choice === "string" ? choice : choice.look;
     const found = ir.pages.find((p) => p.id === page);
     if (!found) throw noSuch("page", page, ir);
     // The header is the landing page's frame's, beside its sections (unless a section has its name).
@@ -350,7 +370,7 @@ export const setSectionLook: Operation<{
         throw new OperationError(`"${key}" of a page is one of ${values.join(", ")}.`);
       editors.ux.put(
         ["pages", page, key],
-        value === "default" || value === "inherit" ? undefined : value,
+        value === "default" || value === "inherit" ? undefined : choice,
         { prune: 0 },
       );
       return [];
@@ -425,7 +445,7 @@ export const setSectionLook: Operation<{
       throw new OperationError(`"${key}" of a ${kind} section is one of ${allowed.join(", ")}.`);
     editors.ux.put(
       ["pages", page, "sections", section, key],
-      value === "default" || value === "inherit" ? undefined : typed,
+      value === "default" || value === "inherit" ? undefined : key === "field" ? choice : typed,
       { prune: 0 },
     );
     // The figure belongs to the ledger and to dates. Other layouts have their own treatment of amounts.

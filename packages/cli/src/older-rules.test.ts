@@ -223,7 +223,7 @@ test.each([
 
 test("an edit of an app from before writes the same first, in the update's own commit", async () => {
   const dir = await app(BEFORE);
-  expect(runtimeDrift(dir).differences).toEqual(["rules version"]);
+  expect(runtimeDrift(dir).differences).toEqual(["fixes", "rules version"]);
   const io = captureIo();
   expect(
     await runOperation(dir, io, "setApp", { name: "Help desk" }, { yes: true }),
