@@ -44,6 +44,7 @@ const state = vi.hoisted(() => ({
   privacyOnly: false,
   exposeDuringPlacement: false,
   codeContact: "",
+  checkFailure: "",
   /** The titles of a features section the draft adds to the front page. */
   tells: [] as string[],
   seedStatus: 0,
@@ -120,6 +121,12 @@ vi.mock("./website-generation.js", async (original) => {
   const real = await original<typeof import("./website-generation.js")>();
   return {
     ...real,
+    replaceWebsitePersonalArtifacts(
+      ...args: Parameters<typeof real.replaceWebsitePersonalArtifacts>
+    ) {
+      if (state.checkFailure) throw new Error(state.checkFailure);
+      return real.replaceWebsitePersonalArtifacts(...args);
+    },
     async websitePictures(options: Parameters<typeof real.websitePictures>[0]) {
       const placed = await real.websitePictures(options);
       if (state.exposeDuringPlacement) {
@@ -801,7 +808,8 @@ test.each([
   },
 );
 
-test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
+/** A site's build whose last check finds the site's address in a file, or fails. */
+async function stoppedBuild() {
   const { extractSiteFacts } = await import("./site-facts.js");
   const { parseWebsiteInput } = await import("./website-input.js");
   const url = "https://business.example/";
@@ -833,14 +841,27 @@ test("a build stopped on the source's contact in generated code names the file a
         pictureData: false,
       }),
     ).toBe(1);
-    expect(errors.join("")).toContain("source contact details (src/contact.ts)");
-    expect(errors.join("")).toContain("a folder of its own, now removed");
-    expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
-    expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+    return { dir, said: errors.join("") };
   } finally {
     state.codeContact = "";
+    state.checkFailure = "";
     vi.unstubAllEnvs();
   }
+}
+
+test("a build stopped on the source's contact in generated code names the file and removes only what it made (T2561)", async () => {
+  const { dir, said } = await stoppedBuild();
+  expect(said).toContain("source contact details (src/contact.ts)");
+  expect(said).toContain("a folder of its own, now removed");
+  expect(readdirSync(dir)).toEqual(["pnpm-lock.yaml"]);
+  expect(readFileSync(join(dir, "pnpm-lock.yaml"), "utf8")).toBe("lockfileVersion: 9\n");
+});
+
+test("a last check that fails some other way says nothing of what it read (T3985)", async () => {
+  state.checkFailure = "Could not parse /home/someone/app: name: Torvald Lindgren";
+  const { said } = await stoppedBuild();
+  expect(said).toContain("The final check of the website's files could not run");
+  expect(said).not.toMatch(/Torvald|Lindgren|someone/);
 });
 
 test("the existing hosted replacement enables library selection only for website jobs", async () => {

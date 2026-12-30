@@ -185,7 +185,7 @@ export function nameOf(parts: string[], fallback: string): string {
 
 /** Text for showing a stored value in tables and headings. */
 export function formatValue(field: FieldUi, value: unknown, app: AppUi): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (isEmpty(value)) return "—";
   switch (field.kind) {
     case "money":
       return moneyText(Number(value), app.currency);
@@ -221,10 +221,14 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
   }
 }
 
+/** Whether there is nothing to show: an empty value, or a number that is none (Infinity, NaN). */
+export const isEmpty = (value: unknown): value is null | undefined | "" =>
+  (value ?? "") === "" || (typeof value === "number" && !Number.isFinite(value));
+
 /** The form input's text for a stored value, date-times in `timeZone`. Booleans stay booleans. */
 export function toInput(field: FieldUi, value: unknown, timeZone?: string): string | boolean {
   if (field.kind === "bool") return Boolean(value);
-  if (value === null || value === undefined) return "";
+  if (isEmpty(value)) return "";
   if (field.kind === "money") return inputNumber(Number(value) / 100, 2);
   if (field.kind === "decimal") return inputNumber(Number(value));
   if (field.kind === "datetime")

@@ -1,4 +1,4 @@
 {
-  "limit": 1188,
-  "reason": "A refund the provider never answers is given up in words and asked again as the same refund."
+  "limit": 1199,
+  "reason": "A refund the provider never answers is asked again as the same refund, and an amount or a field a formula cannot work out is refused or noted in one place."
 }

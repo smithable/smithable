@@ -9,6 +9,11 @@ type Op = "=" | "<>" | "<" | ">" | "<=" | ">=";
 const { F } = (await import(path)) as {
   F: {
     compare(op: Op, a: unknown, b: unknown): boolean;
+    value<T>(formula: () => T): T | null;
+    div(a: number, b: number): number;
+    PMT(rate: number, periods: number, amount: number): number;
+    of<T>(value: T | null): T;
+    n(value: unknown): number;
     decimal(value: number): number;
     ROUND(value: number, digits?: number): number;
     SUM(values: number[]): number;
@@ -16,7 +21,7 @@ const { F } = (await import(path)) as {
     TODAY(): string;
     NOW(): string;
     DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): string;
-    DAYS(end: string, start: string): number;
+    DAYS(end: unknown, start: unknown): number;
   };
 };
 
@@ -26,6 +31,47 @@ const holds = (a: unknown, b: unknown) =>
 const LESS = "<> < <=";
 const EQUAL = "= <= >=";
 const MORE = "<> > >=";
+
+describe("no value", () => {
+  test("a division by nothing gives none to all that reads it, and a guard one", () => {
+    const by = (people: number) => F.value(() => F.div(10, people));
+    expect([by(4), by(0), F.value(() => F.div(0, 0))]).toEqual([2.5, null, null]);
+    expect(F.value(() => (F.of(by(0)) > 1 ? "dear" : "cheap"))).toBeNull();
+    expect(F.value(() => F.SUM([1, F.of(by(0))]))).toBeNull();
+    const guarded = (people: number) =>
+      F.value(() => (F.compare("=", people, 0) ? 0 : F.div(10, people)));
+    expect([guarded(0), guarded(4)]).toEqual([0, 2.5]);
+    expect(F.value(() => F.compare("<>", 0, 0) && F.div(1, 0) > 1)).toBe(false);
+  });
+
+  test("a payment over more periods than a number holds is none, in a comparison too", () => {
+    expect(F.value(() => F.PMT(0.01, 1e6, 1_000) > 5)).toBeNull();
+    expect(F.value(() => F.PMT(0, 4, 1_000))).toBe(250);
+    // Over no periods too: a payment of 0 would read as nothing to pay.
+    for (const rate of [0, 0.01])
+      for (const none of [0, -1, F.n(null)])
+        expect(F.value(() => F.PMT(rate, none, 1_000))).toBeNull();
+  });
+
+  test("a failure of another kind is not taken for a missing value", () => {
+    expect(() =>
+      F.value(() => {
+        throw new TypeError("broken");
+      }),
+    ).toThrow("broken");
+  });
+
+  test("a stored number that is none is blank, and an impossible day is none", () => {
+    expect([F.n(Number.POSITIVE_INFINITY), F.n(""), F.n("3")]).toEqual([0, 0, 3]);
+    // A stored text that is no number is never taken for 0: what is worked out from it has no value.
+    expect(F.n("x")).toBeNaN();
+    expect(F.value(() => F.n("x") * 2)).toBeNull();
+    expect(F.value(() => F.DATEADD("2026-12-30", 1e12, "day"))).toBeNull();
+    // Never 0 days between a day and one that is not there.
+    expect(F.value(() => F.DAYS(F.DATEADD("9999-12-31", 1, "day"), "9999-12-31"))).toBeNull();
+    expect(F.DATEADD("2026-12-30", 1, "day")).toBe("2026-12-31");
+  });
+});
 
 describe("compare", () => {
   // A stored date-time reaches a formula as a Date; NOW() and examples give ISO text.
@@ -203,5 +249,35 @@ describe("the day in the app's zone", () => {
     expect(F.DATEADD(F.TODAY(), 1, "day")).toBe(tomorrow);
     expect(F.DATEADD(F.TODAY(), 1, "month")).toBe(nextMonth);
     expect(F.DAYS(F.TODAY(), "2026-12-01")).toBe(today === "2027-01-01" ? 31 : 30);
+    expect(F.DAYS(F.NOW(), "2026-12-01")).toBe(today === "2027-01-01" ? 31 : 30);
+    expect(F.DAYS(F.NOW(), F.TODAY())).toBe(0);
+  });
+
+  test.each([
+    // Twenty minutes over midnight in Helsinki are a day, and on one day in UTC they are none.
+    ["Europe/Helsinki", "2026-12-30T22:10:00Z", "2026-12-30T21:50:00Z", 1],
+    ["UTC", "2026-12-30T22:10:00Z", "2026-12-30T21:50:00Z", 0],
+    // Nearly two days of hours, and one midnight between them.
+    ["UTC", "2026-12-31T23:50:00Z", "2026-12-30T00:10:00Z", 1],
+    // The clocks change in Helsinki on 28 March 2027 (a day of 23 hours) and 31 October (25).
+    ["Europe/Helsinki", "2027-03-28T21:30:00Z", "2027-03-27T22:30:00Z", 1],
+    ["Europe/Helsinki", "2027-03-28T20:30:00Z", "2027-03-27T22:30:00Z", 0],
+    ["Europe/Helsinki", "2027-10-31T21:30:00Z", "2027-10-30T21:30:00Z", 0],
+    ["Europe/Helsinki", "2027-10-31T22:30:00Z", "2027-10-30T21:30:00Z", 1],
+    // Backwards, and beside a plain date, which is the same day in every zone.
+    ["America/New_York", "2026-12-30T04:00:00Z", "2026-12-31T06:00:00Z", -2],
+    ["America/New_York", "2027-01-01", "2026-12-31T04:00:00Z", 2],
+    ["America/New_York", "2026-12-31T04:00:00Z", "2026-12-30", 0],
+  ])("whole days in %s from %s back to %s", (zone, end, start, days) => {
+    app.timeZone = zone;
+    const stored = (value: string) => (value.includes("T") ? new Date(value) : value);
+    expect(F.DAYS(end, start)).toBe(days);
+    expect(F.DAYS(stored(end), stored(start))).toBe(days);
+  });
+
+  test("no days to or from an empty date with a time", () => {
+    expect([F.DAYS(null, new Date()), F.DAYS(new Date(), ""), F.DAYS(null, null)]).toEqual([
+      0, 0, 0,
+    ]);
   });
 });

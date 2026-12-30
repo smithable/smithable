@@ -298,9 +298,7 @@ test("the draft's check says which kind of place stopped it (T5341)", async () =
   // The hooks file's own "Daily jobs": beside a field called job its origin is unsure, so it stops,
   // and no name of the draft is to blame.
   const said = draftedIdentityProblem(sources({ field: "job" }), await held("Daily Jobs"));
-  expect(said).toMatch(
-    /^Words in a generated file \(src\/generated\/hooks\.ts\) read like a person/,
-  );
+  expect(said).toMatch(/^Words in a generated file \(src\/generated\/hooks\.ts\) match a name/);
   expect(said).not.toMatch(/daily|jobs/i);
 });
 
@@ -454,4 +452,41 @@ test("a spared name hides no other: the one it overlaps, and the one after it, s
   const longer = matcher(["name", "Run Daily"], ["name", "Run Daily Jobs"]);
   expect(longer("still run. Daily jobs in", own).out).toBe("still [1] in");
   expect(both("run. Daily and run. Daily jobs", own).out).toBe("run. Daily and run. [1]");
+});
+
+test("a held word among the draft's names is not blamed for a stop it does not cause (T3985)", async () => {
+  const context = await held("Mark The|a@quill.com");
+  // "Mark" is held and is a field of the draft; the mail address in the description is what stops.
+  const draft = sources({ field: "mark", description: "Write to a@quill.com." });
+  const said = draftedIdentityProblem(draft, context);
+  expect(said).toMatch(/^Words in an app source file \(smithable\.yml\) match a name/);
+  expect(said).not.toMatch(/drafted app names|quill|mark/i);
+});
+
+/** One hand-written file, checked as a build checks it; returns what the stop says. */
+async function stopped(file: string, text: string) {
+  const context = await held("Torvald Lindgren");
+  const dir = tempDir("website-stop-said-");
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), text);
+  try {
+    replaceWebsitePersonalArtifacts(dir, context);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "";
+}
+
+test("a stop says its kind and a path only where the path holds nothing of the site (T3985)", async () => {
+  const named = 'export const who = "Torvald Lindgren";\n';
+  expect(await stopped("src/other.ts", named)).toContain("source contact details (src/other.ts)");
+  for (const file of ["src/torvald.ts", "src/routes/torvaldBookings.ts", "src/lindgren/a.ts"]) {
+    const said = await stopped(file, named);
+    expect(said, file).toContain("source contact details (in a file whose path is not shown)");
+    expect(said, file).not.toMatch(/torvald|lindgren/i);
+  }
+  const link = await stopped("src/other.ts", 'export const go = "mailto:x@elsewhere.test";\n');
+  expect(link).toContain("holds a contact or map link");
+  expect(link).toContain("(src/other.ts)");
+  expect(link).not.toMatch(/source contact details|elsewhere/);
 });

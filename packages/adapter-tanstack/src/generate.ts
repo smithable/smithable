@@ -48,6 +48,7 @@ import {
   liveModels,
   payEntries,
   pushEntries,
+  saidWorked,
   smsEntries,
   viewEntries,
 } from "./outgoing.js";
@@ -1104,6 +1105,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 auth,
                 viewEntries(ir, options.content).map((o) => o.when.model),
                 options.ux,
+                undefined,
+                saidWorked(ir, options.content),
               ),
             ),
             // The hook points: after a record changes, and daily (see hooks.ts).
