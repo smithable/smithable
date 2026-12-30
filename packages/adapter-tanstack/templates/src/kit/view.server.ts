@@ -91,9 +91,19 @@ const PAY_DAYS = 60;
 export function payLinks(
   tx: Pick<typeof db, "insert">,
   viewer: Viewer | null,
-  send: { entry: string; payment: string; model: string; record: number; amount: number },
+  send: {
+    entry: string;
+    payment: string;
+    model: string;
+    record: number;
+    /** What the record asks for now, null when it cannot be worked out: `worked` is then its label. */
+    amount?: number | null;
+    worked?: string;
+  },
 ): (email: string) => string {
+  const { amount = 0 } = send;
   return (email) => {
+    if (amount === null) throw new Conflict(`no-value:${send.worked}`);
     const token = randomBytes(32).toString("base64url");
     const until = new Date(Date.now() + PAY_DAYS * DAY);
     tx.insert(recordLinks)
@@ -103,7 +113,7 @@ export function payLinks(
         entry: send.payment,
         model: send.model,
         recordId: send.record,
-        amount: Math.round(send.amount),
+        amount,
         currency: app.currency,
         to: email,
         until,

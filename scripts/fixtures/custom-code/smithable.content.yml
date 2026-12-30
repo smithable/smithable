@@ -1,0 +1,3 @@
+smithableContent: 0.1
+outgoing:
+  billSent: { subject: Your bill, text: "Pay here: {pay}" }

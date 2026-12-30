@@ -90,7 +90,7 @@ export const app: SectionGenerator = {
       ? [
           generated(
             "src/generated/payments.server.ts",
-            paymentsServerModule(ir, options.paymentProvider ?? "fake"),
+            paymentsServerModule(ir, options.paymentProvider ?? "fake", t),
           ),
           generated("src/generated/payments.text.server.ts", paymentTextModule(ir, t)),
           generated(

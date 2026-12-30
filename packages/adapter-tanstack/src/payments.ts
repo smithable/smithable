@@ -2,6 +2,7 @@ import {
   type Condition,
   camel,
   type FieldIR,
+  humanize,
   kebab,
   type ModelIR,
   type NamePartIR,
@@ -40,6 +41,10 @@ const onRow = (condition: Condition, model: ModelIR): Condition =>
     }),
   );
 
+/** Whether a formula works out a payment's amount, on reading or as its default: it may then give none. */
+export const workedAmount = (amount: FieldIR): boolean =>
+  Boolean(amount.formula || amount.defaultFormula);
+
 /**
  * Payments (docs/design/payments.md): the app's own part of the kit's flow. For each payments
  * entry, what a successful payment does to its record (unholds it, applies `paid.set` as the app,
@@ -47,11 +52,12 @@ const onRow = (condition: Condition, model: ModelIR): Condition =>
  * record nobody paid for is released. The checkout, the provider's word and the hold timer are
  * the kit's (src/kit/payments.server.ts).
  */
-export function paymentsServerModule(ir: SpecIR, provider: string): string {
+export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): string {
   const formulas = new Set<ModelIR>();
   const withFormulas = new Set<ModelIR>();
   let usesF = false;
   let usesFits = false;
+  let usesAsked = false;
   let usesTime = false;
   const told = new Set<string>();
   const entries = ir.payments.map((p) => {
@@ -101,6 +107,8 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const read = listTree(model, ir, [...model.fields, ...worksOut]);
     const lists = Object.entries(read).map(([list, under]) => liveListWith(model, list, ir, under));
     if (when) usesFits = true;
+    const byFormula = workedAmount(amount);
+    if (when && byFormula) usesAsked = true;
     if (computes) withFormulas.add(model);
     if ((computes || adds) && windowedLists(model, ir, read)) usesTime = true;
     const whole = `tx.query.${tableNames(model).table}.findFirst({ where: eq(${table}.id, record)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync()`;
@@ -116,7 +124,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     return `  ${p.name}: {
     model: ${JSON.stringify(model.name)},
     created: ${created},
-    amount: ${JSON.stringify(dataKey(amount))},${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
+    amount: ${JSON.stringify(dataKey(amount))},${byFormula ? `\n    worked: ${JSON.stringify(t.field(model, amount).label ?? humanize(amount.name))},` : ""}${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
     paid(tx, record${when ? ", amount" : ""}) {
       const before = ${adds ? whole : `tx.select().from(${table}).where(eq(${table}.id, record)).get()`};
       if (!before) return "the record is gone";${asks}
@@ -161,7 +169,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
       if (!before) return undefined;
       const now = ${asking(`${whole} ?? before`)};
       if (!fits(${JSON.stringify(when)}, now)) return undefined;
-      return Math.round(Number(now.${dataKey(amount)} ?? 0));
+      return ${byFormula ? `amountAsked(now.${dataKey(amount)}, true)` : `Math.round(Number(now.${dataKey(amount)} ?? 0))`};
     },`
         : ""
     }${
@@ -185,7 +193,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
   );
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
-${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? 'import { fits } from "#/kit/model";\n' : ""}import type { PaymentEntry } from "#/kit/payments.server";
+${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? `import { ${usesAsked ? "amountAsked, " : ""}fits } from "#/kit/model";\n` : ""}import type { PaymentEntry } from "#/kit/payments.server";
 ${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
