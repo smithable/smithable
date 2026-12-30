@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   asMade,
   ensureRepository,
   git,
+  noHistory,
   ownRepository,
   trailer,
   uncommitted,
@@ -116,6 +117,33 @@ test("an app made inside another repository gets its own, and leaves that one al
     // Asked again, nothing more happens.
     ensureRepository(app);
     expect(git(app, ["rev-list", "--count", "HEAD"]).out).toBe("1");
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+});
+
+test("no history is said only of a folder with nothing named .git", () => {
+  const outer = tempDir("smithable-git-");
+  const app = join(outer, "app");
+  const dot = join(app, ".git");
+  try {
+    mkdirSync(app);
+    expect(noHistory(app)).toBe(true);
+    // A repository above the app's folder is not the app's history.
+    ensureRepository(outer);
+    expect(noHistory(app)).toBe(true);
+    mkdirSync(dot);
+    expect(noHistory(app)).toBe(false);
+    rmSync(dot, { recursive: true });
+    symlinkSync(join(outer, "nowhere"), dot);
+    expect(noHistory(app)).toBe(false);
+    rmSync(dot);
+    writeFileSync(dot, "gitdir: nowhere\n");
+    expect(noHistory(app)).toBe(false);
+    rmSync(dot);
+    writeFileSync(join(app, "smithable.yml"), "smithable: 0.1\n");
+    ensureRepository(app);
+    expect(noHistory(app)).toBe(false);
   } finally {
     rmSync(outer, { recursive: true, force: true });
   }

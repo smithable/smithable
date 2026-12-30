@@ -4,7 +4,7 @@
 // data (T240, Fable M433; the full copy, with edits brought back, is an open design question).
 import { join } from "node:path";
 import { restoreDatabase, snapshotDatabase } from "./database.js";
-import { git } from "./git.js";
+import { git, ownRepository } from "./git.js";
 import { ProjectBusyError, withProjectMutationSync } from "./project-mutation.js";
 import { treeText } from "./secrets.js";
 import { changeTree, writeTreeFile } from "./tree-files.js";
@@ -52,8 +52,12 @@ export function backFromFix(dir: string, warn?: (line: string) => void): boolean
 function backFromFixLocked(dir: string, warn?: (line: string) => void): boolean {
   const kept = keptFor(dir);
   if (!kept) return false;
-  const now = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
-  if (now === kept.branch) return false;
+  // A history that cannot be read says nothing of the branch: the copy and its record wait.
+  if (!ownRepository(dir)) return false;
+  const head = git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const now = head.out.trim();
+  // On no branch, as in the middle of a rebase of the fix's own: it has not been left for another.
+  if (!head.ok || !now || now === kept.branch || now === "HEAD") return false;
   let restored: boolean;
   try {
     restored = restoreDatabase(dir, kept.snapshot, undefined, warn);

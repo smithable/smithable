@@ -15,7 +15,7 @@ import { appName } from "./build.js";
 import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
 import { customNew, ownSources } from "./custom-code.js";
 import { generate } from "./generate.js";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, historyReady } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { notAProject } from "./needs-project.js";
@@ -943,8 +943,8 @@ export async function updateSecurity(dir: string, io: Io, goBack?: GoBack): Prom
 }
 
 async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
-  ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "so the update can be undone on its own");
+  if (!historyReady(dir, io)) return 1;
+  const refused = changeRefusal(dir, "so the update can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;

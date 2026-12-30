@@ -22,6 +22,7 @@ import {
   waking,
 } from "./api";
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
+import { boxTakesAsked } from "./asked";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
@@ -101,6 +102,7 @@ import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { plainRefusal } from "./refusal";
 import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
+import { checkedRules } from "./rules-checked";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StoppedActions, StoppedText } from "./StoppedNotice";
@@ -984,6 +986,15 @@ export function App() {
     () => (spec.ir ? summarize(spec.ir, spec.auth, spec.content, spec.plugins, spec.ux) : []),
     [spec],
   );
+  // The app's rules as they stand, worked out only while Review is open. Without the app read
+  // there are none to show, and Review's own items say what is wrong.
+  const rules = useMemo(
+    () =>
+      releaseView === "review" && spec.ir && spec.auth
+        ? checkedRules(spec.ir, spec.auth, spec.content)
+        : [],
+    [releaseView, spec.ir, spec.auth, spec.content],
+  );
   // A change in the words Changes and Smith use ("Customers: added a website").
   const words = (op: string, args: Record<string, unknown>, proposed?: boolean) =>
     spec.ir ? describeChange(op, args, spec.ir, spec.content, proposed) : undefined;
@@ -1191,6 +1202,10 @@ export function App() {
     setGuideUndoes(false);
     setGuideLine(undefined);
     setLit(undefined);
+  };
+  const skipTour = () => {
+    if (skipGuide.current) skipGuide.current();
+    else endGuide();
   };
   // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
   const openLook = () => {
@@ -1742,10 +1757,7 @@ export function App() {
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
-        onSkipGuide={() => {
-          if (skipGuide.current) skipGuide.current();
-          else endGuide();
-        }}
+        onSkipGuide={skipTour}
         guide={
           guiding && !guideBlocked && guideInSmith && (!narrow || phoneWindow === "smith")
             ? guideLine
@@ -1880,6 +1892,9 @@ export function App() {
       hideSmith();
       return;
     }
+    openSmith();
+  };
+  const openSmith = () => {
     if (smithHintDue) setSmithHintSpent(projectKey);
     hint.dismiss("smith-hidden");
     if (floating) {
@@ -2955,6 +2970,24 @@ export function App() {
             loading={release.loading}
             reload={release.reload}
             home={project.home}
+            dir={project.localDir}
+            newestChange={project.trace[0]?.id}
+            project={identity}
+            rules={rules}
+            onAsk={(words) => {
+              const box =
+                sharedDraft.current?.key === draftKey
+                  ? sharedDraft.current.text
+                  : readAskDraft(draftKey);
+              if (!boxTakesAsked(box, words)) return false;
+              offered.offer(words);
+              // Asked for, so it can be sent at once: the tour ends, as by "Skip the guide".
+              if (guiding) skipTour();
+              guideStop("change");
+              // The tour's end puts the panels back, which may hide him.
+              if (guiding || !smithVisible) openSmith();
+              return true;
+            }}
             notice={releaseNotice}
             publishHint={publishHint}
             onContinue={project.home ? () => publishReviewed(project) : undefined}
@@ -2993,6 +3026,7 @@ export function App() {
                   fallback={<p className="h-full bg-panel p-3 text-sm text-quiet">Reading…</p>}
                 >
                   <Visualize
+                    dir={project.localDir}
                     ir={spec.ir}
                     auth={spec.auth}
                     onOpen={(concept) => {

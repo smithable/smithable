@@ -719,11 +719,6 @@ export function LookPanel({
       (result) => setPictures({ ...result }),
       () => undefined,
     );
-  // The theme in use first, then the rest in the gallery's order (T1195): the list scrolls.
-  const themes = [
-    ...project.themes.filter((t) => t.name === preset),
-    ...project.themes.filter((t) => t.name !== preset),
-  ];
   return (
     <aside
       aria-labelledby={`${id}-title`}
@@ -859,9 +854,9 @@ export function LookPanel({
               <span className="text-xs font-normal text-muted"> · {pageIsOwn("theme.preset")}</span>
             )}
           </legend>
-          <ThemeList count={themes.length}>
+          <ThemeList count={project.themes.length}>
             <ThemeCards
-              themes={themes}
+              themes={project.themes}
               preset={draft.preset ?? preset}
               inUse={preset}
               onChoose={choose}

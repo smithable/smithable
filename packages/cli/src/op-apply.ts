@@ -58,14 +58,16 @@ import {
 } from "./database.js";
 import { generate, type MigrationPlan } from "./generate.js";
 import {
+  detachedNote,
   discardChanges,
-  ensureRepository,
   git,
   gitUnusable,
+  historyReady,
   ownRepository,
   ROUTE_TREE,
   trailer,
   uncommittedRefusal,
+  underWayRefusal,
 } from "./git.js";
 import { handEdits } from "./hand-edits.js";
 import type { Agreed } from "./held-records.js";
@@ -269,8 +271,9 @@ export async function applyAndCheckpoint(
   // A dry run of an import writes nothing, so nothing uncommitted stands in its way, no history is
   // started for it and no runtime update made (docs/design/import-file-in-project.md).
   const onlyShows = operation?.name === "importRecords" && args.dryRun === true;
-  // Before anything reads the history or writes: a Git that cannot answer is not a new folder.
-  const unusable = onlyShows ? undefined : gitUnusable(dir);
+  // Before anything reads the history or writes: a Git that cannot answer is not a new folder, and
+  // one in the middle of a rebase or a merge gets no commit in between.
+  const unusable = onlyShows ? undefined : (gitUnusable(dir) ?? underWayRefusal(dir));
   if (unusable) {
     io.err(unusable);
     return 1;
@@ -411,11 +414,7 @@ export async function applyAndCheckpoint(
       io.err(inTheWay);
       return 1;
     }
-    const why = ensureRepository(dir);
-    if (why) {
-      io.err(why);
-      return 1;
-    }
+    if (!historyReady(dir, io)) return 1;
   }
   lap("repository");
   const own = ownRepository(dir);
@@ -869,11 +868,7 @@ export async function applyAndCheckpoint(
     // Establish existing history only for a real change. Its initial checkpoint changes HEAD,
     // which is our own change; verify all working source bytes independently across it.
     const workingRevision = projectRevision(dir, false);
-    const why = ensureRepository(dir);
-    if (why) {
-      io.err(why);
-      return 1;
-    }
+    if (!historyReady(dir, io)) return 1;
     if (projectRevision(dir, false) !== workingRevision) {
       io.err(
         "The project source changed while history was initialized. The draft was not written.\n",
@@ -1307,6 +1302,8 @@ export async function applyAndCheckpoint(
     const summary = `${result.description}${prepared ? `: ${prepared.rows.length} added` : ""}.`;
     if (flags.outcome) flags.outcome.summary = summary;
     io.out(`${summary} Undo with: ${flags.mcp ? "smithable_undo" : "smithable undo"}\n`);
+    const left = detachedNote(dir);
+    if (left) io.out(left);
     if (commit.behind)
       io.err(
         `The change is made, but Git's index does not have it yet, and until it does the next change is refused. ${commit.behind}\n`,

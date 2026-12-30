@@ -21,7 +21,7 @@ import {
   withoutGone,
 } from "./custom-code.js";
 import { declaredPackages } from "./generate.js";
-import { ensureRepository, git, gitRead, uncommittedRefusal } from "./git.js";
+import { changeRefusal, git, gitRead, historyReady } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { sayLongWork } from "./project-mutation.js";
@@ -258,8 +258,8 @@ export async function runCoderLocked(
     io.err(`${kept}\n`);
     return 1;
   }
-  ensureRepository(dir);
-  const refused = uncommittedRefusal(dir);
+  if (!historyReady(dir, io)) return 1;
+  const refused = changeRefusal(dir);
   if (refused) {
     io.err(refused);
     return 1;
@@ -292,7 +292,13 @@ export async function runCoderLocked(
     }
     const names = draft.files.map(({ name }) => name);
     // Git's warnings apart: it has one for a folder that is not there yet, as for a first action.
-    const touched = gitRead(dir, ["status", "--porcelain", "--", ...names.map(literalPath)]);
+    const touched = gitRead(dir, [
+      "status",
+      "--porcelain",
+      "--untracked-files=normal",
+      "--",
+      ...names.map(literalPath),
+    ]);
     if (!touched.ok || touched.out) {
       io.err("The files the coder prepared changed in the project. Its draft was not applied.\n");
       return 1;

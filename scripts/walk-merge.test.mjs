@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { variants } from "./feature-pairs.mjs";
 import { one } from "./full-groups.mjs";
 import { walkOf, walksPassed } from "./walk-merge.mjs";
 import { WALKS, walksAt } from "./walk-record.mjs";
@@ -212,4 +213,57 @@ test("a run says nothing of a file its walk did not import at that commit yet", 
   const now = walksAt("HEAD");
   for (const [entry, walk] of Object.entries(WALKS)) assert.ok(now.get(entry).includes(walk));
   assert.equal(now.get("package.json"), undefined);
+});
+
+test("a change of the pair apps needs each of them on the head: no other app's run counts (T6084)", () => {
+  const changed = [
+    {
+      file: "scripts/x.mjs",
+      blob: "b2",
+      walks: [APP],
+      ran: "booking",
+      pairs: ["pair-a", "pair-b"],
+    },
+  ];
+  const judged = (runs, jobs, files = changed) =>
+    walksPassed(
+      files,
+      runs,
+      (id) => jobs[id],
+      () => "b2",
+      () => [APP],
+      "new",
+    );
+  const said = (...args) => judged(...args).verdict;
+  // Neither a run of another app nor a note from here, whatever it names.
+  const booking = judged([run(1)], { 1: [job("one app booking", "success")] });
+  assert.equal(booking.verdict, "refuse");
+  assert.match(booking.why, /pair-a: no run of it has passed on this head/);
+  assert.match(booking.why, /scripts\/ci-one\.sh pair-b/);
+  assert.equal(said([], {}, [{ ...changed[0], ran: "pair-a pair-b" }]), "refuse");
+  const a = job("one app pair-a", "success", 1);
+  const b = job("one app pair-b", "success", 1);
+  assert.equal(said([run(1)], { 1: [a] }), "refuse");
+  assert.equal(said([run(1), run(2)], { 1: [a], 2: [b] }), "pass");
+  const full = [job("full-apps pair-a", "success"), job("full-apps pair-b", "success")];
+  assert.equal(said([run(1, { path: CI })], { 1: full }), "pass");
+  // The same file at an earlier head is not this head.
+  assert.equal(said([run(1), run(2, { head_sha: "old" })], { 1: [a], 2: [b] }), "refuse");
+  // One asked for by name that failed later is red, until it passes again.
+  const red = { 1: [a], 2: [b], 3: [job("one app pair-b", "failure", 2)] };
+  assert.equal(said([run(1), run(2), run(3)], red), "refuse");
+  red[4] = [job("one app pair-b", "success", 3)];
+  assert.equal(said([run(1), run(2), run(3), run(4)], red), "pass");
+  // One that is going is waited for.
+  const going = run(2, { status: "in_progress", conclusion: null });
+  const queued = [job("plan", "success"), job("one app pair-b", null, 0, "queued")];
+  assert.equal(said([run(1), going], { 1: [a], 2: queued }), "wait");
+});
+
+test("a pair app is one of the selections scripts/ci-one.sh can ask for (T6084)", () => {
+  for (const name of variants) {
+    assert.deepEqual(one(name, []), { apps: { include: [{ group: name }] }, studio: null });
+    assert.equal(walkOf(`one app ${name}`), APP);
+  }
+  assert.equal(one("pair-nope", []), null);
 });

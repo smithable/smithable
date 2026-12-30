@@ -314,6 +314,8 @@ export function names(model: ModelIR, t: Texts) {
     update: `update${model.name}`,
     remove: `delete${model.name}`,
     removeMany: `delete${pascal(pluralName)}`,
+    /** What would show no record once they are deleted (docs/design/delete-together.md). */
+    cleared: `clearedWith${pascal(pluralName)}`,
     deleteRule: `${own}DeleteRule`,
     module: `#/generated/${kebab(model.name)}`,
     options: `${own}Options`,

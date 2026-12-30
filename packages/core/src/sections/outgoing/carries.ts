@@ -1,9 +1,11 @@
 // What an outgoing entry sends of its record, field by field (../outgoing.ts): one answer for
 // `validate --explain`, the app card and a change's consequences.
+import type { ContentIR } from "../../content.js";
 import type { FieldIR, ModelIR, OutgoingIR, SpecIR } from "../../ir.js";
-import { channelsOf } from "../../ir.js";
+import { channelsOf, titleField, USER_MODEL } from "../../ir.js";
 import { humanize, listed } from "../../naming.js";
 import type { Effect } from "../../operation.js";
+import { placeholdersOf } from "../../template.js";
 import { notSendable } from "./body.js";
 import { tellsText, whomText } from "./text.js";
 
@@ -73,14 +75,81 @@ const kindOf = ({ type }: FieldIR, now: (model: string) => string) =>
       ? `a ${humanize(now(type.model)).toLowerCase()}`
       : "a choice";
 
+const modelOf = (ir: SpecIR, name: string) => ir.models.find((m) => m.name === name);
+
+/** The model a field of `model` refers to, when it is one record of the app's own. */
+function referred(ir: SpecIR, model: ModelIR, name: string): ModelIR | undefined {
+  const type = model.fields.find((f) => f.name === name)?.type;
+  return type?.kind === "relation" && !type.many && type.model !== USER_MODEL
+    ? modelOf(ir, type.model)
+    : undefined;
+}
+
+/** The model the field a path leads to refers to. */
+function fieldTarget(ir: SpecIR, model: string, path: string): ModelIR | undefined {
+  const type = fieldAt(ir, model, path)?.type;
+  return type?.kind === "relation" && !type.many && type.model !== USER_MODEL
+    ? modelOf(ir, type.model)
+    : undefined;
+}
+
+/** The field a path leads to ("customer.name"), if there is one. */
+function fieldAt(ir: SpecIR, model: string, path: string): FieldIR | undefined {
+  const [first = "", ...rest] = path.split(".");
+  const of = modelOf(ir, model);
+  if (!of) return undefined;
+  if (!rest.length) return of.fields.find((f) => f.name === first);
+  const next = referred(ir, of, first);
+  return next && fieldAt(ir, next.name, rest.join("."));
+}
+
+/** The paths that make up a record's name: its title, or its parts, a reference by its own name. */
+function namePaths(ir: SpecIR, model: ModelIR, depth = 0): string[] {
+  const along = (of: ModelIR, field: string): string[] => {
+    const next = depth < 2 ? referred(ir, of, field) : undefined;
+    return next ? namePaths(ir, next, depth + 1).map((p) => `${field}.${p}`) : [field];
+  };
+  return (model.nameParts ?? [{ field: titleField(model) }]).flatMap((part) => {
+    if (!("through" in part) || !part.through) return along(model, part.field);
+    const next = referred(ir, model, part.through);
+    return next ? along(next, part.field).map((p) => `${part.through}.${p}`) : [];
+  });
+}
+
+/** What a mail's subject and text pull in of its record by their placeholders. */
+function pulled(ir: SpecIR, model: ModelIR, words: ContentIR["outgoing"][string]): string[] {
+  const own = (name: string) => model.fields.some((f) => f.name === name);
+  return placeholdersOf(`${words.subject ?? ""} ${words.text ?? ""}`).flatMap((path) => {
+    const [first = "", second] = path.split(".");
+    if (first === "title") return namePaths(ir, model);
+    // The mail's own words, which no field is reached by (outgoing-templates.md §3).
+    if (["link", "by", "view", "pay"].includes(first)) return [];
+    if (first === "before") return second && own(second) ? [second] : [];
+    if (second === undefined) return own(first) ? [first] : [];
+    return fieldAt(ir, model.name, path) ? [path] : [];
+  });
+}
+
+/** "Phone", "Customer's name": a path as the sentence names it. */
+const said = (path: string) =>
+  path
+    .split(".")
+    .map((part, i) => {
+      const word = part === "id" ? "number" : humanize(part);
+      return i ? word.toLowerCase() : humanize(word);
+    })
+    .join("'s ");
+
 /**
  * What a change alters in what the entries send, though it may touch no entry: a new field an
- * entry without `show` takes along, a renamed one, one whose type changed, one that goes.
+ * entry without `show` takes along, a renamed one, one whose type changed, one that goes. A mail
+ * also carries what its text's placeholders pull in, and a referenced record by its name.
  */
 export function carriesChanged(
   before: SpecIR,
   after: SpecIR,
   effects: Effect[],
+  texts: { before?: ContentIR["outgoing"]; after?: ContentIR["outgoing"] } = {},
 ): { says: string; model: string }[] {
   // Names before the change as they are after it, renames followed in their order.
   const nowModel = (model: string) =>
@@ -93,27 +162,62 @@ export function carriesChanged(
           : f,
       field,
     );
+  // A path before the change by the names after it.
+  const nowPath = (model: string, path: string): string => {
+    const [first = "", ...rest] = path.split(".");
+    const of = modelOf(before, model);
+    const next = of && referred(before, of, first);
+    return [
+      nowField(model, first),
+      ...(rest.length && next ? [nowPath(next.name, rest.join("."))] : rest),
+    ].join(".");
+  };
+  const carried = (ir: SpecIR, o: OutgoingIR, words?: ContentIR["outgoing"][string]) => {
+    const c = carriedBy(o, ir.models);
+    const of = c && modelOf(ir, c.model);
+    if (!c || !of || !words || o.list || !channelsOf(o)?.includes("mail")) return c;
+    return { ...c, fields: [...new Set([...c.fields, ...pulled(ir, of, words)])] };
+  };
   return after.outgoing.flatMap((o) => {
-    const now = carriedBy(o, after.models);
+    const now = carried(after, o, texts.after?.[o.name]);
     if (!now) return [];
     const old = before.outgoing.find((x) => x.name === o.name);
-    const was = old && carriedBy(old, before.models);
+    const was = old && carried(before, old, texts.before?.[old.name]);
     // Another model's record altogether is another mail: nothing of the old one is compared.
     const kept = was && nowModel(was.model) === now.model ? was : undefined;
-    const field = (ir: SpecIR, model: string, name: string) =>
-      ir.models.find((m) => m.name === model)?.fields.find((f) => f.name === name);
-    const sent = new Map((kept?.fields ?? []).map((f) => [nowField(kept?.model ?? "", f), f]));
+    const sent = new Map((kept?.fields ?? []).map((f) => [nowPath(kept?.model ?? "", f), f]));
     const more = now.fields.flatMap((name) => {
       const from = sent.get(name);
-      if (from === undefined) return [humanize(name)];
-      if (from !== name) return [`${humanize(from)} as ${humanize(name)}`];
-      const [a, b] = [field(before, kept?.model ?? "", from), field(after, now.model, name)];
+      if (from === undefined) return [said(name)];
+      if (from !== name) return [`${said(from)} as ${said(name)}`];
+      const [a, b] = [fieldAt(before, kept?.model ?? "", from), fieldAt(after, now.model, name)];
       const kind = b && kindOf(b, (m) => m);
-      return a && kind && kindOf(a, nowModel) !== kind ? [`${humanize(name)} (now ${kind})`] : [];
+      return a && kind && kindOf(a, nowModel) !== kind ? [`${said(name)} (now ${kind})`] : [];
     });
-    const gone = [...sent]
-      .filter(([name]) => !now.fields.includes(name))
-      .map(([, f]) => humanize(f));
+    const gone = [...sent].filter(([name]) => !now.fields.includes(name)).map(([, f]) => said(f));
+    // A reference goes by its record's name: another field naming that record is other words.
+    for (const name of channelsOf(o)?.includes("mail") ? now.fields : []) {
+      const from = sent.get(name);
+      if (from === undefined || !kept) continue;
+      const [oldOf, newOf] = [
+        fieldTarget(before, kept.model, from),
+        fieldTarget(after, now.model, name),
+      ];
+      if (!oldOf || !newOf || nowModel(oldOf.name) !== newOf.name) continue;
+      const olds = namePaths(before, oldOf).map((p) => [nowPath(oldOf.name, p), p] as const);
+      const news = namePaths(after, newOf);
+      // A field a placeholder names itself is said above.
+      const named = (p: string) =>
+        !now.fields.includes(`${name}.${p}`) && !sent.has(`${name}.${p}`);
+      more.push(
+        ...news
+          .filter((p) => !olds.some(([x]) => x === p) && named(p))
+          .map((p) => said(`${name}.${p}`)),
+      );
+      gone.push(
+        ...olds.filter(([p]) => !news.includes(p) && named(p)).map(([, p]) => said(`${from}.${p}`)),
+      );
+    }
     if (!more.length && !gone.length) return [];
     const verb = channelsOf(o) ? "list" : "send";
     const what = [

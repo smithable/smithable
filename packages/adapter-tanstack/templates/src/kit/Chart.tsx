@@ -381,7 +381,12 @@ function sectorPath(start: number, end: number, outer: number, inner: number): s
     : `M 50 50 ${edge} Z`;
 }
 
-/** A pie or a donut: one filled sector per share, with its color, name and number in the key. */
+/** The smallest share, in percent, that gets a mark. A smaller one is far below a pixel, and beside
+ * it the large sector's two ends can round to one point, which draws nothing. */
+const DRAWN = 0.001;
+
+/** A pie or a donut: one filled sector per share, with its color, name and number in the key. A
+ * share too small to draw has no mark, only its place in the key. */
 function Shares({
   rows,
   total,
@@ -398,13 +403,16 @@ function Shares({
   const outer = r + width / 2;
   const inner = r - width / 2;
   let start = 0;
-  const arcs = rows.flatMap((row, i) => {
+  const arcs = rows.map((row, i) => {
     const share = scale(row.value ?? 0, total, 100);
-    if (share === 0) return [];
     const arc = { row, i, share, start };
     start += share;
-    return [arc];
+    return arc;
   });
+  // The first drawn slice starts at 0, taking in any left out before it, so the ring closes.
+  const drawn = arcs
+    .filter((a) => a.share >= DRAWN)
+    .map((a, n) => (n === 0 ? { ...a, start: 0 } : a));
   return (
     <div className="mt-6 flex flex-wrap items-center gap-6">
       <svg
@@ -413,9 +421,9 @@ function Shares({
         role="img"
         aria-label={arcs.map((a) => `${a.row.name}: ${shown(a.row.value)}`).join(", ")}
       >
-        {arcs.map((a, i) => {
+        {drawn.map((a, n) => {
           const title = <title>{`${a.row.name}: ${shown(a.row.value)}`}</title>;
-          return arcs.length === 1 ? (
+          return drawn.length === 1 ? (
             <circle
               key={a.row.key}
               cx={50}
@@ -430,7 +438,7 @@ function Shares({
           ) : (
             <path
               key={a.row.key}
-              d={sectorPath(a.start, arcs[i + 1]?.start ?? 100, outer, inner)}
+              d={sectorPath(a.start, drawn[n + 1]?.start ?? 100, outer, inner)}
               fill={color(a.i)}
             >
               {title}
@@ -439,8 +447,8 @@ function Shares({
         })}
         {/* In the card's color, across the ring where each share starts. Turned into place, not
             computed by sine and cosine, so the server and every browser write the same numbers. */}
-        {arcs.length > 1 &&
-          arcs.map((a, n) => (
+        {drawn.length > 1 &&
+          drawn.map((a, n) => (
             <line
               key={a.row.key}
               x1={50 + inner}
@@ -453,7 +461,7 @@ function Shares({
               // the smaller neighbour's arc, measured halfway across the ring.
               strokeWidth={Math.min(
                 1.5,
-                (Math.PI * r * Math.min(a.share, (arcs.at(n - 1) ?? a).share)) / 100,
+                (Math.PI * r * Math.min(a.share, (drawn.at(n - 1) ?? a).share)) / 100,
               )}
             />
           ))}

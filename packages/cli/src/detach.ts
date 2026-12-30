@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { readme } from "@smithable/adapter-tanstack";
 import { withoutStyleMarkers } from "@smithable/core";
 import { readRecord } from "./generate.js";
-import { ownRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, gitUnusable, ownRepository } from "./git.js";
 import type { Io } from "./io.js";
 import { loadSpec } from "./validate.js";
 
@@ -48,9 +48,11 @@ export function detach(dir: string, io: Io): number {
     io.err(`${dir} is not a Smithable project (there is no .smithable/files.json).\n`);
     return 1;
   }
+  // A folder without a history is detached as it is; one whose history cannot be used is not.
   const refused =
-    ownRepository(dir) &&
-    uncommittedRefusal(dir, "so the detach can be reviewed and reverted on its own");
+    gitUnusable(dir) ??
+    (ownRepository(dir) &&
+      changeRefusal(dir, "so the detach can be reviewed and reverted on its own"));
   if (refused) {
     io.err(refused);
     return 1;

@@ -1,6 +1,8 @@
 // Smithable app kit: how a reading view goes on (docs/design/reading-view.md §4), without a screen,
 // so that every rule can be tested: which part is shown, whether the parts turn by themselves, when
-// the view goes dark, and when the device's screen is kept on. Reading.tsx is its screen.
+// the view goes dark, and when the device's screen is kept on. Reading.tsx is its screen, and
+// sounding.ts plays the parts' sounds (docs/design/sound.md §6).
+import type { Sounds } from "./sounding";
 
 export const TIMES = {
   /** With Fade on: how long after the last touch, in ms, the view begins to go dark. */
@@ -9,6 +11,10 @@ export const TIMES = {
   darkOver: 20_000,
   /** The screen is let go this long after the last touch or turn. */
   letGoAfter: 600_000,
+  /** The next part comes this long after a sound that turns the parts has ended. */
+  afterSound: 1_000,
+  /** A sound starts this long after a turn by hand: of several quick ones, only the last one's. */
+  settled: 300,
 };
 
 /** The paces a reader may choose, in seconds; the app's own `seconds` stands among them. */
@@ -49,6 +55,8 @@ export interface Turned {
   over: boolean;
   fade: boolean;
   dark: boolean;
+  /** Its sound was to be played, and there is none, or it cannot be had: the part waits for a hand. */
+  silent: boolean;
 }
 
 /** The browser's promise to keep the screen on. */
@@ -81,6 +89,8 @@ export function turning({
   count,
   at,
   seconds,
+  turns = "time",
+  sounds,
   askForScreen,
   has = () => true,
   changed,
@@ -90,13 +100,17 @@ export function turning({
   at: number;
   /** How long a part stays while they turn by themselves. */
   seconds: number;
+  /** What a part waits for once Play is pressed: a hand, its time (and its sound), or its sound. */
+  turns?: "hand" | "time" | "sound";
+  /** The parts' sounds, where they have any. */
+  sounds?: Sounds;
   /** Asks the browser to keep the screen on; null where it cannot, or is not to. */
   askForScreen: (() => Promise<Lock>) | null;
   /** Whether a part is there to be shown: a long list comes some records at a time. */
   has?: (at: number) => boolean;
   changed: (now: Turned) => void;
 }) {
-  let now: Turned = { at, playing: false, over: false, fade: false, dark: false };
+  let now: Turned = { at, playing: false, over: false, fade: false, dark: false, silent: false };
   let closed = false;
   let shown = true;
   const set = (change: Partial<Turned>) => {
@@ -104,11 +118,18 @@ export function turning({
     changed(now);
   };
 
-  // The part's time: what is left of it while the tab is hidden, started anew by a turn.
-  let left = seconds * 1000;
+  // The part's time: what is left of it while the tab is hidden, started anew by a turn. Where the
+  // sound turns the parts, it is the moment after the sound.
+  const whole = () => (turns === "time" ? seconds * 1000 : TIMES.afterSound);
+  let left = whole();
   let since = 0;
   let due: ReturnType<typeof setTimeout> | undefined;
+  // Its sound: the player has it, and it has ended or there is none to wait for.
+  let begun = false;
+  let heard = !sounds;
+  let starting: ReturnType<typeof setTimeout> | undefined;
   function stop() {
+    clearTimeout(starting);
     if (due === undefined) return;
     clearTimeout(due);
     due = undefined;
@@ -116,31 +137,58 @@ export function turning({
   }
   function run() {
     stop();
-    if (closed || !now.playing || !shown || now.dark) return;
+    if (closed || !now.playing) return;
+    if (!heard) {
+      if (!sounds?.has(now.at)) return mute();
+      sounds.play(now.at, !begun);
+      begun = true;
+    }
+    // In the dark and in a hidden tab a part's time stands still; a sound goes on, and what it turns.
+    if (turns === "time" ? !shown || now.dark : !heard) return;
     since = Date.now();
     due = setTimeout(() => {
       due = undefined;
+      left = 0;
+      if (!heard) return;
       sign();
-      if (now.at < count - 1) turn(now.at + 1);
+      if (now.at < count - 1) turn(now.at + 1, false);
       else set({ playing: false, over: true });
     }, left);
   }
+  /** Nothing is heard with this part: it has its time alone, or waits for a hand. */
+  function mute() {
+    begun = false;
+    if (turns !== "time") return set({ silent: true });
+    heard = true;
+    run();
+  }
+  /** Its whole time again; a sound that plays goes on. */
   function anew() {
     stop();
-    left = seconds * 1000;
+    if (turns === "time") left = whole();
     run();
+  }
+  /** Another part, or the same from its beginning. */
+  function fresh(byHand: boolean) {
+    stop();
+    left = whole();
+    begun = false;
+    heard = !sounds;
+    sounds?.pause();
+    if (byHand && sounds && now.playing) starting = setTimeout(run, TIMES.settled);
+    else run();
   }
   /** One turn, on or back, to a part still on its way: made when it comes. */
   let owed = 0;
-  function turn(to: number) {
+  function turn(to: number, byHand = true) {
     owed = 0;
     if (closed || to < 0 || to >= count || to === now.at) return;
     if (!has(to)) {
       owed = Math.sign(to - now.at);
       return;
     }
-    set({ at: to, over: false });
-    anew();
+    set({ at: to, over: false, silent: false });
+    fresh(byHand);
   }
 
   // The dark.
@@ -151,11 +199,13 @@ export function turning({
     dimming = setTimeout(() => {
       set({ dark: true });
       // The reader's place is kept: the part has its whole time again once the view is lit.
-      stop();
+      run();
     }, TIMES.darkAfter);
   }
 
-  // The device's screen: wanted for ten minutes after the last touch or turn.
+  // The device's screen: wanted while a sound plays, and for ten minutes after it or the last touch
+  // or turn.
+  let audible = false;
   let lastSign = Number.NEGATIVE_INFINITY;
   let lock: Lock | null = null;
   let asking = false;
@@ -165,7 +215,7 @@ export function turning({
   let showings = 0;
   let lettingGo: ReturnType<typeof setTimeout> | undefined;
   const remaining = () => lastSign + TIMES.letGoAfter - Date.now();
-  const wanted = () => !closed && shown && remaining() > 0;
+  const wanted = () => !closed && shown && (audible || remaining() > 0);
   function letGo() {
     const held = lock;
     lock = null;
@@ -174,7 +224,7 @@ export function turning({
   function look() {
     lettingGo = undefined;
     if (!wanted()) return letGo();
-    lettingGo = setTimeout(look, remaining());
+    if (!audible) lettingGo = setTimeout(look, remaining());
   }
   function keepOn() {
     if (!askForScreen) return;
@@ -225,19 +275,20 @@ export function turning({
       if (closed || now.playing) return;
       const again = now.over;
       set({ playing: true, over: false, ...(again ? { at: 0 } : {}) });
-      if (again) anew();
+      if (again) fresh(false);
       else run();
     },
     pause() {
       if (closed || !now.playing) return;
       stop();
       owed = 0;
-      set({ playing: false });
+      sounds?.pause();
+      set({ playing: false, silent: false });
     },
     next: () => turn(now.at + 1),
     previous: () => turn(now.at - 1),
     /** The part the address names now. */
-    show: turn,
+    show: (to: number) => turn(to),
     pace(chosen: number) {
       seconds = chosen;
       anew();
@@ -247,11 +298,37 @@ export function turning({
       set({ fade, dark: false });
       waitForDark();
     },
-    /** The parts are another number of them now, and the one shown stands at `to`. */
-    recount(parts: number, to: number) {
+    /** The part's sound is heard, or no longer. */
+    sounding(is: boolean) {
+      if (closed || is === audible) return;
+      audible = is;
+      if (is && now.silent) set({ silent: false });
+      sign();
+    },
+    ended() {
+      if (closed || !begun || heard) return;
+      if (turns === "hand") {
+        begun = false;
+        return set({ playing: false });
+      }
+      heard = true;
+      run();
+    },
+    failed() {
+      if (!closed && begun && !heard) mute();
+    },
+    /**
+     * The parts are another number of them now, and the one shown stands at `to`; or another stands
+     * there, when the one shown was taken away.
+     */
+    recount(parts: number, to: number, another = false) {
       if (closed) return;
       count = parts;
       if (to !== now.at) set({ at: to });
+      if (another && sounds) {
+        set({ silent: false });
+        fresh(false);
+      }
       if (owed) turn(now.at + owed);
     },
     /** The browser's tab is hidden or shown again; hidden, it loses the screen by itself. */
@@ -259,18 +336,15 @@ export function turning({
       if (is !== shown) showings++;
       shown = is;
       refused = false;
-      if (is) {
-        run();
-        keepOn();
-      } else {
-        stop();
-        letGo();
-      }
+      run();
+      if (is) keepOn();
+      else letGo();
     },
     close() {
       if (closed) return;
       stop();
       closed = true;
+      sounds?.pause();
       clearTimeout(dimming);
       clearTimeout(lettingGo);
       letGo();

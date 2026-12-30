@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
@@ -98,3 +98,96 @@ test("opening another fix puts the first one's data back before keeping today's"
   expect(backFromFix(dir)).toBe(true);
   expect(tables(dir)).toEqual(["customers"]);
 });
+
+test("a rebase of the fix's branch, on no branch while it runs, keeps the fix's records", () => {
+  const dir = tempDir("fix-open-");
+  writeFileSync(join(dir, ".gitignore"), "data/\n");
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
+  expect(git(dir, ["init", "-q", "-b", "main"]).ok).toBe(true);
+  commit(dir, "start");
+  mkdirSync(join(dir, "data", "db"), { recursive: true });
+  const today = new DatabaseSync(databasePath(dir));
+  today.exec("create table customers (id integer primary key);");
+  today.close();
+  rememberBeforeFix(dir, "fix/a");
+  expect(git(dir, ["checkout", "-q", "-b", "fix/a"]).ok).toBe(true);
+  const held = new DatabaseSync(databasePath(dir));
+  held.exec("create table held_only (id integer primary key);");
+  held.close();
+  writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1 # fix\n");
+  commit(dir, "fix");
+  for (const [key, value] of [
+    ["user.name", "T"],
+    ["user.email", "t@example.com"],
+  ] as const)
+    expect(git(dir, ["config", key, value]).ok).toBe(true);
+  expect(git(dir, ["rebase", "--exec", "false", "main~0", "--force-rebase"]).ok).toBe(false);
+  expect(git(dir, ["symbolic-ref", "-q", "HEAD"]).ok).toBe(false);
+  expect(backFromFix(dir)).toBe(false);
+  expect(tables(dir)).toContain("held_only");
+  expect(git(dir, ["rebase", "--abort"]).ok).toBe(true);
+  expect(backFromFix(dir)).toBe(false);
+  expect(tables(dir)).toContain("held_only");
+  expect(git(dir, ["checkout", "-q", "main"]).ok).toBe(true);
+  expect(backFromFix(dir)).toBe(true);
+  expect(tables(dir)).toEqual(["customers"]);
+});
+
+/** Every record of the sample database, by table. */
+const rows = (dir: string) => {
+  const db = new DatabaseSync(databasePath(dir));
+  try {
+    return db.prepare("select id from customers order by id").all().length;
+  } finally {
+    db.close();
+  }
+};
+
+test.each(["below another repository", "with none above"])(
+  "nothing is put back while the history cannot be read, %s",
+  (place) => {
+    const above = tempDir("fix-open-");
+    const dir = join(above, "app");
+    mkdirSync(dir);
+    if (place === "below another repository") {
+      writeFileSync(join(above, "other.txt"), "x\n");
+      expect(git(above, ["init", "-q", "-b", "main"]).ok).toBe(true);
+      expect(git(above, ["add", "other.txt"]).ok).toBe(true);
+      expect(
+        git(above, ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "x"])
+          .ok,
+      ).toBe(true);
+    }
+    writeFileSync(join(dir, ".gitignore"), "data/\n");
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\n");
+    expect(git(dir, ["init", "-q", "-b", "main"]).ok).toBe(true);
+    commit(dir, "start");
+    mkdirSync(join(dir, "data", "db"), { recursive: true });
+    const today = new DatabaseSync(databasePath(dir));
+    today.exec("create table customers (id integer primary key);");
+    today.close();
+    rememberBeforeFix(dir, "fix/a");
+    expect(git(dir, ["checkout", "-q", "-b", "fix/a"]).ok).toBe(true);
+    const later = new DatabaseSync(databasePath(dir));
+    later.exec("insert into customers default values;");
+    later.close();
+    const record = join(dir, "data", ".smithable", "fix-open.json");
+    const kept = readFileSync(record, "utf8");
+    // Damaged: an empty folder where the history was.
+    renameSync(join(dir, ".git"), join(dir, ".git-aside"));
+    mkdirSync(join(dir, ".git"));
+    expect(backFromFix(dir)).toBe(false);
+    expect(rows(dir)).toBe(1);
+    expect(readFileSync(record, "utf8")).toBe(kept);
+    // Mended, the fix's branch still out: still nothing.
+    rmSync(join(dir, ".git"), { recursive: true });
+    renameSync(join(dir, ".git-aside"), join(dir, ".git"));
+    expect(backFromFix(dir)).toBe(false);
+    expect(rows(dir)).toBe(1);
+    // Left for main: put back, once.
+    expect(git(dir, ["checkout", "-q", "main"]).ok).toBe(true);
+    expect(backFromFix(dir)).toBe(true);
+    expect(rows(dir)).toBe(0);
+    expect(backFromFix(dir)).toBe(false);
+  },
+);

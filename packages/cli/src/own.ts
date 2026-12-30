@@ -13,7 +13,7 @@ import {
   outsideLines,
   ownFiles,
 } from "./custom-code.js";
-import { ensureRepository, uncommittedRefusal } from "./git.js";
+import { changeRefusal, historyReady } from "./git.js";
 import type { Io } from "./io.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
@@ -79,8 +79,8 @@ export async function own(
       return 1;
     }
     const loaded = { ir, auth, content, ux };
-    ensureRepository(root);
-    const refused = uncommittedRefusal(root, "so this can be undone on its own");
+    if (!historyReady(root, io)) return 1;
+    const refused = changeRefusal(root, "so this can be undone on its own");
     if (refused) {
       io.err(refused);
       return 1;

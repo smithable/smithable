@@ -1,5 +1,5 @@
 import { rememberBeforeFix } from "./fix-open.js";
-import { git, uncommittedRefusal } from "./git.js";
+import { changeRefusal, git, gitUnusable, ownRepository } from "./git.js";
 import { withProjectMutationSync } from "./project-mutation.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 
@@ -17,18 +17,20 @@ export async function fixRoute(ctx: StudioContext, x: Exchange): Promise<boolean
     return withProjectMutationSync(dir, (dir) => {
       const ref = `refs/smithable/fix/${id}`;
       const branch = `fix/${id}`;
+      const missing = { ok: false, message: `This project has no held version for the fix ${id}.` };
+      // Without its own history Git may answer for one above: nothing is read or opened there.
+      if (!ownRepository(dir)) {
+        const why = gitUnusable(dir);
+        return why ? json({ ok: false, message: why }, 409) : json(missing, 404);
+      }
       const held = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok;
       const there = git(dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok;
       // The service removes a held version's ref once a newer rebuild replaces it (A 247); the
       // owner's branch stays, and opens as they left it, saying so.
-      if (!held && !there)
-        return json(
-          { ok: false, message: `This project has no held version for the fix ${id}.` },
-          404,
-        );
+      if (!held && !there) return json(missing, 404);
       if (git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]).out.trim() === branch)
         return json({ ok: true, branch, ...(held ? {} : { replaced: true }) });
-      const dirty = uncommittedRefusal(dir, "before the fix is opened");
+      const dirty = changeRefusal(dir, "before the fix is opened");
       if (dirty) return json({ ok: false, message: dirty }, 409);
       const packages = installed();
       // Today's dev data kept, so the held version's migrations go when the owner leaves.

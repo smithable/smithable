@@ -459,6 +459,75 @@ test("a pass is noted for the file and the walk that ran, not for its content el
   assert.deepEqual(ran(), []);
 });
 
+test("the pair apps are asked for when their file or pairFlow changes, and only then (T6084)", () => {
+  const { run } = scratch();
+  const dir = run("pwd").stdout.trim();
+  const write = (file, text) => writeFileSync(join(dir, "scripts", file), text);
+  const apps = (flow, rest) =>
+    write(
+      "test-apps.mjs",
+      `import "./feature-pairs.mjs";\nasync function pairFlow(name) {\n  return ${flow};\n}\n${rest}\n`,
+    );
+  const pairsFile = (more) =>
+    write("feature-pairs.mjs", `export const variants = ["pair-a", "pair-b"];\n${more}\n`);
+  const asked = (change) => {
+    change();
+    run("git add -A && git commit -qm change");
+    const needs = checkWalks("HEAD~1", "HEAD", dir).flatMap((f) => f.pairs ?? []);
+    return [...new Set(needs)];
+  };
+  apps(1, "");
+  pairsFile("");
+  run("git add -A && git commit -qm base");
+  assert.deepEqual(
+    asked(() => apps(1, "// another step")),
+    [],
+  );
+  assert.deepEqual(
+    asked(() => apps(2, "// another step")),
+    ["pair-a", "pair-b"],
+  );
+  assert.deepEqual(
+    asked(() => pairsFile("// a check")),
+    ["pair-a", "pair-b"],
+  );
+  // The pre-push says so, also for content that passed here.
+  run("scripts/mark-verified.sh");
+  assert.match(run("git push -q origin c/x").stderr, /scripts\/ci-one\.sh pair-a --ref/);
+  // A change after a line that starts with a brace inside a text is still pairFlow's.
+  const braced = (last) => apps(`\`\n}\n\` + ${last}`, "");
+  asked(() => braced(1));
+  assert.deepEqual(
+    asked(() => braced(2)),
+    ["pair-a", "pair-b"],
+  );
+  // A copy in a comment is read for neither: the runs are asked for.
+  asked(() => apps(1, ""));
+  asked(() => apps(1, "/*\nasync function pairFlow(name) {\n}\n*/"));
+  assert.deepEqual(
+    asked(() => apps(2, "/*\nasync function pairFlow(name) {\n}\n*/")),
+    ["pair-a", "pair-b"],
+  );
+  assert.match(
+    asked(() => pairsFile('/*\nexport const variants = ["pair-a"];\n*/'))[0],
+    /not read/,
+  );
+  // A list not read whole, and a pair file taken away, ask for one no job has.
+  for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
+    assert.match(
+      asked(() => write("feature-pairs.mjs", `export const variants = ${list};\n`))[0],
+      /not read/,
+      list,
+    );
+  assert.match(
+    asked(() => {
+      rmSync(join(dir, "scripts/feature-pairs.mjs"));
+      write("test-apps.mjs", "// no pairs\n");
+    })[0],
+    /not read/,
+  );
+});
+
 test("a walk outside a Git clone passes without a note", () => {
   const dir = scratchDir("walk-");
   writeFileSync(join(dir, "walk.mjs"), "");

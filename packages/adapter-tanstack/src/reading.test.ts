@@ -41,6 +41,7 @@ test("the record's page hands the rows it has read to the view, each key as said
               order="place"
               text="text"
               picture="photo"
+              sound="voice"
               files="/files/step"
               atOnce={!canWrite}
               timed
@@ -55,6 +56,7 @@ test("the record's page hands the rows it has read to the view, each key as said
             />`);
   expect(file(files, "src/kit/Reading.tsx")).toBeDefined();
   expect(file(files, "src/kit/turning.ts")).toBeDefined();
+  expect(file(files, "src/kit/sounding.ts")).toBeDefined();
   // The parts are shown on the page too, as before, and are read by the rule they had.
   expect(file(files, page)).toContain("rows={row.steps}\n          hide=");
   expect(file(files, "src/generated/recipe.server.ts")).toContain(
@@ -107,8 +109,8 @@ pages:
 test("an app without a view, and one whose view was taken away, is generated as before", () => {
   const none = "smithableUx: 0.1\n";
   const before = app(none);
-  expect(before.some((f) => /Reading|turning/.test(f.path))).toBe(false);
-  expect(before.some((f) => /kit\/(Reading|turning)/.test(f.content))).toBe(false);
+  expect(before.some((f) => /Reading|turning|sounding/.test(f.path))).toBe(false);
+  expect(before.some((f) => /kit\/(Reading|turning|sounding)/.test(f.content))).toBe(false);
   const set = applyOperation({ spec, ux: none }, "setRecordRead", {
     page: "recipes",
     parts: "steps",
@@ -118,11 +120,11 @@ test("an app without a view, and one whose view was taken away, is generated as 
   if (!set.ok) throw new Error(set.message);
   const files = app(set.files.ux as string);
   expect(file(files, page)).toContain(
-    'order="place"\n              descending\n              text="text"\n              picture="photo"\n              files="/files/step"\n              awake={false}',
+    'order="place"\n              descending\n              text="text"\n              picture="photo"\n              sound="voice"\n              files="/files/step"\n              awake={false}',
   );
   // Only the page and the view's own code differ.
   const others = (list: typeof files) =>
-    list.filter((f) => f.path !== page && !/kit\/(Reading|turning)\./.test(f.path));
+    list.filter((f) => f.path !== page && !/kit\/(Reading|turning|sounding)\./.test(f.path));
   expect(others(files)).toEqual(others(before));
   const off = applyOperation({ spec, ux: set.files.ux as string }, "setRecordRead", {
     page: "recipes",
@@ -167,7 +169,7 @@ test("a list without a view is generated as before", () => {
   // Its page, its records' page, its question and the view's own code differ; nothing else does.
   const known = [list, "src/routes/steps/$id.tsx", "src/generated/step.server.ts"];
   const others = (all: typeof files) =>
-    all.filter((f) => !known.includes(f.path) && !/kit\/(Reading|turning)\./.test(f.path));
+    all.filter((f) => !known.includes(f.path) && !/kit\/(Reading|turning|sounding)\./.test(f.path));
   expect(others(files)).toEqual(others(before));
   const off = applyOperation({ spec, ux: plain(", read: { text: text }") }, "setListRead", {
     page: "steps",
@@ -243,4 +245,28 @@ test("Read on a record's page turns the list's own filters off, and only those",
   expect(file(files, "src/routes/steps/$id.tsx")).toContain('<ReadFrom to="/steps" id={row.id} />');
   // The list still sets its filter for an address that says nothing.
   expect(file(files, "src/routes/shelf/index.tsx")).toContain("withDefaults(given.f ?? {}");
+});
+
+test("a list's records turn by their sounds, whose address is theirs with or without a picture", () => {
+  const files = app(fixture("smithable.ux.yml"));
+  const shown = (content: string | undefined) =>
+    /<ListReading[\s\S]*?\/>;?\n|<ListReading[\s\S]*?\n\s*\/>/.exec(content ?? "")?.[0] ?? "";
+  const steps = shown(file(files, list));
+  expect(steps).toContain('sound="voice"\n          files="/files/step"');
+  expect(steps).toContain("bySound");
+  expect(steps).not.toContain("timed");
+  // A recipe has a sound and no single picture.
+  const shelf = shown(file(files, "src/routes/shelf/index.tsx"));
+  expect(shelf).toContain('text="title"\n          sound="told"\n          files="/files/recipe"');
+  expect(shelf).not.toContain("picture=");
+  // Without a sound nothing says one, and nothing asks for a file.
+  const silent = shown(
+    file(
+      app(
+        "smithableUx: 0.1\npages:\n  shelf: { table: { read: { text: title, sound: false } } }\n",
+      ),
+      "src/routes/shelf/index.tsx",
+    ),
+  );
+  expect(silent).not.toMatch(/sound|files|bySound/i);
 });

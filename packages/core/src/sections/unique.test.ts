@@ -153,6 +153,55 @@ test("a short unique that is per owner while a role besides admin reads them all
   expect(advice(booking("    capacity: { per: session, max: 5 }\n"), staff + member)).toEqual([]);
 });
 
+test("a number counting up per owner while a role besides admin reads them all is warned about", () => {
+  const checked = (number: string, roles: string, access = "private", rest = "") => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `${spec(`  Invoice:\n    fields:\n      number: ${number}\n      customer: string!\n  Job:\n    fields:\n      what: string!\n`)}  jobs: { crud: Job }\nactions:\n  again: { on: Invoice, copy: {} }\n`,
+    });
+    // A copy takes the next number, wherever it is unique, so it gives none.
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: ${access}\nroles:\n  admin: all\n${roles}defaultRole: mechanic\n${rest}`,
+      },
+      ir,
+    );
+    expect(auth.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    return auth.diagnostics.filter((d) => d.code.endsWith("-per-owner"));
+  };
+  const desk = "  desk: { pages: all, read: all, create: all, write: all, actions: all }\n";
+  const mechanic = "  mechanic: { pages: [jobs], read: [Job] }\n";
+  const counted = "{ type: int!, sequence: true }";
+
+  const [warning, ...others] = checked(counted, desk + mechanic);
+  expect(others).toEqual([]);
+  expect(warning).toMatchObject({
+    severity: "warning",
+    code: "sequence-per-owner",
+    message:
+      "Invoice.number counts up for each owner by itself, not once for the whole app, though desk may read everyone's: two people can each have an Invoice with number 1.",
+  });
+  expect(warning?.hint).toContain("setFieldRules Invoice number --unique app");
+  expect(warning?.hint).toContain("setFieldRules Invoice number --unique owner");
+  // A plain `unique: true` says no more of where, and is said once.
+  expect(
+    checked("{ type: int!, sequence: true, unique: true }", desk + mechanic).map((d) => d.code),
+  ).toEqual(["sequence-per-owner"]);
+
+  // Said outright, there is nothing to say.
+  for (const where of ["owner", "app"])
+    expect(checked(`{ type: int!, sequence: true, unique: ${where} }`, desk + mechanic)).toEqual(
+      [],
+    );
+  // Only admin reads them all; or one count in the whole app: every role reads them, shared, public.
+  expect(checked(counted, mechanic)).toEqual([]);
+  expect(checked(counted, "  mechanic: { pages: all, read: all }\n")).toEqual([]);
+  expect(checked(counted, desk + mechanic, "shared")).toEqual([]);
+  expect(checked(counted, desk + mechanic, "private", "public: { read: [Invoice] }\n")).toEqual([]);
+});
+
 const files = {
   spec: spec(
     "  Customer:\n    fields:\n      name: string!\n  Invoice:\n    fields:\n      customer: Customer!\n      number: int!\n      slug: string unique\n",

@@ -110,3 +110,9 @@ test("no area, no suggestions; the seed is read from the address only as a whole
   for (const bad of ["", "?lookSeed=", "?lookSeed=-1", "?lookSeed=1.5", "?lookSeed=a"])
     expect(lookSeed(bad), bad).toBeUndefined();
 });
+
+test("the theme the app began with is the first card, the rest keep the gallery's order", () => {
+  const cards = (html: string) =>
+    [...html.matchAll(/aria-label="Use (\w+) theme"/g)].map(([, name]) => name);
+  expect(cards(picker(made("navy")))).toEqual(["Navy", "Nordic", "Craft", "Editorial"]);
+});

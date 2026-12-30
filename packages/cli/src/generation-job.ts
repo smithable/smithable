@@ -207,7 +207,8 @@ export function startGeneration(
       throw new Error("The project changed; it cannot be replaced automatically.");
   } else {
     if (!replaceable) throw new Error("This project is not one that can be replaced.");
-    ensureRepository(dir);
+    const why = ensureRepository(dir);
+    if (why) throw new Error(why.trim());
     if (uncommitted(dir).length)
       throw new Error("The project has edits; it cannot be replaced automatically.");
   }

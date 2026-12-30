@@ -649,6 +649,19 @@ export interface AskAround {
   turn?: string;
 }
 
+/** The owner's own code, as `smithable own --list` writes it. */
+export interface OwnCodeList {
+  groups: {
+    kind: "yours" | "starter" | "added" | "outside" | "edited" | "link";
+    title: string;
+    note?: string;
+    files: { path: string; with: string[] }[];
+  }[];
+  packages: string[];
+  unknown: string[];
+  none?: string;
+}
+
 export const api = {
   modelUsage: () => call<ModelUsage | Record<string, never>>("/api/model-usage"),
   project: () =>
@@ -681,6 +694,7 @@ export const api = {
     }),
   /** The app card as Markdown and HTML (app-card.md), or what stops it. */
   card: () => call<{ md: string; html: string } | { error: string }>("/api/card"),
+  ownCode: () => call<OwnCodeList>("/api/own-code"),
   logs: () => call<string[]>("/api/logs"),
   outbox: () => call<KeptMail[]>("/api/outbox"),
   people: () => call<PeopleState>("/api/people"),

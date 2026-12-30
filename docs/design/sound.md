@@ -1,7 +1,7 @@
 # Sound: a recording on a record
 
-Status: steps 1 and 2 of §8 are built (2026-12-23): a file is sent in parts, and `sound` is a field type. The
-reading view's keys (§6) are not.
+Status: the three steps of §8 are built: a file is sent in parts, `sound` is a field type (2026-12-23), and the
+reading view has its two keys (2026-12-30).
 
 ## 1 What changes for the user
 
@@ -136,7 +136,7 @@ called done.
 
 ## 6 In the reading view
 
-Two additions to the keys of the reading view (`reading-view.md`), built when both exist. They hold for a
+Two additions to the keys of the reading view (`reading-view.md`). They hold for a
 record's parts (`record.read`) and for a list's records (`table.read`), there on the page's own model:
 
 | Key | Values | Unsaid |
@@ -145,7 +145,8 @@ record's parts (`record.read`) and for a list's records (`table.read`), there on
 | `turn` | also `sound`: a part turns when its sound has ended | `hand`, as before |
 
 - **Off is `false`, never a word**, as for `text` and `picture`: a field may be called `none`, and `sound: none`
-  names that field. In the operations it is `--sound f` or `--no-sound`, and `--turn hand|timed|sound`.
+  names that field. In the operations it is `--sound f` or `--no-sound`, and `--turn hand|timed|sound`. A sound
+  that is taken away, by the operation or with its field, takes `turn: sound` with it.
 - **A part still needs a text or a picture.** A model with a `sound` and neither is refused as today: a screen with
   nothing on it is not read, and its record page plays the sound.
 - With `parts` on a `pictures` field, `sound` and `turn: sound` are refused, as `text` is: a picture there has no
@@ -155,19 +156,22 @@ record's parts (`record.read`) and for a list's records (`table.read`), there on
 
 What it does:
 
-- **Play** starts the part's sound. With `turn: hand` it stops at the part's end. With `turn: sound` the next part
+- **Play** is there for every view with a `sound`, whatever its `turn`, and starts the part's sound. With `turn: hand` it stops at the part's end. With `turn: sound` the next part
   comes a second later, and its sound starts from its beginning. With `turn: timed` a part stays for its time or until its
   sound has ended, whichever is longer.
 - **A part without a sound**, or whose sound cannot be had, waits for a hand with `turn: sound`, and the view says
-  so in one line. The browser's own voice is never used in its place.
+  so in one line. The browser's own voice is never used in its place. The same line stands where Play is pressed
+  with `turn: hand`. With `turn: timed` the part has its time alone.
 - **A turn by hand** stops the sound at once. If the parts were being played, the new part's sound starts;
-  after several quick presses only the last one's.
-- **One player for all parts**, given the next file. A phone may refuse a second one that no press started.
+  after several quick presses only the last one's, since a sound starts a third of a second after a turn by hand.
+- **One player for all parts**, given the next file. A phone may refuse a second one that no press started. If it
+  refuses this one too, the view offers Play again. A sound stopped from outside, by a headset or a call, is paused.
 - **Fade.** While a sound is playing it goes on in the dark, and with `turn: sound` so do the parts: that is what
-  somebody listening in bed wants. This is the one difference from the silent view, which stops turning.
+  somebody listening in bed wants. This is the one difference from the silent view, which stops turning. A hidden tab
+  is treated in the same way.
 - **The screen is kept on** (`awake: true`, the default) while a sound plays, since a sleeping phone may stop the
   page's clock and the next part would never come. The ten minutes run from the last touch or the last sound,
-  whichever is later.
+  whichever is later. A sound that waits for the network is not playing.
 - **`awake: false` means never**, also while a sound plays: the view asks for no lock at all. The phone then sleeps when its
   own setting says, and the parts may stop there. With `turn: sound` or `timed` `smithable validate --explain` says so in one
   line. It is allowed, since a view for a desk needs no lock.
@@ -185,7 +189,7 @@ What it does:
 
 1. **Parts of a file**, in the kit's file routes and the API. It changes no app's look and is of use by itself.
 2. **The type:** core (type, checks, operations, summary, spec reference), the upload check, the form, the player, the API.
-3. **The reading view's** two keys, once the view is built.
+3. **The reading view's** two keys, and their rows in Studio.
 
 Tests with step 1: first, middle and last bytes; none, several and unreadable ranges; past the end; `HEAD`; `If-Range`
 with the right and another tag; a stranger, a draft, and a record outside its time, each asked for a part.

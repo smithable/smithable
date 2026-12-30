@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { announce } from "./announce";
-import { focusAfter } from "./focus";
+import { focusAfter, focusTarget } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -88,7 +88,7 @@ export function Reserve({
   const ask = (booking: number, on: boolean) => {
     setAsking(on ? booking : undefined);
     requestAnimationFrame(() =>
-      (on ? keepButton.current : cancelButtons.current.get(booking))?.focus(),
+      focusTarget(on ? keepButton.current : cancelButtons.current.get(booking)),
     );
   };
   const booked = useRef<HTMLParagraphElement>(null);

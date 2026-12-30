@@ -31,6 +31,7 @@ vi.mock("react", () => {
   };
 });
 const element = (type: unknown, props: Props) => ({ type, props });
+vi.mock("react-dom", () => ({ flushSync: (change: () => unknown) => change() }));
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));

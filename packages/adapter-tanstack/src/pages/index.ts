@@ -42,7 +42,7 @@ export const PAGE_GENERATORS: {
         "index.tsx": listRoute(page, model, t, ir, custom, ux, undefined, auth),
         "new.tsx": newRoute(page, model, t, ir, ux, auth),
         "$id.tsx": detailRoute(page, model, t, ir, ux, undefined, auth),
-        ...(model.trash ? { "trash.tsx": trashRoute(page, model, t) } : {}),
+        ...(model.trash ? { "trash.tsx": trashRoute(page, model, ir, t) } : {}),
         ...(page.document
           ? {
               [DOCUMENT_FILE]: documentRoute(

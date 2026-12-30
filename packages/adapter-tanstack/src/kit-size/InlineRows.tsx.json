@@ -1,4 +1,4 @@
 {
-  "limit": 450,
-  "reason": "A control reads the parent the save names, and holds only what the row saves."
+  "limit": 500,
+  "reason": "A control reads the parent the save names, and holds only what the row saves. Removing a row says what it clears."
 }

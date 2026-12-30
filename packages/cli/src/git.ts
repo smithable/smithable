@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import type { Io } from "./io.js";
 import { childOptions } from "./secrets.js";
 
 /**
@@ -133,6 +134,19 @@ export function ownRepository(dir: string): boolean {
   return prefix.ok && prefix.out === "";
 }
 
+/**
+ * Whether the folder has no entry named `.git` at all, so no change has ever been recorded in it.
+ * One that is damaged, unreadable or a link to nowhere counts as there: nothing is said then.
+ */
+export function noHistory(dir: string): boolean {
+  try {
+    lstatSync(join(dir, ".git"));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
 const unusable = (said: string) =>
   `Git cannot be used here, so nothing was changed. It said:\n${said}\n`;
 
@@ -210,6 +224,13 @@ export function ensureRepository(dir: string): string | undefined {
   return undefined;
 }
 
+/** `ensureRepository`, saying why it could not: false means stop, with nothing written. */
+export function historyReady(dir: string, io: Io): boolean {
+  const why = ensureRepository(dir);
+  if (why) io.err(why);
+  return !why;
+}
+
 export const ROUTE_TREE = "src/routeTree.gen.ts";
 
 /** Uncommitted changes, as `git status --short` lines, new files too whatever settings hide. */
@@ -225,6 +246,52 @@ export function indexLock(dir: string): string {
   return gitDir.ok && existsSync(lock)
     ? `Git's index is locked by ${lock}: another Git program is at work there, such as an editor's, or one that was stopped left the file behind. When no Git program is running, delete it.`
     : "";
+}
+
+/** The note of a change that has begun, in the project's Git folder (op-recovery.ts). */
+export const OP_MARKER = "smithable-op-in-progress.json";
+
+/** What Git keeps in its folder while it is in the middle of something, and the ways out of it. */
+const UNDER_WAY: [file: string, what: string, finish: string, leave?: string][] = [
+  ["rebase-merge", "a rebase", "git rebase --continue", "git rebase --abort"],
+  ["rebase-apply/applying", "applying patches", "git am --continue", "git am --abort"],
+  ["rebase-apply", "a rebase", "git rebase --continue", "git rebase --abort"],
+  ["MERGE_HEAD", "a merge", "git merge --continue", "git merge --abort"],
+  ["CHERRY_PICK_HEAD", "a cherry-pick", "git cherry-pick --continue", "git cherry-pick --abort"],
+  ["REVERT_HEAD", "a revert", "git revert --continue", "git revert --abort"],
+  ["BISECT_LOG", "a bisect", "git bisect reset"],
+];
+
+/**
+ * The refusal while the project's own Git is in the middle of a rebase, a merge or the like, with
+ * the commands that end it: a commit made there goes when the person leaves it. Not for the revert
+ * of an undo that was cut off, which the next change puts back.
+ */
+export function underWayRefusal(dir: string): string | undefined {
+  const files = [...UNDER_WAY.map(([file]) => file), OP_MARKER];
+  const asked = files.flatMap((file) => ["--git-path", file]);
+  const read = gitRead(dir, ["rev-parse", "--show-prefix", ...asked]);
+  const [prefix, ...paths] = read.out.split("\n");
+  // No repository, or one that starts in a folder above: not the project's.
+  if (!read.ok || prefix !== "") return undefined;
+  const there = files.map((_, i) => existsSync(resolve(dir, paths[i] ?? "")));
+  const cutOff = there.at(-1);
+  const found = UNDER_WAY.find(([file], i) => there[i] && !(cutOff && file === "REVERT_HEAD"));
+  if (!found) return undefined;
+  const [, what, finish, leave] = found;
+  return `Git is in the middle of something in this project (${what}), so nothing was changed. Finish it with: ${finish}${leave ? `, or leave it with: ${leave}` : ""}. Then try again.\n`;
+}
+
+/** Why no change can be made on the project as it stands: Git's own work, or uncommitted edits. */
+export function changeRefusal(dir: string, why = ""): string | undefined {
+  return underWayRefusal(dir) ?? uncommittedRefusal(dir, why);
+}
+
+/** What the answer to a change adds when no branch holds its commit; else "". */
+export function detachedNote(dir: string): string {
+  return git(dir, ["symbolic-ref", "-q", "HEAD"]).ok
+    ? ""
+    : "No branch holds this change, since the project is on a commit and not on a branch: it is left behind when you switch to one. Keep it with: git switch -c NAME\n";
 }
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
