@@ -74,6 +74,7 @@ import {
   templateText,
   threadLists,
   titleField,
+  unsaidLists,
   type Within,
 } from "../shared.js";
 import { splitList } from "../split.js";
@@ -461,6 +462,12 @@ export function detailRoute(
   const rowOptions: string[] = [];
   // A thread the page leads with (record.first, A 215): drawn before the form, not after it.
   const leading = new Set<number>();
+  // Left out while empty for who is not told so (unsaidLists); a data page is the administrators'.
+  const unsaid = within || !auth ? [] : unsaidLists(model, ir, auth).map((u) => u.list.name);
+  const drawn = (name: string, section: string) =>
+    unsaid.includes(name)
+      ? `      {(row.${name}.length > 0 || saysEmpty.${name}) && (\n${section.replace(/^(?=.)/gm, "  ")}\n      )}`
+      : section;
   const sections = lists(model).map((field, i) => {
     const target = modelNamed(ir, field.type.model);
     const tn = names(target, t);
@@ -565,7 +572,7 @@ export function detailRoute(
         />
       </section>`;
       if (lead) leading.add(i);
-      return markup;
+      return drawn(field.name, markup);
     }
     // Rows edited in place (A 215), each saved on its own through the related model's own
     // create, change and delete; the parent's total of them under the table, from its own field.
@@ -611,7 +618,9 @@ export function detailRoute(
               : undefined`;
       const clears = clearsOf(ir, target).deleted;
       if (clears) imports.set(tn.module, [...(imports.get(tn.module) ?? []), tn.cleared]);
-      return `      <section className="mt-10">
+      return drawn(
+        field.name,
+        `      <section className="mt-10">
         ${
           closedNote
             ? `<div className="mb-3 flex items-center justify-between gap-3">
@@ -642,10 +651,13 @@ export function detailRoute(
               : ""
           }
         />
-      </section>`;
+      </section>`,
+      );
     }
     tables = true;
-    return `      <section className="mt-10">
+    return drawn(
+      field.name,
+      `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
           <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
           ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}${closedNote}
@@ -657,7 +669,8 @@ export function detailRoute(
           hide={${JSON.stringify(back)}}${open}
           ${add ? `emptyAction={${button}}\n          emptyMessage={canAdd?.${field.name} ? undefined : w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}` : `emptyMessage={w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}`}
         />
-      </section>`;
+      </section>`,
+    );
   });
   // The record's summary (A 215): its status, amount and key dates, by type (recordSummary).
   const look = within ? undefined : ux.pages[page.id];
@@ -714,6 +727,7 @@ export function detailRoute(
     imports.set("#/kit/format", [
       ...(imports.get("#/kit/format") ?? []),
       "detailTexts",
+      "whoText",
       "fieldTexts",
     ]);
   const keys = history && auth ? hasKeys(ir, auth) : false;
@@ -835,7 +849,7 @@ const getHistory = createServerFn()
       .map((r) => ({
         id: r.id,
         at: r.at,
-        who: r.who === "visitor" ? w.visitor : r.who === "the app" ? w.theApp : (people.get(r.who) ?? (r.who.startsWith("key:") ? w.aKey(r.who.slice(4)) : r.who.startsWith("timer:") ? w.byTimer(r.who.slice(6)) : w.aRemovedUser(r.who))),
+        who: whoText(r.who, people),
         action: did(r.action),
         fields: fieldTexts(r.fields, ${n.ui}.fields),
         details: detailTexts(r.details, did, r.action),
@@ -863,7 +877,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 });
 
 function ${component}() {
-  const { row, canWrite, canDelete${paid ? ", paid" : ""}${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
+  const { row, canWrite, canDelete${paid ? ", paid" : ""}${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${unsaid.length ? ", saysEmpty" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
   const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });

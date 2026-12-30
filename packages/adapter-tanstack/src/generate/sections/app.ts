@@ -97,7 +97,7 @@ export const app: SectionGenerator = {
             "src/generated/payments.ts",
             paymentsFunctions(ir, t, payEntries(ir, options.content).length > 0),
           ),
-          ...paymentRoutes(options.paymentProvider ?? "fake").map((r) =>
+          ...paymentRoutes(options.paymentProvider ?? "fake", ir, hasSignIn(auth)).map((r) =>
             generated(r.path, r.content),
           ),
         ]
