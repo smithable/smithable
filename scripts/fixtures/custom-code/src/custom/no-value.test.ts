@@ -21,6 +21,7 @@ import { Route as TripRoute } from "#/routes/incoming/tripReceived";
 beforeAll(() => {
   vi.stubEnv("PAYMENTS_SECRET_KEY", "sk_test_stand_in");
   vi.stubEnv("PAYMENTS_WEBHOOK_SECRET", "whsec_stand_in");
+  vi.stubEnv("BETTER_AUTH_URL", "http://app.test");
 });
 afterAll(() => {
   vi.unstubAllEnvs();
