@@ -2063,7 +2063,9 @@ try {
       try {
         writeFileSync(specFile, stuck);
         await openReview();
-        await reviewDialog.getByRole("heading", { name: "What was checked", exact: true }).waitFor();
+        await reviewDialog
+          .getByRole("heading", { name: "What was checked", exact: true })
+          .waitFor();
         await item.getByText(sentence, { exact: true }).waitFor({ timeout: 60000 * P });
         await reviewDialog
           .getByRole("heading", { name: "Can a record get stuck?", exact: true })
