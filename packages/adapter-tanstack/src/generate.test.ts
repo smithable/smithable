@@ -1,14 +1,22 @@
+import { parse } from "@babel/parser";
 import {
   type AuthIR,
   type ContentIR,
   LANGUAGES,
   type SpecIR,
   validateAuth,
+  validateContent,
   validateSpec,
   validateUx,
 } from "@smithable/core";
 import { describe, expect, test } from "vitest";
-import { customPageFromEdit, customPageSource, generateApp } from "./generate.js";
+import {
+  customPageFromEdit,
+  customPageSource,
+  type GeneratedFile,
+  generateApp,
+} from "./generate.js";
+import { SURFACE } from "./surface.js";
 import { TEMPLATES } from "./templates.gen.js";
 
 const examples = import.meta.glob("../../../examples/*/smithable.yml", {
@@ -17,6 +25,11 @@ const examples = import.meta.glob("../../../examples/*/smithable.yml", {
   eager: true,
 });
 const authFiles = import.meta.glob("../../../examples/*/smithable.auth.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+const presentationFiles = import.meta.glob("../../../examples/*/smithable.{content,ux}.yml", {
   query: "?raw",
   import: "default",
   eager: true,
@@ -99,8 +112,117 @@ const generatedExamples = Object.entries(examples)
   .sort()
   .map(([path, text]) => {
     const auth = authOf(authFiles[path.replace("smithable.yml", "smithable.auth.yml")] as string);
-    return { path, text, auth, files: generateApp(ir(path, text), { ...options, auth }) };
+    const spec = ir(path, text);
+    return { path, text, auth, spec, files: generateApp(spec, { ...options, auth }) };
   });
+
+function kitReferences(files: GeneratedFile[], auth: AuthIR) {
+  const contents = new Map(files.map(({ path, content }) => [path, content]));
+  const kit = (path: string) => path.startsWith("src/kit/");
+  const visited = new Set<string>();
+  const missing = new Set<string>();
+  // The runner loads tests directly, including those that ship with the kit.
+  const queue = files
+    .filter(({ path }) => !kit(path) || /\.test\.[jt]sx?$/.test(path))
+    .map(({ path }) => path);
+  const follow = (from: string, imported: string, required = true) => {
+    const path = imported.startsWith("#/")
+      ? `src/${imported.slice(2)}`
+      : imported.startsWith(".")
+        ? new URL(imported, `https://app.invalid/${from}`).pathname.slice(1)
+        : undefined;
+    if (!path) return;
+    const base = path.replace(/\.jsx?$/, "");
+    const target = [
+      path,
+      `${base}.ts`,
+      `${base}.tsx`,
+      `${base}/index.ts`,
+      `${base}/index.tsx`,
+    ].find((candidate) => contents.has(candidate));
+    if (target) queue.push(target);
+    else if (required && kit(path)) missing.add(`${from}: ${imported}`);
+  };
+  for (const { module, when } of SURFACE) {
+    // The test caller creates a signed-in user and needs the app's user table.
+    if (module === "#/kit/testing" && auth.signIn === "none") continue;
+    // Some listed modules are promised only when the app has their feature.
+    follow("custom-code surface", module, !when);
+  }
+
+  while (queue.length) {
+    const path = queue.pop() as string;
+    if (visited.has(path)) continue;
+    visited.add(path);
+    const content = contents.get(path) ?? "";
+    if (path.endsWith(".css")) {
+      for (const [, imported] of content.matchAll(/@import\s+["']([^"']+)["']/g))
+        follow(path, imported as string);
+    } else if (/\.[cm]?[jt]sx?$/.test(path)) {
+      const readImports = (node: unknown): void => {
+        if (!node || typeof node !== "object" || !("type" in node)) return;
+        if (typeof node.type !== "string") return;
+        const source =
+          node.type === "TSImportType" && "argument" in node
+            ? node.argument
+            : /^(ImportDeclaration|ImportExpression|ExportNamedDeclaration|ExportAllDeclaration)$/.test(
+                  node.type,
+                ) && "source" in node
+              ? node.source
+              : undefined;
+        if (
+          source &&
+          typeof source === "object" &&
+          "value" in source &&
+          typeof source.value === "string"
+        )
+          follow(path, source.value);
+        for (const value of Object.values(node)) {
+          if (Array.isArray(value)) value.forEach(readImports);
+          else readImports(value);
+        }
+      };
+      readImports(
+        parse(content, {
+          sourceType: "unambiguous",
+          plugins: path.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
+          createImportExpressions: true,
+        }).program,
+      );
+    }
+  }
+  return {
+    missing: [...missing].sort(),
+    unreachable: files
+      .map(({ path }) => path)
+      .filter((path) => kit(path) && !visited.has(path))
+      .sort(),
+  };
+}
+
+test.each(generatedExamples)(
+  "$path includes exactly the kit files it reaches",
+  ({ path, spec, auth }) => {
+    const contentPath = path.replace("smithable.yml", "smithable.content.yml");
+    const uxPath = path.replace("smithable.yml", "smithable.ux.yml");
+    const content = validateContent(
+      { path: contentPath, text: presentationFiles[contentPath] as string },
+      spec,
+      undefined,
+      auth,
+    );
+    const ux = validateUx(
+      { path: uxPath, text: presentationFiles[uxPath] as string },
+      spec,
+      [],
+      auth,
+    );
+    expect(content.content, JSON.stringify(content.diagnostics)).toBeDefined();
+    expect(ux.ux, JSON.stringify(ux.diagnostics)).toBeDefined();
+    const files = generateApp(spec, { ...options, auth, content: content.content, ux: ux.ux });
+    expect(kitReferences(files, auth)).toEqual({ missing: [], unreachable: [] });
+  },
+);
 
 test("generated outputs match the reviewed files", async () => {
   const directory = "./__snapshots__/generated";

@@ -1,0 +1,8 @@
+id: server-filters-use-app-clock
+title: Relative date filters on the server ignored the app's development clock.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/filter.ts]
+migration: none

@@ -12,6 +12,16 @@ import { hasSite } from "../site.js";
 export const pages: SectionGenerator = {
   // A page pattern's kit files, only when a page uses the pattern.
   kit: [
+    {
+      // List controls are also used by the admin pages the adapter supplies.
+      files: ["src/kit/SearchBox.tsx", "src/kit/ImportDialog.tsx", "src/kit/Overflow.tsx"],
+    },
+    {
+      files: ["src/kit/InlineRows.tsx", "src/kit/RecordSummary.tsx"],
+    },
+    {
+      files: ["src/kit/HeroPlace.tsx", "src/kit/WordShade.tsx"],
+    },
     // A chart in a section of any page draws as a dashboard's does.
     {
       files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],

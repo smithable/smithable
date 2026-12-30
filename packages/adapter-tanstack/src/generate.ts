@@ -8,6 +8,7 @@ import {
   kebab,
   type SpecIR,
   storesFiles,
+  storesPictures,
   translationMap,
   withBusiness,
 } from "@smithable/core";
@@ -84,6 +85,7 @@ import "./split.js";
 import "./stack.js";
 import "./stack-pins.js";
 import "./looks.js";
+import { SURFACE } from "./surface.js";
 import { TEMPLATES } from "./templates.gen.js";
 import "./themes.js";
 import "./timers.js";
@@ -99,7 +101,7 @@ export { starterSources } from "./generate/starters.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import "./generate/app-files.js";
 import { edit } from "./generate/edit.js";
-import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
+import { importsTx, localImports, pagesImported, wordsIfUsed } from "./generate/imports.js";
 import {
   CELL_WORDS_FILE,
   FORMATS_FILE,
@@ -191,17 +193,18 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     options,
   };
   const kits = SECTION_GENERATORS.flatMap((g) => g.kit ?? []);
-  // The kit: every file, but a part's own only when the app uses that part, and of the words
-  // (src/kit/words/<language>.ts) only the app's languages. Cell words are shared by all apps.
+  const selectedKit = new Set(kits.filter((k) => k.used?.(ctx)).flatMap((k) => k.files));
+  const listedKit = new Set(kits.flatMap((k) => k.files));
+  const importedKit = new Set(
+    kits.filter((k) => !k.used).flatMap((k) => k.files.filter((path) => !selectedKit.has(path))),
+  );
+  // Of the word files, copy the app's languages. Cell words are shared by all apps.
   const files: GeneratedFile[] = Object.entries(TEMPLATES)
     .filter(
       ([path]) => path === CELL_WORDS_FILE || (!path.startsWith(WORDS_DIR) && path !== WORDS_FILE),
     )
-    // A file two parts share comes with either of them.
-    .filter(([path]) => {
-      const parts = kits.filter((k) => k.files.includes(path));
-      return !parts.length || parts.some((k) => k.used(ctx));
-    })
+    // Keep import-selected parts available until the emitted imports are final.
+    .filter(([path]) => !listedKit.has(path) || selectedKit.has(path) || importedKit.has(path))
     .map(([path, content]) => ({
       path,
       content: path === FORMATS_FILE ? formatsFile(ir, ctx.options.content?.language) : content,
@@ -278,7 +281,50 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   const schema = files.find((f) => f.path === "src/db/schema.ts");
   const clash = schema && tableClash(schema.content, ir.models);
   if (clash) throw new Error(clash);
-  return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return keepImportedKit(files, importedKit, options.customKitModules ?? []).sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  );
+}
+
+/** Follow imports from emitted files into kit parts whose use spans several features. */
+function keepImportedKit(
+  files: GeneratedFile[],
+  importedKit: ReadonlySet<string>,
+  customKitModules: readonly string[],
+): GeneratedFile[] {
+  const candidates = new Map(
+    files
+      .filter(({ path }) => importedKit.has(path))
+      .map((file) => [file.path.replace(/\.tsx?$/, ""), file]),
+  );
+  const needed = new Set<string>();
+  const queue = files.filter(({ path }) => !importedKit.has(path));
+  const keep = (module: string) => {
+    const file = candidates.get(module.replace(/\.[jt]sx?$/, ""));
+    if (!file || needed.has(file.path)) return;
+    needed.add(file.path);
+    queue.push(file);
+  };
+  for (const { module, when } of SURFACE)
+    if (!when && module.startsWith("#/kit/")) keep(`src/${module.slice(2)}`);
+  for (const module of customKitModules) keep(`src/${module.slice(2)}`);
+  for (const { path, content } of queue) {
+    if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
+    for (const module of localImports(content)) {
+      if (module.startsWith("#/")) {
+        keep(`src/${module.slice(2)}`);
+        continue;
+      }
+      const target = path.split("/");
+      target.pop();
+      for (const part of module.split("/")) {
+        if (part === "..") target.pop();
+        else if (part !== ".") target.push(part);
+      }
+      keep(target.join("/"));
+    }
+  }
+  return files.filter(({ path }) => !importedKit.has(path) || needed.has(path));
 }
 
 /**
@@ -738,7 +784,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
     kit: [
       {
         // A list's filters and sort control (marketplace.md §2.2), where a page has them,
-        files: ["src/kit/Filters.tsx", "src/kit/date-range.ts", "src/kit/filter.ts"],
+        files: ["src/kit/Filters.tsx", "src/kit/date-range.ts"],
         // and the Saved view's tabs (§2.3); a dashboard's period (reports.md §2.4) and a list mail's
         // dates (`when`) take their range from it too.
         // A list of a windowed model filters by where its records stand (show-window.md §5), and a
@@ -754,6 +800,42 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           ir.outgoing.some((o) => o.list?.when) ||
           ir.models.some((m) => m.window) ||
           Object.values(ux.pages).some((p) => Object.values(p.lists ?? {}).includes("thread")),
+      },
+      {
+        // Server-side ranges and formula functions are used by several spec sections.
+        files: ["src/kit/filter.ts", "src/kit/formula.ts"],
+      },
+      {
+        // Record forms and controls, including forms in actions and calculators.
+        files: [
+          "src/kit/Combobox.tsx",
+          "src/kit/ConfirmDialog.tsx",
+          "src/kit/FieldInput.tsx",
+          "src/kit/ModelForm.tsx",
+          "src/kit/Together.tsx",
+          "src/kit/once.server.ts",
+          "src/kit/once.ts",
+          "src/kit/together.server.ts",
+        ],
+      },
+      {
+        // Record searches, filters and CSV formats.
+        files: [
+          "src/kit/condition.ts",
+          "src/kit/csv-read.ts",
+          "src/kit/import.server.ts",
+          "src/kit/import.ts",
+          "src/kit/search.ts",
+        ],
+      },
+      {
+        // Account and admin modules, some of which are also used by the app's database.
+        files: [
+          "src/kit/ActivityLog.tsx",
+          "src/kit/AppCard.tsx",
+          "src/kit/people-match.ts",
+          "src/kit/person-time.server.ts",
+        ],
       },
       {
         // Numbers counting up (orders.md §4): the counter a record's number is taken from.
@@ -961,8 +1043,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         files: [
           "src/kit/uploads.ts",
           "src/kit/receipts.server.ts",
-          "src/kit/PictureInput.tsx",
-          "src/kit/FileInput.tsx",
           "src/routes/files/$model.$field.ts",
           "src/routes/files/$model.$id.$field.ts",
           "src/routes/files/$model.$id.$field.$n.ts",
@@ -970,8 +1050,20 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         used: ({ ir }) => hasUploads(ir),
       },
       {
+        files: ["src/kit/PictureInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(storesPictures)),
+      },
+      {
+        // The sound control uses the document upload control for its stored file.
+        files: ["src/kit/FileInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(storesFiles)),
+      },
+      {
         files: ["src/kit/SoundInput.tsx"],
         used: ({ ir }) => ir.models.some((m) => m.fields.some(isSound)),
+      },
+      {
+        files: ["src/kit/bounded-body.ts"],
       },
     ],
     files: ({ ir, t, auth, ux, options }) => [

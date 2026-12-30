@@ -32,6 +32,20 @@ export function takenBack(files: { tag: string; sql: string }[], from = 0) {
   return { open, skipped };
 }
 
+/**
+ * What this version's own start does, told from what is in it: whether it leaves out a change and
+ * its undo (`pairs`), and whether it asks before it deletes (`asks`). One made by an earlier
+ * Smithable may do neither; in doubt it does not.
+ */
+export function startOf(dir: string): { pairs: boolean; asks: boolean } {
+  const path = join(dir, "src", "db", "index.ts");
+  const text = existsSync(path) ? treeText(path) : "";
+  return {
+    pairs: text.includes("/^-- Takes back ([\\w, -]+)\\n/") && text.includes("skipped.has(i)"),
+    asks: text.includes("process.env.MIGRATION_DELETES"),
+  };
+}
+
 /** The migrations a commit wrote, in their order. */
 export const migrationsOf = (dir: string, sha: string): string[] =>
   git(dir, [
