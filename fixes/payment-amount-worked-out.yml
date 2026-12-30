@@ -1,0 +1,8 @@
+id: payment-amount-worked-out
+title: A payment whose amount is worked out by a formula treated a formula without a value as nothing to pay, or offered a payment with no amount.
+severity: fix
+exposure: A record that is paid for when it is made could be made without its payment, where the formula behind the amount had no value.
+introduced: unknown
+affects:
+  features: [section:payments]
+migration: none

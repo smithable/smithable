@@ -76,6 +76,15 @@ export function fits(condition: Condition, row: Record<string, unknown>): boolea
   );
 }
 
+/**
+ * What a record asks to be paid, in hundredths: its amount, an empty one as nothing to pay. An amount
+ * `worked` out by a formula that gives no number is null: not known, which is never nothing to pay.
+ */
+export function amountAsked(value: unknown, worked: boolean): number | null {
+  if (worked && !(typeof value === "number" && Number.isFinite(value))) return null;
+  return Math.round(Number(value ?? 0));
+}
+
 /** What a field's own input control gets from the form. */
 export interface FieldControlProps {
   id: string;

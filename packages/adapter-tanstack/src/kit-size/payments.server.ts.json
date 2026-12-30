@@ -1,3 +1,4 @@
 {
-  "limit": 1100
+  "limit": 1112,
+  "reason": "An amount a formula cannot work out is refused in one place, and those who may refund see which field."
 }
