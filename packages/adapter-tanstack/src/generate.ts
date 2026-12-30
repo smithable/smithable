@@ -8,6 +8,7 @@ import {
   kebab,
   type SpecIR,
   storesFiles,
+  storesPictures,
   translationMap,
   withBusiness,
 } from "@smithable/core";
@@ -933,7 +934,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // The API as tools for AI assistants (docs/design/integrations.md §5b).
-        files: ["src/kit/mcp.server.ts"],
+        files: ["src/kit/mcp.server.ts", "src/kit/origin.ts"],
         used: ({ ir, auth }) => hasKeys(ir, auth) && Boolean(auth.api?.assistants),
       },
       {
@@ -960,8 +961,6 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         files: [
           "src/kit/uploads.ts",
           "src/kit/receipts.server.ts",
-          "src/kit/PictureInput.tsx",
-          "src/kit/FileInput.tsx",
           "src/routes/files/$model.$field.ts",
           "src/routes/files/$model.$id.$field.ts",
           "src/routes/files/$model.$id.$field.$n.ts",
@@ -969,8 +968,21 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         used: ({ ir }) => hasUploads(ir),
       },
       {
+        files: ["src/kit/PictureInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(storesPictures)),
+      },
+      {
+        // The sound control uses the document upload control for its stored file.
+        files: ["src/kit/FileInput.tsx"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some(storesFiles)),
+      },
+      {
         files: ["src/kit/SoundInput.tsx"],
         used: ({ ir }) => ir.models.some((m) => m.fields.some(isSound)),
+      },
+      {
+        files: ["src/kit/bounded-body.ts"],
+        used: ({ ir, auth }) => hasUploads(ir) || ir.incoming.length > 0 || hasKeys(ir, auth),
       },
     ],
     files: ({ ir, t, auth, ux, options }) => [

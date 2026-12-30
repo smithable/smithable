@@ -1,4 +1,4 @@
-import { kebab, partSections } from "@smithable/core";
+import { importOffer, kebab, partSections } from "@smithable/core";
 import { actionRoute } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { calculatorFiles } from "../../calculators.js";
@@ -12,6 +12,22 @@ import { hasSite } from "../site.js";
 export const pages: SectionGenerator = {
   // A page pattern's kit files, only when a page uses the pattern.
   kit: [
+    {
+      files: ["src/kit/SearchBox.tsx"],
+      used: ({ ir }) =>
+        ir.pages.some((page) => page.pattern.kind === "crud" && page.search?.length),
+    },
+    {
+      files: ["src/kit/ImportDialog.tsx"],
+      used: ({ ir, auth }) =>
+        ir.pages.some((page) => {
+          const pattern = page.pattern;
+          if (pattern.kind !== "crud") return false;
+          const model = ir.models.find((m) => m.name === pattern.model);
+          const offer = model && importOffer(page, model, auth);
+          return Boolean(offer && ("all" in offer || offer.roles.length > 0));
+        }),
+    },
     // A chart in a section of any page draws as a dashboard's does.
     {
       files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],

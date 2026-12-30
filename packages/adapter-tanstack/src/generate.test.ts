@@ -116,8 +116,11 @@ function kitReferences(spec: SpecIR, files: GeneratedFile[]) {
   const kit = (path: string) => path.startsWith("src/kit/");
   const visited = new Set<string>();
   const missing = new Set<string>();
-  const queue = files.filter(({ path }) => !kit(path)).map(({ path }) => path);
-  const follow = (from: string, imported: string) => {
+  // The runner loads tests directly, including those that ship with the kit.
+  const queue = files
+    .filter(({ path }) => !kit(path) || /\.test\.[jt]sx?$/.test(path))
+    .map(({ path }) => path);
+  const follow = (from: string, imported: string, required = true) => {
     const path = imported.startsWith("#/")
       ? `src/${imported.slice(2)}`
       : imported.startsWith(".")
@@ -133,9 +136,10 @@ function kitReferences(spec: SpecIR, files: GeneratedFile[]) {
       `${base}/index.tsx`,
     ].find((candidate) => contents.has(candidate));
     if (target) queue.push(target);
-    else if (kit(path)) missing.add(`${from}: ${imported}`);
+    else if (required && kit(path)) missing.add(`${from}: ${imported}`);
   };
-  for (const { module } of surfaceOf(spec)) follow("custom-code surface", module);
+  // Some listed modules are promised only when the app has their feature.
+  for (const { module } of surfaceOf(spec)) follow("custom-code surface", module, false);
 
   while (queue.length) {
     const path = queue.pop() as string;

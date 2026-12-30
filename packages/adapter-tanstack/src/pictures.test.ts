@@ -52,6 +52,8 @@ test("a picture field: a JSON column, the form's own control, and the files rout
       files.some((f) => f.path === path),
       path,
     ).toBe(true);
+  expect(files.some((f) => f.path === "src/kit/FileInput.tsx")).toBe(false);
+  expect(files.some((f) => f.path === "src/kit/bounded-body.ts")).toBe(true);
   // A replaced or removed picture loses its file, unless another record shows the same one.
   const data = file("src/generated/instructor.server.ts");
   expect(data).toContain(
@@ -477,6 +479,7 @@ test("a document field: a JSON column, the document input, the uploads map, the 
   expect(at("src/generated/uploads.ts")).toContain('"contract": { kind: "file", data: invoiceData');
   expect(at("src/generated/invoice.server.ts")).toContain("deleteFile(row.contract,");
   expect(gen.some((f) => f.path === "src/kit/FileInput.tsx")).toBe(true);
+  expect(gen.some((f) => f.path === "src/kit/PictureInput.tsx")).toBe(false);
   // Not unique, no default: a document is sent, never compared.
   const bad = validateSpec({
     path: "smithable.yml",
@@ -505,6 +508,7 @@ test("a sound field: stored as a document is, with its own input and player, and
   expect(at("src/generated/stop.server.ts")).toContain("deleteFile(row.voice,");
   expect(at("src/generated/stop.schema.ts")).toContain("generated: z.literal(true).optional()");
   expect(at("src/kit/SoundInput.tsx")).toContain("<audio");
+  expect(at("src/kit/FileInput.tsx")).toBeDefined();
   // An app without one gets no player, and its document's field says nothing of sounds.
   const plain = app("paper: file");
   expect(plain("src/kit/SoundInput.tsx")).toBeUndefined();
