@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { addedByHand, migrationsWait } from "./database.js";
 import type { MigrationPlan } from "./generate.js";
+import { git } from "./git.js";
 import { execSaid, tool } from "./io.js";
 import { statements } from "./publish-drops.js";
 
@@ -61,8 +62,21 @@ const onlyAdds = (dir: string, tag: string) =>
     /^(?:create table |create (?:unique )?index |alter table \S+ add )/.test(s),
   );
 
-/** Runs them, if any; why the change stops here, before it writes anything, when they delete or fail. */
-export function pendingStops(dir: string): string | undefined {
+/** The changes that brought these migrations, as the history names them. */
+function broughtBy(dir: string, tags: string[]): string {
+  const from = tags.map((tag) => {
+    const args = ["log", "-1", "--diff-filter=A", "--format=%s", "--", `drizzle/${tag}.sql`];
+    const { ok, out } = git(dir, args);
+    return ok && out ? `"${out.replace(/^smithable: /, "")}"` : `${tag} in drizzle/`;
+  });
+  return [...new Set(from)].join(", ");
+}
+
+/**
+ * Runs them, if any; why the change stops here, before it writes anything, when they delete or fail.
+ * `undoing`: the change is an undo, which is no reason to agree to what somebody wants to be rid of.
+ */
+export function pendingStops(dir: string, undoing = false): string | undefined {
   const other = otherData(dir);
   if (other) return other;
   const waiting = migrationsWait(dir);
@@ -70,10 +84,13 @@ export function pendingStops(dir: string): string | undefined {
     return "The development database's migration ledger could not be read. Nothing was changed. Try again when the database is available.";
   if (waiting.length === 0) return undefined;
   if (!asks(dir) && !(waiting.every((tag) => onlyAdds(dir, tag)) && !addedByHand(dir)))
-    return `This project has changes from somebody else that your development database has yet to take in (${waiting.join(", ")} in drizzle/), and they may delete something: this app was made by an earlier version of Smithable, and its start does not say what they delete. Nothing was changed. Look at those files and keep a copy of the data folder; then start the app once, which runs them, and make this change again.`;
+    return `This project has changes that your development database has yet to take in (${waiting.join(", ")} in drizzle/, from ${broughtBy(dir, waiting)}), and they may delete something: this app was made by an earlier version of Smithable, and its start does not say what they delete. Nothing was changed. Look at those files and keep a copy of the data folder; then start the app once, which runs them, and make this change again.`;
   const ran = startApp(dir);
   if (ran === true) return undefined;
-  return typeof ran === "string"
-    ? `${ran}\nThe development database has yet to run migrations of this project, and they failed. Nothing was changed.`
-    : `This project has changes from somebody else that your development database has yet to take in. Running them ${ran.says}. Nothing was changed. To agree to that, start the app once with MIGRATION_DELETES=${ran.word}, then make this change again.`;
+  if (typeof ran === "string")
+    return `${ran}\nThe development database has yet to run migrations of this project, and they failed. Nothing was changed.`;
+  const says = `This project has changes that your development database has yet to take in, from ${broughtBy(dir, waiting)}. Running them ${ran.says}. Nothing was changed.`;
+  return undoing
+    ? `${says} Undo leaves out what waits only when all of it is from the change it takes back, and here it is not. Your records are as they were as long as the app is not started with a yes to that.`
+    : `${says} To agree to that, start the app once with MIGRATION_DELETES=${ran.word}, then make this change again.`;
 }
