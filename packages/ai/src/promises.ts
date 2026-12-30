@@ -322,10 +322,10 @@ const takesWords = ({ ir }: App, model: string) =>
   ir.models.some((m) => m.name === model && m.fields.some(says));
 
 /**
- * What to do with a form whose message may be in its one line of text beside the record's title:
- * it is made long, not doubled. Which line that is, if any, is the model's to judge.
+ * For a form whose message may be in its one line of text beside the record's title: that line is
+ * made long, not doubled. Whether it is where the message goes is the model's to judge.
  */
-function lengthen({ ir }: App, name: string): string {
+function lengthened({ ir }: App, name: string): string {
   const model = ir.models.find((m) => m.name === name);
   const [line, ...more] =
     model?.fields.filter(
@@ -333,7 +333,14 @@ function lengthen({ ir }: App, name: string): string {
     ) ?? [];
   if (!line || more.length) return "";
   const step = { model: name, field: line.name, type: line.required ? "text!" : "text" };
-  return `${name}'s ${line.name} is one line, too short for a message. When that is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it. `;
+  return `${name}'s ${line.name} is one line, too short for a message. If it is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it; otherwise add a text field (addField). `;
+}
+
+/** How each of these gets its room: a line made long, else `added`, said for those without one. */
+function roomIn(app: App, models: string[], added: (rest: string[]) => string): string {
+  const lines = models.map((m) => lengthened(app, m));
+  const rest = models.filter((_, i) => !lines[i]);
+  return `${lines.join("")}${rest.length ? added(rest) : ""}`;
 }
 
 /** Whether visitors can add this model's records somewhere they may open. */
@@ -556,7 +563,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
   // A record with a form of its own and no room to write is not offered a second form, only the room.
   const placed = added.filter((m) => takesForm(m, open));
   const room = placed.length
-    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, give that one a field for the message (addField, type text) and add no other form. ${placed.map((m) => lengthen(app, m)).join("")}`
+    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, ${roomIn(app, placed, (rest) => `${rest.length < placed.length ? `For ${rest.join(", ")}, ` : ""}give that one a field for the message (addField, type text) and `)}add no other form. `
     : "";
   const may = added
     .filter((m) => !placed.includes(m))
@@ -573,7 +580,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: give it a text field first (addField). ${bare.map((m) => lengthen(app, m)).join("")}` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: ${roomIn(app, bare, (rest) => `${rest.length < bare.length ? `For ${rest.join(", ")}, ` : ""}give it a text field first (addField). `)}` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 

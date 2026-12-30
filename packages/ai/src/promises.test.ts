@@ -479,6 +479,17 @@ test("a line of text is no room for a message, whatever it is called", () => {
   // The one line beside the title is made long; two are left to the model to add to.
   const [one] = unkeptPromises(form("name: string!, email: email!, viesti: string!"), text);
   expect(one?.fix).toContain("Entry's viesti is one line, too short for a message.");
+  // Either the line is made long or a field is added, never both asked for.
+  expect(one?.fix).toContain("otherwise add a text field (addField)");
+  expect(one?.fix).not.toContain("give that one a field");
+  const unplaced = form("name: string!, email: email!, viesti: string!");
+  unplaced["smithable.yml"] = unplaced["smithable.yml"].replace(
+    "      contact: { form: Entry }",
+    "",
+  );
+  const [bareOne] = unkeptPromises(unplaced, text);
+  expect(bareOne?.fix).toContain("Entry's viesti is one line");
+  expect(bareOne?.fix).not.toContain("give it a text field first");
   expect(one?.fix).toContain(
     '(changeField, e.g. {"model":"Entry","field":"viesti","type":"text!"})',
   );

@@ -584,8 +584,9 @@ const SETS = new Set(["setItems", "setText", "setTexts", "setFieldRules", "setFi
 const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
 /**
  * The steps of an answer about a promise that are applied: those that add, with no phone number
- * or email address in them, and what stands in the way of a form the same answer adds: a contact
- * section without one on its page, and a field that links its record to another.
+ * or email address in them, a visitor's one-line field made long, and what stands in the way of a
+ * form the same answer adds: a contact section without one on its page, and a field that links its
+ * record to another.
  */
 function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
