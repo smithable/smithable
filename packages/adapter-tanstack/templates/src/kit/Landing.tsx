@@ -3264,22 +3264,28 @@ function GalleryView({
                 }}
               >
                 <AiMarked generated={item.image.generated} kind={item.image.kind}>
-                  <img
-                    data-photo="full"
-                    src={item.image.src}
-                    alt={item.image.alt}
-                    srcSet={item.image.srcSet}
-                    sizes={
-                      item.image.srcSet &&
-                      `(min-width: 1024px) ${Math.ceil(100 / columns)}vw, (min-width: 768px) ${Math.ceil(100 / GALLERY_MIDDLE[columns])}vw, 50vw`
-                    }
-                    loading="lazy"
-                    {...mediaSize(aspect)}
-                    className={cn(
-                      "aspect-[3/2] w-full [--photo-radius:var(--radius-lg)] object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
-                      mediaClasses({ fit, aspect, focal }),
-                    )}
-                  />
+                  {/* The theme's frame and corners stand still around the picture that grows. */}
+                  <span
+                    data-part="picture-frame"
+                    className="block overflow-hidden rounded-[var(--picture-radius,var(--radius-lg))] border-(length:--picture-frame)"
+                  >
+                    <img
+                      data-photo="tone"
+                      src={item.image.src}
+                      alt={item.image.alt}
+                      srcSet={item.image.srcSet}
+                      sizes={
+                        item.image.srcSet &&
+                        `(min-width: 1024px) ${Math.ceil(100 / columns)}vw, (min-width: 768px) ${Math.ceil(100 / GALLERY_MIDDLE[columns])}vw, 50vw`
+                      }
+                      loading="lazy"
+                      {...mediaSize(aspect)}
+                      className={cn(
+                        "aspect-[3/2] w-full object-cover motion-safe:transition-transform motion-safe:duration-(--motion-slow) motion-safe:hover:scale-(--picture-grow)",
+                        mediaClasses({ fit, aspect, focal }),
+                      )}
+                    />
+                  </span>
                 </AiMarked>
               </button>
               {item.caption && (
