@@ -245,7 +245,11 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     io.err(`${packages}\n`);
     return 1;
   }
-  const files = appFiles(dir, { ir, auth, content, ux, themes, plugins, samples, people }, packages);
+  const files = appFiles(
+    dir,
+    { ir, auth, content, ux, themes, plugins, samples, people },
+    packages,
+  );
   // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
   const lost = flags.force ? undefined : lostRecord(dir);
   if (lost) {

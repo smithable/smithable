@@ -127,8 +127,7 @@ export function customTree(dir: string): { path: string; bytes: number; link: bo
   const visit = (path: string) => {
     const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
     if (!stat) return;
-    if (!stat.isDirectory())
-      found.push({ path, bytes: stat.size, link: stat.isSymbolicLink() });
+    if (!stat.isDirectory()) found.push({ path, bytes: stat.size, link: stat.isSymbolicLink() });
     else for (const name of readdirSync(join(dir, path)).sort()) visit(`${path}/${name}`);
   };
   visit("src/custom");

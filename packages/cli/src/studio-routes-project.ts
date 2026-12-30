@@ -1,7 +1,7 @@
 import { cardTexts } from "./card.js";
-import { ownCode } from "./own-code.js";
 import { backFromFix } from "./fix-open.js";
 import { modelUsage } from "./model-usage.js";
+import { ownCode } from "./own-code.js";
 import { studioToken } from "./secrets.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { labAdmin } from "./studio-routes-content.js";
