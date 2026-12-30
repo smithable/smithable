@@ -900,6 +900,9 @@ export function paymentsOf(
       .all()
       .map((r) => [r.payment, r.note]),
   );
+  // A field left as it was says less than why the money did not go back.
+  const noteOf = ({ id, note }: Payment) =>
+    note && note !== UNSET ? note : (refusals.get(id) ?? note);
   const sold = (p: Payment) =>
     (p.status === "paid" || p.status === "refunding") &&
     !(UNASKED as readonly string[]).includes(p.note ?? "");
@@ -922,7 +925,7 @@ export function paymentsOf(
         ...(staffOf(viewer, p.entry)
           ? {
               reference: p.reference,
-              note: again ? NO_ANSWER : (p.note ?? refusals.get(p.id) ?? null),
+              note: again ? NO_ANSWER : noteOf(p),
             }
           : {}),
         refundable: mayRefund(viewer, p, row),
