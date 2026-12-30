@@ -25,7 +25,13 @@ import { readCode } from "./api.js";
 import { hasSignIn } from "./auth.js";
 import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
-import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
+import {
+  aggregatedLists,
+  defaultsName,
+  formulasModule,
+  formulasName,
+  mayLack,
+} from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
 import { documentReaderName } from "./pages/document.js";
 import {
@@ -506,6 +512,36 @@ ${sendable(model)
           )
           .join(" && ")}`
       : undefined;
+  // A yes/no the condition wants as no, left empty in this very save because its formula has no
+  // value: that is no answer, so nothing is sent then (an empty one later is no, as everywhere).
+  const defaultsRead = new Set<ModelIR>();
+  const unsure = (o: RecordOutgoing): string | undefined => {
+    const model = modelNamed(ir, o.when.model);
+    const cases = model.fields.flatMap((f) => {
+      if (o.where?.[f.name] !== false) return [];
+      const empty = `r.${f.name} === null`;
+      const sets = ir.actions.flatMap((a) =>
+        !a.custom &&
+        a.on === model.name &&
+        a.set.some((v) => v.field === f.name && "formula" in v && mayLack(v.formula, model, ir))
+          ? [a.name]
+          : [],
+      );
+      const byDefault = f.defaultFormula && mayLack(f.defaultFormula, model, ir);
+      if (byDefault) defaultsRead.add(model);
+      const missing = [
+        ...(byDefault
+          ? [
+              `(what === "created" && ${empty} && ${defaultsName(model)}.${f.name}(r as never) === null)`,
+            ]
+          : []),
+        ...(sets.length ? [`(${JSON.stringify(sets)}.includes(what) && ${empty})`] : []),
+      ];
+      const label = t.field(model, f).label ?? humanize(f.name);
+      return missing.length ? [`${missing.join(" || ")} ? ${JSON.stringify(label)} : `] : [];
+    });
+    return cases.length ? `(what, r) => ${cases.join("")}undefined` : undefined;
+  };
   // Whom to mail, naming only what it reads (a role's people need no record).
   const toCode = (code: string) =>
     `to: (${/\btx\b/.test(code) ? "tx" : "_tx"}, ${/\br\./.test(code) ? "r" : "_r"}) => ${code},`;
@@ -559,6 +595,7 @@ ${each.join("\n")}
             : // Fired by the kit's payments flow (payments.md §4.3), step 2.
               `payment:${o.when.payment}`;
     const fits = conditions(o);
+    const lacks = unsure(o);
     // The texts' placeholders (outgoing-templates.md §3): a hop is read with the record, and
     // {before.<field>} wants the record before the change shown too.
     const paths = told(o) ? placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`) : [];
@@ -568,7 +605,7 @@ ${each.join("\n")}
     return `  {
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
-    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
+    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
     ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
@@ -607,6 +644,7 @@ ${each.join("\n")}
   const body = [...showers, ...senders, ...workers, ...list, ...afterList].join("\n");
   const replies = entries.some((o) => o.replyTo);
   const roles = mails.some(forRole);
+  const unsured = body.includes("\n    unsure: ");
   const ones = body.includes("one(tx,");
   const trashOne = body.includes(".deletedAt)");
   const live = trashOne || /isNull\(schema\.\w+\.payHeldAt\)/.test(body);
@@ -621,7 +659,7 @@ ${each.join("\n")}
   ];
   return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
 ${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}import type { Viewer } from "#/kit/access";
-${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...workedBy.keys()].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+${unsured ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
 type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
@@ -757,7 +795,7 @@ const ENTRIES: {
   name: string;
   model: string;
   when: string;
-  fits?: (r: Row) => boolean;
+  fits?: (r: Row) => boolean;${unsured ? "\n  /** The field its condition wants as no and whose formula has no value in this very save: nothing is sent. */\n  unsure?: (what: string, r: Row) => string | undefined;" : ""}
   /** For a change: only one of these fields changing counts. */
   fields?: string[];
   subject?: string;
@@ -833,9 +871,18 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
  * Queues what a change asks for, in its transaction: \`what\` is created, changed, deleted or the
  * action's name; \`record\` the record after (a deleted one as it was), \`before\` before a change.
  */
-export function outgoing(tx: Tx, ${mails.length ? "viewer" : "_viewer"}: Viewer | null, model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
+export function outgoing(tx: Tx, ${mails.length || unsured ? "viewer" : "_viewer"}: Viewer | null, model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
   for (const entry of ENTRIES) {
     if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
+      unsured
+        ? `
+    const missing = entry.unsure?.(what, record);
+    if (missing) {
+      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, field: missing } });
+      continue;
+    }`
+        : ""
+    }${
       calls.length
         ? `
     if (entry.target) {

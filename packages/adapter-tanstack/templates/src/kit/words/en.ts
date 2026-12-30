@@ -147,6 +147,7 @@ export const w = {
     "mail not sent": "mail not sent",
     "mail not sent yet": "mail not sent yet",
     "mail to nobody": "mail not sent: nobody has the role it is for",
+    "message without a value": "message not sent: a value it depends on could not be worked out",
     mailed: "mailed",
     merged: "merged",
     "merged, kept": "merged, kept",
