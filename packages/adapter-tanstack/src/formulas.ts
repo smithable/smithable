@@ -41,14 +41,23 @@ function decimalsOf(value: number): number {
 
 /**
  * Whether a formula may have no value: it divides by something that may be zero, moves a date that may
- * leave the calendar, or reads a formula that does. The others compile as they always have, to a value that is always there.
+ * leave the calendar, takes the average, smallest or largest of a list that may hold none, or reads a formula that does. The others compile as they always have, to a value that is always there.
+ * `seen` keeps each formula's answer for this one question, since a chain may name each field many times.
  */
-export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
+export function mayLack(
+  e: Expr,
+  owner: ModelIR,
+  ir: SpecIR,
+  seen = new Map<Expr, boolean>(),
+): boolean {
   const named = (model: ModelIR, name?: string): boolean => {
     const formula = model.fields.find((f) => f.name === name)?.formula;
-    return formula !== undefined && mayLack(formula, model, ir);
+    if (!formula) return false;
+    const answer = seen.get(formula) ?? mayLack(formula, model, ir, seen);
+    seen.set(formula, answer);
+    return answer;
   };
-  const may = (x: Expr) => mayLack(x, owner, ir);
+  const may = (x: Expr) => mayLack(x, owner, ir, seen);
   switch (e.kind) {
     case "field":
       return named(owner, e.name);
@@ -61,6 +70,7 @@ export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
     case "aggregate": {
       const listed = listedModel(owner, e.list, ir);
       return (
+        skipsEmpty(e.name) ||
         (e.name !== "COUNT" && listed !== undefined && named(listed, e.field)) ||
         (e.value !== undefined && may(e.value))
       );
@@ -69,6 +79,9 @@ export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
       return false;
   }
 }
+
+/** AVG, MIN and MAX of a list leave out its empty numbers, and have no value with none left. */
+const skipsEmpty = (name: string) => name === "AVG" || name === "MIN" || name === "MAX";
 
 const dividesByNumber = (e: Expr) => e.kind === "number" && e.value !== 0;
 
@@ -373,13 +386,16 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         if (e.name === "COUNT") return `${items}.length`;
         depth++;
         const item = `x${depth}`;
+        // An empty stored number is skipped, a real 0 counts; a worked-out one without a value leaves the whole without one.
+        const stored = !target.fields.find((f) => f.name === e.field)?.formula;
+        const kept = stored ? `${items}.filter((${item}) => F.has(${item}.${e.field}))` : items;
         const value = fieldValue(target, e.field as string, item, true);
         const result =
           e.name === "LAST" || e.name === "FIRST"
             ? `(F.${e.name}(${items}, (${item}) => ${value})${emptyOf(target, e.field as string)})`
             : e.name === "COUNTIF"
               ? `${items}.filter((${item}) => F.compare("=", ${value}, ${compile(e.value as Expr, owner, row)})).length`
-              : `F.${e.name}(${items}.map((${item}) => ${value}))`;
+              : `F.${e.name}(${skipsEmpty(e.name) ? kept : items}.map((${item}) => ${value}))`;
         depth--;
         return result;
       }

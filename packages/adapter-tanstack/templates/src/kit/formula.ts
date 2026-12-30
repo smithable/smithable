@@ -163,12 +163,15 @@ function PMT(rate: number, periods: number, amount: number): number {
   return div(amount * rate * growth, growth - 1);
 }
 
-/** Days from `start` to `end`. */
-function DAYS(end: string, start: string): number {
-  if (end === "" || start === "") return 0;
-  return Math.round(
-    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
-  );
+/** Whole calendar days from `start` to `end`; a date with a time is its day in the app's time zone. */
+function DAYS(end: Value, start: Value): number {
+  const day = (value: Value) => {
+    const at = instant(value);
+    return at === undefined ? d(value) : wallTime(new Date(at), app.timeZone).slice(0, 10);
+  };
+  const [to, from] = [day(end), day(start)];
+  if (to === "" || from === "") return 0;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /** The related records a formula aggregates over (a list relation), or none. */
@@ -177,9 +180,17 @@ function list(value: Value): Record<string, unknown>[] {
 }
 
 const SUM = (values: number[]) => values.reduce((a, b) => a + b, 0);
-const AVG = (values: number[]) => (values.length ? SUM(values) / values.length : 0);
-const MIN = (values: number[]) => (values.length ? Math.min(...values) : 0);
-const MAX = (values: number[]) => (values.length ? Math.max(...values) : 0);
+/** Whether a field of a listed record holds a number: AVG, MIN and MAX skip an empty one, as a dashboard does. */
+const has = (value: Value) =>
+  value != null && value !== "" && Math.abs(Number(value)) !== Number.POSITIVE_INFINITY;
+/** The numbers, when there are any: with none, their average, smallest and largest have no value. */
+function some(values: number[]): number[] {
+  if (!values.length) throw new NoValue();
+  return values;
+}
+const AVG = (values: number[]) => SUM(values) / some(values).length;
+const MIN = (values: number[]) => Math.min(...some(values));
+const MAX = (values: number[]) => Math.max(...some(values));
 /** The newest (LAST) or oldest (FIRST) record of a list by when it was made, then its number. */
 const when = (row: Record<string, unknown>) => [
   new Date(String(row.createdAt ?? 0)).getTime() || 0,
@@ -221,6 +232,7 @@ export const F = {
   DATEADD,
   DAYS,
   list,
+  has,
   SUM,
   AVG,
   MIN,

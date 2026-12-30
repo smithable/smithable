@@ -76,8 +76,13 @@ models:
       name: string!
       days: decimal
       long: bool
+      leaves: datetime
+      home: date
+      nights: { type: int, formula: "DAYS(home, leaves)" }
       shares: Share[]
       total: { type: money, formula: SUM(shares.each) }
+      usual: { type: money, formula: AVG(shares.kept) }
+      least: { type: money, formula: MIN(shares.kept) }
   Share:
     fields:
       name: string!

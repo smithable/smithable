@@ -6,7 +6,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describe, expect, test, vi } from "vitest";
-import { listTree } from "./formulas.js";
+import { listTree, mayLack } from "./formulas.js";
 import { generateApp } from "./generate.js";
 
 vi.mock("#/generated/app", () => ({ app: { timeZone: "UTC" } }));
@@ -261,6 +261,7 @@ models:
       name: string!
       trips: Trip[]
       total: { type: decimal, formula: SUM(trips.total) }
+      usual: { type: decimal, formula: AVG(trips.total) }
   Trip:
     fields:
       tour: Tour!
@@ -284,11 +285,109 @@ pages:
   const tour = new Function(
     "F",
     `${["share", "trip", "tour"].map(plain).join("\n")}\nreturn tourFormulas;`,
-  )(F) as { total(row: Row): number | null };
+  )(F) as { total(row: Row): number | null; usual(row: Row): number | null };
   const by = (people: number) => ({ shares: [{ price: 10, people }] });
   expect(tour.total({ trips: [by(4), by(5)] })).toBe(4.5);
   expect(tour.total({ trips: [by(4), by(0)] })).toBeNull();
   // As a page has them: each trip's total worked out before, its shares not there.
   expect(tour.total({ trips: [{ total: 2.5 }, { total: 2 }] })).toBe(4.5);
   expect(tour.total({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
+  // An average does not skip it either: only a number left empty is skipped (T6976).
+  expect(tour.usual({ trips: [by(4), by(5)] })).toBe(2.25);
+  expect(tour.usual({ trips: [by(4), by(0)] })).toBeNull();
+  expect(tour.usual({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
+});
+
+test("AVG, MIN and MAX skip an empty number, count a real 0, and give the dashboard's figure (T6976)", async () => {
+  const shops = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Shops }
+models:
+  Shop:
+    fields:
+      name: string!
+      visits: Visit[]
+      usual: { type: decimal, formula: AVG(visits.score) }
+      worst: { type: decimal, formula: MIN(visits.score) }
+      best: { type: decimal, formula: MAX(visits.score) }
+      all: { type: decimal, formula: SUM(visits.score) }
+      guarded: { type: decimal, formula: "IF(COUNT(visits) = 0, 0, AVG(visits.score))" }
+  Visit:
+    fields:
+      shop: Shop!
+      score: decimal
+pages:
+  shops: { crud: Shop }
+`,
+  }).ir as SpecIR;
+  const made = generateApp(shops, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const code = objectOf("shop", (path) => made.find((f) => f.path === path)?.content ?? "").replace(
+    /\(r\) \| null/g,
+    "(r)",
+  );
+  const shop = new Function("F", `${code}\nreturn shopFormulas;`)(F) as Record<
+    string,
+    (row: Row) => number | null
+  >;
+  const kit: string = "../templates/src/kit/aggregate.ts";
+  const { average } = (await import(kit)) as {
+    average: (rows: Row[], value: (row: Row) => unknown) => number | null;
+  };
+  for (const [scores, usual, worst, best] of [
+    [[4, null, 5], 4.5, 4, 5],
+    [[4, 0, 5], 3, 0, 5],
+    [[4, "", undefined, 5], 4.5, 4, 5],
+    [[-3, null], -3, -3, -3],
+    [[4, Number.POSITIVE_INFINITY], 4, 4, 4],
+    [[null, null], null, null, null],
+    [[], null, null, null],
+  ] as const) {
+    const visits = scores.map((score) => ({ score }));
+    const row = { visits };
+    expect([shop.usual?.(row), shop.worst?.(row), shop.best?.(row)]).toEqual([usual, worst, best]);
+    // An empty text is no stored number: the dashboard reads the column, which holds none.
+    const read = visits.map((v) => ({ score: v.score === "" ? null : v.score }));
+    expect(average(read, (v) => v.score)).toBe(usual);
+  }
+  // A sum of nothing is still 0, and a guard still chooses.
+  expect(shop.all?.({ visits: [{ score: null }] })).toBe(0);
+  expect(shop.guarded?.({ visits: [] })).toBe(0);
+});
+
+test("a long chain of formulas that each name the one before twice is walked once (T7004)", () => {
+  const chain = Array.from(
+    { length: 40 },
+    (_, i) => `      f${i + 1}: { type: decimal, formula: "IF(flag, f${i}, f${i})" }`,
+  ).join("\n");
+  const model = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Chain }
+models:
+  Item:
+    fields:
+      name: string!
+      flag: bool
+      price: decimal
+      people: decimal
+      f0: { type: decimal, formula: price / people }
+${chain}
+pages:
+  items: { crud: Item }
+`,
+  });
+  const spec = model.ir as SpecIR;
+  const item = spec.models.find((m) => m.name === "Item") as SpecIR["models"][number];
+  const last = item.fields.find((f) => f.name === "f40")?.formula;
+  // Each formula named looks its field up once: counted in place of timed.
+  let looked = 0;
+  const counted = Object.defineProperty({ ...item }, "fields", {
+    get: () => {
+      looked++;
+      return item.fields;
+    },
+  });
+  expect(last && mayLack(last, counted, spec)).toBe(true);
+  expect(looked).toBeLessThan(200);
 });
