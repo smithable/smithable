@@ -459,6 +459,48 @@ test("a pass is noted for the file and the walk that ran, not for its content el
   assert.deepEqual(ran(), []);
 });
 
+test("the pair apps are asked for when their file or pairFlow changes, and only then (T6084)", () => {
+  const { run } = scratch();
+  const dir = run("pwd").stdout.trim();
+  const write = (file, text) => writeFileSync(join(dir, "scripts", file), text);
+  const apps = (flow, rest) =>
+    write(
+      "test-apps.mjs",
+      `import "./feature-pairs.mjs";\nasync function pairFlow(name) {\n  return ${flow};\n}\n${rest}\n`,
+    );
+  const pairsFile = (more) =>
+    write("feature-pairs.mjs", `export const variants = ["pair-a", "pair-b"];\n${more}\n`);
+  const asked = (change) => {
+    change();
+    run("git add -A && git commit -qm change");
+    const needs = checkWalks("HEAD~1", "HEAD", dir).flatMap((f) => f.pairs ?? []);
+    return [...new Set(needs)];
+  };
+  apps(1, "");
+  pairsFile("");
+  run("git add -A && git commit -qm base");
+  assert.deepEqual(
+    asked(() => apps(1, "// another step")),
+    [],
+  );
+  assert.deepEqual(
+    asked(() => apps(2, "// another step")),
+    ["pair-a", "pair-b"],
+  );
+  assert.deepEqual(
+    asked(() => pairsFile("// a check")),
+    ["pair-a", "pair-b"],
+  );
+  // The pre-push says so, also for content that passed here.
+  run("scripts/mark-verified.sh");
+  assert.match(run("git push -q origin c/x").stderr, /scripts\/ci-one\.sh pair-a --ref/);
+  // Names that cannot be read are asked for as one no job has.
+  assert.match(
+    asked(() => write("feature-pairs.mjs", "export const variants = make();\n"))[0],
+    /not read/,
+  );
+});
+
 test("a walk outside a Git clone passes without a note", () => {
   const dir = scratchDir("walk-");
   writeFileSync(join(dir, "walk.mjs"), "");

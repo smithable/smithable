@@ -171,10 +171,31 @@ export function walksAt(commit, cwd = process.cwd(), read = readerAt(commit, cwd
   return walks;
 }
 
+const PAIRS = "scripts/feature-pairs.mjs";
+const APPS = "scripts/test-apps.mjs";
+
+/**
+ * The pair apps a change of `file` must be run with (T6084): all of them, since they share the
+ * fixture, the checks and pairFlow. Any other example says nothing of them. A name that cannot be
+ * read stays as one no job has, so the merge refuses.
+ */
+function pairsNeeded(file, read, before) {
+  const source = read(PAIRS);
+  if (source === undefined) return;
+  const flow = (text) => text?.match(/^async function pairFlow\([\s\S]*?\n}$/m)?.[0];
+  if (file === APPS) {
+    const now = flow(read(APPS));
+    if (now !== undefined && now === flow(before(APPS))) return;
+  } else if (file !== PAIRS) return;
+  const list = /^export const variants = \[([^\]]*)\]/m.exec(source)?.[1];
+  const names = list?.match(/(?<=")[a-z0-9-]+(?=")/g);
+  return names ?? [`<a pair app, not read from ${PAIRS}>`];
+}
+
 /**
  * Each walk file the commits from `base` to `head` add or change, with what is known of its content:
  * the runs that passed with it here (`ran`, the last at `at`) and a commit's trailer that excuses it
- * (`reason`). `walks` are the walks it is part of. It sees a walk's own files only: a change to the
+ * (`reason`). `walks` are the walks it is part of, and `pairs` the pair apps it must also have run. It sees a walk's own files only: a change to the
  * product that breaks an unchanged step is CI's to find.
  */
 export function checkWalks(base, head, cwd = process.cwd()) {
@@ -193,6 +214,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
     .split("\0")
     .filter(Boolean);
   const read = readerAt(head, cwd);
+  const before = readerAt(base, cwd);
   const excused = git(
     cwd,
     "log",
@@ -225,7 +247,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
       const ran = [...new Set(passes.map(([name]) => name))].join(", ") || undefined;
       const at = ran && passes.at(-1)[1];
       const reason = excused.find(([c]) => blobAt(c, file) === blob)?.[1];
-      return { file, blob, walks, ran, at, reason };
+      return { file, blob, walks, ran, at, reason, pairs: pairsNeeded(file, read, before) };
     });
 }
 
@@ -243,6 +265,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const missing = found.filter((f) => !f.ran && !f.reason);
   for (const { file } of missing)
     console.error(`pre-push: ${file} has changes no run has passed with yet; the merge needs one.`);
+  for (const name of new Set(found.filter((f) => !f.reason).flatMap((f) => f.pairs ?? [])))
+    console.error(
+      `pre-push: the pair apps changed; the merge needs a run of ${name} on the head: scripts/ci-one.sh ${name} --ref <this branch>`,
+    );
   for (const walk of new Set(missing.map((f) => f.walks[0])))
     console.error(`Once pushed: scripts/ci-one.sh "${walk}" --ref <this branch>`);
   if (missing.length)
