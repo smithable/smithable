@@ -2107,9 +2107,16 @@ try {
         await mend.click();
         await reviewDialog.waitFor({ state: "detached" });
         // With the tour open, Mend it ends it, so the words can be sent at once.
-        const touring = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        const touring = await lookSeen.newPage({ viewport: { width: 1440, height: 900 } });
         try {
           await touring.goto(base);
+          // A new browser gets Smith's presentation first, over the whole of Studio.
+          await touring
+            .getByRole("button", { name: "Skip", exact: true })
+            .click({ timeout: 60000 * P });
+          await touring
+            .getByRole("button", { name: "Close presentation" })
+            .waitFor({ state: "detached" });
           await touring.getByRole("button", { name: "Help", exact: true }).click();
           await touring
             .getByRole("dialog", { name: "Help", exact: true })
