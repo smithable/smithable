@@ -4,5 +4,5 @@ severity: fix
 exposure: none
 introduced: unknown
 affects:
-  kit: [src/components/ui/input.tsx]
+  features: [any] # every app: src/components/ui/input.tsx, which changed, is in each
 migration: none

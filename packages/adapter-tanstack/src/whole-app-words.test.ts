@@ -148,6 +148,11 @@ const UNDECIDED: Kept[] = [
 
 const ON_PURPOSE: Kept[] = [
   {
+    why: "class names of the filled button variants, after the edge they share",
+    in: /^src\/components\/ui\/button\.tsx$/,
+    says: /^… bg-/,
+  },
+  {
     why: "names of headers, and what stands in them",
     in: /./,
     says: /^[A-Z]\w*(-[A-Z]\w*)+$|^(Bearer|Basic) …$|^vapid t=/,
