@@ -139,6 +139,8 @@ export interface GenerateOptions {
   kitRevision?: string;
   /** Fingerprint of the generator's own built code, supplied by the host like the kit's. */
   generatorRevision?: string;
+  /** The ids of the fixes the engine carries (fixes/README.md), supplied by the host. */
+  fixes?: string[];
   /** Visible text from smithable.content.yml; anything missing is derived from names. */
   content?: ContentIR;
   auth: AuthIR;

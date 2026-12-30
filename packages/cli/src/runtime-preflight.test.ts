@@ -15,7 +15,12 @@ import { afterEach, expect, test, vi } from "vitest";
 import { prepareDevApp } from "./dev.js";
 import { type GenerateFlags, generateProject } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { generatorRevision, runtimeDrift, templateKitRevision } from "./maintenance.js";
+import {
+  engineRecord,
+  generatorRevision,
+  runtimeDrift,
+  templateKitRevision,
+} from "./maintenance.js";
 import { type Outcome, runOperation } from "./op.js";
 import type { RuntimeStage } from "./op-flags.js";
 import { beginOp, runtimeDependencyBackup } from "./op-recovery.js";
@@ -52,6 +57,7 @@ function lock(values: Record<string, string | undefined>) {
     stackProfile: STACK_PROFILE.id,
     kitRevision: templateKitRevision,
     generatorRevision,
+    fixes: engineRecord.fixes,
     stackPinsHash: STACK_PINS_HASH,
     ...values,
   });
