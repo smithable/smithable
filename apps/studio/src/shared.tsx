@@ -154,6 +154,9 @@ export function Preview({
       return true;
     }
   });
+  // Its room stays while this preview is up, so closing it never moves or resizes the preview
+  // (T6888). One dismissed before has none.
+  const [noteRoom] = useState(samples);
   const dismissSamples = useCallback(() => {
     setSamples(false);
     try {
@@ -713,12 +716,16 @@ export function Preview({
           addressHost,
         )}
       <div data-guide="preview" className="flex h-full flex-col">
-        {samples && (
+        {noteRoom && (
           <div
             role="note"
             onPointerEnter={() => setHoldingSamples(true)}
             onPointerLeave={() => setHoldingSamples(false)}
-            className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            // Closed, it is out of sight, of the Tab order and of a screen reader.
+            className={cx(
+              "flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950",
+              !samples && "invisible",
+            )}
           >
             <p className="flex-1">
               The records you see are samples for trying the app. Your published app starts empty:
