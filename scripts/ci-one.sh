@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs one example app's test, or one Studio step, on GitHub's hosted Linux (.github/workflows/one.yml,
-# T2450), and prints the run's id for gh-wait.sh run <id>.
+# T2450), and prints the run's id for gh-wait.sh run <id>. A pair app of scripts/feature-pairs.mjs
+# is asked for by its name, as an example is (T6084).
 #   scripts/ci-one.sh <example | studio:part> --pr <n>      Run workflow on the pull request's branch
 #   scripts/ci-one.sh <example | studio:part> --ref <branch> Run workflow on a pushed branch
 #   scripts/ci-one.sh --why <run id>                         the run's failed jobs and steps
