@@ -216,8 +216,9 @@ function pairsNeeded(file, read, before) {
   const names = (list ?? "")
     .replace(/("[^"]*")|\/\/.*|\/\*[\s\S]*?\*\//g, "$1")
     .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+    .map((entry) => entry.trim());
+  // Only the comma after the last name may leave an empty entry.
+  if (!names.at(-1)) names.pop();
   if (!names.length || !names.every((name) => /^"[a-z0-9-]+"$/.test(name))) return unread;
   return names.map((name) => name.slice(1, -1));
 }

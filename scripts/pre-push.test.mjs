@@ -555,6 +555,7 @@ test("the pair apps are asked for when their file or pairFlow changes, and only 
     `["pair-a", 'pair-b']`,
     `["pair-a", ...more]`,
     `["pair-/* note */a"]`,
+    `["pair-a", /* empty */, "pair-b"]`,
   ])
     assert.match(
       asked(() => write("feature-pairs.mjs", `export const variants = ${list};\n`))[0],
