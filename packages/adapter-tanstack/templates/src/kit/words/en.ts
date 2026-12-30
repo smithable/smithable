@@ -149,9 +149,11 @@ export const w = {
     "records cleared": "records cleared",
     "records reassigned": "records reassigned",
     "refund asked": "refund asked",
-    "reply changed nothing": "reply kept, but it changed nothing",
+    "refund not answered": "refund not answered by the payment provider",
+    "refund refused": "refund refused by the payment provider",
     refunded: "refunded",
     removed: "removed",
+    "reply changed nothing": "reply kept, but it changed nothing",
     restored: "restored",
     "role changed": "role changed",
     "sign-in refused": "sign-in refused",
@@ -241,6 +243,8 @@ export const w = {
     declined: "Payment was declined. Ask the payer to check with their bank.",
     disputed: "The payer disputed the payment. Review the dispute with the provider.",
     "the provider could not be reached": "The payment service was unavailable. Try again later.",
+    "no answer about the refund":
+      "The payment provider has not answered about the refund. Ask again: it is not refunded twice.",
     "the fake provider refuses refunds":
       "The test provider refused the refund. Check the test settings.",
     "the payment has no charge to refund":
@@ -1344,6 +1348,7 @@ export const w = {
   payments: "Payments",
   allPayments: "All payments",
   refund: "Refund",
+  refundAgain: "Ask for the refund again",
   refundAsk: (amount: string) => `Refund ${amount} to the payer?`,
   paymentStatus: (status: string) =>
     (
@@ -1379,6 +1384,8 @@ export const w = {
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "booking" : "bookings"} would lie over time that is already taken there. Move ${n === 1 ? "it" : "them"} first.`,
   /** "Arctic Outdoor Co keeps its values; 3 orders move to it, and Arctic Outdoor goes to the trash." */
+  mergeOwnerAddress: (record: string) =>
+    `The owner address on ${record} does not move to the kept record.`,
   mergeSentence: (
     kept: string,
     moves: string[],

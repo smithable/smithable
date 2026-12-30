@@ -141,9 +141,11 @@ export const w = {
     "records cleared": "tog bort användaren ur poster",
     "records reassigned": "gav poster till någon annan",
     "refund asked": "bad om återbetalning",
-    "reply changed nothing": "svaret sparades, men ändrade inget",
+    "refund not answered": "betaltjänsten svarade inte om återbetalningen",
+    "refund refused": "betaltjänsten nekade återbetalningen",
     refunded: "återbetalade",
     removed: "tog bort för gott",
+    "reply changed nothing": "svaret sparades, men ändrade inget",
     restored: "återställde",
     "role changed": "ändrade rollen",
     "sign-in refused": "inloggning nekad",
@@ -236,6 +238,8 @@ export const w = {
     declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
     disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
     "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "no answer about the refund":
+      "Betaltjänsten har inte svarat om återbetalningen. Begär den igen: den görs inte två gånger.",
     "the fake provider refuses refunds":
       "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
     "the payment has no charge to refund":
@@ -1277,6 +1281,7 @@ export const w = {
   payments: "Betalningar",
   allPayments: "Alla betalningar",
   refund: "Återbetala",
+  refundAgain: "Begär återbetalningen igen",
   refundAsk: (amount: string) => `Återbetala ${amount} till betalaren?`,
   paymentStatus: (status: string) =>
     (
@@ -1307,6 +1312,8 @@ export const w = {
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
+  mergeOwnerAddress: (record: string) =>
+    `Ägaradressen på ${record} flyttas inte till den post som behålls.`,
   mergeSentence: (
     kept: string,
     moves: string[],

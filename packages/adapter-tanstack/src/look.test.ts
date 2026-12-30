@@ -79,7 +79,8 @@ test("the form's sections, columns and controls reach the routes as props; the l
     'control={{ creditLimit: "slider", segment: "radio", notes: "textarea" }}',
   );
   const list = file("src/routes/customers/index.tsx");
-  expect(list).toContain('rows={sortRows(rows, "creditLimit", true)}');
+  expect(list).toContain('orderOf({ field: schema.customers.creditLimit }, "-field", "en")');
+  expect(list).toContain("rows={rows}");
   expect(list).toContain('view="cards"');
   expect(file("src/generated/customer.ts").replace(/\s+/g, " ")).toMatch(/min: 0, max: 100000/);
 });

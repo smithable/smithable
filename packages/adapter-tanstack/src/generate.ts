@@ -962,7 +962,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Merging two records (docs/design/intents.md §3): the button and its form.
-        files: ["src/kit/MergeDialog.tsx"],
+        files: ["src/kit/MergeDialog.tsx", "src/kit/merge-labels.ts"],
         used: ({ ir }) => ir.actions.some((a) => !a.custom && a.merge),
       },
       {

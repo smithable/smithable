@@ -81,7 +81,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
-import { sortedByName } from "./pages/reading.js";
+import { acceptsTextOrder, sortedAfterRead } from "./pages/reading.js";
 import { payToCreate, workedAmount } from "./payments.js";
 import {
   addable,
@@ -1517,7 +1517,7 @@ const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} }
     : ""
 }export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
@@ -2623,6 +2623,18 @@ ${indent}}`
       ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
       : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
   const goneAction = trashing ? "trashed" : "deleted";
+  const nameBefore = (id: string, indent: string) =>
+    composedName(model)
+      ? `${indent}const named = tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, ${id}), ...${nameColumns(ir, model)} }).sync();
+${indent}const title = named ? ${nameFunction(model)}(${self}.shownRefs(viewer, [named])[0] ?? named) : String(${id});
+`
+      : "";
+  const auditTitle = composedName(model)
+    ? "title"
+    : longTitle(model)
+      ? `titleOf(gone.${titleKey})`
+      : `gone.${titleKey}`;
+
   // With the title, for the facts a refused delete carries.
   const selectTitled =
     group.length && titleField(model) !== "id"
@@ -2657,9 +2669,9 @@ ${indent}}`
         if (!current) throw new AccessDenied(viewer !== null);
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("        ", "!byGrant && ")}${cancelCheck("id", "        ")}
-${whole("[id]", "        ")}${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
+${whole("[id]", "        ")}${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}${nameBefore("id", "        ")}        const gone = ${goneBy("id")};
         if (gone) {
-          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
+          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${auditTitle} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
         }${keepAfter("[id]", (c) => `eq(${c}, \`${model.name}:\${id}\`)`).replaceAll("\n      ", "\n        ")}
       });
     } catch (error) {
@@ -2705,9 +2717,9 @@ ${
           // viewer's reach meanwhile is refused, and so is one past its deadline (T819).
           const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, row.id), ${self}.readable(viewer))).get();
           if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("          ")}${cancelCheck("row.id", "          ")}
-${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row.id")};
+${groupCheck("row.id", "row", "          ")}${nameBefore("row.id", "          ")}          const gone = ${goneBy("row.id")};
           if (gone) {
-            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
+            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${auditTitle} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
           }
         } catch (error) {
           const refused = refusal(error);
@@ -2901,6 +2913,7 @@ ${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    
 
 /** What a model's list page reads of it (docs/design/paging.md). */
 interface PageBlock {
+  t: Texts;
   model: ModelIR;
   n: ReturnType<typeof names>;
   ir: SpecIR;
@@ -2961,7 +2974,7 @@ const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
     (p) =>
       p.pattern.kind === "crud" &&
       p.pattern.model === model.name &&
-      sortedByName(model, ux.pages[p.id]),
+      (sortedAfterRead(model, ux.pages[p.id]) || acceptsTextOrder(model, ux.pages[p.id])),
   );
 
 /** Whether a page lets the model's list be read one record after another (`table.read`). */
@@ -2974,9 +2987,9 @@ const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
 const orderType = (byName: boolean) =>
   byName ? "SQL | { by: string; descending?: boolean }" : "SQL";
 
-/** sorted: the whole list in an order no query can give (`sortedByName`). */
+/** sorted: the whole list in an order no query can give (`sortedAfterRead`). */
 function sortedFunction(c: PageBlock): string {
-  const { n, ownedAuto, listWith, asListed } = c;
+  const { n, ownedAuto, listWith, asListed, t } = c;
   const self = n.data;
   return `
   /**
@@ -2989,7 +3002,7 @@ function sortedFunction(c: PageBlock): string {
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => desc(t.id),
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return sortRows(", ", by, descending)")}
+    ${asListed("rows", "return sortRows(", `, by, descending, ${JSON.stringify(t.language ?? "en")})`)}
   },
 `;
 }
@@ -4296,7 +4309,7 @@ interface ImportsBlock extends DataBlock {
   drizzle: string[];
   lined: boolean;
   referenced: boolean;
-  /** One of its lists is sorted whole (`sortedByName`). */
+  /** One of its lists is sorted whole (`sortedAfterRead`). */
   byName: boolean;
   composedRefs: ReturnType<typeof references>;
   mails: boolean;
