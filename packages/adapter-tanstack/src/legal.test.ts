@@ -154,11 +154,22 @@ outgoing:
     },
     ir,
   ).auth as AuthIR;
-  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
-  const route = files.find((f) => f.path === "src/routes/privacy/index.tsx")?.content ?? "";
+  const routeOf = (spec: SpecIR) =>
+    generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
+      (f) => f.path === "src/routes/privacy/index.tsx",
+    )?.content ?? "";
+  const route = routeOf(ir);
   expect(route).toContain('import { smsProvider } from "#/kit/sms.server";');
   expect(route).toContain("  sms: smsProvider(),");
   expect(route).not.toContain("SMS_PROVIDER");
+  // The copy of what is sent is told of, but not while texts are held, nor mail beside them.
+  expect(route).toContain("  copies: smsProvider() !== null,\n");
+  const [text] = ir.outgoing;
+  if (!text) throw new Error("the text is not in the spec");
+  const both = { ...ir, outgoing: [text, { ...text, name: "mailed", channels: ["mail"] }] };
+  expect(routeOf(both as SpecIR)).toContain(
+    "  copies: mailConfigured() && smsProvider() !== null,\n",
+  );
 });
 
 test("what only the maker knows: how long records are kept, their other services, their own functions (legal-page.md §6.2)", () => {

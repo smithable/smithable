@@ -304,10 +304,14 @@ export function legalRoute(
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
   const mail = mailsMore(facts);
-  // A copy of what goes by the outbox, for as many days as the log keeps an address; while mail is
-  // held its files stay, and the page says nothing of copies.
-  const copies = hasOutbox(ir);
+  // A copy of what goes by the outbox, for as many days as the log keeps an address; while mail or
+  // texts are held their files stay, and the page says nothing of copies.
   const byMail = mailsByOutbox(ir);
+  const sends = [
+    ...(byMail ? ["mailConfigured()"] : []),
+    ...(sms ? ["smsProvider() !== null"] : []),
+  ];
+  const copies = hasOutbox(ir) && (sends.join(" && ") || "true");
   imports.add("@tanstack/react-start", "createServerFn").add("#/kit/audit.server", "auditKeeping");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");
   if (sms) imports.add("#/kit/sms.server", "smsProvider");
@@ -325,7 +329,7 @@ const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } 
 
 /** What the app is set up with now: how long it keeps an address, and the services it uses. */
 const runningFacts = createServerFn().handler(async () => ({
-  days: auditKeeping().client,${copies ? `\n  copies: ${byMail ? "mailConfigured()" : "true"},` : ""}${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
+  days: auditKeeping().client,${copies ? `\n  copies: ${copies},` : ""}${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
 }));
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
