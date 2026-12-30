@@ -1241,6 +1241,10 @@ async function bookingTimersFlow(dir) {
       const lists = () =>
         query(dir, "select subject, text from outgoing_mail where entry = 'todaysBookings'");
       // Someone booked for another day is not on this morning's list.
+      const [last] = query(
+        dir,
+        "select id, starts_at as at from sessions order by id desc limit 1",
+      );
       write(
         dir,
         `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-other', 'Other Day', 'timer-other@example.com', 'member', ${now}, ${now});
@@ -1283,7 +1287,10 @@ async function bookingTimersFlow(dir) {
         `update posts set status = 'draft', published_on = '2030-01-01' where id = ${post.id}`,
       );
       // A post already out, on the same date, is none of the timer's.
-      const [published] = query(dir, `select id from posts where id != ${post.id} limit 1`);
+      const [published] = query(
+        dir,
+        `select id, status, published_on as day from posts where id != ${post.id} limit 1`,
+      );
       write(
         dir,
         `update posts set status = 'published', published_on = '2030-01-01' where id = ${published.id}`,
@@ -1303,6 +1310,8 @@ async function bookingTimersFlow(dir) {
         dir,
         `update sessions set starts_at = ${startsAt} where id = ${booking.session};
             delete from outgoing_mail where entry in ('reminder', 'todaysBookings');
+            update sessions set starts_at = ${last.at} where id = ${last.id};
+            update posts set status = '${published.status}', published_on = ${published.day ? `'${published.day}'` : "null"} where id = ${published.id};
             delete from bookings where attendee_id in ('timer-member', 'timer-other');
             delete from user where id in ('timer-member', 'timer-admin', 'timer-other')`,
       );
@@ -1831,14 +1840,15 @@ async function outgoingFlow(dir, base) {
     const capacity = page.getByLabel(/^Capacity/).and(page.locator("input"));
     const places = Number(await capacity.inputValue()) + 1;
     await capacity.fill(String(places));
-    count = mails().length;
+    const queued = () =>
+      query(dir, "select count(*) as n from outgoing_mail where entry = 'sessionMoved'")[0].n;
+    const told = queued();
     await page.getByRole("button", { name: "Save changes", exact: true }).click();
     const saved = () =>
       query(dir, `select capacity from sessions where id = ${session}`)[0].capacity;
     for (let i = 0; i < 100 * P && saved() !== places; i++) await page.waitForTimeout(100);
-    await page.waitForTimeout(1000);
-    if (specFailed("mail-fields", saved() !== places || mails().length !== count))
-      throw new Error(`capacity ${saved()} of ${places}, ${mails().length - count} mails`);
+    if (specFailed("mail-fields", saved() !== places || queued() !== told))
+      throw new Error(`capacity ${saved()} of ${places}, ${queued() - told} mails`);
 
     await open(page, `${base}/my-bookings/${id}`);
     count = mails().length;
@@ -7680,7 +7690,15 @@ async function apiFlow(base) {
     if (renamed.title !== "Send it" || renamed.status !== "doing" || renamed.project !== project.id)
       throw new Error(`changing the title gave ${JSON.stringify(renamed)}`);
     const own = await (await api("/openapi.json")).json();
-    if (specFailed("action-intent", !JSON.stringify(own.paths).includes("Mark a task as done.")))
+    if (
+      specFailed(
+        "action-intent",
+        !Object.entries(own.paths).some(
+          ([path, ops]) =>
+            path.endsWith("/actions/complete") && ops.post?.summary === "Mark a task as done.",
+        ),
+      )
+    )
       throw new Error("the description does not say what completing a task means");
     const done = await (await api(`/tasks/${task.id}/actions/complete`, { method: "POST" })).json();
     if (specFailed("complete-task", done.status !== "done"))
@@ -10754,6 +10772,13 @@ async function copyFlow(dir, base) {
     )
       throw new Error(`with ${waiting} sent invoices the list offers the wrong actions`);
     // Drafts have three actions. Duplicate is in the overflow.
+    const day = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format();
+    const madeOn = day();
+    const number = (await first.getByRole("rowheader").innerText()).trim();
+    const [source] = query(
+      dir,
+      `select issued_on as issued from invoices where number = '${number}'`,
+    );
     await first.locator('summary[aria-label="More"]').click();
     await first.getByRole("button", { name: "Duplicate", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Duplicate" });
@@ -10777,9 +10802,14 @@ async function copyFlow(dir, base) {
       dir,
       "select status, issued_on as issued, (select count(*) from invoice_lines l where l.invoice_id = invoices.id) as lines from invoices where number = 'COPY-900'",
     );
-    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format();
-    if (specFailed("copy-values", copy.status !== "draft" || copy.issued !== today))
-      throw new Error(`the copy is ${JSON.stringify(copy)}, not a draft of ${today}`);
+    const today = [madeOn, day()];
+    if (
+      specFailed(
+        "copy-values",
+        copy.status !== "draft" || !today.includes(copy.issued) || today.includes(source.issued),
+      )
+    )
+      throw new Error(`the copy is ${JSON.stringify(copy)} of one issued ${source.issued}`);
     if (specFailed("copy-with", copy.lines === 0)) throw new Error("the copy has no lines");
     console.log("  ✓ browser: Duplicate asks for a number and opens the copy, with its lines");
 

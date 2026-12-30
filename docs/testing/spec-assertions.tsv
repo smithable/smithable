@@ -120,11 +120,11 @@ smithable.ux.yml.pages.*.sections.*.layout=dates	booking	calendarFlow	if ( specF
 smithable.yml.actions	status	statusFlow	if (specFailed("action-set", state === 0)) throw new Error("the incident is not resolved");
 smithable.yml.actions.*.add	status	statusFlow	if (specFailed("action-add", updates === 0)) throw new Error("the action added no update");
 smithable.yml.actions.*.confirm	invoicing	invoiceMailFlow	if (specFailed("send-asks", asked.status !== "draft")) throw new Error(`the invoice is ${asked.status} before the yes`);
-smithable.yml.actions.*.copy	invoicing	copyFlow	if (specFailed("copy-values", copy.status !== "draft" || copy.issued !== today)) throw new Error(`the copy is ${JSON.stringify(copy)}, not a draft of ${today}`);
+smithable.yml.actions.*.copy	invoicing	copyFlow	if ( specFailed( "copy-values", copy.status !== "draft" || !today.includes(copy.issued) || today.includes(source.issued), ) ) throw new Error(`the copy is ${JSON.stringify(copy)} of one issued ${source.issued}`);
 smithable.yml.actions.*.custom	crm	browserFlow	if (specFailed("action-custom", planned !== 3)) throw new Error(`${planned} follow-ups planned`);
 smithable.yml.actions.*.custom=true	crm	browserFlow	if (specFailed("action-custom", planned !== 3)) throw new Error(`${planned} follow-ups planned`);
 smithable.yml.actions.*.input	crm	browserFlow	if (specFailed("action-input", inputs !== 2)) throw new Error(`the action asks for ${inputs} of its two numbers`);
-smithable.yml.actions.*.intent	api	apiFlow	if (specFailed("action-intent", !JSON.stringify(own.paths).includes("Mark a task as done."))) throw new Error("the description does not say what completing a task means");
+smithable.yml.actions.*.intent	api	apiFlow	if ( specFailed( "action-intent", !Object.entries(own.paths).some( ([path, ops]) => path.endsWith("/actions/complete") && ops.post?.summary === "Mark a task as done.", ), ) ) throw new Error("the description does not say what completing a task means");
 smithable.yml.actions.*.merge	crm	browserFlow	if (specFailed("action-merge", !notes?.includes("Kiruna trade fair") || mergedOrder !== 1)) throw new Error(`after the merge: ${JSON.stringify({ notes, mergedOrder })}`);
 smithable.yml.actions.*.on	status	statusFlow	if (specFailed("action-set", state === 0)) throw new Error("the incident is not resolved");
 smithable.yml.actions.*.output	crm	browserFlow	if (specFailed("action-output", shown !== 1)) throw new Error("the action shows no result");
@@ -153,7 +153,7 @@ smithable.yml.models.*.trash	crm	browserFlow	if (specFailed("trash-restore", res
 smithable.yml.outgoing	booking	outgoingFlow	if ( specFailed( "booking-mail", !/^To: dev-member@/m.test(made) || !/^Subject: Your booking: \S.* · /m.test(made), ) ) throw new Error(`the confirmation: ${made.slice(0, 600)}`);
 smithable.yml.outgoing.*.empty	status	statusTimersFlow	if (specFailed("empty-skip", quiet !== 0 || mails.length !== 1)) throw new Error(`${quiet} mails with nothing open, then ${mails.length}`);
 smithable.yml.outgoing.*.empty=skip	status	statusTimersFlow	if (specFailed("empty-skip", quiet !== 0 || mails.length !== 1)) throw new Error(`${quiet} mails with nothing open, then ${mails.length}`);
-smithable.yml.outgoing.*.fields	booking	outgoingFlow	if (specFailed("mail-fields", saved() !== places || mails().length !== count)) throw new Error(`capacity ${saved()} of ${places}, ${mails().length - count} mails`);
+smithable.yml.outgoing.*.fields	booking	outgoingFlow	if (specFailed("mail-fields", saved() !== places || queued() !== told)) throw new Error(`capacity ${saved()} of ${places}, ${queued() - told} mails`);
 smithable.yml.outgoing.*.list	crm	crmTimersFlow	if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week"))) throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
 smithable.yml.outgoing.*.list.columns	crm	crmTimersFlow	if ( specFailed( "list-columns", !text.includes("Customer: Walk Customer · Due on: ") || /Done: /.test(text), ) ) throw new Error(`the list's columns: ${text}`);
 smithable.yml.outgoing.*.list.model	crm	crmTimersFlow	if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week"))) throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
