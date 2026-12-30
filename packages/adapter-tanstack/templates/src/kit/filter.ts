@@ -1,5 +1,6 @@
 // Smithable app kit: the condition for records in a list filter's range (src/kit/Filters.tsx).
 import { and, asc, type Column, desc, gte, lt, lte, type SQL, sql } from "drizzle-orm";
+import { now } from "./now";
 import { instantOf, RELATIVE, type Relative, relativeDays } from "./zoned";
 
 /**
@@ -20,10 +21,10 @@ export function inRange(
 ): SQL | undefined {
   if (text === "all") return undefined;
   if (kind !== "number" && (RELATIVE as readonly string[]).includes(text)) {
-    const now = new Date();
+    const time = now();
     if (kind === "instant" && (text === "upcoming" || text === "past"))
-      return text === "upcoming" ? gte(column, now) : lt(column, now);
-    const { from, to } = relativeDays(text as Relative, now, timeZone);
+      return text === "upcoming" ? gte(column, time) : lt(column, time);
+    const { from, to } = relativeDays(text as Relative, time, timeZone);
     const at = (day: string) => (kind === "date" ? day : instantOf(`${day}T00:00`, timeZone));
     return and(
       from === undefined ? undefined : gte(column, at(from)),

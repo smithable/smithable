@@ -993,10 +993,9 @@ test("a promise's round may make a visitor's line long, and changes nothing else
   const draft = await drafted([
     first,
     [
-      // Optional where it was required, and a record visitors may not add: both left out.
-      change("Enquiry", "message", "text"),
       // The title, asked for as it stands: not the line that holds a message.
       change("Enquiry", "name", "text!"),
+      // A record visitors may not add: left out.
       change("Project", "name", "text!"),
       change("Enquiry", "message", "text!"),
       ADD_FORM,
@@ -1007,6 +1006,11 @@ test("a promise's round may make a visitor's line long, and changes nothing else
   expect(draft.spec).toContain("message: text!");
   expect(draft.spec).not.toContain("name: text");
   expect(draft.missing).not.toContain(FORM);
+  // Optional where it was required: left out. No later change hides it, and the photos keep the round.
+  const optional = await drafted([first, [change("Enquiry", "message", "text"), ADD_PHOTOS]]);
+  expect(optional.prompts[1]).toContain("Enquiry's message is one line");
+  expect(optional.spec).toContain("photos: pictures");
+  expect(optional.spec).toContain("message: string!");
   // A round that offered no change takes none: here the form has its room, and only photos lack,
   // beside a newsletter whose one line is a surname.
   const photos = await drafted([

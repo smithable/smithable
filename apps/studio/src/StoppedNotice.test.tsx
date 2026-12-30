@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import {
+  ASKED_FIRST,
   REPORT_HINT,
   STOPPED_SENTENCE,
   StoppedActions,
@@ -98,6 +99,18 @@ test("an app that has to be updated first says what the update does, with the bu
   expect(markup).toContain("Update the app");
   expect(markup).not.toContain("Troubleshoot");
   expect(actions({ ...notice, busy: true })).toContain("disabled");
+});
+
+test("an update that is ready and only waits for a yes asks in the bar, hosted too, and the button gives it", () => {
+  const updateAsks = { digest: "d1", question: "Visitors may read more records (Ticket)." };
+  const notice = stoppedNotice({ ok: false, updateAsks }, "raw", false);
+  expect(notice).toEqual({
+    text: `${ASKED_FIRST} ${updateAsks.question}`,
+    failure: false,
+    update: true,
+    agrees: "d1",
+  });
+  expect(actions(notice)).toContain("Update the app");
 });
 
 test("where the app cannot be updated from here, the notice is as before and has no such button", () => {

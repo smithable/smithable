@@ -135,8 +135,8 @@ export interface GenContext {
  * schema and operations: generateApp runs each and adds app-wide files around them.
  */
 export interface SectionGenerator {
-  /** Kit files only apps that use this part need (sign-in, a page pattern), and whether this one does. */
-  kit?: { files: string[]; used(ctx: GenContext): boolean }[];
+  /** Kit parts selected by the spec, or by the app's imports if there is no spec predicate. */
+  kit?: { files: string[]; used?: (ctx: GenContext) => boolean }[];
   files(ctx: GenContext): GeneratedFile[];
 }
 
@@ -154,6 +154,8 @@ export interface GenerateOptions {
   auth: AuthIR;
   /** Pages with a custom component in src/custom/pages/ (found by the host). */
   customPages?: string[];
+  /** Kit module paths imported by the app's existing custom code (found by the host). */
+  customKitModules?: readonly string[];
   /** The project's newest migration has the payments' tables: they stay without an entry. */
   keepsPayments?: boolean;
   /** Sections of the project's own with a load file beside their component (found by the host). */

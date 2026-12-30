@@ -30,7 +30,7 @@ import { type AuthIR, type SpecIR, YamlEditor } from "@smithable/core";
 import { cardFiles, isOldAppCard } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
-import { CUSTOM_CODE, customCodeText, customOutside } from "./custom-code.js";
+import { CUSTOM_CODE, customCodeText, customKitImports, customOutside } from "./custom-code.js";
 import { addedByHand, reopenDatabase } from "./database.js";
 import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
 import { handEdits, keepsPayments } from "./hand-edits.js";
@@ -181,6 +181,7 @@ export function appFiles(
     auth,
     ...(plugins?.length ? { plugins } : {}),
     customPages: customPages(dir),
+    customKitModules: customKitImports(dir),
     ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
     sectionLoads: sectionLoads(dir),
     cardFiles: cardFiles(dir, content ?? {}),

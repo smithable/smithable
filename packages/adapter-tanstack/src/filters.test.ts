@@ -9,10 +9,18 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 
-// The kit's zoned.ts and params.ts, as the generated apps get them (paths the build does not follow).
+vi.mock("drizzle-orm", () => ({
+  and: (...bounds: unknown[]) => bounds,
+  gte: (_column: unknown, value: unknown) => ({ gte: value }),
+  lt: (_column: unknown, value: unknown) => ({ lt: value }),
+}));
+
+// Test the kit modules as generated apps get them, through paths the build does not follow.
 const zonedPath: string = "../templates/src/kit/zoned.ts";
 const paramsPath: string = "../templates/src/kit/params.ts";
 const rangePath: string = "../templates/src/kit/date-range.ts";
+const filterPath: string = "../templates/src/kit/filter.ts";
+const clockPath: string = "../templates/src/kit/now.ts";
 interface Kind {
   input?: "number" | "date";
   moments?: boolean;
@@ -298,6 +306,38 @@ test("what a list mail's day reaches, and the order of dates", async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+test("server relative filters follow the moved development clock", async () => {
+  const { inRange } = (await import(filterPath)) as {
+    inRange(
+      column: unknown,
+      value: string,
+      kind: string,
+      scale?: number,
+      timeZone?: string,
+    ): unknown;
+  };
+  const { setClockAt, setClockOffset } = (await import(clockPath)) as {
+    setClockAt(time: number): void;
+    setClockOffset(offset: number): void;
+  };
+  vi.stubEnv("DEV", true);
+  vi.useFakeTimers({ now: new Date("2026-12-01T10:00:00Z") });
+  const moved = new Date("2026-12-16T12:00:00Z");
+  const column = {};
+  setClockAt(moved.getTime());
+  try {
+    expect(inRange(column, "upcoming", "instant")).toEqual({ gte: moved });
+    expect(inRange(column, "past", "instant")).toEqual({ lt: moved });
+    expect(inRange(column, "today", "date", 1, "UTC")).toEqual([
+      { gte: "2026-12-16" },
+      { lt: "2026-12-17" },
+    ]);
+  } finally {
+    setClockOffset(0);
+  }
 });
 
 test("a period fills the two dates, and dates that are a period's are that period (T3845)", () => {

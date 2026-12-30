@@ -269,6 +269,18 @@ test("hosted: only what the owner can check, warnings first, access quiet withou
   ]);
 });
 
+test("what visitors may read more of is an open item, compared or not", () => {
+  const opens = "When you publish, visitors may read more records (Ticket).";
+  const access = { state: "needs-look", summary: "visitors may read more records" };
+  const compared = { ...fixture(), opens };
+  expect(reviewSections(compared).find((s) => s.id === "access")).toMatchObject(access);
+  expect(needsLook(compared)).toBe(needsLook(fixture()) + 1);
+  const hosted: ReleaseReview = { ...compared, comparison: "unavailable", accessUnchanged: false };
+  expect(reviewSections(hosted, { hosted: true }).find((s) => s.id === "access")).toMatchObject(
+    access,
+  );
+});
+
 test("hosted: model changes still show when a comparison found them", () => {
   const review: ReleaseReview = { ...fixture(), migrations: ["Added model Booking."] };
   expect(reviewSections(review, { hosted: true }).map((s) => s.id)).toEqual([
