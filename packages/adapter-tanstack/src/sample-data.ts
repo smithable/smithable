@@ -93,7 +93,10 @@ function sampleValue(
   // A reference points at one of the related model's sample records; ids start at 1.
   if (field.type.kind === "relation") {
     // Users sign in; sample data cannot invent them.
-    return field.type.many || field.type.model === "User" ? null : (i % SAMPLE_COUNT) + 1;
+    if (field.type.many || field.type.model === "User") return null;
+    // One of its own kind is the record before it, and the first has none: never itself.
+    if (field.type.model === model.name && !field.required) return i || null;
+    return (i % SAMPLE_COUNT) + 1;
   }
   switch (field.type.name) {
     case "string":

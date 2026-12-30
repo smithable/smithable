@@ -1027,7 +1027,7 @@ export function dataModule(
     ...withReferences(model),
     ...lists(model).map((f) => {
       const target = modelNamed(ir, f.type.model);
-      others.add(target);
+      if (target !== model) others.add(target);
       // And what its own totals are worked out from, left out of what is shown (shownOne).
       const nested = [
         ...withReferences(target, model.name),

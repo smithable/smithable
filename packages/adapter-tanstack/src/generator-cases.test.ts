@@ -86,3 +86,29 @@ test("a sample file that is an empty list seeds nothing for its model (Drizzle r
   expect(none).not.toContain("import { db }");
   expect(none).not.toContain("import * as schema");
 });
+
+test("the seed of a ring checks its references at the end; without samples there is nothing to check", () => {
+  const ring = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Library }
+models:
+  Copy:
+    fields: { barcode: string!, currentLoan: Loan }
+  Loan:
+    fields: { copy: Copy! }
+pages:
+  copies: { crud: Copy }
+`,
+  }).ir as SpecIR;
+  const seed = (samples?: Record<string, never[]>) =>
+    generateApp(ring, { smithableVersion: "0.0.0", auth, content: emptyContent(), samples }).find(
+      (f) => f.path === "src/db/seed.ts",
+    )?.content ?? "";
+  // scripts/fixtures/rings runs such a seed against a database.
+  expect(seed()).toContain("tx.run(sql`pragma defer_foreign_keys = on`);");
+  expect(seed()).not.toMatch(/ \n/);
+  expect(seed({ Copy: [], Loan: [] })).not.toMatch(/import|db\./);
+  // Nothing refers in a ring: as before.
+  expect(file("src/db/seed.ts")).not.toContain("defer_foreign_keys");
+});
