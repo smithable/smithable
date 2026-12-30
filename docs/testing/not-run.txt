@@ -323,7 +323,7 @@ T5914 smithable.yml.incoming.*.mail= true
 T5914 smithable.yml.incoming.*.reply. create|fields|set|then
 T5914 smithable.yml.incoming.*.reply.fields. attachments|body|from|subject
 T5914 smithable.yml.incoming.*.signed= sha256
-T5914 smithable.yml.models.*. description|intent|occupies|ownedBy|review|rules|schedule|thread|unique|window
+T5914 smithable.yml.models.*. description|intent|occupies|rules|schedule|thread|unique|window
 T5914 smithable.yml.models.*.capacity. where
 T5914 smithable.yml.models.*.fields.*. description|examples|intent|required|rules|sequence
 T5914 smithable.yml.models.*.fields.*.by= person
@@ -344,7 +344,7 @@ T5914 smithable.yml.outgoing.*.empty= send
 T5914 smithable.yml.outgoing.*.list. limit|query
 T5914 smithable.yml.outgoing.*.show= none
 T5914 smithable.yml.outgoing.*.to[]= mail|push|sms
-T5914 smithable.yml.pages.*. articles|calculator|custom|dashboard|data|defaultFilter|description|document|export|import|intent|landing|legal|mine|order|period|review|route|rules|search|sections|sortable|users
+T5914 smithable.yml.pages.*. articles|calculator|custom|dashboard|defaultFilter|description|document|export|import|intent|landing|legal|order|period|route|rules|search|sections|sortable
 T5914 smithable.yml.pages.*.articles. address|author|body|date|model|picture|summary|title
 T5914 smithable.yml.pages.*.calculator. examples|fields
 T5914 smithable.yml.pages.*.calculator.examples[]. expected|input
@@ -354,7 +354,6 @@ T5914 smithable.yml.pages.*.dashboard.*. activity|average|by|count|limit|list|pe
 T5914 smithable.yml.pages.*.dashboard.*.activity= changes
 T5914 smithable.yml.pages.*.dashboard.*.period= month|quarter|week|year
 T5914 smithable.yml.pages.*.dashboard.*.view= bar|donut|groupedBar|line|pie|stackedBar
-T5914 smithable.yml.pages.*.data= all
 T5914 smithable.yml.pages.*.document. from|lines|note|show|to|totals
 T5914 smithable.yml.pages.*.document.lines. list|show
 T5914 smithable.yml.pages.*.document.to. ref|show
@@ -372,7 +371,6 @@ T5914 smithable.yml.pages.*.landing.*.secondButton. page|section
 T5914 smithable.yml.pages.*.landing.*.view= calendar|cards|table
 T5914 smithable.yml.pages.*.legal= privacy
 T5914 smithable.yml.pages.*.order. ask|available|from|group|hours|into|lead|price|quantity|wanted
-T5914 smithable.yml.pages.*.review= all
 T5914 smithable.yml.pages.*.rules[]. id|rule
 T5914 smithable.yml.pages.*.sections.*. button|calculator|callToAction|chart|contact|custom|faq|features|filters|footer|form|gallery|hero|limit|mediaText|pictures|pricing|records|search|secondButton|shortcuts|starts|testimonials|text|view|where
 T5914 smithable.yml.pages.*.sections.*.button. page|section
@@ -385,7 +383,6 @@ T5914 smithable.yml.pages.*.sections.*.chart.view= bar|donut|groupedBar|line|pie
 T5914 smithable.yml.pages.*.sections.*.pictures= work
 T5914 smithable.yml.pages.*.sections.*.secondButton. page|section
 T5914 smithable.yml.pages.*.sections.*.view= calendar|cards|table
-T5914 smithable.yml.pages.*.users= manage
 T5914 smithable.yml.payments.*. description|on|paid|refund
 T5914 smithable.yml.payments.*.paid. set
 T5914 smithable.yml.payments.*.refund. by|when

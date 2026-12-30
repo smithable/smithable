@@ -493,6 +493,19 @@ const checks = [
   ],
   ["status", "chatCommandFlow", "chat-time", ["smithable.yml.incoming.*.signed.timestamp"]],
   ["status", "chatCommandFlow", "chat-challenge", ["smithable.yml.incoming.*.challenge"]],
+  ["booking", "rolePagesFlow", "team-list", ["smithable.yml.pages.*.users"]],
+  ["booking", "rolePagesFlow", "team-invite", ["smithable.yml.pages.*.users=manage"]],
+  ["booking", "rolePagesFlow", "data-models", ["smithable.yml.pages.*.data=all"]],
+  ["booking", "rolePagesFlow", "data-records", ["smithable.yml.pages.*.data"]],
+  ["booking", "rolePagesFlow", "owned-by", ["smithable.yml.models.*.ownedBy"]],
+  ["marketplace", "reviewFlow", "model-review", ["smithable.yml.models.*.review"]],
+  ["marketplace", "reviewFlow", "own-list", ["smithable.yml.pages.*.mine"]],
+  [
+    "marketplace",
+    "reviewFlow",
+    "review-queue",
+    ["smithable.yml.pages.*.review", "smithable.yml.pages.*.review=all"],
+  ],
 ];
 
 function* nodes(node) {

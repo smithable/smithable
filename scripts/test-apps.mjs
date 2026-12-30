@@ -1089,6 +1089,95 @@ test("facts", async () => {
   }
 }
 
+/**
+ * The booking app's pages for who may do what: the team page lists people and invites, the data
+ * page lists every model, and a booking is its attendee's, whoever wrote it.
+ */
+async function rolePagesFlow(dir, base) {
+  const browser = await chromium.launch();
+  const admin = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const member = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const seen = (locator) =>
+    locator.waitFor({ timeout: 10000 * P }).then(
+      () => true,
+      () => false,
+    );
+  const invited = "role-walk@example.com";
+  try {
+    await signInAs(admin, base, "admin");
+    const { user } = await (await admin.request.get(`${base}/api/auth/get-session`)).json();
+    await open(admin, `${base}/team`);
+    const listed = await seen(
+      admin.locator("tr", { hasText: user.email }).filter({ visible: true }).first(),
+    );
+    if (specFailed("team-list", !listed))
+      throw new Error("the team page does not list the administrator");
+    const form = await seen(admin.locator("#invite-email"));
+    if (form) {
+      await hydrated(admin);
+      await admin.locator("#invite-email").fill(invited);
+      await admin.locator("form:has(#invite-email) button[type=submit]").click();
+    }
+    const waiting =
+      form && (await seen(admin.getByText(invited).filter({ visible: true }).first()));
+    if (specFailed("team-invite", !waiting)) throw new Error("the team page does not invite");
+
+    await open(admin, `${base}/admin`);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    const models = spec
+      .split(/^models:$/m)[1]
+      .split(/^[a-z]/m)[0]
+      .match(/^ {2}[A-Z]\w*(?=:)/gm);
+    const links = () =>
+      admin
+        .locator('main a[href^="/admin/"]')
+        .evaluateAll((all) => [...new Set(all.map((a) => a.getAttribute("href").split("?")[0]))]);
+    const any = await seen(admin.locator('main a[href="/admin/sessions"]').first());
+    const found = any ? await links() : [];
+    if (specFailed("data-models", found.length < models.length))
+      throw new Error(`the data page lists ${found.length} of ${models.length} models`);
+    await admin.locator('main a[href="/admin/sessions"]').first().click();
+    const rows = await seen(admin.locator("main tbody tr").first());
+    if (specFailed("data-records", !rows)) throw new Error("the data page shows no sessions");
+
+    await signInAs(member, base, "member");
+    const me = (await (await member.request.get(`${base}/api/auth/get-session`)).json()).user;
+    const mine = async () => {
+      await open(member, `${base}/my-bookings`);
+      await member
+        .locator("main h1")
+        .first()
+        .waitFor({ timeout: 10000 * P });
+      return member.locator("main tbody tr").count();
+    };
+    const before = await mine();
+    const [session] = query(
+      dir,
+      `select max(id) as id from sessions where id not in (select session_id from bookings where attendee_id = '${me.id}')`,
+    );
+    write(
+      dir,
+      `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${session.id}, '${me.id}', 1, 1)`,
+    );
+    const after = await mine();
+    write(
+      dir,
+      `delete from bookings where session_id = ${session.id} and attendee_id = '${me.id}'`,
+    );
+    if (specFailed("owned-by", after !== before + 1))
+      throw new Error(`the attendee's bookings go from ${before} to ${after}`);
+    console.log(
+      "  ✓ browser: the team page lists people and invites; the data page lists every model and its records; a booking is its attendee's",
+    );
+  } catch (error) {
+    console.log(`  ✗ role pages: ${error.message.split("\n")[0]}`);
+    failures.push("role pages");
+  } finally {
+    write(dir, `delete from invitation where email = '${invited}'`);
+    await browser.close();
+  }
+}
+
 /** The clock timers' runs, "name due", that ticks at these instants made: their schedules. */
 const tickedRuns = (dir, times) =>
   appFacts(
@@ -5983,15 +6072,26 @@ async function reviewFlow(dir, base) {
       )
     )
       throw new Error("a member must be able to create and reopen the lamp");
-    await notice()
+    const told = await notice()
       .getByText("Awaiting review")
-      .waitFor({ timeout: 10000 * P });
-    if ((await photo(id)) !== 404) throw new Error("a visitor gets the waiting photo");
+      .waitFor({ timeout: 10000 * P })
+      .then(
+        () => true,
+        () => false,
+      );
     // Photos are required: until they are approved the item is not there for anyone else.
     const listed = async () =>
       // The search box echoes what was asked: ask for less than the title.
       (await (await fetch(`${base}/?q=Reviewed`)).text()).includes("Reviewed lamp");
-    if (await listed()) throw new Error("a visitor finds the item whose photo waits");
+    if (specFailed("model-review", !told || (await photo(id)) !== 404 || (await listed())))
+      throw new Error("the new photo does not wait for its review");
+    await open(admin, `${base}/my-items`);
+    await admin
+      .locator("main h1")
+      .first()
+      .waitFor({ timeout: 10000 * P });
+    if (specFailed("own-list", (await admin.getByText("Reviewed lamp").count()) !== 0))
+      throw new Error("another's item is on the administrator's own list");
     const page = await fetch(`${base}/${id}`);
     if ((await page.text()).includes("A lamp whose photo is reviewed."))
       throw new Error("a visitor opens the item whose photo waits");
@@ -6016,6 +6116,12 @@ async function reviewFlow(dir, base) {
     }
     await open(admin, `${base}/review`);
     const card = admin.locator('[data-part="waiting"]', { hasText: "Reviewed lamp" });
+    const queued = await card.waitFor({ timeout: 10000 * P }).then(
+      () => true,
+      () => false,
+    );
+    if (specFailed("review-queue", !queued))
+      throw new Error("the photo is not in the review queue");
     await card.getByRole("button", { name: "Reject" }).click();
     await card.getByLabel(/Why/).fill("Too dark to see the lamp.");
     await card.getByRole("button", { name: "Reject" }).click();
@@ -16102,6 +16208,7 @@ test("the session cookie's name and attributes", async () => {
         await bookingsListFlow(dir, base);
         await refusalFlow(base);
         await visitorMailFlow(dir, base);
+        await rolePagesFlow(dir, base);
         await markdownFlow(base);
         await inputSecurityFlow(dir, base);
         await articlesFlow(dir, base);
