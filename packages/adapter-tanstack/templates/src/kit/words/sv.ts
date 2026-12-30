@@ -151,7 +151,8 @@ export const w = {
     "mail not sent": "mejl inte skickat",
     "mail not sent yet": "mejl inte skickat ännu",
     "mail to nobody": "mejl inte skickat: ingen har rollen det är till för",
-    "message without a value": "meddelande inte skickat: ett värde det beror på gick inte att räkna ut",
+    "message without a value":
+      "meddelande inte skickat: ett värde det beror på gick inte att räkna ut",
     mailed: "mejlade",
     merged: "slog ihop",
     "merged, kept": "slog ihop, behöll",

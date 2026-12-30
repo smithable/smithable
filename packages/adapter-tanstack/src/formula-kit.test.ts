@@ -9,6 +9,10 @@ type Op = "=" | "<>" | "<" | ">" | "<=" | ">=";
 const { F } = (await import(path)) as {
   F: {
     compare(op: Op, a: unknown, b: unknown): boolean;
+    value<T>(formula: () => T): T | null;
+    div(a: number, b: number): number;
+    of<T>(value: T | null): T;
+    n(value: unknown): number;
     decimal(value: number): number;
     ROUND(value: number, digits?: number): number;
     SUM(values: number[]): number;
@@ -26,6 +30,33 @@ const holds = (a: unknown, b: unknown) =>
 const LESS = "<> < <=";
 const EQUAL = "= <= >=";
 const MORE = "<> > >=";
+
+describe("no value", () => {
+  test("a division by nothing gives none to all that reads it, and a guard one", () => {
+    const by = (people: number) => F.value(() => F.div(10, people));
+    expect([by(4), by(0), F.value(() => F.div(0, 0))]).toEqual([2.5, null, null]);
+    expect(F.value(() => (F.of(by(0)) > 1 ? "dear" : "cheap"))).toBeNull();
+    expect(F.value(() => F.SUM([1, F.of(by(0))]))).toBeNull();
+    const guarded = (people: number) =>
+      F.value(() => (F.compare("=", people, 0) ? 0 : F.div(10, people)));
+    expect([guarded(0), guarded(4)]).toEqual([0, 2.5]);
+    expect(F.value(() => F.compare("<>", 0, 0) && F.div(1, 0) > 1)).toBe(false);
+  });
+
+  test("a failure of another kind is not taken for a missing value", () => {
+    expect(() =>
+      F.value(() => {
+        throw new TypeError("broken");
+      }),
+    ).toThrow("broken");
+  });
+
+  test("a stored number that is none is blank, and an impossible day is none", () => {
+    expect([F.n(Number.POSITIVE_INFINITY), F.n(Number.NaN), F.n("3")]).toEqual([0, 0, 3]);
+    expect(F.DATEADD("2026-12-30", 1e12, "day")).toBe("");
+    expect(F.DATEADD("2026-12-30", 1, "day")).toBe("2026-12-31");
+  });
+});
 
 describe("compare", () => {
   // A stored date-time reaches a formula as a Date; NOW() and examples give ISO text.

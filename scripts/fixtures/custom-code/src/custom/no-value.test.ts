@@ -75,7 +75,9 @@ test("a stored number that is none reads as empty, and is out of every sum", asy
   // As a version before this one stored it.
   db.update(shares).set({ kept: Number.POSITIVE_INFINITY }).where(eq(shares.id, id)).run();
   expect(await kept(trip.id)).toMatchObject([{ total: 1_250, count: 1, records: 2 }]);
-  expect(formatValue({ name: "kept", label: "Kept", kind: "money", required: false }, Infinity, app)).toBe("—");
+  expect(
+    formatValue({ name: "kept", label: "Kept", kind: "money", required: false }, Infinity, app),
+  ).toBe("—");
 });
 
 test("an action leaves an optional field empty, and refuses for a required one", async () => {

@@ -21,7 +21,9 @@ type Grouping<R> =
   | { by: "period"; date: (row: R) => unknown; period: string; timeZone: string; inside?: boolean }
   | { by: "choice"; choice: (row: R) => unknown; values: readonly string[] };
 type Tallied = { key: unknown; part?: unknown; records: number; total: number; count: number };
-const { aggregate, chart } = (await import(path)) as {
+const { aggregate, average, chart, sum } = (await import(path)) as {
+  sum: <R>(rows: R[], value: (row: R) => unknown) => number | null;
+  average: <R>(rows: R[], value: (row: R) => unknown) => number | null;
   chart: (
     groups: Tallied[],
     measure: "count" | "sum" | "average",
@@ -80,6 +82,23 @@ test("count and sum keep the choice's order, leave out a record with no value an
     { key: "done", value: 0 },
     { key: "open", value: 10 },
   ]);
+});
+
+test("a worked-out number without a value leaves its bar without one; a stored one that is none counts as empty", () => {
+  const holding = (value: unknown): Row[] => [
+    { day: "2026-03-01", status: "open", amount: 4 },
+    { day: "2026-03-02", status: "open", amount: value as number },
+    { day: "2026-03-03", status: "done", amount: 6 },
+  ];
+  const sums = (value: unknown, measure: "sum" | "average") =>
+    aggregate(holding(value), measure, amount, byStatus).buckets.map((b) => b.value);
+  expect(sums(Number.NaN, "sum")).toEqual([6, null]);
+  expect(sums(null, "sum")).toEqual([6, 4]);
+  expect(sums(Number.POSITIVE_INFINITY, "sum")).toEqual([6, 4]);
+  expect(sum(holding(Number.NaN), amount)).toBeNull();
+  expect(sum(holding(null), amount)).toBe(10);
+  expect(average(holding(Number.NaN), amount)).toBeNull();
+  expect(average(holding(null), amount)).toBe(5);
 });
 
 test("by a date: the window ends at the latest record's month; an empty month is 0, or missing for an average", () => {

@@ -364,7 +364,7 @@ pages:
     '"total": ["total", "Total", () => row && invoiceFormulas.total(row), (v) => formatValue({ name: "total", label: "Total", kind: "money", required: false }, v, app)],',
   );
   expect(module).toContain(
-    "return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])));",
+    "return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])), said);",
   );
   expect(module).toContain('import { invoiceFormulas } from "./invoice.formulas";');
   // Listed under the text only where show names it.
@@ -373,10 +373,12 @@ pages:
   );
   expect(module).toContain('type Tx = Pick<typeof db, "select" | "insert" | "query">;');
   // Named once though show and the text both name it; an entry naming none has no list.
-  expect(module).toContain('show: ["number","total"],\n    worked: ["total"],');
+  expect(module).toContain(
+    'show: ["number","total"],\n    worked: ["total"],\n    said: ["total"],',
+  );
   expect(module.match(/worked: \[/g)).toHaveLength(1);
   expect(module).toContain(
-    "const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked) : undefined;",
+    "const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;",
   );
   // Recipients first: an entry with nobody to send to never refuses for a value it cannot work out.
   const nobody = module.indexOf("if (!to.length) continue;");
