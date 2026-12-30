@@ -151,6 +151,8 @@ removal of what it names, as outgoing does.
   three times, reusing completed steps. An unfinished step is recorded in Activity with its name
   and start time. The administrator can select **Carry on from here** to allow that step to run
   again. The outbox remains responsible for delivery of messages already queued.
+- What a timer tells about its action is queued in the action's own transaction: with the change, or
+  neither. A custom action has no single transaction, so its message is queued after it.
 - Development: timers do not fire in the preview and in tests on their own. `smithable timers`
   lists them with their next time; `smithable timers run <name> [--at <time>]` runs one as if the
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an

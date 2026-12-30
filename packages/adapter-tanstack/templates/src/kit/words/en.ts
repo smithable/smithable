@@ -153,6 +153,7 @@ export const w = {
     "refund refused": "refund refused by the payment provider",
     refunded: "refunded",
     removed: "removed",
+    "reply changed nothing": "reply kept, but it changed nothing",
     restored: "restored",
     "role changed": "role changed",
     "sign-in refused": "sign-in refused",

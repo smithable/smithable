@@ -369,7 +369,8 @@ held).
   under the Payment (amount, the provider's refund id, asked, done or refused, by whom or "the
   app"), so a partial refund made in the provider's dashboard is recorded with its amount: the
   Payment then shows "refunded 10,00 € of 24,50 €" and stays `paid` until the whole amount is
-  back.
+  back. While the app's own refund waits for its answer, a word about another amount is a line of
+  its own, and the Payment stays `refunding`.
 - **What a refund does to the record:** nothing by itself. The owner's own action (`decline`,
   `cancel`) says what the record becomes; a refund says what happened to the money.
 - **Disputes** (a payer's bank reverses a payment) are noted on the Payment when the provider's

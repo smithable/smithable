@@ -145,6 +145,7 @@ export const w = {
     "refund refused": "betaltjänsten nekade återbetalningen",
     refunded: "återbetalade",
     removed: "tog bort för gott",
+    "reply changed nothing": "svaret sparades, men ändrade inget",
     restored: "återställde",
     "role changed": "ändrade rollen",
     "sign-in refused": "inloggning nekad",
