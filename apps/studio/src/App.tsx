@@ -2967,6 +2967,7 @@ export function App() {
             home={project.home}
             dir={project.localDir}
             newestChange={project.trace[0]?.id}
+            project={identity}
             rules={rules}
             onAsk={(words) => {
               offered.offer(words);

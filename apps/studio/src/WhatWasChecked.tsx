@@ -97,7 +97,7 @@ export function WhatWasChecked({ newest, rules }: { newest?: string; rules: Chec
       ) : (
         <div className="space-y-1">
           <p>This version has not been checked yet.</p>
-          <TestIt depth="tests" onTested={setFirst} />
+          <TestIt depth="tests" of={newest} onTested={setFirst} />
         </div>
       )}
       <Rules rules={rules} />

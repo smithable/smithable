@@ -77,6 +77,7 @@ export function ReleaseReview({
   home,
   dir,
   newestChange,
+  project,
   rules,
   onAsk,
   notice,
@@ -95,6 +96,8 @@ export function ReleaseReview({
   dir?: string;
   /** The newest change's commit, whose verification is what was checked. */
   newestChange?: string;
+  /** Which project is open: what one was tested with is never shown for another, or a newer change. */
+  project?: string;
   /** The app's rules as checked, undefined when they could not be; none without the app read. */
   rules?: CheckedRules;
   /** Puts words in Smith's box, for the person to send. */
@@ -538,7 +541,11 @@ export function ReleaseReview({
                   </div>
                 </details>
               )}
-              <WhatWasChecked newest={newestChange} rules={rules} />
+              <WhatWasChecked
+                key={`${project}:${newestChange}`}
+                newest={newestChange}
+                rules={rules}
+              />
               {onContinue && (
                 <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
                   {reviewNextLabel(openItems ?? 0)}

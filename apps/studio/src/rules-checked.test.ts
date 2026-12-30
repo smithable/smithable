@@ -37,7 +37,7 @@ test("a blocked rule says where a record gets stuck, and the way there", () => {
   const [rule] = rules() ?? [];
   expect(rule).toMatchObject({
     verdict: "blocked",
-    text: "Ticket can get stuck on the way to done: Close reason must be filled in by then, and nobody can fill it in.",
+    text: "Ticket can get stuck on the way to done: Close reason must be filled in by then, and on this way nobody can fill it in.",
     steps: [
       "as Clerk, on Desk: a new Ticket",
       "as Clerk, on Desk: Submit",

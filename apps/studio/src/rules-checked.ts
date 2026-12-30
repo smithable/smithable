@@ -74,7 +74,7 @@ export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): Che
             ? `${record} can be made ${when}: ${name} can be filled in on the way.`
             : path.verdict === "unknown"
               ? `It cannot be told whether ${record} can get stuck on the way to ${when}: ${say.reason(path.model, path.reason)}`
-              : `${record} can get stuck on the way to ${reached}: ${name} must be filled in by then, and nobody can fill it in.`;
+              : `${record} can get stuck on the way to ${reached}: ${name} must be filled in by then, and on this way nobody can fill it in.`;
         const steps =
           path.verdict === "blocked"
             ? path.steps.map((step, i) => {

@@ -2058,7 +2058,7 @@ try {
       );
       if (stuck === before) throw new Error("the walk's app has no order status to add a rule to");
       const sentence =
-        "Order can get stuck on the way to shipped: Packing code must be filled in by then, and nobody can fill it in.";
+        "Order can get stuck on the way to shipped: Packing code must be filled in by then, and on this way nobody can fill it in.";
       const item = reviewDialog.locator('[data-review-part="rules"]');
       try {
         writeFileSync(specFile, stuck);
