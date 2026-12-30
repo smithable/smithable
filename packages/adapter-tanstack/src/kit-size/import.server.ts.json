@@ -1,4 +1,4 @@
 {
-  "limit": 508,
-  "reason": "Preview checks unique values, and undo reports the records it keeps."
+  "limit": 521,
+  "reason": "Preview checks unique values, undo reports the records it keeps, and imports yield between rows."
 }
