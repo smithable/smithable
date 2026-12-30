@@ -140,7 +140,12 @@ export const setLandingWidth: Operation<{
  */
 export const setAppLook: Operation<{ slot: string; look: string | FieldLookSetting }> = {
   name: "setAppLook",
-  sets: ["smithable.ux.yml:field", "smithable.ux.yml:cards", "smithable.ux.yml:header.look"],
+  sets: [
+    "smithable.ux.yml:field",
+    "smithable.ux.yml:field.*",
+    "smithable.ux.yml:cards",
+    "smithable.ux.yml:header.look",
+  ],
   summary: `Give every landing page a look, under what a page or a section says of its own: field (${FIELD_LOOKS.join(", ")}) behind the sections that take one, cards (${CARDS_LOOKS.join(", ")}) for the sections that draw cards, or header (${HEADER_MATERIALS.join(", ")}) for the top bar; none stops it, "default" removes it.`,
   schema: {
     type: "object",
@@ -268,6 +273,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.band",
     "smithable.ux.yml:pages.*.sections.*.overlay",
     "smithable.ux.yml:pages.*.sections.*.field",
+    "smithable.ux.yml:pages.*.sections.*.field.*",
     "smithable.ux.yml:pages.*.sections.*.mark",
     "smithable.ux.yml:pages.*.sections.*.eyebrow",
     "smithable.ux.yml:pages.*.sections.*.facts",
@@ -281,6 +287,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.sections.*.cards",
     "smithable.ux.yml:pages.*.field",
+    "smithable.ux.yml:pages.*.field.*",
     "smithable.ux.yml:pages.*.cards",
     "smithable.ux.yml:pages.*.header.position",
     "smithable.ux.yml:pages.*.header.over",

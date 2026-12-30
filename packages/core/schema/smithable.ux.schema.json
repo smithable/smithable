@@ -735,19 +735,22 @@
                       "shapes-horizon",
                       "shapes-slopes",
                       "shapes-fan"
-                    ]
+                    ],
+                    "description": "The field look's name, or none to stop inheritance."
                   },
                   "strength": {
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1,
-                    "default": 0.6
+                    "default": 0.6,
+                    "description": "The strength when the look supports it, from plain ground (0) to full strength (1)."
                   },
                   "variant": {
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 999,
-                    "default": 0
+                    "default": 0,
+                    "description": "The look's numbered variation when supported, written explicitly if other than 0."
                   }
                 }
               }
@@ -866,19 +869,22 @@
                                 "shapes-horizon",
                                 "shapes-slopes",
                                 "shapes-fan"
-                              ]
+                              ],
+                              "description": "The field look's name, or none to stop inheritance."
                             },
                             "strength": {
                               "type": "number",
                               "minimum": 0,
                               "maximum": 1,
-                              "default": 0.6
+                              "default": 0.6,
+                              "description": "The strength when the look supports it, from plain ground (0) to full strength (1)."
                             },
                             "variant": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 999,
-                              "default": 0
+                              "default": 0,
+                              "description": "The look's numbered variation when supported, written explicitly if other than 0."
                             }
                           }
                         }
@@ -1017,19 +1023,22 @@
                                 "shapes-horizon",
                                 "shapes-slopes",
                                 "shapes-fan"
-                              ]
+                              ],
+                              "description": "The field look's name, or none to stop inheritance."
                             },
                             "strength": {
                               "type": "number",
                               "minimum": 0,
                               "maximum": 1,
-                              "default": 0.6
+                              "default": 0.6,
+                              "description": "The strength when the look supports it, from plain ground (0) to full strength (1)."
                             },
                             "variant": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 999,
-                              "default": 0
+                              "default": 0,
+                              "description": "The look's numbered variation when supported, written explicitly if other than 0."
                             }
                           }
                         }
@@ -1407,19 +1416,22 @@
                                 "shapes-horizon",
                                 "shapes-slopes",
                                 "shapes-fan"
-                              ]
+                              ],
+                              "description": "The field look's name, or none to stop inheritance."
                             },
                             "strength": {
                               "type": "number",
                               "minimum": 0,
                               "maximum": 1,
-                              "default": 0.6
+                              "default": 0.6,
+                              "description": "The strength when the look supports it, from plain ground (0) to full strength (1)."
                             },
                             "variant": {
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 999,
-                              "default": 0
+                              "default": 0,
+                              "description": "The look's numbered variation when supported, written explicitly if other than 0."
                             }
                           }
                         }
@@ -1653,19 +1665,22 @@
                 "shapes-horizon",
                 "shapes-slopes",
                 "shapes-fan"
-              ]
+              ],
+              "description": "The field look's name, or none to stop inheritance."
             },
             "strength": {
               "type": "number",
               "minimum": 0,
               "maximum": 1,
-              "default": 0.6
+              "default": 0.6,
+              "description": "The strength when the look supports it, from plain ground (0) to full strength (1)."
             },
             "variant": {
               "type": "integer",
               "minimum": 0,
               "maximum": 999,
-              "default": 0
+              "default": 0,
+              "description": "The look's numbered variation when supported, written explicitly if other than 0."
             }
           }
         }

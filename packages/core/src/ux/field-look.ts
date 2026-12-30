@@ -17,9 +17,26 @@ export const fieldLookObject: JsonSchema = {
   additionalProperties: false,
   required: ["look"],
   properties: {
-    look: { enum: [...FIELD_LOOKS] },
-    strength: { type: "number", minimum: 0, maximum: 1, default: DEFAULT_FIELD_STRENGTH },
-    variant: { type: "integer", minimum: 0, maximum: 999, default: DEFAULT_FIELD_VARIANT },
+    look: {
+      enum: [...FIELD_LOOKS],
+      description: "The field look's name, or none to stop inheritance.",
+    },
+    strength: {
+      type: "number",
+      minimum: 0,
+      maximum: 1,
+      default: DEFAULT_FIELD_STRENGTH,
+      description:
+        "The strength when the look supports it, from plain ground (0) to full strength (1).",
+    },
+    variant: {
+      type: "integer",
+      minimum: 0,
+      maximum: 999,
+      default: DEFAULT_FIELD_VARIANT,
+      description:
+        "The look's numbered variation when supported, written explicitly if other than 0.",
+    },
   },
 };
 
