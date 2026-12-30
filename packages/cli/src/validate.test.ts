@@ -595,6 +595,35 @@ test("validate --explain says what a record's state locks and closes, and upgrad
   expect(newlyClosed(dir, ir)).toEqual([]);
 });
 
+test("validate --explain says a reading view's sound, and that its turning may stop when the screen sleeps", async () => {
+  const dir = tempDir();
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    'smithable: 0.1\napp: { name: Tours }\nmodels:\n  Tour: { fields: { title: string!, stops: "Stop[]" } }\n  Stop: { fields: { tour: Tour!, text: text, voice: sound } }\npages:\n  tours: { crud: Tour }\n  stops: { crud: Stop }\n',
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  const explained = async (read: string) => {
+    writeFileSync(
+      join(dir, "smithable.ux.yml"),
+      `smithableUx: 0.1\npages:\n  tours: { record: { read: ${read} } }\n  stops: { table: { read: { sound: false } } }\n`,
+    );
+    const io = captureIo();
+    expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+    return io.stdout;
+  };
+  const sleeps =
+    "; the screen is not kept on, so a phone may go to sleep and the turning stop there\n";
+  const kept = await explained("{ parts: stops, turn: sound }");
+  expect(kept).toContain("sound voice (unsaid, by type), turn sound (said)");
+  expect(kept).toContain("sound none (said), turn hand (unsaid)");
+  expect(kept).not.toContain("go to sleep");
+  for (const turn of ["sound", "timed"])
+    expect(await explained(`{ parts: stops, turn: ${turn}, awake: false }`)).toContain(
+      `awake false (said)${sleeps}`,
+    );
+  expect(await explained("{ parts: stops, awake: false }")).not.toContain("go to sleep");
+});
+
 test("validate explains a blocked action without rejecting the app", async () => {
   const dir = tempDir("required-");
   writeFileSync(

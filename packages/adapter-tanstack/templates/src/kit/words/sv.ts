@@ -554,6 +554,7 @@ export const w = {
   again: "Igen",
   pace: "Hur länge varje del visas",
   secondsEach: (n: number) => `${n} sekunder`,
+  noSound: "Här finns inget ljud att spela.",
   fullScreen: "Helskärm",
   fade: "Tona ned",
   movedToTrash: (title: string) => `”${title}” ligger i papperskorgen.`,

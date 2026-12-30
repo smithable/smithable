@@ -75,6 +75,7 @@ test("a record's parts are read from its list, each key settled", () => {
 
 test("what cannot be read is refused, and names the key", () => {
   const pictured = recipes(undefined, "\n      photos: pictures");
+  const voiced = recipes("text: text, voice: sound");
   for (const [value, says, spec] of [
     ["{ order: place }", /needs "parts"/],
     ["title", /Recipe has no list or pictures field named "title"/],
@@ -85,7 +86,25 @@ test("what cannot be read is refused, and names the key", () => {
     ["{ parts: steps, text: photo }", /"text" .* string, text or markdown field of Step, or false/],
     ["{ parts: steps, text: true }", /or false for no text/],
     ["{ parts: steps, picture: text }", /"picture" .* picture field of Step, or false/],
-    ["{ parts: steps, turn: slowly }", /"turn" .* hand or timed/],
+    ["{ parts: steps, turn: slowly }", /"turn" .* hand, timed or sound/],
+    ["{ parts: steps, turn: sound }", /"turn: sound" .* Step has no sound field/],
+    ["{ parts: steps, sound: voice }", /"sound" .* sound field of Step, or false for no sound/],
+    ["{ parts: steps, sound: text }", /"sound" .* sound field of Step, or false/, voiced],
+    ["{ parts: steps, sound: true }", /or false for no sound/, voiced],
+    [
+      "{ parts: steps, sound: false, turn: sound }",
+      /"turn: sound" .* "sound: false" says there is none/,
+      voiced,
+    ],
+    [
+      "steps",
+      /2 fields that could be the sound of a part .*voice, tune/,
+      recipes("text: text, voice: sound, tune: sound"),
+    ],
+    // A sound is heard with a part, never all there is of one.
+    ["steps", /nothing to show/, recipes("voice: sound")],
+    ["{ parts: photos, sound: voice }", /"sound" .* for a list of records/, pictured],
+    ["{ parts: photos, turn: sound }", /"turn: sound" .* pictures, which have no sound/, pictured],
     ["{ parts: steps, opens: door }", /"opens" .* button or page/],
     ["{ parts: steps, turn: timed, seconds: 4 }", /whole number from 5 to 120/],
     ["{ parts: steps, turn: timed, seconds: 121 }", /whole number from 5 to 120/],
@@ -134,6 +153,19 @@ test("a field's name cannot begin with an underscore, which keeps the view's add
       (d) => d.severity,
     ),
   ).toContain("error");
+});
+
+test("a part's sound is the one there is, the one named, or none", () => {
+  const spec = recipes("text: text, voice: sound");
+  expect(read("steps", spec)).toMatchObject({ read: { sound: "voice", turn: "hand" }, says: [] });
+  expect(read("{ parts: steps, turn: sound }", spec)).toMatchObject({
+    read: { sound: "voice", turn: "sound" },
+    says: [],
+  });
+  expect(read("{ parts: steps, sound: false }", spec).read).not.toHaveProperty("sound");
+  const two = recipes("text: text, voice: sound, none: sound");
+  expect(read("{ parts: steps, sound: none, turn: timed }", two).read?.sound).toBe("none");
+  expect(read("{ parts: steps, sound: false }", two)).toMatchObject({ says: [] });
 });
 
 const applied = (files: Record<string, unknown>, name: string, args: Record<string, unknown>) => {
@@ -193,6 +225,39 @@ test("the view follows its list and its fields, and goes with its list", () => {
   expect(applied({ spec, ux }, "removeField", { model: "Recipe", field: "steps" }).ux).toBe(
     "smithableUx: 0.1\n",
   );
+});
+
+test("a turn by the sound goes with the sound, and stays where there is another", () => {
+  const head = "smithableUx: 0.1\npages:\n  recipes:\n    record:\n";
+  const by = `${head}      read: { parts: steps, turn: sound }\n`;
+  const named = `${head}      read: { parts: steps, sound: voice, turn: sound }\n`;
+  const spec = recipes("text: text, voice: sound", "\n      photos: pictures");
+  const two = recipes("text: text, voice: sound, tune: sound");
+  const remove = (from: string, ux: string, field = "voice") =>
+    applied({ spec: from, ux }, "removeField", { model: "Step", field }).ux;
+  expect(remove(spec, by)).toContain("read: { parts: steps }");
+  expect(remove(spec, named)).toContain("read: { parts: steps }");
+  expect(remove(two, named)).toContain("read: { parts: steps, turn: sound }");
+  expect(remove(spec, by, "place")).toContain("turn: sound");
+  expect(
+    applied({ spec, ux: named }, "renameField", { model: "Step", from: "voice", to: "told" }).ux,
+  ).toContain("sound: told, turn: sound");
+  // The operation: no sound, or parts that have none.
+  const set = (args: Record<string, unknown>, ux = named) =>
+    applied({ spec, ux }, "setRecordRead", { page: "recipes", ...args }).ux;
+  expect(set({ noSound: true })).toContain("read: { parts: steps, sound: false }");
+  expect(set({ noSound: true, turn: "timed" })).toContain("turn: timed");
+  expect(set({ parts: "photos" })).toContain("read: { parts: photos }");
+  expect(set({ sound: "" })).toContain("read: { parts: steps, turn: sound }");
+  for (const args of [
+    { sound: "voice", noSound: true },
+    { noSound: true, turn: "sound" },
+    { sound: "text" },
+  ])
+    expect(
+      applyOperation({ spec, ux: named }, "setRecordRead", { page: "recipes", ...args }).ok,
+      JSON.stringify(args),
+    ).toBe(false);
 });
 
 test("parts every visitor may read, of records they may read only some of, are warned about", () => {

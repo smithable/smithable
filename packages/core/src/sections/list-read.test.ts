@@ -60,7 +60,17 @@ test("a list's reading view settles each key", () => {
   expect(read("{ text: none }", daily("none: text, photo: picture")).read?.text).toBe("none");
 });
 
+test("a record's sound is the one there is, the one named, or none", () => {
+  const spec = daily("caption: text, voice: sound");
+  expect(read("true", spec).read?.sound).toBe("voice");
+  expect(read("{ turn: sound }", spec)).toMatchObject({ read: { turn: "sound" }, says: "" });
+  expect(read("{ sound: false }", spec).read).not.toHaveProperty("sound");
+  const two = daily("caption: text, voice: sound, none: sound");
+  expect(read("{ sound: none }", two).read?.sound).toBe("none");
+});
+
 test("what a list cannot show is refused, and names the key", () => {
+  const voiced = daily("caption: text, voice: sound");
   for (const [value, says, spec] of [
     ["false", /is true, or what a record shows/],
     ["photo", /is true, or what a record shows/],
@@ -69,7 +79,15 @@ test("what a list cannot show is refused, and names the key", () => {
     ["{ text: photo }", /"text" .* string, text or markdown field of Picture, or false/],
     ["{ picture: caption }", /"picture" .* picture field of Picture, or false/],
     ["{ text: nowhere }", /"text" .* of Picture/],
-    ["{ turn: slowly }", /hand or timed/],
+    ["{ turn: slowly }", /hand, timed or sound/],
+    ["{ turn: sound }", /"turn: sound" .* turns a record .* Picture has no sound field/],
+    ["{ sound: false, turn: sound }", /"sound: false" says there is none/, voiced],
+    ["{ sound: caption }", /"sound" .* sound field of Picture, or false/, voiced],
+    [
+      "true",
+      /2 fields that could be the sound of a record/,
+      daily("caption: text, voice: sound, tune: sound"),
+    ],
     ["{ seconds: 30 }", /how long a record stays .* write "turn: timed" too/],
     ["{ turn: timed, seconds: 121 }", /whole number from 5 to 120/],
     ["{ text: false, picture: false }", /A record .* nothing to show/],
@@ -135,4 +153,24 @@ test("the list's view follows its fields", () => {
     field: "photo",
   });
   expect(none.ux).toContain("read: true");
+});
+
+test("the list's view follows its sound, and turns by hand again without one", () => {
+  const spec = daily("caption: text, voice: sound");
+  const head = "smithableUx: 0.1\npages:\n  pictures:\n    table: ";
+  const set = applied({ spec }, "setListRead", { page: "pictures", sound: "voice", turn: "sound" });
+  expect(set.ux).toContain("read:\n        sound: voice\n        turn: sound\n");
+  expect(
+    applied({ spec, ux: set.ux }, "renameField", { model: "Picture", from: "voice", to: "told" })
+      .ux,
+  ).toContain("sound: told");
+  const remove = (ux: string) =>
+    applied({ spec, ux }, "removeField", { model: "Picture", field: "voice" }).ux;
+  expect(remove(set.ux as string)).toContain("read: true");
+  expect(remove(`${head}{ read: { turn: sound } }\n`)).toContain("read: true");
+  expect(remove(`${head}{ read: { text: caption, turn: sound } }\n`)).toContain(
+    "read: { text: caption }",
+  );
+  const none = applied({ spec, ux: set.ux }, "setListRead", { page: "pictures", noSound: true });
+  expect(none.ux).toContain("read:\n        sound: false\n");
 });
