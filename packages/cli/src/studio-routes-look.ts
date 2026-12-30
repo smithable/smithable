@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { FONT_PACKAGES } from "@smithable/adapter-tanstack/fonts";
 import { lookContext } from "./look-context.js";
 import { mintLookTicket } from "./look-ticket.js";
 import { librarySlots, libraryVersion, placedRealistic } from "./picture-style.js";
@@ -57,6 +58,17 @@ export async function lookRoutes(ctx: StudioContext, x: Exchange): Promise<boole
         parentOrigin,
       }),
     );
+  }
+  if (url.pathname.startsWith("/api/fonts/") && req.method === "GET") {
+    const font = projectFont(dir, url.pathname.slice("/api/fonts/".length));
+    if (!font) return json({ ok: false }, 404);
+    x.res.writeHead(200, {
+      "Content-Type": font.type,
+      "Cache-Control": "no-cache",
+      "X-Content-Type-Options": "nosniff",
+    });
+    x.res.end(font.bytes);
+    return true;
   }
   if (url.pathname === "/api/look" && req.method === "GET") {
     try {
@@ -203,6 +215,23 @@ export async function pictureRoutes(ctx: StudioContext, x: Exchange): Promise<bo
     return true;
   }
   return false;
+}
+
+/**
+ * A hosted font of the app's as Studio's font list loads it: `<package>/index.css` or
+ * `<package>/files/<name>.woff2`, of the packages in FONT_PACKAGES and no other.
+ */
+export function projectFont(
+  dir: string,
+  path: string,
+): { type: string; bytes: Buffer } | undefined {
+  const pkg = Object.values(FONT_PACKAGES).find((name) => path.startsWith(`${name}/`));
+  if (!pkg) return undefined;
+  const file = path.slice(pkg.length + 1);
+  const css = file === "index.css";
+  if (!css && !/^files\/[a-z0-9-]+\.woff2$/.test(file)) return undefined;
+  const bytes = readTreeOrNone(join(dir, "node_modules", pkg, file));
+  return bytes && { type: css ? "text/css; charset=utf-8" : "font/woff2", bytes };
 }
 
 /** A picture of the project's as Studio serves it: the project's own file, or none. */

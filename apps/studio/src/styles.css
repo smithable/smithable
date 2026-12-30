@@ -285,3 +285,27 @@ body:has(
     padding-right: 432px;
   }
 }
+
+/* The font list names each font in its own font (Chrome); other browsers keep the native list. */
+@supports (appearance: base-select) {
+  select.font-list,
+  select.font-list::picker(select) {
+    appearance: base-select;
+  }
+
+  /* The button keeps the other selects' one line, the arrow at its end. */
+  select.font-list {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 0;
+    white-space: nowrap;
+  }
+
+  select.font-list::picker(select) {
+    border: 1px solid var(--line-strong);
+    border-radius: 0.375rem;
+    background: var(--panel);
+    color: var(--fg);
+  }
+}
