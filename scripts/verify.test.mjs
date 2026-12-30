@@ -202,6 +202,13 @@ test("--lint builds for a Studio or example change, and leaves the starter tests
   assert.match(units, /\n {6}- run: pnpm test\n/);
 });
 
+test("a changed example spec runs core's example snapshots", () => {
+  const result = run("examples/crm/smithable.yml", { args: [] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.includes("exec vitest run --maxWorkers=4 packages/core/src/spec.test.ts"));
+  assert.ok(!result.calls.includes("marked-tests"));
+});
+
 test("--lint compares the committed schemas when core changed, with no build", () => {
   const schema = "exec vitest run packages/core/src/schema.test.ts -t committed schema file";
   assert.deepEqual(run("packages/core/src/ux.ts").calls, ["lint", schema, "marked"]);
@@ -291,7 +298,6 @@ test("the unit tests are the test files the change touched, never a package's wh
   for (const [file, end] of [
     ["packages/cli/src/a.ts", false],
     ["packages/cli/package.json", false],
-    ["examples/crm/smithable.yml", false],
     ["pnpm-lock.yaml", true],
     ["vitest.config.ts", true],
     ["docs/a.md", true],

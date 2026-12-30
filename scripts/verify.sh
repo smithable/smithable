@@ -9,7 +9,8 @@
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
-# and the generated-code snapshot test for a change to the kit templates. A change that selects no
+# the example-spec snapshots for a changed example spec, and the generated-code snapshot test for
+# a change to the kit templates. A change that selects no
 # test runs none (a change to the scripts has their own tests in lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
@@ -258,8 +259,7 @@ fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
 wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
-# Asked before a lint place is taken: the question also sweeps old temporary folders, which can take
-# minutes on a busy machine.
+# Ask before taking a lint place so the worker limit reflects any active gate.
 gates_idle=0
 scripts/gate.sh --idle || gates_idle=$?
 # Before the unit run's note: a run that waits for a lint place is no unit run yet.
@@ -290,6 +290,11 @@ if changed_files_z > "$list" 2>/dev/null; then
     echo "verify: kit templates or snapshots changed: running the generated-code snapshot test."
   fi
   if [ -n "${VERIFY_SNAPSHOT:-}$templates_changed" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
+  example_specs=packages/core/src/spec.test.ts
+  if grep -zqE '^examples/[^/]+/smithable\.yml$' "$list" &&
+    ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$example_specs"; then
+    filters+=("$example_specs")
+  fi
   # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).
   if printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test" || ! grep -zqE '^(packages|examples)/' "$list"; then proof=1; fi
   if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"
