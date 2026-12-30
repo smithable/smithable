@@ -498,7 +498,7 @@ sensitive_read() {
   # Only GitHub's own answer that there is no such file means no list, and only where the branch's files can be read: it
   # says the same of a file it may not show.
   list=$(gh api -H "Accept: application/vnd.github.raw" "repos/$nwo/contents/scripts/sensitive-paths.txt?ref=$into" 2>"$d/said") ||
-    { why=$(cat "$d/said"); [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null && return 0; refuse "the sensitive list could not be read: $why"; }
+    { why=$(cat "$d/said"); [ "$why" = "gh: Not Found (HTTP 404)" ] && gh api "repos/$nwo/contents?ref=$into" --silent 2>/dev/null || refuse "the sensitive list could not be read: $why"; list=""; }
   printf '%s\n' "$list" > "$d/list"
   gh api --paginate "repos/$nwo/pulls/$pr/files" -q '.[] | "+" + .filename, "-" + (.previous_filename // empty)' > "$d/files" 2>/dev/null || { refuse "the pull request's files could not be listed."; }
   gh api --paginate "repos/$nwo/pulls/$pr/commits" -q '.[] | "\(.sha) \(.parents | map(.sha) | join(",")) \(.commit.message | @json)"' > "$d/commits" 2>/dev/null || { refuse "the pull request's commits could not be listed."; }
