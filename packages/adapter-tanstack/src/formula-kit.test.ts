@@ -58,7 +58,10 @@ describe("no value", () => {
   });
 
   test("a stored number that is none is blank, and an impossible day is none", () => {
-    expect([F.n(Number.POSITIVE_INFINITY), F.n(Number.NaN), F.n("3")]).toEqual([0, 0, 3]);
+    expect([F.n(Number.POSITIVE_INFINITY), F.n(""), F.n("3")]).toEqual([0, 0, 3]);
+    // A stored text that is no number is never taken for 0: what is worked out from it has no value.
+    expect(F.n("x")).toBeNaN();
+    expect(F.value(() => F.n("x") * 2)).toBeNull();
     expect(F.value(() => F.DATEADD("2026-12-30", 1e12, "day"))).toBeNull();
     // Never 0 days between a day and one that is not there.
     expect(F.value(() => F.DAYS(F.DATEADD("9999-12-31", 1, "day"), "9999-12-31"))).toBeNull();

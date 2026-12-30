@@ -33,10 +33,10 @@ function of<T>(value: T | null): T {
   return finite(value);
 }
 
-/** A number, or 0 for a blank value; a stored number that is none is blank too. */
+/** A number, or 0 for a blank value and a stored Infinity; NaN for a text that is no number. */
 function n(value: Value): number {
   const number = value == null || value === "" ? 0 : Number(value);
-  return Number.isFinite(number) ? number : 0;
+  return Math.abs(number) === Number.POSITIVE_INFINITY ? 0 : number;
 }
 
 /** A number to nine decimals and, below the limit, fifteen digits, as the noise grows with the number; + 0 makes -0 plain 0. From 1e13 fifteen digits no longer hold the cents. */
