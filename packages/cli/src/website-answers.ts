@@ -3,14 +3,7 @@
 // the privacy boundary is kept, never a request, a page or the private map.
 
 import { createHmac, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  lstatSync,
-  mkdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Completion, CompletionRequest, Provider } from "@smithable/ai";
 import type { SitePersonalMap } from "./site-personal.js";
