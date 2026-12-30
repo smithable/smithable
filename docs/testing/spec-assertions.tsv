@@ -155,7 +155,7 @@ smithable.yml.outgoing.*.empty	status	statusTimersFlow	if (specFailed("empty-ski
 smithable.yml.outgoing.*.empty=skip	status	statusTimersFlow	if (specFailed("empty-skip", quiet !== 0 || mails.length !== 1)) throw new Error(`${quiet} mails with nothing open, then ${mails.length}`);
 smithable.yml.outgoing.*.fields	booking	outgoingFlow	if (specFailed("mail-fields", saved() !== places || mails().length !== count)) throw new Error(`capacity ${saved()} of ${places}, ${mails().length - count} mails`);
 smithable.yml.outgoing.*.list	crm	crmTimersFlow	if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week"))) throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
-smithable.yml.outgoing.*.list.columns	crm	crmTimersFlow	if (specFailed("list-columns", !text.includes("Note: ") || /Done: /.test(text))) throw new Error(`the list's columns: ${text}`);
+smithable.yml.outgoing.*.list.columns	crm	crmTimersFlow	if ( specFailed( "list-columns", !text.includes("Customer: Walk Customer · Due on: ") || /Done: /.test(text), ) ) throw new Error(`the list's columns: ${text}`);
 smithable.yml.outgoing.*.list.model	crm	crmTimersFlow	if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week"))) throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
 smithable.yml.outgoing.*.list.when	crm	crmTimersFlow	if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week"))) throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
 smithable.yml.outgoing.*.list.where	crm	crmTimersFlow	if (specFailed("list-where", text.includes("Already done"))) throw new Error(`a done follow-up is listed: ${text}`);

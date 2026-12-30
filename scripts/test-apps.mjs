@@ -1094,7 +1094,7 @@ const tickedRuns = (dir, times) =>
   appFacts(
     dir,
     `for (const at of ${JSON.stringify(times)}) await tick(new Date(at));
-  return db.select().from(schema.timerRuns).all().filter((r) => r.timer && r.due !== "seen").map((r) => r.timer + " " + r.due).sort();`,
+  return db.select().from(schema.timerRuns).all().filter((r) => r.timer && r.due.startsWith("20")).map((r) => r.timer + " " + r.due).sort();`,
   );
 
 async function invoiceTimerFlow(dir) {
@@ -1148,8 +1148,13 @@ async function crmTimersFlow(dir) {
         throw new Error(`a done follow-up is listed: ${text}`);
       if (specFailed("list-within", text.includes("Much later")))
         throw new Error(`a follow-up three weeks off is listed: ${text}`);
-      // The listed columns are the customer, the day and the note: not whether it is done.
-      if (specFailed("list-columns", !text.includes("Note: ") || /Done: /.test(text)))
+      // The listed columns are the customer, the day and the note (the line's title): not Done.
+      if (
+        specFailed(
+          "list-columns",
+          !text.includes("Customer: Walk Customer · Due on: ") || /Done: /.test(text),
+        )
+      )
         throw new Error(`the list's columns: ${text}`);
     },
   );
