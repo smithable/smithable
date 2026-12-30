@@ -3,20 +3,10 @@
 
 import { kebab, type ListReadIR, type ModelIR, type UxIR } from "@smithable/core";
 
-/**
- * Whether a list read one record after another puts them in an order no query can: a text as people
- * sort it ("Part 2" before "Part 10"), or a computed value. The server then sorts the whole list, for
- * the table and the view alike.
- */
-export function sortedByName(model: ModelIR, page: UxIR["pages"][string] | undefined): boolean {
-  if (!page?.listRead || !page.sort) return false;
-  const field = model.fields.find((f) => f.name === page.sort?.replace(/^-/, ""));
-  if (!field) return false;
-  return (
-    Boolean(field.formula) ||
-    (field.type.kind === "scalar" &&
-      !["int", "decimal", "money", "bool", "date", "datetime"].includes(field.type.name))
-  );
+/** Whether the whole list has to be sorted after its computed values are made. */
+export function sortedAfterRead(model: ModelIR, page: UxIR["pages"][string] | undefined): boolean {
+  const field = model.fields.find((f) => f.name === page?.sort?.replace(/^-/, ""));
+  return Boolean(field?.formula);
 }
 
 export function readingProps(

@@ -22,9 +22,11 @@ import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
   addressFrom,
   addressOwned,
+  composedName,
   dataKey,
   HEADER,
   inert,
+  longTitle,
   literal,
   modelNamed,
   names,
@@ -36,6 +38,7 @@ import {
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  shownRowTitle,
   storedLiteral,
   type Texts,
   templateText,
@@ -525,8 +528,7 @@ function withQuestion(
   // A reference's record, read as the viewer reads it, in a local of the generator's own naming.
   const local = (field: FieldIR) => `${field.name}Record`;
   const entries = paths.flatMap((path) => {
-    if (path === "title")
-      return [`"title": shown(${n.ui}, ${n.ui}.titleField, row) || String(row.id),`];
+    if (path === "title") return [`"title": ${shownRowTitle(model, "row")},`];
     const [first, second] = path.split(".");
     const field = model.fields.find((f) => f.name === first);
     if (!field) return [];
@@ -585,7 +587,7 @@ function withQuestion(
     .map(({ other }) => names(other, t))
     .filter((on) => on.data !== n.data && !imported(on.data));
   const imports = `import { app } from "#/generated/app";
-import { formatValue } from "#/kit/format";
+import { formatValue${paths.includes("title") && !composedName(model) && longTitle(model) ? ", titleOf" : ""} } from "#/kit/format";
 import type { RecordFieldUi } from "#/kit/model";
 ${[...uis].map(([module, ui]) => `import { ${ui} } from "${module}";\n`).join("")}${[...new Map(datas.map((on) => [on.data, on])).values()].map((on) => `import { ${on.data} } from "${on.module}.server";\n`).join("")}`;
   const body = `

@@ -30,6 +30,7 @@ export interface MergePreview {
   moves: { model: string; label: string; plural: string; count: number }[];
   /** Where the others go: all to the trash (or deleted), all stay, or some of each. */
   goes: "trash" | "gone" | "stays" | "some";
+  ownerAddressesLeft?: number[];
   /** A combine: the unique fields the new record's is left empty, and whether they may be removed. */
   emptied: string[];
   removable: boolean;
@@ -163,6 +164,27 @@ export function MergeDialog({
     return f ? formatValue(f, value, app) : String(value ?? "—");
   };
   const titles = facts?.titles ?? ordered.map((s) => s.title);
+  const displayTitle = (side: MergeSide) => {
+    const at = ordered.findIndex((other) => other.id === side.id);
+    const title = titles[at]?.trim();
+    if (!title) return `#${side.id}`;
+    const sameName = titles.flatMap((other, index) => (other.trim() === title ? [index] : []));
+    if (sameName.length < 2) return title;
+    // Use only the already visible values in the preview, formatted as on the record.
+    if (facts && facts.records[at]?.id === side.id) {
+      for (const f of ui.fields) {
+        const name = f.relation?.key ?? f.name;
+        const values = sameName.map((index) => shown(name, index));
+        if (
+          values.every((value) => value && value !== "—") &&
+          new Set(values).size === sameName.length
+        )
+          return `${title} · ${shown(name, at)}`;
+      }
+    }
+    return `${title} (#${side.id})`;
+  };
+  const displayTitles = ordered.map(displayTitle);
   const moves = (facts?.moves ?? []).map(
     (m) => `${m.count} ${(m.count === 1 ? m.label : m.plural).toLowerCase()}`,
   );
@@ -220,7 +242,7 @@ export function MergeDialog({
             >
               {sides.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.title}
+                  {displayTitle(s)}
                 </option>
               ))}
             </select>
@@ -276,16 +298,30 @@ export function MergeDialog({
         {facts && !facts.refused && (
           <p className="text-sm" role="status">
             {into === "new"
-              ? w.combineSentence(titles, ui.label, remove ? [] : labels(facts.emptied), remove)
+              ? w.combineSentence(
+                  displayTitles,
+                  ui.label,
+                  remove ? [] : labels(facts.emptied),
+                  remove,
+                )
               : w.mergeSentence(
-                  titles[0] ?? "",
+                  displayTitles[0] ?? "",
                   moves,
-                  titles.slice(1),
+                  displayTitles.slice(1),
                   facts.goes,
                   labels(facts.taken),
                 )}
           </p>
         )}
+        {facts && !facts.refused && facts.ownerAddressesLeft?.length ? (
+          <ul className="space-y-1 text-sm">
+            {ordered
+              .filter((side) => facts.ownerAddressesLeft?.includes(side.id))
+              .map((side) => (
+                <li key={side.id}>{w.mergeOwnerAddress(displayTitle(side))}</li>
+              ))}
+          </ul>
+        ) : null}
         {(facts?.refused || failure) && (
           <p role="alert" className="text-sm text-destructive">
             {facts?.refused ?? failure}
