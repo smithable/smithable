@@ -17,6 +17,7 @@ import {
 import { join } from "node:path";
 import { channelsOf, type SpecIR, validateAuth } from "@smithable/core";
 import { appName } from "./build.js";
+import { SHUTDOWN_SIGNALS } from "./child-shutdown.js";
 import type { Io } from "./io.js";
 import { listed } from "./publish-drops.js";
 import {
@@ -24,6 +25,7 @@ import {
   deletedByPublish,
   deploymentSnapshot,
   NOT_ASKED,
+  pendingDeployment,
   publishWord,
   recordDeployment,
   releaseRevision,
@@ -152,30 +154,141 @@ export async function deploy(
     );
     return 1;
   }
-  // The running version steps aside (renamed and stopped, which frees its port) and comes
-  // back if the new one does not start or answer.
+  // Allow the switch (including any recovery) to finish on terminal disconnect or Ctrl+C.
+  const stay = () => {};
+  for (const signal of SHUTDOWN_SIGNALS) process.on(signal, stay);
+  try {
+    return await switchVersion(dir, io, docker, name, url, options.port, snapshot);
+  } finally {
+    for (const signal of SHUTDOWN_SIGNALS) process.off(signal, stay);
+  }
+}
+
+async function health(url: string, timeout: number) {
+  try {
+    const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(timeout) });
+    void response.body?.cancel().catch(() => {});
+    return response.ok;
+  } catch {
+    return undefined;
+  }
+}
+
+async function switchVersion(
+  dir: string,
+  io: Io,
+  docker: (args: string[]) => ReturnType<Docker> & { stderr: string },
+  name: string,
+  url: string,
+  port: number,
+  snapshot: ReturnType<typeof deploymentSnapshot>,
+) {
   const previous = `${name}-previous`;
   const volume = `${name}-data`;
   const old = namedContainer(docker, name);
   const stale = namedContainer(docker, previous);
-  if (
-    old === undefined ||
-    stale === undefined ||
-    (stale && (!stale.stopped || docker(["rm", stale.id]).status !== 0))
-  ) {
+  const unclear = () => {
     io.err(
-      "Not deployed: Docker could not confirm a clear place for the previous container. No data was restored.\n",
+      `Not deployed: Docker could not confirm which version to keep. Check ${name} and ${previous} before trying again. No data was restored.\n`,
     );
     return 1;
+  };
+  if (old === undefined || stale === undefined) return unclear();
+
+  // Start under the parked name so a failed start leaves a recognizable, retryable pair.
+  const bringBack = (id: string) => {
+    const parked = namedContainer(docker, previous);
+    return (
+      parked?.id === id &&
+      namedContainer(docker, name) === null &&
+      (parked.running ||
+        (parked.stopped && volumeQuiet(docker, volume) && docker(["start", id]).status === 0)) &&
+      docker(["rename", id, name]).status === 0
+    );
+  };
+  const putBack = (
+    why: string,
+    prior: string | undefined,
+    run: string,
+    earlier: string,
+    asked = false,
+  ) => {
+    const failed = namedContainer(docker, name);
+    const stopped = (id: string) => {
+      const current = namedContainer(docker, name);
+      return current?.id === id && current.stopped;
+    };
+    if (
+      failed === undefined ||
+      (failed &&
+        (namedContainer(docker, name, `smithable.deploy=${run}`)?.id !== failed.id ||
+          (!failed.stopped && docker(["stop", failed.id]).status !== 0) ||
+          !stopped(failed.id))) ||
+      (prior && namedContainer(docker, previous)?.id !== prior) ||
+      !volumeQuiet(docker, volume)
+    ) {
+      io.err(
+        `${why} Docker could not confirm that the deployment had stopped. No data was restored.\n`,
+      );
+      return 1;
+    }
+    // Keep the candidate and its copy list until the database is ready, even across a retry.
+    const restored =
+      !prior || asked ? "kept" : restoreBeforeMigration(docker, name, volume, earlier);
+    if (!restored) {
+      io.err(
+        `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${volume}.\n`,
+      );
+    } else if (failed && docker(["rm", failed.id]).status !== 0) {
+      io.err(`${why} Docker could not remove the stopped container.\n`);
+    } else if (!prior) {
+      io.err(`${why}\n`);
+    } else if (bringBack(prior)) {
+      io.err(
+        `${why} The previous version runs again${restored === "restored" ? ", on its database as it was before the migration" : ""}.\n`,
+      );
+    } else {
+      io.err(`${why} Docker could not start the previous version again.\n`);
+    }
+    return 1;
+  };
+
+  if (stale) {
+    const why = "An earlier deployment was interrupted. This version was not deployed.";
+    if (!old) {
+      io.err(
+        bringBack(stale.id)
+          ? `${why} The previous version runs again.\n`
+          : `${why} Docker could not start the previous version again.\n`,
+      );
+      return 1;
+    }
+    if (!stale.stopped) return unclear();
+    if (!old.running || !(await health(url, 3000))) {
+      const run = pendingDeployment(dir);
+      const label = docker([
+        "inspect",
+        "-f",
+        '{{index .Config.Labels "smithable.rollback"}}',
+        old.id,
+      ]);
+      if (label.status !== 0) return unclear();
+      const [id, ...copies] = label.stdout.trim().split(" ");
+      const baseline = copies.join(" ");
+      if (
+        !run ||
+        id !== stale.id ||
+        !copyList.test(baseline) ||
+        namedContainer(docker, name)?.id !== old.id
+      )
+        return unclear();
+      return putBack(why, stale.id, run, baseline);
+    }
+    const live = namedContainer(docker, name);
+    if (live?.id !== old.id || !live.running || docker(["rm", stale.id]).status !== 0)
+      return unclear();
   }
   const deploymentRun = beginDeployment(dir);
-  const bringBack = () =>
-    Boolean(
-      old &&
-        namedContainer(docker, name) === null &&
-        docker(["rename", old.id, name]).status === 0 &&
-        docker(["start", old.id]).status === 0,
-    );
   if (old) {
     if (docker(["rename", old.id, previous]).status !== 0) {
       io.err("Not deployed: Docker could not move the previous container aside.\n");
@@ -184,8 +297,7 @@ export async function deploy(
     const stopped = old.stopped || docker(["stop", old.id]).status === 0;
     const parked = namedContainer(docker, previous);
     if (!stopped || parked?.id !== old.id || !parked.stopped) {
-      if (parked?.id === old.id && namedContainer(docker, name) === null)
-        docker(["rename", old.id, name]);
+      if (parked?.id === old.id) bringBack(old.id);
       io.err(
         "Not deployed: Docker could not confirm that the previous container stopped. No data was restored.\n",
       );
@@ -194,45 +306,14 @@ export async function deploy(
   }
   const earlier = volumeQuiet(docker, volume) && (old ? copyThere(docker, name, volume) : "there");
   if (!earlier) {
-    const back = volumeQuiet(docker, volume) && bringBack();
+    const back = old && bringBack(old.id);
     io.err(
       `Not deployed: Docker could not confirm a readable, idle data volume.${back ? " The previous version runs again." : ""}\n`,
     );
     return 1;
   }
-  const putBack = (why: string, asked = false) => {
-    const failed = namedContainer(docker, name);
-    if (
-      failed === undefined ||
-      (failed &&
-        (namedContainer(docker, name, `smithable.deploy=${deploymentRun}`)?.id !== failed.id ||
-          docker(["rm", "-f", failed.id]).status !== 0)) ||
-      namedContainer(docker, name) !== null ||
-      !volumeQuiet(docker, volume)
-    ) {
-      io.err(
-        `${why} Docker could not confirm that the deployment had stopped. No data was restored.\n`,
-      );
-      return 1;
-    }
-    if (!old) {
-      io.err(`${why}\n`);
-      return 1;
-    }
-    // The new version copied the database before migrating it (src/db/index.ts); the copy goes
-    // back, so the previous version never runs on a schema it does not know: when that fails, it
-    // is not started. A version stopped by the migration preflight has not changed the data.
-    const restored = asked ? "kept" : restoreBeforeMigration(docker, name, volume, earlier);
-    const back = restored && bringBack();
-    io.err(
-      back
-        ? `${why} The previous version runs again${restored === "restored" ? ", on its database as it was before the migration" : ""}.\n`
-        : restored
-          ? `${why} Docker could not start the previous version again.\n`
-          : `${why} The previous version was not started: the database could not be put back as it was before the migration. That copy, if one was made, is db/before-migration.db in the volume ${volume}.\n`,
-    );
-    return 1;
-  };
+  const rollback = (why: string, asked = false) =>
+    putBack(why, old?.id, deploymentRun, earlier, asked);
   const started = docker([
     "run",
     "-d",
@@ -240,10 +321,12 @@ export async function deploy(
     name,
     "--label",
     `smithable.deploy=${deploymentRun}`,
+    // The copy list travels with the exact candidate, including across a lost connection.
+    ...(old ? ["--label", `smithable.rollback=${old.id} ${earlier}`] : []),
     "--restart",
     "unless-stopped",
     "-p",
-    `${options.port}:3000`,
+    `${port}:3000`,
     "-v",
     `${name}-data:/data`,
     "-e",
@@ -255,34 +338,36 @@ export async function deploy(
     ...passedSettings(dir, process.env).flatMap((k) => ["-e", k]),
     name,
   ]);
-  if (started.status !== 0) return putBack(`${started.stderr}\nThe container did not start.`);
+  if (started.status !== 0) return rollback(`${started.stderr}\nThe container did not start.`);
   const logs = (lines: number) => {
     const { stdout, stderr } = docker(["logs", "--tail", `${lines}`, name]);
     return `${stdout}${stderr}`;
   };
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(`${url}/health`)).ok) {
-        if (old) docker(["rm", old.id]);
-        try {
-          recordDeployment(dir, snapshot, deploymentRun);
-        } catch {
-          io.err(
-            "Deployed, but its local release baseline could not be recorded. Review evidence is unavailable.\n",
-          );
-        }
-        io.out(`Deployed: ${url} (data in the Docker volume ${name}-data).\n`);
-        return 0;
+  const until = performance.now() + 60_000;
+  while (performance.now() < until) {
+    const remaining = Math.max(1, Math.ceil(until - performance.now()));
+    const ok = await health(url, Math.min(3000, remaining));
+    if (ok) {
+      if (!namedContainer(docker, name, `smithable.deploy=${deploymentRun}`)?.running)
+        return unclear();
+      if (old) docker(["rm", old.id]);
+      try {
+        recordDeployment(dir, snapshot, deploymentRun);
+      } catch {
+        io.err(
+          "Deployed, but its local release baseline could not be recorded. Review evidence is unavailable.\n",
+        );
       }
-      // One that stopped to ask still answers, and only that it failed.
-      const asks = askedBy(logs(200));
-      if (asks) return putBack(asks, true);
-    } catch {}
+      io.out(`Deployed: ${url} (data in the Docker volume ${name}-data).\n`);
+      return 0;
+    }
+    const asks = ok === false && askedBy(logs(200));
+    if (asks) return rollback(asks, true);
     await new Promise((r) => setTimeout(r, 500));
   }
   const asks = askedBy(logs(200));
-  if (asks) return putBack(asks, true);
-  return putBack(`${logs(20)}\nThe container started but ${url}/health did not answer.`);
+  if (asks) return rollback(asks, true);
+  return rollback(`${logs(20)}\nThe container started but ${url}/health did not answer.`);
 }
 
 /** What a version that stopped to ask about the app's records says, and how it is answered here. */
@@ -314,7 +399,9 @@ function namedContainer(docker: Docker, name: string, label?: string) {
   const text = answer.stdout.trim();
   if (!text) return null;
   const [, id, state] = /^([a-f0-9]{64}) ([a-z]+)$/.exec(text) ?? [];
-  return id && state ? { id, stopped: /^(created|exited)$/.test(state) } : undefined;
+  return id && state
+    ? { id, running: state === "running", stopped: /^(created|exited)$/.test(state) }
+    : undefined;
 }
 
 function volumeQuiet(docker: Docker, volume: string): boolean {
@@ -346,13 +433,15 @@ function onData(docker: Docker, image: string, volume: string, script: string): 
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
+const copyList = /^there(?: \d+\.[\da-f]{64})*$/;
+
 /**
  * Which copies of the database from before a migration are there, read before a new version starts:
  * the one in place, and an earlier one that a start cut off left beside it, which the next puts back.
  */
 export const copyThere = (docker: Docker, image: string, volume: string): string | undefined => {
   const said = onData(docker, image, volume, "console.log(['there',...there()].join(' '))");
-  return said && /^there(?: \d+\.[\da-f]{64})*$/.test(said) ? said : undefined;
+  return said && copyList.test(said) ? said : undefined;
 };
 
 /**

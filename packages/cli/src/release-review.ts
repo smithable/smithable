@@ -423,6 +423,18 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
     );
   return 0;
 }
+/** Only an unfinished deployment from this checkout can be rolled back automatically. */
+export function pendingDeployment(dir: string): string | undefined {
+  const value = readRecord(dir, "deployment.json");
+  return isObject(value) &&
+    value.version === 1 &&
+    value.status === "pending" &&
+    typeof value.run === "string" &&
+    /^[0-9a-f-]{36}$/.test(value.run)
+    ? value.run
+    : undefined;
+}
+
 export function beginDeployment(dir: string): string {
   const run = randomUUID();
   const before = publishedMigrations(dir);
