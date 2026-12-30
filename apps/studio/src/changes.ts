@@ -31,6 +31,8 @@ export interface Pending {
   undoes?: string;
   /** A redo that loses data, with the digest of what it showed. */
   redo?: string;
+  /** An update of the app that loses data, with the digest of what it showed. */
+  update?: string;
 }
 
 /** A message with the word that an earlier change was interrupted and went back, when it did. */
@@ -43,7 +45,9 @@ export const anyway = (pending: Pending) =>
     ? "Undo anyway"
     : pending.redo
       ? "Redo anyway"
-      : "Apply anyway";
+      : pending.update
+        ? "Update anyway"
+        : "Apply anyway";
 
 /**
  * The task wrapped to run after every task wrapped before it with the same queue has settled,
@@ -87,10 +91,13 @@ export function useChanges({
       | {
           ok: boolean;
           text: string;
+          detail?: string;
           /** The change it tells of, which its Undo takes back. */
           change?: string;
           report?: "offer";
           failure?: boolean;
+          /** The app has to be updated first: the bar offers it. */
+          update?: true;
           diagnostics?: PresentedDiagnostic[];
         }
       | undefined,
@@ -205,7 +212,7 @@ export function useChanges({
             : undefined;
         say({
           ok: result.ok,
-          ...stoppedNotice(result, plain ?? summary),
+          ...stoppedNotice(result, plain ?? summary, !project?.hosted),
           change: result.ok && !result.unchanged ? result.change : undefined,
           diagnostics: result.diagnostics,
         });
@@ -361,6 +368,39 @@ export function useChanges({
     });
   });
 
+  /** Updates the app to this Smithable: a change of its own, asked first when records go with it. */
+  const update = inTurn(queue, async (confirmation?: string) => {
+    setBusy(true);
+    setMessage(undefined);
+    const result: Awaited<ReturnType<typeof api.update>> = await api
+      .update(confirmation)
+      .catch((e: Error) => ({ ok: false, output: e.message, failed: true }));
+    hear(result);
+    if (result.confirmation) {
+      const { digest, impact } = result.confirmation;
+      setPending({ name: "update", args: {}, impact, update: digest });
+      setBusy(false);
+      return;
+    }
+    setPending(undefined);
+    const read = await catchUp();
+    setBusy(false);
+    if (result.ok)
+      say({
+        ok: true,
+        text: "The app is updated. Make your change again.",
+        change: newest(read)?.id,
+      });
+    else
+      say({
+        ok: false,
+        text: result.failed
+          ? "The app could not be updated. Its files are as they were."
+          : plainRefusal(result),
+        ...(result.failed ? { detail: result.output, failure: true } : {}),
+      });
+  });
+
   const sectionTurn = inTurn(queue, (work: () => Promise<void>) => work());
-  return { run, undo, undoChanges, redo, applyVersion, sectionTurn };
+  return { run, undo, undoChanges, redo, update, applyVersion, sectionTurn };
 }

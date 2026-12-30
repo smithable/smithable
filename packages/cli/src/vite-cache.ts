@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { removeTree } from "./tree-files.js";
 
 const LOCK = "pnpm-lock.yaml";
+/** The files that decide what is installed. */
+export const PACKAGE_INPUTS = ["package.json", LOCK, "pnpm-workspace.yaml"];
 const lockOf = (dir: string) => {
   const path = join(dir, LOCK);
   return existsSync(path) ? readFileSync(path, "utf8") : undefined;

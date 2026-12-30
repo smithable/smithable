@@ -24,6 +24,8 @@ import { captureIo } from "./test-io.js";
 import { undoableChanges, undoLatest } from "./undo.js";
 import { VERSION } from "./version.js";
 
+/** What else the new generator changes. */
+let also: string | undefined;
 vi.mock("./generate.js", async (original) => ({
   ...(await original<typeof import("./generate.js")>()),
   generate: async (dir: string, _io: unknown, flags: GenerateFlags) => {
@@ -31,6 +33,7 @@ vi.mock("./generate.js", async (original) => ({
       { path: join(dir, "generated.txt"), data: "candidate runtime\n" },
       { path: join(dir, "smithable.lock"), data: lock({}) },
       { path: join(dir, "package.json"), data: '{"name":"fixture","version":"2.0.0"}\n' },
+      ...(also ? [{ path: join(dir, also), data: "export const more = 1;\n" }] : []),
     ]);
     return 0;
   },
@@ -55,6 +58,7 @@ function lock(values: Record<string, string | undefined>) {
 }
 
 afterEach(() => {
+  also = undefined;
   vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -392,4 +396,26 @@ test("recovers interrupted runtime publication without a configured Git identity
   );
   expect(readFileSync(join(dir, "generated.txt"), "utf8")).toBe("prior runtime\n");
   expect(installed(dir)).toBe("1.0.0");
+});
+
+test("an update that needs more than the silent one says so apart from its words; a failed check does not", async () => {
+  const stopped = async (dir: string) => {
+    const outcome: Outcome = {};
+    const before = head(dir);
+    expect(await runOperation(dir, captureIo(), "applyTheme", theme, { yes: true, outcome })).toBe(
+      1,
+    );
+    expect(head(dir)).toBe(before);
+    expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+    return outcome;
+  };
+  also = "src/db/schema.ts";
+  expect(await stopped(fixture())).toMatchObject({ runtimeFailed: true, updateNeeded: true });
+  also = undefined;
+  expect(
+    await stopped(fixture(undefined, { stackPinsHash: "a".repeat(64), stackProfile: "2026-08" })),
+  ).toMatchObject({ updateNeeded: true });
+  const failed = await stopped(fixture("typecheck"));
+  expect(failed.runtimeFailed).toBe(true);
+  expect(failed.updateNeeded).toBeUndefined();
 });

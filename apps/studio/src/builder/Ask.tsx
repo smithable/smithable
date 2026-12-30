@@ -21,6 +21,7 @@ import { lastLine } from "../history";
 import { asksForIdea } from "../ideas";
 import { usageReceipt } from "../receipt";
 import { plainFailure, plainRefusal } from "../refusal";
+import { UPDATE_FIRST } from "../StoppedNotice";
 import { afterEdit, type Heard } from "../speech/heard";
 import {
   afterTypedEdit,
@@ -129,6 +130,7 @@ export function Ask({
   onSkipGuide,
   onDone,
   onChangeApplied,
+  onUpdateNeeded,
   onBeginChange,
   studioQuestion,
   questionVisible = true,
@@ -232,6 +234,8 @@ export function Ask({
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
+  /** The app has to be updated first, with the run's own text: given where it can be from here. */
+  onUpdateNeeded?: (output: string) => void;
   words?: Words;
   /** Opens the page where a change shows, when it shows on one (the receipt's Show me). */
   showMe?: ShowMe;
@@ -627,6 +631,11 @@ export function Ask({
           ...(result.verification ? { verification: result.verification } : {}),
         });
         setOutput(result.output);
+        return;
+      }
+      if (!result.ok && result.updateNeeded && onUpdateNeeded) {
+        onUpdateNeeded(result.output);
+        setOutput(UPDATE_FIRST);
         return;
       }
       const done =

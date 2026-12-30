@@ -9,7 +9,7 @@ import { execSaid, tool } from "./io.js";
 import { statements } from "./publish-drops.js";
 
 /** What a start deletes or changes: in words with counts, and the setting that agrees to it. */
-interface Loss {
+export interface Loss {
   says: string;
   word: string;
 }

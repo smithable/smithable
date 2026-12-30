@@ -40,8 +40,7 @@ import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
 import { customLines } from "./upgrade.js";
 import { loadSpec } from "./validate.js";
-
-const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+import { PACKAGE_INPUTS } from "./vite-cache.js";
 
 /** A pnpm-workspace.yaml without the release-age policy and its exclusions. */
 function withoutReleasePolicy(text: string): string {
@@ -117,7 +116,7 @@ export async function updateFirst(
   { outcome, runtimeChecking, runtimeProgress, ...candidate }: UpdateFirst = {},
 ): Promise<boolean> {
   try {
-    const { ok, update } = await runtimePreflight(
+    const { ok, update, updateNeeded } = await runtimePreflight(
       dir,
       io,
       false,
@@ -132,7 +131,10 @@ export async function updateFirst(
     if (update && outcome)
       outcome.runtime = { commit: update.commit, revision: projectRevision(dir) };
     if (!ok) {
-      if (outcome) outcome.runtimeFailed = true;
+      if (outcome) {
+        outcome.runtimeFailed = true;
+        if (updateNeeded) outcome.updateNeeded = true;
+      }
       return false;
     }
     if (!update || runtimeContinues(dir, update.base)) return true;
@@ -143,7 +145,15 @@ export async function updateFirst(
   }
 }
 
-type Preflight = { ok: boolean; update?: { commit: string; base: string } };
+type Preflight = {
+  ok: boolean;
+  update?: { commit: string; base: string };
+  /** It stopped at what only `smithable upgrade` may change. */
+  updateNeeded?: true;
+};
+
+/** What the silent update leaves to `smithable upgrade`. */
+class UpgradeFirst extends Error {}
 
 /** The operation owns the project mutation lock for both commits. */
 export async function runtimePreflight(
@@ -158,7 +168,7 @@ export async function runtimePreflight(
   if (!differences.length) return { ok: true };
   if (setup || !compatible || !ownRepository(dir)) {
     io.err(`${runtimeUpgradeInstruction(dir)}\n`);
-    return { ok: false };
+    return { ok: false, ...(!setup && ownRepository(dir) ? { updateNeeded: true as const } : {}) };
   }
   const behind = clean(dir) ? undefined : indexRefusal(dir);
   if (behind) {
@@ -225,7 +235,7 @@ export async function runtimePreflight(
         (path) => path === "src/db/schema.ts" || path.startsWith("drizzle/") || !allowed.has(path),
       );
     if (explicit)
-      throw new Error(
+      throw new UpgradeFirst(
         `${explicit} needs an explicit change. Run "smithable upgrade" to review and check it.`,
       );
 
@@ -357,7 +367,7 @@ export async function runtimePreflight(
     io.err(
       `Runtime update stopped: ${error instanceof Error ? error.message : String(error)} Your app edit was not applied.\n`,
     );
-    return { ok: false };
+    return { ok: false, ...(error instanceof UpgradeFirst ? { updateNeeded: true as const } : {}) };
   } finally {
     if (scratch && existsSync(scratch)) {
       try {
