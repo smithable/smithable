@@ -43,6 +43,8 @@ test("the hosted release flow's progress is checked field by field and says when
   };
   expect(releaseOf(ok, A)).toEqual({ ...ok, changed: false });
   expect(releaseOf(ok, "b".repeat(40))?.changed).toBe(true);
+  expect(releaseOf({ ...ok, live: A }, A)?.live).toBe(A);
+  expect(releaseOf({ ...ok, live: "main" }, A)).toEqual({ ...ok, changed: false });
   expect(releaseOf({ ...ok, reviewed: null }, A)).toEqual({
     ...ok,
     reviewed: null,

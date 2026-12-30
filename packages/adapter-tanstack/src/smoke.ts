@@ -1,7 +1,7 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import { type AuthIR, pageAccess, type SpecIR } from "@smithable/core";
 import { devDomain, hasSignIn } from "./auth.js";
-import { HEADER, type Texts } from "./shared.js";
+import { HEADER, join, type Texts } from "./shared.js";
 
 /**
  * Smoke tests generated from the pages (ARCHITECTURE §12): public pages open for a visitor,
@@ -27,6 +27,10 @@ test("the app starts", async ({ request }) => {
   expect((await request.get("/health")).ok()).toBe(true);
 });
 `;
+  const publicRecords = ir.pages.find(
+    (p, index) => p.pattern.kind === "crud" && pages[index]?.public,
+  );
+  const invalidRecord = publicRecords && join(publicRecords.route, "1.5");
   const roles = signIn ? auth.roles.map((r) => r.name) : [];
   // The warm-up: public pages as a visitor, then each other page as the first role that may open it.
   const warmed = new Set(pages.filter((p) => p.public).map((p) => p.route));
@@ -111,7 +115,17 @@ test(${JSON.stringify(`${p.title} opens for a visitor`)}, async ({ page }) => {
   await visit(page, ${JSON.stringify(p.route)});
 });`,
   )
-  .join("")}${pages
+  .join("")}${
+  invalidRecord
+    ? `
+
+test("an invalid record address returns 404", async ({ request }) => {
+  const response = await request.get(${JSON.stringify(invalidRecord)});
+  expect(response.status()).toBe(404);
+});`
+    : ""
+}
+${pages
   .filter((p) => !p.public)
   .map(
     (p) => `

@@ -65,7 +65,7 @@ export function reviewSections(
 ): ReviewSection[] {
   const first = review.baselineState === "none";
   const compared = review.comparison === "available";
-  const accessSame = compared && review.accessUnchanged === true;
+  const accessSame = compared && review.accessUnchanged === true && !review.opens;
   const privacyFine = Boolean(
     review.privacy?.length && review.privacy.every((p) => p.state === "reviewed"),
   );
@@ -153,14 +153,20 @@ export function reviewSections(
     {
       id: "access",
       title: "Access",
-      state: accessSame ? "unchanged" : hosted && !compared ? "fine" : "needs-look",
+      state: accessSame
+        ? "unchanged"
+        : hosted && !compared && !review.opens
+          ? "fine"
+          : "needs-look",
       summary: accessSame
         ? "unchanged since the last local release"
-        : hosted && !compared
-          ? "who can use the app"
-          : compared
-            ? "review changed access settings"
-            : "comparison unavailable; review current access",
+        : review.opens
+          ? "visitors may read more records"
+          : hosted && !compared
+            ? "who can use the app"
+            : compared
+              ? "review changed access settings"
+              : "comparison unavailable; review current access",
     },
     {
       id: "privacy",

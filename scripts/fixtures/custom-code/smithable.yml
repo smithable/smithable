@@ -97,6 +97,9 @@ models:
       whole: { type: int, default: "(price / people)" }
       over: { type: bool, default: "(price / people > 10)" }
       fixed: money
+      next: date
+      ends: datetime
+      began: { type: datetime!, default: NOW() }
       settled: money! = 0
       told: bool
 
@@ -219,5 +222,5 @@ payments:
     description: "Order {number}"
   passPayment: { on: Pass, amount: fee, when: created, paid: { set: { seats: 4 } } }
   farePayment: { on: Fare, amount: share, when: created }
-  sharePayment: { on: Share, amount: price, when: { dear: false }, paid: { set: { fixed: (price / (people - 4)) } } }
+  sharePayment: { on: Share, amount: price, when: { dear: false }, paid: { set: { fixed: (price / (people - 4)), next: 'DATEADD(day, 1, "day")', ends: 'IF(price / people > 4, ends, NOW())', began: 'IF(price / (people - 4) < 0, NOW(), began)' } } }
   billPayment: { on: Bill, amount: due, when: { state: sent }, refund: { by: [admin] } }

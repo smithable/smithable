@@ -32,7 +32,7 @@ const admin = caller("admin");
 /** Whoever makes a change is not mailed of it: the other administrator is. */
 const other = { ...admin, id: "other-admin", email: "other@example.test" };
 const add = (price: number | null = 5_000, people: number | null = 0, more = {}) =>
-  shareData.create(admin, { name: "Cab", day: null, price, people, ...more });
+  shareData.create(admin, { name: "Cab", day: null, next: null, price, people, ...more });
 const stored = (id: number) => db.select().from(shares).where(eq(shares.id, id)).get();
 const mails = (entry: string, id: number) =>
   db
@@ -186,6 +186,26 @@ test("a payment leaves what it cannot work out, and says so; its condition fits 
   expect(paid(four.id)).toBe(false);
   expect(paymentNote(note)).toBe(w.paymentNotes[note]);
   expect(stored(four.id)).toMatchObject({ fixed: 7 });
+  // An empty date gives an empty one: that clears the field, and is nothing that failed.
+  const dated = await add(1_000, 2, { day: "2026-12-31", next: "2020-01-01" });
+  expect(paid(dated.id)).toBe(true);
+  expect(stored(dated.id)).toMatchObject({ next: "2027-01-01" });
+  const undated = await add(1_000, 2, { next: "2020-01-01" });
+  expect(paid(undated.id)).toBe(true);
+  expect(stored(undated.id)).toMatchObject({ next: null });
+  // A date with a time as well, whether the record needs one or not.
+  const began = new Date("2020-01-01T10:00:00Z");
+  const timed = await add(1_000, 2, { began, ends: null });
+  expect(paid(timed.id)).toBe(true);
+  expect(stored(timed.id)?.ends).toBeNull();
+  expect(stored(timed.id)?.began.getTime()).toBeGreaterThan(began.getTime());
+  const unknown = await add(1_000, 4, { began });
+  expect(paid(unknown.id)).toBe(false);
+  expect(stored(unknown.id)).toMatchObject({ began, ends: expect.any(Date) });
+  // Past the calendar there is none: the field is left as it was.
+  const last = await add(1_000, 2, { day: "9999-12-31", next: "2020-01-01" });
+  expect(paid(last.id)).toBe(false);
+  expect(stored(last.id)).toMatchObject({ next: "2020-01-01" });
   // Without a value "dear" is neither yes nor no: it is not asked for.
   const none = await add(1_000, 0);
   expect(due(none.id)).toBeUndefined();

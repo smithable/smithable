@@ -368,9 +368,11 @@ const ${fn} = createServerFn()
 ${sent}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "$id_/document"))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) => {
-    const found = await ${fn}({ data: Number(params.id) });
+    const id = Number(params.id);
+    if (!Number.isSafeInteger(id)) throw notFound();
+    const found = await ${fn}({ data: id });
     if (!found) throw notFound();
-    return ${sends ? "{ ...found, sent: await getSent({ data: Number(params.id) }) }" : "found"};
+    return ${sends ? "{ ...found, sent: await getSent({ data: id }) }" : "found"};
   },
   head: () => pageHead(${JSON.stringify(page.id)}, ${JSON.stringify(title)}),
   component: ${component},
