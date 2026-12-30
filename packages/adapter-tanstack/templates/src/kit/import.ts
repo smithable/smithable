@@ -123,13 +123,10 @@ const CELL_WORDS = Object.values(cellWords);
 const YES = ["true", "1", "x", "y", "j", ...CELL_WORDS.map(({ yes }) => yes.toLowerCase())];
 const NO = ["false", "0", "n", ...CELL_WORDS.map(({ no }) => no.toLowerCase())];
 const ENGLISH_SHORT_MONTHS = cellWords.en.monthsShort.map((name) => name.toLowerCase());
-const MONTHS = new Map(
-  CELL_WORDS.flatMap(({ months, monthsShort }) =>
-    [months, monthsShort].flatMap((names) =>
-      names.map((name, i) => [name.toLowerCase(), i + 1] as const),
-    ),
-  ),
-);
+const MONTHS = new Map<string, number>();
+for (const { months, monthsShort } of CELL_WORDS)
+  for (const names of [months, monthsShort])
+    for (const [i, name] of names.entries()) MONTHS.set(name.toLowerCase(), i + 1);
 
 /**
  * A date written plainly, as "YYYY-MM-DD": 2026-11-09, 9 Nov 2026, Nov 9, 2026, and in numbers
