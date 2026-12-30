@@ -550,7 +550,12 @@ test("the pair apps are asked for when their file or pairFlow changes, and only 
     ["pair-a", "pair-b"],
   );
   // A list not read whole, and a pair file taken away, ask for one no job has.
-  for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
+  for (const list of [
+    "make()",
+    `["pair-a", 'pair-b']`,
+    `["pair-a", ...more]`,
+    `["pair-/* note */a"]`,
+  ])
     assert.match(
       asked(() => write("feature-pairs.mjs", `export const variants = ${list};\n`))[0],
       /not read/,
