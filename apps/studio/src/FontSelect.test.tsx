@@ -21,9 +21,23 @@ test("each font is named in its own font, and no stylesheet is linked before the
   );
   expect(linked()).toEqual([]);
   const select = box.querySelector("select") as HTMLSelectElement;
+  const all = FONT_ASSETS.map((a) => `/api/fonts/${a.package}/index.css`);
+  const unlink = () => {
+    for (const link of document.head.querySelectorAll("link")) link.remove();
+  };
+  // Either alone links them, once.
   await act(async () => select.focus());
+  expect(linked()).toEqual(all);
+  unlink();
   await act(async () => select.dispatchEvent(new Event("pointerdown", { bubbles: true })));
-  expect(linked()).toEqual(FONT_ASSETS.map((a) => `/api/fonts/${a.package}/index.css`));
+  await act(async () => select.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  expect(linked()).toEqual(all);
+  // One that failed is dropped, and asked for again the next time.
+  document.head.querySelector("link")?.dispatchEvent(new Event("error"));
+  expect(linked()).toEqual(all.slice(1));
+  await act(async () => select.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+  expect(linked()).toEqual([...all.slice(1), all[0]]);
+  unlink();
   await act(async () => root.unmount());
 });
 

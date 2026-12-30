@@ -3,7 +3,8 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, join } from "node:path";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { forgetProjectUserForTests } from "./secrets.js";
 import type { StudioContext } from "./studio-context.js";
 import { studioRequestUrl } from "./studio-http.js";
 import { lookRoutes } from "./studio-routes-look.js";
@@ -22,6 +23,10 @@ beforeEach(() => {
   put(`store/files/inter-latin-wght-normal.woff2`, "woff2");
   put(`store/files/inter-latin-wght-normal.woff`, "woff");
   put(`store/package.json`, "{}");
+  // Real files the name pattern alone refuses.
+  put(`store/wght.css`, "no");
+  put(`store/files/a%2fb.woff2`, "no");
+  put(`store/files/%2e%2e%2findex.woff2`, "no");
   put("node_modules/unlisted/index.css", "no");
   put("secret.txt", "no");
   // As pnpm lays a package out: a link to its folder.
@@ -86,6 +91,25 @@ test("an unknown package, a path with .. and any other file name are refused", a
     `${inter}/files/..%2f..%2f..%2f..%2fsecret.txt`,
     `${inter}/files/..%5c..%5cindex.woff2`,
     `${inter}/files/%2e%2e%2findex.woff2`,
+    `${inter}/files/a%2fb.woff2`,
   ])
     expect((await get(`/api/fonts/${path}`))?.status ?? 404, path).toBe(404);
 });
+
+afterEach(() => {
+  delete process.env.SMITHABLE_PROJECT_UID;
+  delete process.env.SMITHABLE_PROJECT_GID;
+  forgetProjectUserForTests();
+});
+
+test.runIf(process.platform === "linux")(
+  "where a project user is set, a link planted as a font file shows nothing",
+  async () => {
+    process.env.SMITHABLE_PROJECT_UID = String(process.getuid?.());
+    process.env.SMITHABLE_PROJECT_GID = String(process.getgid?.());
+    forgetProjectUserForTests();
+    symlinkSync(join(dir, "secret.txt"), join(dir, "store/files/planted.woff2"));
+    expect((await get(`/api/fonts/${inter}/files/planted.woff2`))?.status).toBe(404);
+    expect((await get(`/api/fonts/${inter}/index.css`))?.status).toBe(200);
+  },
+);

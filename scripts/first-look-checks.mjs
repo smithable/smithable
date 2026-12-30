@@ -429,6 +429,17 @@ export async function checkFirstLook(browser, base, shot) {
     assert.equal(await listOpen(), true, "a click did not open the font list");
     await page.keyboard.press("Escape");
     assert.equal(await listOpen(), false, "Escape left the font list open");
+    // The restyled button is one line, as tall as the selects beside it.
+    const height = async (control) => (await control.boundingBox())?.height;
+    assert.equal(
+      await height(fontSelect),
+      await height(panel.getByLabel("Density", { exact: true })),
+    );
+    assert.equal(
+      await fontSelect.evaluate((select) => select.scrollHeight <= select.clientHeight),
+      true,
+      "the font list's button wraps",
+    );
     await fontSelect.selectOption(fontChoice);
     await tried.waitFor({ state: "attached" });
     await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();

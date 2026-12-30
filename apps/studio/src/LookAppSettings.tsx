@@ -28,6 +28,8 @@ export function linkFonts(page: Document = document): void {
     link.id = id;
     link.rel = "stylesheet";
     link.href = `/api/fonts/${pkg}/index.css`;
+    // One that failed (packages still installing) is asked for again the next time.
+    link.onerror = () => link.remove();
     page.head.append(link);
   }
 }
