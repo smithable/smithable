@@ -801,6 +801,10 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
       continue;
     }
     let status: number | undefined;
+    // The waiting marker must not remain while a request is in flight: the retention
+    // job may otherwise give up and remove this call while its transport is running.
+    if (call.error === WAITING)
+      db.update(outgoingCall).set({ error: null }).where(eq(outgoingCall.id, call.id)).run();
     try {
       const refused = await refusedAddress(url);
       if (refused) throw new Error(`The address of ${call.target} is refused: ${refused}.`);

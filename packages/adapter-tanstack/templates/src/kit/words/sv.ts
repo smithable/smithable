@@ -7,6 +7,9 @@
 import { numberText } from "../formats";
 import type { Words } from "./en";
 
+const legalLogs = (days: number, lines: number, access: number | null) =>
+  `${access === null ? "Anrop loggas med din adress och webbläsare. Den som driver appen bestämmer hur länge de loggarna sparas." : `Anrop loggas med din adress och webbläsare i ${access} ${access === 1 ? "dag" : "dagar"}.`} Ändringar av poster sparas i aktivitetsloggen i ${lines === 365 ? "12 månader" : `${Math.ceil(lines)} ${Math.ceil(lines) === 1 ? "dag" : "dagar"}`}, med vem som gjorde dem. Adresser i den, och namnen på borttagna poster, tas bort efter ${days} ${days === 1 ? "dag" : "dagar"}.`;
+
 export const w = {
   accept: "Godkänn",
   addFiles: "Lägg till filer",
@@ -1199,8 +1202,7 @@ export const w = {
   legalMailDone:
     "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
-  legalLogs: (days: number) =>
-    `Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter ${days} ${days === 1 ? "dag" : "dagar"}.`,
+  legalLogs,
   legalCopies: (days: number) =>
     `När appen själv skickar något, till exempel ett mejl eller ett meddelande till en annan tjänst, sparar den en kopia, med uppgift om vart det gick, i ${days} ${days === 1 ? "dag" : "dagar"}. Sedan tas kopian bort. Det som är sparat i själva appen påverkas inte.`,
   legalBackups: "Säkerhetskopior sparas så att appen kan återställas efter ett misstag.",
@@ -1446,8 +1448,8 @@ export const w = {
     holds: (model: string, fields: string, readers: string, visitorsWhere?: string) =>
       `${model} innehåller ${fields}; läses av ${readers}${visitorsWhere ? `, och av besökare där ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Bilder eller dokument lagras med ${models}.`,
-    auditLog:
-      "Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). Adresser och webbläsare i den töms efter 90 dagar och raderna tas bort efter 12 månader. Varje förfrågans rad går till serverns utdata och sparas så länge den som driver appen sparar den.",
+    auditLog: (days: number, lines: number, access: number | null) =>
+      `Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). ${legalLogs(days, lines, access)}`,
     sensitiveKinds: {
       "card-data": "ett betalkorts nummer, säkerhetskod eller giltighetstid",
       "secret-field": "ett lösenord, en nyckel eller en token",

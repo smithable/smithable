@@ -2,7 +2,7 @@
 // the same transaction as the change, so there is no change without its line and no line for a
 // change that did not happen. Nothing in the app edits or deletes these lines; only pruning
 // blanks who they name and removes lines after their time, and with them what the app has sent.
-import { and, eq, isNotNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "#/db";
 import * as schema from "#/db/schema";
@@ -213,7 +213,12 @@ export function forgetInLog(viewer: Viewer | null, target: Forgotten): number {
 export function auditKeeping(env: Record<string, string | undefined> = process.env) {
   const days = (value: string | undefined, fallback: number) =>
     Number(value) > 0 ? Number(value) : fallback;
-  return { client: days(env.AUDIT_CLIENT_DAYS, 90), lines: days(env.AUDIT_DAYS, 365) };
+  const access = Number(env.ACCESS_LOG_DAYS);
+  return {
+    client: days(env.AUDIT_CLIENT_DAYS, 90),
+    lines: days(env.AUDIT_DAYS, 365),
+    access: Number.isSafeInteger(access) && access > 0 ? access : null,
+  };
 }
 
 /**
@@ -224,7 +229,7 @@ export function auditKeeping(env: Record<string, string | undefined> = process.e
  */
 export function pruneAudit(
   now = Date.now(),
-  keep = auditKeeping(),
+  keep: Pick<ReturnType<typeof auditKeeping>, "client" | "lines"> = auditKeeping(),
 ): { blanked: number; removed: number } {
   const old = new Date(now - keep.client * DAY);
   return db.transaction((tx) => {
@@ -242,6 +247,45 @@ export function pruneAudit(
         sql`(instr(${details}, '@') > 0 or json_type(${details}, '$.before') is not null or json_type(${details}, '$.after') is not null or (${action} = 'call not made' and json_type(${details}, '$.call') is not null))`,
       ),
     );
+    // Calls that have never been attempted because their connection has no settings cannot
+    // wait forever. The sender clears the waiting marker before starting a transport.
+    const calls = (
+      schema as unknown as {
+        outgoingCall?: Outbox & Record<"error" | "tries" | "entry" | "target", SQLiteColumn>;
+      }
+    ).outgoingCall;
+    if (calls) {
+      const waiting = and(
+        lt(calls.createdAt, old),
+        eq(calls.error, "waiting for its address"),
+        eq(calls.tries, 0),
+        isNull(calls.sentAt),
+        isNull(calls.failedAt),
+      );
+      const rows = tx
+        .select({
+          model: sql<string | null>`${calls.model}`,
+          record: sql<number | null>`${calls.recordId}`,
+          entry: sql<string>`${calls.entry}`,
+          target: sql<string>`${calls.target}`,
+        })
+        .from(calls)
+        .where(waiting)
+        .all();
+      for (const call of rows) {
+        audit(tx, null, {
+          action: "call not made",
+          model: call.model ?? undefined,
+          record: call.record ?? undefined,
+          details: {
+            outgoing: call.entry,
+            target: call.target,
+            error: "The address was not set before the call expired.",
+          },
+        });
+      }
+      tx.delete(calls).where(waiting).run();
+    }
     letGo(tx, ["outgoingMail", "outgoingSms", "outgoingPush", "outgoingCall"], (box) =>
       and(lt(box.createdAt, old), settled(box)),
     );

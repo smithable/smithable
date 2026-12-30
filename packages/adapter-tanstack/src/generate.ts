@@ -754,6 +754,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         files: [
           "src/kit/outgoing.ts",
           "src/kit/outgoing.server.ts",
+          "src/kit/outgoing-retention.test.ts",
           "src/kit/call.server.ts",
           "src/kit/timer-work.server.ts",
         ],

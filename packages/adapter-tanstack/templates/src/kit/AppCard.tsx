@@ -136,7 +136,15 @@ export interface CardFacts {
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** The card in the language now, or the app's own when it has none for it. */
-export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; main: string }) {
+export function AppCard({
+  cards,
+  main,
+  keeping,
+}: {
+  cards: Record<string, CardFacts>;
+  main: string;
+  keeping: { days: number; lines: number; access: number | null };
+}) {
   const facts = cards[language()] ?? (cards[main] as CardFacts);
   const { app, does, people, access, outside, built, responsible } = facts;
   const c = w.card;
@@ -235,7 +243,7 @@ export function AppCard({ cards, main }: { cards: Record<string, CardFacts>; mai
       ),
     );
   if (people.uploads.length) aboutPeople.push(c.uploads(list(people.uploads.map(lower))));
-  aboutPeople.push(c.auditLog);
+  aboutPeople.push(c.auditLog(keeping.days, keeping.lines, keeping.access));
   for (const s of people.sensitive)
     aboutPeople.push(
       c.sensitive(

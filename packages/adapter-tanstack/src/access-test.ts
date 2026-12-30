@@ -1956,6 +1956,29 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     hasOutbox(ir)
       ? `
 
+  test("retention settings describe the running app", () => {
+    expect(auditKeeping({})).toEqual({ client: 90, lines: 365, access: null });
+    expect(auditKeeping({ AUDIT_DAYS: "2.5", AUDIT_CLIENT_DAYS: "1.5", ACCESS_LOG_DAYS: "1" })).toEqual({ client: 1.5, lines: 2.5, access: 1 });
+    for (const value of ["0", "word", "1.5", ""]) expect(auditKeeping({ ACCESS_LOG_DAYS: value }).access).toBeNull();
+  });
+
+  test("only old never-tried calls still waiting for an address are given up", () => {
+    const now = Date.now(), day = 24 * 60 * 60 * 1000;
+    const call = (age: number, error: string | null, tries = 0) => db.insert(outgoingCall).values({
+      createdAt: new Date(now - age * day), entry: "told", model: "RetentionTest", target: "crm", body: "{}",
+      nextAt: new Date(now + day), error, tries,
+    }).returning().get().id;
+    const [young, old, underway, tried] = [call(89, "waiting for its address"), call(91, "waiting for its address"), call(91, null), call(91, "waiting for its address", 1)];
+    pruneAudit(now, { client: 90, lines: 365 });
+    const left = db.select({ id: outgoingCall.id }).from(outgoingCall).where(eq(outgoingCall.model, "RetentionTest")).all().map(row => row.id);
+    expect(left).toEqual([young, underway, tried]);
+    const lines = db.select().from(auditLog).where(eq(auditLog.model, "RetentionTest")).all();
+    expect(lines.some(line => line.action === "call not made" && String(line.details?.error).includes("expired"))).toBe(true);
+    expect(left).not.toContain(old);
+    db.delete(outgoingCall).where(eq(outgoingCall.model, "RetentionTest")).run();
+    db.delete(auditLog).where(eq(auditLog.model, "RetentionTest")).run();
+  });
+
   test("what was sent goes from the outbox when its record is forgotten, and after 90 days; what waits is not sent", () => {
     const mail = (recordId: number, daysAgo: number, sent: boolean) =>
       db
@@ -2271,7 +2294,7 @@ ${orm.length ? `import { ${orm.join(", ")} } from "drizzle-orm";\n` : ""}import 
 import { db } from "#/db";
 ${tables.length ? `import { ${tables.join(", ")} } from "#/db/schema";\n` : ""}import * as schema from "#/db/schema";
 import { AccessDenied${singletonMergeChecks ? ", Conflict" : ""}${own ? ", type Viewer" : ""} } from "#/kit/access";
-${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|paidKept|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? 'import { forgetInLog, pruneAudit } from "#/kit/audit.server";\n' : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
+${locks && !other ? 'import { BadInput } from "#/kit/refusal";\n' : ""}${!other && describes.some((d) => /\bw\.(cannotChangeNow|paidKept|windowOrder)\b/.test(d)) ? 'import { w } from "#/kit/words";\n' : ""}${signedIn && !own ? 'import { caller as signedIn } from "#/kit/testing";\n' : ""}${audited ? `import { ${hasOutbox(ir) ? "auditKeeping, " : ""}forgetInLog, pruneAudit } from "#/kit/audit.server";\n` : ""}${closers.length || keepers.length ? 'import { setClockAt, setClockOffset } from "#/kit/now";\n' : ""}${occupiers.length ? 'import { instantOf } from "#/kit/zoned";\nimport { app } from "./app";\n' : ""}${filed ? 'import { mkdirSync, writeFileSync } from "node:fs";\nimport { join } from "node:path";\nimport { dataDir } from "#/kit/visitor";\nimport { receiptFor } from "#/kit/receipts.server";\n' : ""}${imports.join("\n")}${other ? `\n${other.imports}` : ""}${
   ir.models.some((m) => m.window)
     ? `
 import { traced } from "#/kit/trace.server";

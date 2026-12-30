@@ -116,7 +116,7 @@ pages:
     )?.content ?? "";
   const asked = route(withAsk);
   expect(asked).toContain(
-    "const runningFacts = createServerFn().handler(async () => ({\n  days: Math.ceil(auditKeeping().client),\n  ai: aiFacts(),\n}));",
+    "const keeping = auditKeeping();\n  return {\n    days: Math.ceil(keeping.client),\n    lines: keeping.lines,\n    access: keeping.access,\n    ai: aiFacts(),",
   );
   expect(asked).toContain("  loader: () => runningFacts(),\n");
   expect(asked).toContain("running={Route.useLoaderData()}");
@@ -128,7 +128,9 @@ pages:
     },
     ir,
   ).auth as AuthIR;
-  expect(route(plain)).toContain("async () => ({\n  days: Math.ceil(auditKeeping().client),\n}));");
+  expect(route(plain)).toContain(
+    "days: Math.ceil(keeping.client),\n    lines: keeping.lines,\n    access: keeping.access,",
+  );
 });
 
 test("the text provider is read from the running app through its own function", () => {
@@ -199,7 +201,7 @@ ${entries && `outgoing:\n${entries}`}`,
       generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() }).find(
         (f) => f.path === "src/routes/privacy/index.tsx",
       )?.content ?? "";
-    const asked = /^ {2}copies: (.*),$/m.exec(route)?.[1];
+    const asked = /^ {4}copies: (.*),$/m.exec(route)?.[1];
     if (!asked) return false;
     // What it asks with is imported, and nothing it has no use for.
     for (const name of ["mailConfigured", "targetReady"])
@@ -561,4 +563,25 @@ test("who reads what belongs to a record is named: whoever reads the record (T54
   expect(updates(route())).toContain('readers: ["admin", "board"]');
   // Faults open to anyone: what belongs to them is read by those who sign in, not by visitors.
   expect(updates(route(", read: [Fault]"))).toContain('readers: "members"');
+});
+
+test("the privacy page and card agree on both retention settings in both languages", async () => {
+  const enPath = "../templates/src/kit/words/en.ts", svPath = "../templates/src/kit/words/sv.ts";
+  const { w: en } = await import(enPath);
+  const { w: sv } = await import(svPath);
+  for (const w of [en, sv]) {
+    for (const [days, lines, access] of [
+      [90, 365, null],
+      [2, 364.5, 1],
+      [1, 0.5, 30],
+    ] as const) {
+      const page = w.legalLogs(days, lines, access);
+      expect(w.card.auditLog(days, lines, access)).toContain(page);
+      expect(page).toContain(lines === 365 ? "12 m" : String(Math.ceil(lines)));
+    }
+  }
+  expect(en.legalLogs(90, 365, null)).toContain("Whoever runs the app decides");
+  expect(sv.legalLogs(90, 365, null)).toContain("Den som driver appen bestämmer");
+  expect(en.legalLogs(1, 1, 1)).toContain("for 1 day.");
+  expect(sv.legalLogs(1, 1, 1)).toContain("i 1 dag.");
 });

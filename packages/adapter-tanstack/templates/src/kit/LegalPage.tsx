@@ -72,6 +72,8 @@ export interface LegalFacts {
  */
 export interface RunningFacts {
   days: number;
+  lines: number;
+  access: number | null;
   copies?: boolean;
   ai?: { provider?: string; region?: string } | null;
   sms?: string | null;
@@ -230,7 +232,7 @@ export function LegalPage({
         </Part>
       )}
       <Part title={w.legalLogsTitle}>
-        <p>{w.legalLogs(running.days)}</p>
+        <p>{w.legalLogs(running.days, running.lines, running.access)}</p>
         {running.copies && <p>{w.legalCopies(running.days)}</p>}
         <p>{o.hosting ? w.legalBackupsAt(o.hosting) : w.legalBackups}</p>
       </Part>
