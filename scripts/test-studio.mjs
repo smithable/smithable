@@ -28,7 +28,7 @@ import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
 import { listening } from "./gate-ports.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
-import { P } from "./patience.mjs";
+import { answers, P } from "./patience.mjs";
 import { checkPicturePicker } from "./picture-picker-browser.mjs";
 import { checkPorts, claimPort } from "./ports.mjs";
 import { checkPreviewPages } from "./preview-pages-checks.mjs";
@@ -3331,11 +3331,8 @@ try {
   // A start is 15 s in a hosted workspace: after an undo the preview opens the database that
   // was put back, in the process it runs in, and is not started again.
   await step("an undo does not start the preview again", async () => {
-    const up = await fetch(`http://localhost:${port + 1}/health`).then(
-      (r) => r.ok,
-      () => false,
-    );
-    if (!up) throw new Error("the preview does not answer after the undo");
+    if (!(await answers(`http://localhost:${port + 1}/health`, { seconds: 10 })))
+      throw new Error("the preview does not answer after the undo (waited 10 seconds)");
     const starts = await startsWithOneMore(base, (lines) =>
       lines.slice(lines.lastIndexOf(beforeUndo) + 1),
     );
