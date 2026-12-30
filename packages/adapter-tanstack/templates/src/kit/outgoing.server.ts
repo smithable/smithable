@@ -542,6 +542,9 @@ async function sendMails(now: number): Promise<number> {
     more = due.length === BATCH;
     for (const mail of due) {
       if (outbox.unrecorded?.has(`mail:${mail.id}`)) continue;
+      const its = eq(outgoingMail.id, mail.id);
+      // Its record was forgotten in the log since the batch was read: it is not sent.
+      if (!db.select({ id: outgoingMail.id }).from(outgoingMail).where(its).get()) continue;
       const about = { model: mail.model ?? undefined, record: mail.recordId ?? undefined };
       // A visitor wrote it (queueContact): what a mail server says can repeat their address or words.
       const visitors = mail.entry === CONTACT;
@@ -554,10 +557,12 @@ async function sendMails(now: number): Promise<number> {
         outbox.unrecorded ??= new Set();
         outbox.unrecorded.add(`mail:${mail.id}`);
         db.transaction((tx) => {
-          tx.update(outgoingMail)
-            .set({ failedAt: new Date(), error: why })
-            .where(eq(outgoingMail.id, mail.id))
-            .run();
+          // Forgotten while it was on its way: no line names whom it went to.
+          if (
+            !tx.update(outgoingMail).set({ failedAt: new Date(), error: why }).where(its).run()
+              .changes
+          )
+            return;
           audit(tx, null, {
             action: "mail not sent",
             ...about,
@@ -582,14 +587,15 @@ async function sendMails(now: number): Promise<number> {
               // only copy and keeps it. What a visitor wrote is on the record it was kept as, and
               // goes when that goes: no second copy stays here.
               const text = visitors ? "" : withoutTokens(mail.text);
-              tx.update(outgoingMail)
+              const kept = tx
+                .update(outgoingMail)
                 .set({
                   sentAt: new Date(),
                   tries: mail.tries + 1,
                   ...(mailConfigured() ? { text, ...(visitors ? { replyTo: null } : {}) } : {}),
                 })
-                .where(eq(outgoingMail.id, mail.id))
-                .run();
+                .where(its)
+                .run().changes;
               audit(tx, null, {
                 // The preview, like an app without mail settings, keeps its mail in the outbox.
                 action: mailConfigured()
@@ -598,7 +604,8 @@ async function sendMails(now: number): Promise<number> {
                     ? "kept in the preview"
                     : "kept in the outbox",
                 ...about,
-                details: { outgoing: mail.entry, email: mail.to },
+                // Forgotten while it was on its way: the line does not say whom it went to.
+                details: { outgoing: mail.entry, ...(kept ? { email: mail.to } : {}) },
               });
             }),
           giveUp,
@@ -612,14 +619,16 @@ async function sendMails(now: number): Promise<number> {
         await recordDelivery(
           () =>
             db.transaction((tx) => {
-              tx.update(outgoingMail)
+              const kept = tx
+                .update(outgoingMail)
                 .set(
                   late
                     ? { tries, error: why, failedAt: new Date() }
                     : { tries, error: why, nextAt: new Date(now + pauseAfter(tries)) },
                 )
-                .where(eq(outgoingMail.id, mail.id))
-                .run();
+                .where(its)
+                .run().changes;
+              if (!kept) return;
               if (late)
                 audit(tx, null, {
                   action: "mail not sent",
@@ -711,6 +720,9 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
     .all();
   for (const call of due) {
     if (outbox.unrecorded?.has(`call:${call.id}`)) continue;
+    // Its record was forgotten in the log since the batch was read: it is not made.
+    const its = eq(outgoingCall.id, call.id);
+    if (!db.select({ id: outgoingCall.id }).from(outgoingCall).where(its).get()) continue;
     const settings = targetSettings(call.target);
     const url = process.env[settings.url];
     const secret = process.env[settings.secret];

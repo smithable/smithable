@@ -1199,8 +1199,10 @@ export const w = {
   legalMailDone:
     "Den skickar också e-post när vissa saker görs i appen, till personer med en viss roll eller till användare som mejlet gäller.",
   legalLogsTitle: "Loggar och säkerhetskopior",
-  legalLogs:
-    "Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter 90 dagar.",
+  legalLogs: (days: number) =>
+    `Anrop loggas med din adress och webbläsare i 90 dagar. Ändringar av poster sparas i aktivitetsloggen i 12 månader. Namn och adresser i den tas bort efter ${days} ${days === 1 ? "dag" : "dagar"}.`,
+  legalCopies: (days: number) =>
+    `När appen själv skickar något, till exempel ett mejl eller ett meddelande till en annan tjänst, sparar den en kopia, med uppgift om vart det gick, i ${days} ${days === 1 ? "dag" : "dagar"}. Sedan tas kopian bort. Det som är sparat i själva appen påverkas inte.`,
   legalBackups: "Säkerhetskopior sparas så att appen kan återställas efter ett misstag.",
   legalBackupsAt: (hosting: string) =>
     `Appen och dess säkerhetskopior finns ${hosting}. Säkerhetskopior sparas så att appen kan återställas efter ett misstag.`,

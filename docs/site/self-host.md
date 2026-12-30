@@ -113,7 +113,7 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 | `UPLOADS_MAX_BYTES` | no cap | The most the uploads may take together, in bytes. When full, a new file is refused with a message. Without it the disk is the only limit. |
 | `SCAN_URL` | none | A virus check: each file is sent there before it is stored, and anything but OK refuses it (no answer refuses it too). Without it files are not scanned. |
 | `AUDIT_DAYS` | `365` | Days a line of the activity log is kept. |
-| `AUDIT_CLIENT_DAYS` | `90` | Days a line keeps the client's address and browser, before they are blanked. Say both in your privacy notice. |
+| `AUDIT_CLIENT_DAYS` | `90` | Days a line keeps the client's address and browser and the addresses it names, before they are blanked, and days a copy of what the app has sent is kept. The app's own privacy page says this number; say both in a notice of your own. |
 
 **The assistant (Ask) and connections**
 

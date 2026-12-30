@@ -1250,8 +1250,10 @@ export const w = {
   legalMailDone:
     "It also sends mail when certain things are done in the app, to people with a certain role or to users the mail concerns.",
   legalLogsTitle: "Logs and backups",
-  legalLogs:
-    "Requests are logged with your address and browser for 90 days. Changes to records are kept in the activity log for 12 months. Names and addresses in it are removed after 90 days.",
+  legalLogs: (days: number) =>
+    `Requests are logged with your address and browser for 90 days. Changes to records are kept in the activity log for 12 months. Names and addresses in it are removed after ${days} ${days === 1 ? "day" : "days"}.`,
+  legalCopies: (days: number) =>
+    `When the app sends something by itself, such as a mail or a message to another service, it keeps a copy, with where it went, for ${days} ${days === 1 ? "day" : "days"}. Then the copy is removed. What is saved in the app itself is not affected.`,
   legalBackups: "Backups are kept so the app can be restored after a mistake.",
   legalBackupsAt: (hosting: string) =>
     `The app and its backups are hosted ${hosting}. Backups are kept so the app can be restored after a mistake.`,

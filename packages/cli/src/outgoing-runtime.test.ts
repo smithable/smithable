@@ -278,6 +278,47 @@ test("a failed webhook releases its guard for later calls and keeps retry timing
   expect(f.post).toHaveBeenCalledTimes(2);
 });
 
+test("what is forgotten in the log after the batch was read is not sent, and no line names whom it was to", async () => {
+  const f = fixture();
+  const mail = (id: number) => ({ ...f.row(id), entry: "told", to: `p${id}@helper.example` });
+  f.rows.mail.push(mail(1), mail(2), mail(3));
+  f.rows.call.push(f.row(4), f.row(5));
+  // While the first of each is on its way, it and the next are forgotten.
+  f.sendMail.mockImplementationOnce(async () => {
+    f.rows.mail.splice(0, 2);
+  });
+  f.post.mockImplementationOnce(async () => {
+    f.rows.call.splice(0, 2);
+    return 200;
+  });
+  await f.load().sendDue();
+  expect(f.sendMail.mock.calls.map(([m]) => m.to)).toEqual([
+    "p1@helper.example",
+    "p3@helper.example",
+  ]);
+  expect(f.post).toHaveBeenCalledTimes(1);
+  const mailed = f.audited.filter((line) => (line as { action: string }).action === "mailed");
+  expect(mailed).toMatchObject([
+    { details: { outgoing: "told" } },
+    { details: { outgoing: "told", email: "p3@helper.example" } },
+  ]);
+  expect(JSON.stringify(f.audited)).not.toContain("p1@");
+});
+
+test("a mail that failed after it was forgotten leaves no line and is not tried again", async () => {
+  const f = fixture();
+  f.rows.mail.push({ ...f.row(1), entry: "told" });
+  f.sendMail.mockImplementationOnce(async () => {
+    f.rows.mail.length = 0;
+    throw new Error("550 <per@helper.example> unknown");
+  });
+  const kit = f.load();
+  await kit.sendDue();
+  await kit.sendDue();
+  expect(f.sendMail).toHaveBeenCalledTimes(1);
+  expect(f.audited).toEqual([]);
+});
+
 /** The keys the receiver was given, call by call. */
 const keysOf = (post: { mock: { calls: unknown[][] } }) =>
   post.mock.calls.map((c) => (c[1] as Record<string, string>)["Idempotency-Key"]);

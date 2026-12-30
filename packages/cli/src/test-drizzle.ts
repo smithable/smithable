@@ -74,6 +74,7 @@ export const lt = compare("<");
 export const lte = compare("<=");
 
 export const isNull = (column: Column) => sql`${column} is null`;
+export const isNotNull = (column: Column) => sql`${column} is not null`;
 
 export function inArray(column: Column, values: unknown[]): SQL {
   if (!values.length) return new SQL("false");

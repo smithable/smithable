@@ -43,6 +43,7 @@ import {
   testStart,
   timeAway,
 } from "./occupies.js";
+import { hasOutbox } from "./outgoing.js";
 import { settingsModel } from "./pages/document.js";
 import {
   addressOwned,
@@ -1932,6 +1933,69 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     expect(row(older.id)).toMatchObject({ title: null, address: null, browser: null, action: "deleted" });
     expect(row(oldest.id)).toBeUndefined();
   });
+
+  test("a mail's address goes from the lines when its record is forgotten, and after 90 days", () => {
+    const line = (record: number, daysAgo: number, details: Record<string, unknown>) =>
+      db
+        .insert(auditLog)
+        .values({ at: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000), who: "the app", action: "mail not sent", model: "Forgotten", recordId: record, details })
+        .returning()
+        .get().id;
+    const details = { outgoing: "told", email: "per@forgotten.example", mail: 1, error: "550 <per@forgotten.example> unknown" };
+    const forgotten = line(1, 1, details);
+    const other = line(2, 1, details);
+    const older = line(3, 100, { ...details, to: "per@forgotten.example" });
+    const kept = (id: number) => db.select().from(auditLog).where(eq(auditLog.id, id)).get()?.details;
+    forgetInLog(signedIn("admin"), { model: "Forgotten", record: 1 });
+    expect(kept(forgotten)).toEqual({ outgoing: "told" });
+    expect(kept(other)).toEqual(details);
+    pruneAudit();
+    expect(kept(older)).toEqual({ outgoing: "told" });
+    expect(kept(other)).toEqual(details);
+  });${
+    hasOutbox(ir)
+      ? `
+
+  test("what was sent goes from the outbox when its record is forgotten, and after 90 days; what waits is not sent", () => {
+    const mail = (recordId: number, daysAgo: number, sent: boolean) =>
+      db
+        .insert(outgoingMail)
+        .values({
+          createdAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000),
+          entry: "told",
+          model: "Forgotten",
+          recordId,
+          to: "per@forgotten.example",
+          subject: "Hello",
+          text: "Hello",
+          nextAt: new Date(Date.now() + 60 * 60 * 1000),
+          sentAt: sent ? new Date() : null,
+        })
+        .returning()
+        .get().id;
+    const call = (happened: string) =>
+      db
+        .insert(outgoingCall)
+        .values({ entry: "told", model: "Forgotten", recordId: 1, target: "crm", body: JSON.stringify({ happened }), nextAt: new Date(Date.now() + 60 * 60 * 1000) })
+        .returning()
+        .get().id;
+    const [sent, waits, other, old] = [mail(1, 1, true), mail(1, 1, false), mail(2, 1, true), mail(2, 100, true)];
+    const [changed, deleted] = [call("changed"), call("deleted")];
+    const mails = () => db.select({ id: outgoingMail.id }).from(outgoingMail).where(eq(outgoingMail.model, "Forgotten")).all().map((m) => m.id);
+    const calls = () => db.select({ id: outgoingCall.id }).from(outgoingCall).where(eq(outgoingCall.model, "Forgotten")).all().map((c) => c.id);
+    expect(mails()).toEqual([sent, waits, other, old]);
+    expect(calls()).toEqual([changed, deleted]);
+    forgetInLog(signedIn("admin"), { model: "Forgotten", record: 1 });
+    expect(mails()).toEqual([other, old]);
+    // A service that was told of the record is still told that it is deleted.
+    expect(calls()).toEqual([deleted]);
+    pruneAudit();
+    expect(mails()).toEqual([other]);
+    db.delete(outgoingMail).where(eq(outgoingMail.model, "Forgotten")).run();
+    db.delete(outgoingCall).where(eq(outgoingCall.model, "Forgotten")).run();
+  });`
+      : ""
+  }
 });`);
   }
   // Someone's time taken twice (appointments.md §4): the second booking at the same time is refused.
@@ -2194,7 +2258,7 @@ ${open.length ? `    db.update(${table}).set(${set(open)}).where(eq(${table}.id,
   const own = other && signedIn;
   // Asked of the tests themselves: the word alone is also a role's name and in made-up addresses.
   const tables = [
-    ...(audited ? ["auditLog"] : []),
+    ...(audited ? ["auditLog", ...(hasOutbox(ir) ? ["outgoingCall", "outgoingMail"] : [])] : []),
     ...(own || describes.some((d) => d.includes("db.update(user)")) ? ["user"] : []),
   ];
   // Whether a test sends a stored file: a record's own, or one an action asks for.

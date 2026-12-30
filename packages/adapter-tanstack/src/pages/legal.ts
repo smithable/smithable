@@ -13,7 +13,7 @@ import {
   type SpecIR,
   sha256Hex,
 } from "@smithable/core";
-import { pushEntries, smsEntries } from "../outgoing.js";
+import { mailsByOutbox, pushEntries, smsEntries } from "../outgoing.js";
 import type { GenContext } from "../shared.js";
 import {
   code,
@@ -304,27 +304,42 @@ export function legalRoute(
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
   const mail = mailsMore(facts);
-  const running = ai || sms || mail;
-  if (running) imports.add("@tanstack/react-start", "createServerFn");
+  // What the app sends by its outbox, it keeps a copy of. Told as soon as one way of sending works:
+  // browser push always does, mail, texts and each called service once they are set up.
+  const byMail = mailsByOutbox(ir);
+  const targets = [...new Set(ir.outgoing.filter((o) => !channelsOf(o)).map((o) => o.to))].sort();
+  const copies = facts.pushAbout
+    ? "true"
+    : [
+        ...(byMail ? ["mailConfigured()"] : []),
+        ...(sms ? ["smsProvider() !== null"] : []),
+        ...targets.map((target) => `targetReady(${JSON.stringify(target)})`),
+      ].join(" || ");
+  const asksMail = byMail && copies !== "true";
+  if (targets.length && copies !== "true") imports.add("#/kit/outgoing", "targetReady");
+  imports.add("@tanstack/react-start", "createServerFn").add("#/kit/audit.server", "auditKeeping");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");
   if (sms) imports.add("#/kit/sms.server", "smsProvider");
-  if (mail) imports.add("#/kit/mail", "mailServer");
-  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts}${running ? " running={Route.useLoaderData()}" : ""} />`;
+  if (mail || asksMail)
+    imports.add(
+      "#/kit/mail",
+      ...(asksMail ? ["mailConfigured"] : []),
+      ...(mail ? ["mailServer"] : []),
+    );
+  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts} running={Route.useLoaderData()} />`;
   return `${HEADER}${imports.render()}
 /** What the page says, from the app's definition when it was generated. */
 const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } : {}) })};
 
-${
-  running
-    ? `
-/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
-const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
+
+/** What the app is set up with now: for how many whole days it keeps an address, and the services it uses. */
+const runningFacts = createServerFn().handler(async () => ({
+  days: Math.ceil(auditKeeping().client),${copies ? `\n  copies: ${copies},` : ""}${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
 }));
-`
-    : ""
-}
+
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${running ? "  loader: () => runningFacts(),\n" : ""}  component: () => ${page_},
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => runningFacts(),
+  component: () => ${page_},
 });
 `;
 }
