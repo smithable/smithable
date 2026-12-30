@@ -185,19 +185,14 @@ export function nameOf(parts: string[], fallback: string): string {
 }
 
 /** Text for showing a stored value in tables and headings. */
-export function formatValue(
-  field: FieldUi,
-  value: unknown,
-  app: AppUi,
-  numberLocale?: string,
-): string {
+export function formatValue(field: FieldUi, value: unknown, app: AppUi, locale?: string): string {
   if (value === null || value === undefined || value === "") return "—";
   switch (field.kind) {
     case "money":
       return moneyText(Number(value), app.currency);
     case "int":
     case "decimal":
-      return fieldNumberText(Number(value), field.numberFormat, numberLocale);
+      return fieldNumberText(Number(value), field.numberFormat, locale);
     case "bool":
       return value ? w.yes : w.no;
     case "picture":
