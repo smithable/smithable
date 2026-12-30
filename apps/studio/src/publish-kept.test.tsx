@@ -36,7 +36,7 @@ test("with every rule holding, publishing asks as before", () => {
 test("publish confirmation keeps its close control at the top as the sheet scrolls", () => {
   const html = shown();
   expect(html).toMatch(
-    /<header[^>]*sticky top-0[^>]*>.*<button[^>]*aria-label="Close publish confirmation"[^>]*>.*×.*<\/header>/,
+    /<header[^>]*sticky -top-4[^>]*>.*<button[^>]*aria-label="Close publish confirmation"[^>]*>.*×.*<\/header>/,
   );
   expect(html).toContain(">Cancel</button>");
 });
