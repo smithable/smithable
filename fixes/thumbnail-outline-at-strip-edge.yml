@@ -1,0 +1,8 @@
+id: thumbnail-outline-at-strip-edge
+title: In a contrast theme a thumbnail at the edge of the row of pictures could lose the side of its focus outline.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [any]
+migration: none
