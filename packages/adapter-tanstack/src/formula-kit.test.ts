@@ -21,7 +21,7 @@ const { F } = (await import(path)) as {
     TODAY(): string;
     NOW(): string;
     DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): string;
-    DAYS(end: string, start: string): number;
+    DAYS(end: unknown, start: unknown): number;
   };
 };
 
@@ -245,5 +245,35 @@ describe("the day in the app's zone", () => {
     expect(F.DATEADD(F.TODAY(), 1, "day")).toBe(tomorrow);
     expect(F.DATEADD(F.TODAY(), 1, "month")).toBe(nextMonth);
     expect(F.DAYS(F.TODAY(), "2026-12-01")).toBe(today === "2027-01-01" ? 31 : 30);
+    expect(F.DAYS(F.NOW(), "2026-12-01")).toBe(today === "2027-01-01" ? 31 : 30);
+    expect(F.DAYS(F.NOW(), F.TODAY())).toBe(0);
+  });
+
+  test.each([
+    // Twenty minutes over midnight in Helsinki are a day, and on one day in UTC they are none.
+    ["Europe/Helsinki", "2026-12-30T22:10:00Z", "2026-12-30T21:50:00Z", 1],
+    ["UTC", "2026-12-30T22:10:00Z", "2026-12-30T21:50:00Z", 0],
+    // Nearly two days of hours, and one midnight between them.
+    ["UTC", "2026-12-31T23:50:00Z", "2026-12-30T00:10:00Z", 1],
+    // The clocks change in Helsinki on 28 March 2027 (a day of 23 hours) and 31 October (25).
+    ["Europe/Helsinki", "2027-03-28T21:30:00Z", "2027-03-27T22:30:00Z", 1],
+    ["Europe/Helsinki", "2027-03-28T20:30:00Z", "2027-03-27T22:30:00Z", 0],
+    ["Europe/Helsinki", "2027-10-31T21:30:00Z", "2027-10-30T21:30:00Z", 0],
+    ["Europe/Helsinki", "2027-10-31T22:30:00Z", "2027-10-30T21:30:00Z", 1],
+    // Backwards, and beside a plain date, which is the same day in every zone.
+    ["America/New_York", "2026-12-30T04:00:00Z", "2026-12-31T06:00:00Z", -2],
+    ["America/New_York", "2027-01-01", "2026-12-31T04:00:00Z", 2],
+    ["America/New_York", "2026-12-31T04:00:00Z", "2026-12-30", 0],
+  ])("whole days in %s from %s back to %s", (zone, end, start, days) => {
+    app.timeZone = zone;
+    const stored = (value: string) => (value.includes("T") ? new Date(value) : value);
+    expect(F.DAYS(end, start)).toBe(days);
+    expect(F.DAYS(stored(end), stored(start))).toBe(days);
+  });
+
+  test("no days to or from an empty date with a time", () => {
+    expect([F.DAYS(null, new Date()), F.DAYS(new Date(), ""), F.DAYS(null, null)]).toEqual([
+      0, 0, 0,
+    ]);
   });
 });

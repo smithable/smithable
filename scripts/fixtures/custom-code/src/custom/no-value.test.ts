@@ -70,7 +70,7 @@ test("a worked-out field and a default without a value are empty, and the list s
 });
 
 test("a sum with a line that has no value has none either", async () => {
-  const trip = await tripData.create(admin, { name: "North" });
+  const trip = await tripData.create(admin, { name: "North", home: null });
   await add(5_000, 4, { tripId: trip.id });
   expect(await tripData.get(admin, trip.id)).toMatchObject({ total: 1_250 });
   await add(5_000, 0, { tripId: trip.id });
@@ -80,7 +80,7 @@ test("a sum with a line that has no value has none either", async () => {
 });
 
 test("an average over a list is the dashboard's: an empty number skipped, a 0 counted (T6976)", async () => {
-  const trip = await tripData.create(admin, { name: "West" });
+  const trip = await tripData.create(admin, { name: "West", home: null });
   const figures = async () => {
     const row = await tripData.get(admin, trip.id);
     const [all] = await kept(trip.id);
@@ -98,8 +98,15 @@ test("an average over a list is the dashboard's: an empty number skipped, a 0 co
   expect(await figures()).toEqual([1_000, 0]);
 });
 
+test("days are counted from a stored date with a time to a plain date (T6977)", async () => {
+  // Noon in UTC, which is the same day in the app's own zone.
+  const leaves = new Date("2026-12-30T12:00:00Z");
+  const trip = await tripData.create(admin, { name: "East", leaves, home: "2027-01-02" });
+  expect(await tripData.get(admin, trip.id)).toMatchObject({ nights: 3 });
+});
+
 test("a stored number that is none reads as empty, and is out of every sum", async () => {
-  const trip = await tripData.create(admin, { name: "Old" });
+  const trip = await tripData.create(admin, { name: "Old", home: null });
   await add(5_000, 4, { tripId: trip.id });
   const { id } = await add(5_000, 0, { tripId: trip.id });
   // As a version before this one stored it.
@@ -260,6 +267,6 @@ test("a call that leaves a yes/no without a value sends no message that asks for
   expect(made).toMatchObject({ long: null });
   expect(mails("tripShort", made?.id ?? 0)).toHaveLength(0);
   expect(unsent(made?.id ?? 0, "Trip")).toEqual([{ outgoing: "tripShort", field: "Long" }]);
-  const short = await tripData.create(admin, { name: "Short", long: false });
+  const short = await tripData.create(admin, { name: "Short", home: null, long: false });
   expect(mails("tripShort", short.id)).not.toHaveLength(0);
 });

@@ -539,8 +539,8 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
       }
       case "DAYS":
         count(2);
-        need(types[0] as ValueType, "date", "DAYS");
-        need(types[1] as ValueType, "date", "DAYS");
+        // A date with a time counts as its calendar day in the app's time zone.
+        for (const type of types) if (type !== "datetime") need(type, "date", "DAYS");
         return "number";
       case "CONCAT":
         count(1, Number.POSITIVE_INFINITY);

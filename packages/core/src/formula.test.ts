@@ -198,6 +198,8 @@ models:
     ['status = "paid"', "bool"],
     ['DATEADD(issuedOn, 30, "day")', "date"],
     ["DAYS(TODAY(), issuedOn)", "number"],
+    ["DAYS(NOW(), issuedOn)", "number"],
+    ["DAYS(issuedOn, NOW())", "number"],
     ["NOW()", "datetime"],
     ['COUNTIF(lines.kind, "service")', "number"],
     ["SUM(lines.amount) - total", "number"],
@@ -210,6 +212,7 @@ models:
     ["totl * 2", ['Invoice has no field named "totl".', 'Did you mean "total"?']],
     ['status = "payed"', ['"payed" is not a choice of status.', 'Did you mean "paid"?']],
     ["total + paid", ["+ needs a number, not a bool.", undefined]],
+    ["DAYS(total, NOW())", ["DAYS needs a date, not a number.", undefined]],
     ["IF(total, 1, 2)", ["The condition of IF needs a bool, not a number.", undefined]],
     [
       "lines.amount",

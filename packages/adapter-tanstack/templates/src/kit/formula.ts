@@ -161,12 +161,15 @@ function PMT(rate: number, periods: number, amount: number): number {
   return div(amount * rate * growth, growth - 1);
 }
 
-/** Days from `start` to `end`. */
-function DAYS(end: string, start: string): number {
-  if (end === "" || start === "") return 0;
-  return Math.round(
-    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
-  );
+/** Whole calendar days from `start` to `end`; a date with a time is its day in the app's time zone. */
+function DAYS(end: Value, start: Value): number {
+  const day = (value: Value) => {
+    const at = instant(value);
+    return at === undefined ? d(value) : wallTime(new Date(at), app.timeZone).slice(0, 10);
+  };
+  const [to, from] = [day(end), day(start)];
+  if (to === "" || from === "") return 0;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /** The related records a formula aggregates over (a list relation), or none. */
