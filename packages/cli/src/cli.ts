@@ -27,7 +27,7 @@ import { detach } from "./detach.js";
 import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { generateProject } from "./generate.js";
-import { uncommittedRefusal } from "./git.js";
+import { gitUnusable, uncommittedRefusal } from "./git.js";
 import {
   COMMANDS,
   commandHelp,
@@ -308,7 +308,11 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
       if (values.revision || !uncommittedRefusal(dir, ""))
         await checkKept(dir, values.where as Where | undefined, { revision: values.revision });
       // Asked for one revision (after a change): its result is kept, and nothing is printed.
-      if (values.revision) return 0;
+      if (values.revision) {
+        const why = gitUnusable(dir);
+        if (why) io.err(why);
+        return why ? 1 : 0;
+      }
       return verify(dir, io, {
         json: values.json === true,
         ...(values.where ? { where: values.where as Where } : {}),

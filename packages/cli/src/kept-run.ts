@@ -19,7 +19,7 @@ import {
   type Verification,
   validateKept,
 } from "@smithable/core";
-import { git } from "./git.js";
+import { git, ownRepository } from "./git.js";
 import { type Io, tool } from "./io.js";
 import { afterProjectChange, withProjectMutation } from "./project-mutation.js";
 import {
@@ -175,6 +175,8 @@ export async function checkKept(
   const env = environment(where);
   if (env.where === "hosted") return undefined;
   const root = realpathSync(dir);
+  // Without its own history Git may answer for one above: nothing is run or recorded from it.
+  if (!ownRepository(root)) return undefined;
   const at = git(root, ["rev-parse", "--verify", `${revision ?? "HEAD"}^{commit}`]).out.trim();
   // The rules of that revision, never of the folder: a later change is asked for by itself.
   if (!at || !git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok) return undefined;

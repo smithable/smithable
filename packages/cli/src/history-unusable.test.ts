@@ -8,15 +8,19 @@ import { customize } from "./customize.js";
 import { detach } from "./detach.js";
 import { startGeneration } from "./generation-job.js";
 import { ensureRepository, git } from "./git.js";
+import { checkKept } from "./kept-run.js";
 import { own } from "./own.js";
 import { reloadPicture, reloadSamples } from "./proposal.js";
 import { replaceProject } from "./replace.js";
 import { updateSecurity } from "./security.js";
+import type { StudioContext } from "./studio-context.js";
+import { fixRoute } from "./studio-routes-fix.js";
 import { styleRules } from "./style-rules.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { upgrade } from "./upgrade.js";
-import { verify } from "./verify.js";
+import { keptNow, verify, writeRules } from "./verify.js";
+import { VERSION } from "./version.js";
 
 vi.mock("./generate.js", async (original) => ({
   ...(await original<typeof import("./generate.js")>()),
@@ -121,6 +125,93 @@ describe.each(["committed", "ignored"] as const)("below a repository, app %s", (
     );
     expect(files()).toEqual(before.files);
     expect(history()).toEqual(before.history);
+  });
+});
+
+/** What the repository above has, refs and its branch too. */
+const above_ = () => ({
+  ...history(),
+  branch: git(above, ["symbolic-ref", "HEAD"]).out,
+  refs: git(above, ["for-each-ref"]).out,
+});
+
+/** A commit in the repository above, with a kept rule's file at its root, where Git looks for one. */
+function commitAbove(): void {
+  writeFileSync(join(above, "smithable.kept.yml"), "smithableKept: 0.1\n");
+  for (const args of [
+    ["add", "smithable.kept.yml"],
+    ["commit", "-q", "-m", "a rule"],
+  ])
+    expect(git(above, ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args]).ok).toBe(
+      true,
+    );
+}
+
+describe.each(["committed", "ignored"] as const)("kept rules, app %s", (parent) => {
+  beforeEach(() => {
+    project(parent);
+    commitAbove();
+    write("smithable.kept.yml", "smithableKept: 0.1\n");
+  });
+
+  test.each([false, true])("a run records nothing (of one revision: %s)", async (one) => {
+    const before = { files: files(), history: above_() };
+    const run = vi.fn(async () => ({ read: undefined }));
+    const revision = one ? git(above, ["rev-parse", "HEAD"]).out : undefined;
+    expect(await checkKept(app, "local", { revision, run })).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+    expect(files()).toEqual(before.files);
+    expect(above_()).toEqual(before.history);
+  });
+
+  test("the release review takes no answer kept for the revision above", () => {
+    const head = git(above, ["rev-parse", "HEAD"]).out;
+    const passed = { id: "kept", kind: "unit", state: "passed", says: "Held." } as const;
+    for (const where of ["studio", "local"] as const) {
+      mkdirSync(join(app, "data/.smithable/verified"), { recursive: true });
+      writeRules(app, head, where, {
+        run: "r",
+        started: Date.now(),
+        ended: true,
+        engine: VERSION,
+        check: passed,
+      });
+    }
+    expect(keptNow(app)).toMatchObject({
+      state: "not-run",
+      says: expect.stringContaining("Git cannot be used here"),
+    });
+    expect(keptNow(app, true).state).toBe("not-run");
+  });
+});
+
+describe.each(["committed", "ignored"] as const)("a held fix, app %s", (parent) => {
+  const open = async () => {
+    const json = vi.fn(() => true);
+    const ctx = { dir: app, installed: () => "", restored: () => {} } as unknown as StudioContext;
+    await fixRoute(ctx, {
+      req: { method: "POST" },
+      url: new URL("http://localhost/api/fix/open"),
+      body: async () => ({ id: "stack-1" }),
+      json,
+    } as never);
+    return json.mock.calls[0] as unknown as [{ ok: boolean; message?: string }, number?];
+  };
+
+  test.each(["elsewhere", "on its branch"])("is not opened from above (%s)", async (at) => {
+    project(parent);
+    const first = git(above, ["rev-parse", "HEAD"]).out;
+    commitAbove();
+    // Held at another commit than the one above stands on, so opening it would show.
+    expect(git(above, ["update-ref", "refs/smithable/fix/stack-1", first]).ok).toBe(true);
+    if (at === "on its branch")
+      expect(git(above, ["checkout", "-q", "-b", "fix/stack-1"]).ok).toBe(true);
+    const before = { files: files(), history: above_() };
+    const [answer, status] = await open();
+    expect(above_()).toEqual(before.history);
+    expect(files()).toEqual(before.files);
+    expect(answer).toMatchObject({ ok: false, message: expect.stringContaining("Git cannot") });
+    expect(status).toBe(409);
   });
 });
 
