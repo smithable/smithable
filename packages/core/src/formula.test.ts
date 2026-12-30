@@ -150,16 +150,25 @@ describe("parseFormula", () => {
     'IF(a = 1, "say ""hi""", "")',
     'CONCAT("6"" pipe", b)',
     '"6\\" pipe"',
+    '"6\\" pipe" & "x"',
+    '"6\\""',
+    '"say \\"hi\\""',
   ])("%s says a text cannot hold a double quote", (text) => {
     expect(hintOf(text)).toContain("cannot hold a double quote");
   });
 
-  test.each(['a = "x")', '"a" "b', '"open', '"a" (1)', "1 2"])(
-    "%s says nothing of double quotes",
-    (text) => {
-      expect(hintOf(text) ?? "").not.toContain("double quote");
-    },
-  );
+  test.each([
+    'a = "x")',
+    '"a" "b',
+    '"open',
+    '"a" (1)',
+    "1 2",
+    "1 \\ 2",
+    '"C:\\" & "open',
+    'CONCAT("C:\\", "open',
+  ])("%s says nothing of double quotes", (text) => {
+    expect(hintOf(text) ?? "").not.toContain("double quote");
+  });
 });
 
 describe("checkFormula", () => {
