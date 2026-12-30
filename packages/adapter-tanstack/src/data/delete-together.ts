@@ -114,6 +114,96 @@ ${loose
 `;
 }
 
+/** What the counts of the references a delete empties read of the model (docs/design/delete-together.md). */
+export interface ClearedBlock {
+  ir: SpecIR;
+  model: ModelIR;
+  uiOf: (m: ModelIR) => string;
+  anyOf: (conditions: string[]) => string;
+}
+
+/** Whether deleting the model's records empties a reference, and whether emptying its trash does. */
+export function clearsOf(ir: SpecIR, model: ModelIR): { deleted: boolean; forGood: boolean } {
+  const loose = (m: string) => looseReferrers(ir, m).length > 0;
+  return {
+    deleted: loose(model.name),
+    forGood:
+      Boolean(model.trash) && [model, ...trashedMembers(ir, model)].some((m) => loose(m.name)),
+  };
+}
+
+/** The models whose records in the trash go for good with one of the model's. */
+function trashedMembers(ir: SpecIR, model: ModelIR): ModelIR[] {
+  return [...new Set(trashGroup(ir, model.name).map((e) => e.model))]
+    .filter((m) => m !== model.name)
+    .map((m) => modelNamed(ir, m))
+    .filter((m) => m.trash);
+}
+
+/**
+ * The records that point to `target`'s `ids` with a reference they can do without, counted by
+ * kind; `goes` is the condition that leaves out those of a kind that go themselves.
+ */
+function clearedOf(
+  c: ClearedBlock,
+  target: ModelIR,
+  ids: string,
+  goes: (m: ModelIR) => string | undefined,
+): string {
+  const { ir, uiOf, anyOf } = c;
+  const referrers = looseReferrers(ir, target.name);
+  const kinds = [...new Set(referrers.map((r) => r.model))].map((m) => modelNamed(ir, m));
+  const counts = kinds.map((m) => {
+    const tm = tableRef(m);
+    const points = anyOf(
+      referrers.filter((r) => r.model === m.name).map((r) => `inArray(${tm}.${r.via}Id, ${ids})`),
+    );
+    const left = goes(m);
+    return `        { model: ${JSON.stringify(m.name)}, label: ${uiOf(m)}.label, plural: ${uiOf(m)}.pluralLabel, count: db.select({ n: count() }).from(${tm}).where(${left ? `and(${points}, ${left})` : points}).get()?.n ?? 0 },`;
+  });
+  return `      { model: ${JSON.stringify(target.name)}, label: ${uiOf(target)}.label, loose: [
+${counts.join("\n")}
+      ] },`;
+}
+
+/**
+ * What deleting the records `ids` empties. Into the trash, a reference from a record that is there
+ * already shows nothing new; for good, it is emptied there too.
+ */
+export function clearedList(c: ClearedBlock): string {
+  const { model } = c;
+  return clearedOf(c, model, "ids", (m) => {
+    const left = [
+      ...(m === model ? [`notInArray(${tableRef(m)}.id, ids)`] : []),
+      ...(model.trash && m.trash ? [`isNull(${tableRef(m)}.deletedAt)`] : []),
+    ];
+    return left.length ? left.join(", ") : undefined;
+  });
+}
+
+/** What removing the records `ids` for good empties, with those in the trash that go along (`pointsAt`). */
+export function clearedForGoodList(
+  c: ClearedBlock & { pointsAt: (m: string, path: string[]) => string },
+): string {
+  const { ir, model, pointsAt } = c;
+  const members = trashedMembers(ir, model);
+  const going = (m: ModelIR) => {
+    if (m === model) return "ids";
+    const tm = tableRef(m);
+    return `db.select({ id: ${tm}.id }).from(${tm}).where(and(isNotNull(${tm}.deletedAt), ${pointsAt(m.name, [m.name])}))`;
+  };
+  return [model, ...members]
+    .filter((m) => looseReferrers(ir, m.name).length)
+    .map((target) =>
+      clearedOf(c, target, going(target), (m) =>
+        m === model || members.includes(m)
+          ? `notInArray(${tableRef(m)}.id, ${going(m)})`
+          : undefined,
+      ),
+    )
+    .join("\n");
+}
+
 /** What rootInTrash reads: the roots whose group the model is in (docs/design/delete-together.md). */
 export interface RootsBlock {
   roots: ModelIR[];

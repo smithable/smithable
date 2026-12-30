@@ -131,6 +131,7 @@ import {
 } from "./shared.js";
 
 export { closedBy, closedModule, closesOnDelete, closingLists, opening } from "./data/closed.js";
+export { clearsOf } from "./data/delete-together.js";
 export { fieldUi, isMarkdown, refinement, textBounds } from "./data/fields.js";
 export { checksLoaded, hasLocks, lockOf, systemKeys } from "./data/record-rules.js";
 export { cancelNames, reserveNames, savedToggle, trashNames } from "./data/server-names.js";
@@ -140,6 +141,9 @@ import { closedBy, closesOnDelete, closingLists, opening } from "./data/closed.j
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import {
+  clearedForGoodList,
+  clearedList,
+  clearsOf,
   rootInTrashFunction,
   TRASH_CONSTANTS,
   trashRoots,
@@ -729,6 +733,15 @@ export const ${n.remove} = createServerFn({ method: "POST" })
 export const ${n.removeMany} = createServerFn({ method: "POST" })
   .validator(z.object({ ids: z.array(z.number().int()).max(1000), together: z.boolean().optional() }))
   .handler(async ({ data }) => ${n.data}.removeMany(await writer(), data.ids, data.together));${
+    clearsOf(ir, model).deleted
+      ? `
+
+/** What would show no ${inert(n.label.toLowerCase())} once these are deleted, counted (docs/design/delete-together.md). */
+export const ${n.cleared} = createServerFn({ method: "POST" })
+  .validator(z.array(z.number().int()).max(1000))
+  .handler(async ({ data: ids }) => ${n.data}.cleared(await currentViewer(), ids));`
+      : ""
+  }${
     model.trash
       ? `
 
@@ -746,7 +759,16 @@ export const ${trashNames(model).restore} = createServerFn({ method: "POST" })
 /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good. */
 export const ${trashNames(model).erase} = createServerFn({ method: "POST" })
   .validator(z.array(z.number().int()).max(1000))
-  .handler(async ({ data: ids }) => ${n.data}.removeForGood(await writer(), ids));`
+  .handler(async ({ data: ids }) => ${n.data}.removeForGood(await writer(), ids));${
+    clearsOf(ir, model).forGood
+      ? `
+
+/** What would lose its reference once these in the trash are removed for good, counted. */
+export const ${trashNames(model).cleared} = createServerFn({ method: "POST" })
+  .validator(z.array(z.number().int()).max(1000))
+  .handler(async ({ data: ids }) => ${n.data}.clearedForGood(await currentViewer(), ids));`
+      : ""
+  }`
       : ""
   }
 ${
@@ -1345,6 +1367,9 @@ export function dataModule(
   const usedBy = group.length
     ? usedByFunction({ model, n, ir, group, members, loose, together, trashing, uiOf, anyOf })
     : "";
+  // What a delete empties, counted for the question before it (docs/design/delete-together.md).
+  const clears = clearsOf(ir, model);
+  const cleared = clears.deleted ? clearedList({ ir, model, uiOf, anyOf }) : "";
   // What a record requires as it is now refuses the delete, of the record and of what goes with it.
   const needed = neededWith(ir, model).filter((m) => m === model || (trashing && m.trash));
   // The records in the trash that point to the roots, through the group's chain of references.
@@ -1371,6 +1396,11 @@ export function dataModule(
         })
         .join("")
     : "";
+  const clearedForGood = clears.forGood
+    ? clearedForGoodList({ ir, model, uiOf, anyOf, pointsAt })
+    : "";
+  for (const name of ["count", "isNotNull", "isNull", "notInArray"])
+    if (`${cleared}${clearedForGood}`.includes(`${name}(`)) drizzle.push(name);
   if (usesOr) drizzle.push("or");
   // An order's lines are numbered here too, when their model counts.
   const numbers = [model, ...(orderPage ? [modelNamed(ir, orderPage.line)] : [])];
@@ -1444,7 +1474,7 @@ export function dataModule(
   const read = documentReads(ir).has(model.name);
   const groupPaid =
     trashing && together && group.some((e) => paidFor(ir, modelNamed(ir, e.model)).listed);
-  return `${HEADER}${importsFunction({ moments: momentImports([defaults, ...formulaDefaults].join("\n")), closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, groupPaid, byName: hasListPage && listsByName(model, ir, ux) })}
+  return `${HEADER}${importsFunction({ moments: momentImports([defaults, ...formulaDefaults].join("\n")), closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, groupPaid, clearing: Boolean(cleared || clearedForGood), byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ, comesBack(ir, model), n.access) : ""}
@@ -1471,7 +1501,7 @@ ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n,
 ${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
-${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded })}${
+${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
   trashing
     ? trashFunctions({
         paid: paidFor(ir, model),
@@ -1497,6 +1527,7 @@ ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedI
         group,
         members,
         eraseMembers,
+        clearedForGood,
         needed,
         guarded,
         inList,
@@ -2481,6 +2512,8 @@ interface DeleteBlock extends DataBlock {
   needed: ModelIR[];
   /** A list closed by its record: this model's, or one it is in (data/closed.ts). */
   guarded: boolean;
+  /** What a delete empties (clearedList), if anything. */
+  cleared: string;
 }
 
 /** remove and removeMany: a record, or the chosen ones, to the trash or gone, with what goes with them. */
@@ -2673,7 +2706,35 @@ ${
 }      await afterDelete("${model.name}", row.id, viewer);
     }
     return { deleted: rows.length, skipped: new Set(ids).size - rows.length };
-  },`;
+  },${
+    c.cleared
+      ? `
+
+  /**
+   * What would show no ${inert(n.label.toLowerCase())} once the chosen ones the viewer may delete are gone, counted by kind,
+   * for the question before the delete (docs/design/delete-together.md).
+   */
+  cleared(viewer: Viewer | null, chosen: number[]): Cleared[] {
+    const ids = db
+      .select(${signedIn ? selectMany : `{ id: ${n.table}.id }`})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, chosen), ${self}.readable(viewer)))
+      .all()
+      .filter(${signedIn ? "(row)" : "()"} => allows(${n.access}.delete, viewer, ${rowOwner})${closes ? ` && !${closes.stops(`${n.access}.delete`, "row")}` : ""})
+      .map((row) => row.id);${
+        group.length
+          ? `
+    // One that others need is asked about, or refused, with all the facts: these among them.
+    const [one] = ids;
+    if (one !== undefined && ids.length === 1 && db.transaction((tx) => usedBy(tx, one, ""))) return [];`
+          : ""
+      }
+    return clearing([
+${c.cleared}
+    ]);
+  },`
+      : ""
+  }`;
 }
 
 /** What a model's read rule reads of it. */
@@ -4207,6 +4268,8 @@ interface ImportsBlock extends DataBlock {
   /** The imports its fields' default times need. */
   moments: string;
   groupPaid: boolean;
+  /** Whether it counts what a delete empties. */
+  clearing: boolean;
   ir: SpecIR;
   t: Texts;
   sending: string[];
@@ -4372,7 +4435,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
 ${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
@@ -4465,6 +4528,8 @@ interface TrashBlock extends DataBlock {
   group: GroupEdge[];
   members: ModelIR[];
   eraseMembers: string;
+  /** What emptying the trash empties (clearedForGoodList), if anything. */
+  clearedForGood: string;
   needed: ModelIR[];
   guarded: boolean;
   /** Whether a list of another record closes its records. */
@@ -4647,7 +4712,25 @@ ${members.map((m) => `          ${dataOf(m)}.restoreWith(tx, viewer, \`${model.n
     return { restored: rows.length, skipped: new Set(ids).size - rows.length${unmerge ? ", stayed" : ""} };
   },
 
-  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
+${
+  c.clearedForGood
+    ? `  /** What would lose its reference once these are removed for good, with what goes along, counted by kind. */
+  clearedForGood(viewer: Viewer | null, chosen: number[]): Cleared[] {
+    const rows = db
+      .select(${selectOwner.replace("{ ", `{ ${idFirst}`)})
+      .from(${n.table})
+      .where(and(inArray(${n.table}.id, chosen), ${trashedRows}))
+      .all()${allowed};
+    // Those that something still holds stay, and empty nothing.
+    const ids = freeOf(rows.map((row) => row.id), ${self}.holding(), ${self}.goesWith);
+    return clearing([
+${c.clearedForGood}
+    ]);
+  },
+
+`
+    : ""
+}  /** Removes the chosen ${inert(n.pluralLabel.toLowerCase())} in the trash for good, with their pictures and documents. */
   removeForGood(viewer: Viewer | null, ids: number[]): { deleted: number; skipped: number } {
     const rows = db
       .select(${selectOwner.replace("{ ", `{ ${idFirst}`)})
