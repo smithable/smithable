@@ -64,3 +64,16 @@ test("a character reference in a label stays as written in a Markdown sample, a 
   expect(sample("A&copy; &#169; &#xA9;")).toContain("**A\\&copy; \\&#169; \\&#xA9; 1**");
   expect(sample("Mat & dryck")).toContain("**Mat & dryck 1**");
 });
+
+test("a record of a model that refers to itself names the one before it, never itself", () => {
+  const of = (type: string) => {
+    const { ir } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Library }\nmodels:\n  Series:\n    fields: { name: string!, continues: ${type} }\npages:\n  series: { crud: Series }\n`,
+    });
+    return sampleRows((ir as SpecIR).models[0] as SpecIR["models"][number]).map((r) => r.continues);
+  };
+  expect(of("Series")).toEqual([null, 1, 2, 3, 4, 5, 6, 7]);
+  // A required one has only itself to begin with.
+  expect(of("Series!")).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+});
