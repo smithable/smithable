@@ -116,11 +116,11 @@ pages:
     )?.content ?? "";
   const asked = route(withAsk);
   expect(asked).toContain(
-    "const runningFacts = createServerFn().handler(async () => ({\n  ai: aiFacts(),\n}));",
+    "const runningFacts = createServerFn().handler(async () => ({\n  days: auditKeeping().client,\n  ai: aiFacts(),\n}));",
   );
   expect(asked).toContain("  loader: () => runningFacts(),\n");
   expect(asked).toContain("running={Route.useLoaderData()}");
-  // Without Ask or texts there is nothing running to read.
+  // Without Ask or texts, only how long the log keeps an address.
   const plain = validateAuth(
     {
       path: "smithable.auth.yml",
@@ -128,7 +128,7 @@ pages:
     },
     ir,
   ).auth as AuthIR;
-  expect(route(plain)).not.toContain("runningFacts");
+  expect(route(plain)).toContain("async () => ({\n  days: auditKeeping().client,\n}));");
 });
 
 test("the text provider is read from the running app through its own function", () => {
@@ -347,9 +347,12 @@ ${outgoing}`,
   const none = app("");
   expect(none.route).not.toContain("mailContact");
   expect(none.route).not.toContain("mailServer");
+  expect(none.route).not.toContain("copies:");
   const kept = app(", contact: { to: owner, keep: Letter }");
   expect(kept.route).toContain('mailContact: [{ about: "boats", keeps: "letters" }]');
   expect(kept.route).toContain("  mail: mailServer(),\n");
+  // A copy of what goes by the outbox is told of, but not while mail is held.
+  expect(kept.route).toContain("  copies: mailConfigured(),\n");
   expect(kept.facts).not.toBe(none.facts);
   // One that names nobody only keeps: the mail is the outgoing entry's, and said as that.
   const only = app(", contact: { keep: Letter }");
@@ -362,12 +365,15 @@ ${outgoing}`,
   expect(told.route).toContain('mailAbout: ["letters"]');
   const sent = app(", contact: owner");
   expect(sent.route).toContain('mailContact: [{ about: "boats" }]');
+  // Kept nowhere, it goes past the outbox: no copy is told of.
+  expect(sent.route).not.toContain("copies:");
   // Mail about records names the server too, without a contact form.
   const notice = app(
     "",
     "outgoing:\n  told: { when: Letter created, to: mail, recipient: staff }\n",
   );
   expect(notice.route).toContain("  mail: mailServer(),\n");
+  expect(notice.route).toContain("  copies: mailConfigured(),\n");
   expect(notice.route).toContain('mailAbout: ["letters"]');
   expect(notice.route).not.toContain("mailDone");
   // A custom action whose input names no record: told as a mail about none, the server named too.
@@ -386,6 +392,7 @@ ${outgoing}`,
     expect(other.route, to).toContain("mailAbout: []");
     expect(other.route, to).not.toContain("mailDone");
     expect(other.route, to).not.toContain("mailServer");
+    expect(other.route, to).toContain("  copies: true,\n");
   }
 });
 

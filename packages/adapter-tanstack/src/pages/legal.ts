@@ -13,7 +13,7 @@ import {
   type SpecIR,
   sha256Hex,
 } from "@smithable/core";
-import { pushEntries, smsEntries } from "../outgoing.js";
+import { hasOutbox, mailsByOutbox, pushEntries, smsEntries } from "../outgoing.js";
 import type { GenContext } from "../shared.js";
 import {
   code,
@@ -304,27 +304,33 @@ export function legalRoute(
   const ai = Boolean(facts.assistant);
   const sms = Boolean(facts.smsAbout);
   const mail = mailsMore(facts);
-  const running = ai || sms || mail;
-  if (running) imports.add("@tanstack/react-start", "createServerFn");
+  // A copy of what goes by the outbox, for as many days as the log keeps an address; while mail is
+  // held its files stay, and the page says nothing of copies.
+  const copies = hasOutbox(ir);
+  const byMail = mailsByOutbox(ir);
+  imports.add("@tanstack/react-start", "createServerFn").add("#/kit/audit.server", "auditKeeping");
   if (ai) imports.add("#/kit/assistant.server", "aiFacts");
   if (sms) imports.add("#/kit/sms.server", "smsProvider");
-  if (mail) imports.add("#/kit/mail", "mailServer");
-  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts}${running ? " running={Route.useLoaderData()}" : ""} />`;
+  if (mail || byMail)
+    imports.add(
+      "#/kit/mail",
+      ...(byMail ? ["mailConfigured"] : []),
+      ...(mail ? ["mailServer"] : []),
+    );
+  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts} running={Route.useLoaderData()} />`;
   return `${HEADER}${imports.render()}
 /** What the page says, from the app's definition when it was generated. */
 const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } : {}) })};
 
-${
-  running
-    ? `
-/** What the app is set up with now: the AI model's provider and region, the SMS provider, the mail server. */
-const runningFacts = createServerFn().handler(async () => ({${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
+
+/** What the app is set up with now: how long it keeps an address, and the services it uses. */
+const runningFacts = createServerFn().handler(async () => ({
+  days: auditKeeping().client,${copies ? `\n  copies: ${byMail ? "mailConfigured()" : "true"},` : ""}${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
 }));
-`
-    : ""
-}
+
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${running ? "  loader: () => runningFacts(),\n" : ""}  component: () => ${page_},
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => runningFacts(),
+  component: () => ${page_},
 });
 `;
 }

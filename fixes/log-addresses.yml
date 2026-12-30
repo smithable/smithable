@@ -1,0 +1,8 @@
+id: log-addresses
+title: Forget in the log and the clean-up after 90 days now also take the mail addresses in a line's details and the app's copy of what it has sent, and Forget is offered for a record emptied from the trash.
+severity: fix
+exposure: A mail address could stay in the app's activity log, or in its own copy of a sent mail, for longer than its privacy page says. Visitors and ordinary users could not see either.
+introduced: unknown
+affects:
+  kit: [src/kit/audit.server.ts]
+migration: none
