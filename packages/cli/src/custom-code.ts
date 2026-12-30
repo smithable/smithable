@@ -118,6 +118,23 @@ export interface Loaded {
 /** Its sign-in has a contract of its own (§2). */
 const OWN_CONTRACT = "src/custom/auth.ts";
 
+/**
+ * Every file under src/custom/, sorted, with its size: the one walk that lists them. A link is
+ * named and never followed, src/custom itself too.
+ */
+export function customTree(dir: string): { path: string; bytes: number; link: boolean }[] {
+  const found: { path: string; bytes: number; link: boolean }[] = [];
+  const visit = (path: string) => {
+    const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
+    if (!stat) return;
+    if (!stat.isDirectory())
+      found.push({ path, bytes: stat.size, link: stat.isSymbolicLink() });
+    else for (const name of readdirSync(join(dir, path)).sort()) visit(`${path}/${name}`);
+  };
+  visit("src/custom");
+  return found;
+}
+
 /** The files of code in src/custom/ that are held to the surface, or `all` of them; its files of types apart. */
 function customSources(
   dir: string,

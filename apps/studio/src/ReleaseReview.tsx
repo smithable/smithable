@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AppName } from "./AppName";
+import { YourCode } from "./builder/YourCode";
 import { api, type Project, type ReleaseReview as Review } from "./api";
 import { ReviewPictures } from "./ReviewPictures";
 import {
@@ -51,12 +52,28 @@ export function useReleaseReview(project: Project | undefined, enabled: boolean)
   return { ...state, reload };
 }
 
+/** The whole list, read only when it is opened. */
+function AllOwnCode({ dir }: { dir?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-accent underline">All your own code</summary>
+      {open && (
+        <div className="pt-2">
+          <YourCode dir={dir} />
+        </div>
+      )}
+    </details>
+  );
+}
+
 export function ReleaseReview({
   review,
   error,
   loading = false,
   reload,
   home,
+  dir,
   notice,
   publishHint,
   summary,
@@ -69,6 +86,8 @@ export function ReleaseReview({
   loading?: boolean;
   reload: () => Promise<Review | undefined>;
   home?: string;
+  /** The project's folder where it is on the person's own computer. */
+  dir?: string;
   notice?: string;
   publishHint?: ReactNode;
   summary: ReactNode;
@@ -127,6 +146,7 @@ export function ReleaseReview({
             <li key={line}>{line}</li>
           ))}
         </ul>
+        <AllOwnCode dir={dir} />
       </>
     ),
     "own-files": (
@@ -140,6 +160,7 @@ export function ReleaseReview({
             <li key={file}>{file}</li>
           ))}
         </ul>
+        <AllOwnCode dir={dir} />
       </>
     ),
     "left-names": (

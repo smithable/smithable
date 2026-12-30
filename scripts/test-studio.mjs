@@ -2021,6 +2021,30 @@ try {
     },
   );
   await step(
+    "Your own code: each file under src/custom/ with what it is, on a phone's width too",
+    async () => {
+      await openReview("Map");
+      await sub("Your own code");
+      const list = reviewDialog.locator('[data-part="your-code"]');
+      const action = "src/custom/actions/schedule-follow-ups.ts";
+      await list.getByText(action, { exact: true }).waitFor({ timeout: 30000 * P });
+      await list.getByRole("heading").first().waitFor();
+      const before = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await list.getByText(action, { exact: true }).waitFor();
+      const wide = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
+      if (wide > 1) throw new Error(`the list is ${wide} px wider than a phone`);
+      if (process.env.OWN_CODE_SHOTS) {
+        await page.screenshot({ path: `${process.env.OWN_CODE_SHOTS}/phone.png` });
+        await page.emulateMedia({ colorScheme: "dark" });
+        await page.screenshot({ path: `${process.env.OWN_CODE_SHOTS}/phone-dark.png` });
+        await page.emulateMedia({ colorScheme: null });
+      }
+      await page.setViewportSize(before);
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
     "Who can: each tick one grant, the all headers, the record rule's warning, anyone, a new role",
     async () => {
       const authFile = join(dir, "smithable.auth.yml");

@@ -146,6 +146,10 @@ Make src/custom/merge.ts your own file? [y/N]
 
 It is one change, which `smithable undo` takes back, and `smithable own src/custom/merge.ts --back` holds the file to the list again. Commit your other changes first. The choice stands in `.smithable/custom-code.json`, and `smithable verify --depth tests` and the release review name the file each time. Your other files may use what it exports. Keep it small, give it a test, and let it decide by itself what it lets out: Smith may still change your other files, so take no such decision from them. The restaurant starter has one, `src/custom/sections/todays-menu.server.ts`: it gives visitors the menu that is on today, though they may not read menus that are drafts or still to come.
 
+### Which files are yours
+
+`smithable own --list` lists the app's own code: each file in `src/custom/` as written by you, as Smithable started it, outside the list by your choice, or a link, and each file Smithable made that was changed by hand. Where one of these cannot be told, it says so. Studio shows the same list under Map, Your own code.
+
 If you host apps for others and allow no such files, `smithable custom-code --no-own` holds them to the list like any other.
 
 The list guards against mistakes. It is not a sandbox: code that wants to get round it can.

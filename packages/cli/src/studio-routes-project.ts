@@ -1,4 +1,5 @@
 import { cardTexts } from "./card.js";
+import { ownCode } from "./own-code.js";
 import { backFromFix } from "./fix-open.js";
 import { modelUsage } from "./model-usage.js";
 import { studioToken } from "./secrets.js";
@@ -31,5 +32,7 @@ export async function projectRoutes(ctx: StudioContext, x: Exchange): Promise<bo
   }
   // The app card, written from the spec files as `smithable card` writes it (A 233).
   if (url.pathname === "/api/card" && req.method === "GET") return json(cardTexts(dir));
+  // The owner's own code, as `smithable own --list` writes it: paths, never contents.
+  if (url.pathname === "/api/own-code" && req.method === "GET") return json(ownCode(dir));
   return false;
 }

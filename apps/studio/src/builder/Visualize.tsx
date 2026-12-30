@@ -9,18 +9,22 @@ import { BehaviourMap } from "./BehaviourMap";
 import { Card } from "./Card";
 import { DataMap } from "./DataMap";
 import { NavMap } from "./NavMap";
+import { YourCode } from "./YourCode";
 
-type View = "data" | "nav" | "acts" | "card";
+type View = "data" | "nav" | "acts" | "card" | "own";
 
 export function Visualize({
   ir,
   auth,
   onOpen,
+  dir,
 }: {
   ir?: SpecIR;
   auth?: AuthIR;
   /** Opens a part ("model:Customer") in No code's Behavior, leaving Visualize. */
   onOpen: (concept: string) => void;
+  /** The project's folder where it is on the person's own computer. */
+  dir?: string;
 }) {
   const [view, setView] = useState<View>("data");
   return (
@@ -32,13 +36,19 @@ export function Visualize({
             ["nav", "Navigation"],
             ["acts", "What happens"],
             ["card", "Card"],
+            ["own", "Your own code"],
           ]}
           value={view}
           onChange={setView}
         />
       </div>
       <div className="min-h-0 flex-1">
-        {!ir ? (
+        {view === "own" ? (
+          // Also with a mistake in the description: the list says then what it cannot tell.
+          <div className="h-full overflow-auto p-3">
+            <YourCode dir={dir} changed={ir} />
+          </div>
+        ) : !ir ? (
           <p className="p-3 text-sm text-quiet">
             The app's description has a mistake; ask Smith to fix it.
           </p>
