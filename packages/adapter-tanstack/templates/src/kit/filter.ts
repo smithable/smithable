@@ -1,5 +1,5 @@
 // Smithable app kit: the condition for records in a list filter's range (src/kit/Filters.tsx).
-import { and, asc, type Column, desc, gte, lt, lte, type SQL } from "drizzle-orm";
+import { and, asc, type Column, desc, gte, lt, lte, type SQL, sql } from "drizzle-orm";
 import { now } from "./now";
 import { instantOf, RELATIVE, type Relative, relativeDays } from "./zoned";
 
@@ -60,11 +60,16 @@ export function inRange(
 export function orderOf(
   columns: Record<string, Column>,
   sort: string | undefined,
+  language?: string,
 ): SQL | undefined {
   const column =
     sort && Object.hasOwn(columns, sort.replace(/^-/, ""))
       ? columns[sort.replace(/^-/, "")]
       : undefined;
   if (!column || !sort) return undefined;
-  return sort.startsWith("-") ? desc(column) : asc(column);
+  const by = sort.startsWith("-") ? desc : asc;
+  if (!language) return by(column);
+  if (column.dataType === "string")
+    return sql`nullif(${column}, '') is null, ${by(sql`sort_key(${column}, ${language})`)}`;
+  return sql`${column} is null, ${by(column)}`;
 }

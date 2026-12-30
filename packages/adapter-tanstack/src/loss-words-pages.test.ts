@@ -146,6 +146,48 @@ test.each([
   expect(preview).toHaveBeenCalledWith([1, 2]);
 });
 
+test("a merge distinguishes two records with the same name", async () => {
+  const { MergeDialog } = await kit("MergeDialog");
+  const preview = vi.fn().mockResolvedValue({
+    records: [
+      { id: 2, email: "second@example.test" },
+      { id: 1, email: "first@example.test" },
+    ],
+    titles: ["Sam", "Sam"],
+    asked: [],
+    refs: {},
+    taken: [],
+    moves: [],
+    goes: "trash",
+    ownerAddressesLeft: [1],
+    emptied: [],
+    removable: false,
+    refused: null,
+  });
+  const render = () =>
+    draw(MergeDialog, {
+      label: "Merge",
+      ui: { label: "Person", fields: [{ name: "email", label: "Email", kind: "email" }] },
+      app: {},
+      sides: [
+        { id: 2, title: "Sam" },
+        { id: 1, title: "Sam" },
+      ],
+      into: "chosen",
+      preview,
+    });
+  await vi.waitFor(() => {
+    expect(texts(render(), "option")).toEqual([
+      "Sam · second@example.test",
+      "Sam · first@example.test",
+    ]);
+  });
+  expect(texts(render(), "li")).toContain(
+    "The owner address on Sam · first@example.test does not move to the kept record.",
+  );
+  expect(preview).toHaveBeenCalledWith([2, 1]);
+});
+
 test.each([
   [
     "no way to sign in is set up",

@@ -1306,6 +1306,8 @@ export const w = {
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
+  mergeOwnerAddress: (record: string) =>
+    `Ägaradressen på ${record} flyttas inte till den post som behålls.`,
   mergeSentence: (
     kept: string,
     moves: string[],
