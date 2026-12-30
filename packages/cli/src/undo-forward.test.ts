@@ -32,19 +32,27 @@ import {
   misfits,
   requiredFills,
 } from "./convert-fields.js";
-import { databasePath, heldRecords, snapshotDatabase } from "./database.js";
+import {
+  copyForTrial,
+  databasePath,
+  dropTrial,
+  heldRecords,
+  snapshotDatabase,
+} from "./database.js";
 import { askedBy, deploy } from "./deploy.js";
 import {
   applyPending,
   type GenerateFlags,
   generateStandalone,
+  hashFile,
   type MigrationPlan,
+  readRecord,
   runTools,
 } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { heldColumns } from "./held-records.js";
 import { runOperation } from "./op.js";
-import type { OpFlags } from "./op-flags.js";
+import type { OpFlags, Outcome } from "./op-flags.js";
 import { pendingStops } from "./pending-first.js";
 import { stepsFor, stopWorkers } from "./project-worker.js";
 import { publishDrops } from "./publish-drops.js";
@@ -62,6 +70,7 @@ import { STUBS } from "./test-app-packages.js";
 import { captureIo } from "./test-io.js";
 import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
 import { specAt } from "./undo-forward.js";
+import { START as START_CODE } from "./upgrade-records.js";
 
 // An operation's app is not written here: these projects have packages of their own.
 vi.mock(import("./generate.js"), async (original) => ({
@@ -1443,6 +1452,177 @@ test("what a publish deletes goes by the start of the version published", async 
   expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: "fish" }]);
   expect(start(dir)).toBe("");
   expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: null }]);
+});
+
+/** As a change of an earlier Smithable that brings today's start, and drops a field. */
+async function updated(dir: string): Promise<string> {
+  const today = readFileSync(join(dir, "src/db/index.ts"), "utf8");
+  earlierStart(dir);
+  // As the record of an app Smithable wrote.
+  const record = () => {
+    const files = START_FILES.map((path) => ({ path, sha256: hashFile(join(dir, path)) }));
+    write(dir, { ".smithable/files.json": `${JSON.stringify({ files }, null, 2)}\n` });
+  };
+  record();
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "An app of an earlier Smithable"]);
+  writeFileSync(join(dir, "src/db/index.ts"), today);
+  record();
+  return change(dir, { name: "string!" }, removed);
+}
+const START_FILES = [
+  "src/db/index.ts",
+  "src/db/changed-values.ts",
+  "src/kit/people-match.ts",
+  "src/kit/visitor.ts",
+];
+const fields = (dir: string, data = "live") =>
+  sql(join(dir, data, "db/app.db"), "SELECT allergens FROM dishes");
+
+test("an undone update keeps the newer start, and an app that ran neither keeps its values", async () => {
+  const dir = await project();
+  // Beside it one that has run the change and not its undo.
+  const ran = "live/ran";
+  for (const data of ["live", ran]) cpSync(join(dir, "data"), join(dir, data), { recursive: true });
+  await updated(dir);
+  const now = readFileSync(join(dir, "src/db/index.ts"), "utf8");
+  expect(publish(dir, ran)).toBe("");
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(io.stdout).toContain("The app keeps the newer start of its database");
+  expect(git(dir, ["log", "-1", "--format=%b"]).out).toContain("keeps the newer start");
+  expect(readFileSync(join(dir, "src/db/index.ts"), "utf8")).toBe(now);
+  expect(startOf(dir).pairs).toBe(true);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("allergens");
+  // No file is taken for an edit, and nothing is left of the try.
+  const { files } = readRecord(dir);
+  for (const path of START_FILES) expect(files[path]).toBe(hashFile(join(dir, path)));
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(readdirSync(join(dir, "data/.smithable/trials"))).toEqual([]);
+  expect(fields(dir, "data")).toEqual([{ allergens: "fish" }]);
+  expect(publishDrops(dir, 1)).toEqual([]);
+
+  expect(start(dir)).toBe("");
+  expect(fields(dir)).toEqual([{ allergens: "fish" }]);
+  expect(start(dir, ran)).toBe("");
+  expect(fields(dir, ran)).toEqual([{ allergens: null }]);
+  // And with both run.
+  expect(start(dir, ran)).toBe("");
+});
+
+test("the update made and undone again, and with no copy from before it, keeps the newer start", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await updated(dir);
+  const undo = async () => {
+    const io = captureIo();
+    expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+    expect(startOf(dir).pairs).toBe(true);
+    return io.stdout;
+  };
+  expect(await undo()).toContain("keeps the newer start");
+  await change(dir, { name: "string!" }, removed);
+  // It is there already.
+  expect(await undo()).not.toContain("keeps the newer start");
+  expect(start(dir)).toBe("");
+  expect(fields(dir)).toEqual([{ allergens: "fish" }]);
+
+  const other = await project();
+  cpSync(join(other, "data"), join(other, "live"), { recursive: true });
+  await updated(other);
+  // An upgrade is no operation; it goes back as it is also when its copy is gone.
+  git(other, ["commit", "-q", "--amend", "-m", "smithable: Upgrade\n\nSmithable-Upgrade: {}\n"]);
+  rmSync(join(other, "data/.smithable/snapshots"), { recursive: true });
+  const io = captureIo();
+  expect(await undoLatest(other, io, { yes: true }), io.stderr).toBe(0);
+  expect(io.stdout).toContain("keeps the newer start");
+  expect(start(other)).toBe("");
+  expect(fields(other)).toEqual([{ allergens: "fish" }]);
+});
+
+test("where the older version does not work with the newer start, Undo puts all back and asks", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  write(dir, {
+    "package.json":
+      '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"},"scripts":{"typecheck":"node check.mjs"}}',
+    // The older version's own code fits its own start only.
+    "check.mjs":
+      'import { readFileSync } from "node:fs";\nif (readFileSync("smithable.yml", "utf8").includes("allergens")) process.exit(1);\n',
+  });
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A check"]);
+  const sha = await updated(dir);
+  const was = sql(databasePath(dir), "SELECT * FROM dishes");
+  const listed = "SELECT hash FROM __drizzle_migrations ORDER BY rowid";
+  const ledger = sql(databasePath(dir), listed);
+
+  // A yes given before the question is known is no yes to it.
+  const asked = captureIo();
+  expect(await undoLatest(dir, asked, { yes: true })).toBe(1);
+  expect(asked.stderr).toContain("does not ask before it deletes");
+  expect(asked.stderr).toContain("loses the allergens values on dishes");
+  expect(asked.stderr).toContain("Do not publish that version");
+  expect(asked.stderr).toContain("Run again with --yes");
+  expect(git(dir, ["rev-parse", "HEAD"]).out).toBe(sha);
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(sql(databasePath(dir), "SELECT * FROM dishes")).toEqual(was);
+  expect(sql(databasePath(dir), listed)).toEqual(ledger);
+  expect(existsSync(join(dir, "data/.smithable/trials"))).toBe(false);
+
+  const yes = captureIo();
+  expect(await undoLatest(dir, yes, { yes: true }), yes.stderr).toBe(0);
+  expect(yes.stdout).not.toContain("keeps the newer start");
+  expect(startOf(dir).pairs).toBe(false);
+  expect(fields(dir, "data")).toEqual([{ allergens: "fish" }]);
+  expect(publishDrops(dir, 1)).toEqual([{ table: "dishes", column: "allergens" }]);
+});
+
+test("a start edited by hand is not kept unseen, and Studio shows the question", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await updated(dir);
+  const path = join(dir, "src/kit/people-match.ts");
+  writeFileSync(path, `${readFileSync(path, "utf8")}// mine\n`);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "An edit"]);
+  const outcome: Outcome = {};
+  let preview: UndoPreview | undefined;
+  const flags = { studio: {}, outcome, onPreview: (p: UndoPreview) => (preview = p) };
+  expect(await undoLatest(dir, captureIo(), flags)).toBe(1);
+  expect(outcome.needsConfirm).toBe(true);
+  expect(preview?.warning).toContain("loses the allergens values on dishes");
+  expect(readFileSync(path, "utf8")).toContain("// mine");
+  const io = captureIo();
+  const confirmation = preview?.confirmation ?? "";
+  expect(await undoLatest(dir, io, { studio: {}, confirmation }), io.stderr).toBe(0);
+  expect(startOf(dir).pairs).toBe(false);
+});
+
+test("what a killed try left is cleared, and a copy that stands elsewhere is not used", async () => {
+  const dir = await project();
+  const sha = await updated(dir);
+  write(dir, { "data/.smithable/trials/trial-Left01/data/db/app.db": "records" });
+  // Somebody's own folder beside it, and one that the app's database is in by a link.
+  write(dir, { "data/.smithable/trials/mine/app.db": "records" });
+  const linked = join(dir, "data/.smithable/trials/trial-Linked");
+  mkdirSync(linked);
+  renameSync(databasePath(dir), join(linked, "app.db"));
+  symlinkSync(join(linked, "app.db"), databasePath(dir));
+  // The copy from before the change says that it has run more than that.
+  const id = git(dir, ["log", "-1", "--format=%b", sha]).out.match(/Snapshot: (\S+)/)?.[1];
+  const older = join(dir, "data/.smithable/snapshots", `${id}.db`);
+  const folder = copyForTrial(dir, START_CODE, { first: 1, older: id ?? "" });
+  expect(existsSync(join(dir, "data/.smithable/trials/trial-Left01"))).toBe(false);
+  expect(existsSync(join(dir, "data/.smithable/trials/mine/app.db"))).toBe(true);
+  expect(existsSync(databasePath(dir))).toBe(true);
+  expect(sql(databasePath(folder), "SELECT name FROM dishes")).toEqual([{ name: "Soup" }]);
+  expect(statSync(folder).mode & 0o077).toBe(0);
+  sql(older, "INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('x', 1)");
+  const empty = copyForTrial(dir, START_CODE, { first: 1, older: id ?? "" });
+  expect(sql(databasePath(empty), "SELECT name FROM dishes")).toEqual([]);
+  expect(sql(databasePath(empty), "SELECT hash FROM __drizzle_migrations")).toHaveLength(1);
+  dropTrial(empty);
 });
 
 const holds = (dir: string, name: string) => {

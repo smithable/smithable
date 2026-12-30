@@ -109,13 +109,15 @@ export const publishDrops = (dir: string, published: number): Dropped[] =>
   publishLosses(dir, published).filter((l) => !l.changes);
 
 /** The same with the columns whose type or choices change on the way (changeLines). */
-export function publishLosses(dir: string, published: number): Dropped[] {
+export function publishLosses(
+  dir: string,
+  published: number,
+  pairs = startOf(dir).pairs,
+): Dropped[] {
   if (published < 1) return [];
   const files = projectMigrations(dir);
   const shape = (i: number) => madeAt(dir, i);
-  const open = startOf(dir).pairs
-    ? takenBack(files, published).open
-    : files.map((_, i) => i).slice(published);
+  const open = pairs ? takenBack(files, published).open : files.map((_, i) => i).slice(published);
   if (!open.length) return [];
   // Each name on the way, and the one the published app has it under.
   const names = new Map(shape(published - 1).map((name) => [name, name]));
