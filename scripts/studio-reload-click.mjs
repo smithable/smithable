@@ -2,7 +2,8 @@
 // see) at chosen moments around the reload, on a made-up CRM. A change is made, Studio's read of
 // the project is held until the chosen moment, and what came of the click is read afterwards.
 // Nothing is replayed and no product file is changed.
-//   node scripts/studio-reload-click.mjs <signout|menu|email> [--offsets=-500,0,500] [--tries=5]
+//   node scripts/studio-reload-click.mjs <signout|menu|email> [--offsets=none,-500,0,500] [--tries=5]
+//     [--linger=30] [--undo] [--shots] [--port=9100] [--out=<folder>]
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,7 +120,7 @@ try {
       .waitFor({ state: on ? "attached" : "detached", timeout: 30000 });
   };
 
-  // A change that the shown page is loaded again for: made, and on the next try undone.
+  // A change the shown page is loaded again for: a new text on it, each try.
   // --undo (signout only) takes every second change back: what an undo alone does to the session.
   const undoing = process.argv.includes("--undo");
   let made = false;
@@ -128,26 +129,28 @@ try {
     if (made && undoing) {
       const answer = await (await write(`${base}/api/undo`, { body: "{}" })).json();
       if (!answer.ok) throw new Error(`undo: ${answer.output}`);
-    } else if (which === "signout")
-      await op(base, "setText", {
-        path: ["pages", "home", "hero", "title"],
-        text: `Acme CRM ${++counter}`,
-      });
-    else
-      await op(base, "addField", {
-        model: "Customer",
-        name: `extra${++counter}`,
-        type: "text?",
-      });
-    made = true;
+    } else {
+      // A text each, on the shown page: the page is laid out as before and does not scroll.
+      const path = {
+        signout: ["pages", "home", "hero", "title"],
+        menu: ["pages", "customers", "subtitle"],
+        email: ["models", "Customer", "fields", "email", "label"],
+      }[which];
+      const word = { signout: "Acme CRM", menu: "Everyone we sell to", email: "Email" }[which];
+      await op(base, "setText", { path, text: `${word} ${++counter}` });
+    }
+    made = !made;
   };
 
   const email = preview.locator('[data-sm-concept="field:Customer.email"]');
-  const menuItem = preview.locator('[data-sm-part="menu-item"]').filter({ hasText: "Orders" });
+  const menuItem = preview
+    .locator('[data-sm-part="menu-item"]')
+    .filter({ hasText: "Orders", visible: true })
+    .first();
   const behaviorEmail = page
     .getByRole("region", { name: "What the app does" })
     .locator("details[open] > summary")
-    .filter({ hasText: /^Email$/ });
+    .filter({ hasText: /^Email( \d+)?$/ });
   const session = async () => {
     const frame = await (await current()).contentFrame();
     return frame.evaluate(async () =>
@@ -189,8 +192,6 @@ try {
       async ready() {
         await open("/customers");
         await selectMode(true);
-        await page.keyboard.press("Escape");
-        await selectMode(true);
         await menuItem.waitFor({ timeout: 30000 });
       },
       target: () => menuItem,
@@ -209,6 +210,9 @@ try {
         await open("/customers/new");
         await selectMode(true);
         await email.waitFor({ timeout: 30000 });
+        await preview.locator("html").evaluate(() => window.scrollTo(0, 0));
+        // The field opened by the try before is closed, so this click's own opening is seen.
+        if (await behaviorEmail.count()) await behaviorEmail.first().click();
       },
       target: () => email.getByRole("textbox"),
       shown: () => preview.locator("[data-sm-selected]").count(),
@@ -225,7 +229,7 @@ try {
   };
   const c = cases[which];
   if (!c) throw new Error("say signout, menu or email");
-  if (which !== "signout") {
+  if (which === "email") {
     // Behavior's form, where a picked field opens.
     const settings = await toolbarAction(page, "All settings");
     if ((await settings.getAttribute("aria-pressed")) !== "true") await settings.click();
@@ -251,8 +255,16 @@ try {
           held = undefined;
         };
         let clicked;
+        let under;
         const click = async () => {
           clicked = Date.now();
+          // What the pointer is on in Studio's own page at that moment: a frame, or something over it.
+          under = await page.evaluate(([x, y]) => {
+            const e = document.elementFromPoint(x, y);
+            return e ? (e.getAttribute("title") ?? e.outerHTML.slice(0, 80)) : null;
+          }, point);
+          if (process.argv.includes("--shots"))
+            await page.screenshot({ path: join(out, `${which}-${offset}-${n}.png`) });
           await page.mouse.click(...point);
         };
         // "none" is the control: the reload alone, with no click.
@@ -270,11 +282,15 @@ try {
         for (const end = Date.now() + 6000; Date.now() < end; await sleep(100))
           if (c.shown && !everSelected) everSelected = (await c.shown().catch(() => 0)) > 0;
         await settled();
+        // --linger=<seconds>: the outcome is read that much later, to tell late from lost.
+        await sleep(Number(flag("linger", "0")) * 1000);
         const first = said.find((s) => s.what === "new");
         const hydrated = said.find((s) => s.what === "hydrated");
         const clicks = said.filter((s) => s.what === "click");
         const line = {
           ...at,
+          point: point.map(Math.round),
+          under,
           clickAfterReloadStart: clicked ? clicked - released : null,
           newDocAfter: first ? first.t - released : null,
           hydratedAfter: hydrated ? hydrated.t - released : null,
