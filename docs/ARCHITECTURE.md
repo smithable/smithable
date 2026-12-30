@@ -170,6 +170,19 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### Blank fields in formulas
+
+`ISBLANK` is a formula function. It tests a field before formula evaluation coerces an
+empty value to zero, empty text or false. It also recognizes an expression that yields no value.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Unset due dates, optional quantities and fields awaiting an answer appear in many apps. |
+| Deterministic? | The result follows from the field's value or the result of its expression. |
+| Reduces AI use or ambiguity? | Formulas can distinguish missing from zero and false with one predicate. |
+| Technology-neutral? | The function describes a value, independent of how the app stores or shows it. |
+| Better than free text and custom code? | A checked formula can guard an overdue calculation and follows field renames. |
+
 #### Display of a number field
 
 An `int` or `decimal` field can say `numberFormat: plain`, `percent`, or an exact decimal

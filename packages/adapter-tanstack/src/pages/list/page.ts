@@ -39,6 +39,7 @@ import {
   importList,
   indexPath,
   inert,
+  isDated,
   join,
   keyOf,
   literal,
@@ -127,7 +128,7 @@ export function listParts(
   const order = byComputed
     ? `{ by: ${JSON.stringify(keyOf(model, sorted?.replace(/^-/, "") ?? ""))}${sorted?.startsWith("-") ? ", descending: true" : ""} }`
     : orderedColumn &&
-      `orderOf({ field: ${orderedColumn} }, ${JSON.stringify(sorted?.startsWith("-") ? "-field" : "field")}, ${JSON.stringify(t.language ?? "en")})`;
+      `orderOf({ field: ${orderedColumn} }, ${JSON.stringify(sorted?.startsWith("-") ? "-field" : "field")}, ${JSON.stringify(t.language ?? "en")}${sortField && isDated(sortField) ? ', ["field"]' : ""})`;
   // Another filter closes the view: the record it showed may not be in the new list.
   const again = `page: undefined${read ? ", _read: undefined" : ""}`;
   const search =

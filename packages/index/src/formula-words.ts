@@ -80,6 +80,8 @@ export function formulaInWords(
           return expr.args.map(condition).join(" or ");
         case "NOT":
           return `not ${a}`;
+        case "ISBLANK":
+          return `${a} is empty`;
         case "ROUND": {
           const to = !b || b === "0" ? "a whole number" : `${b} decimal${b === "1" ? "" : "s"}`;
           const first = expr.args[0];

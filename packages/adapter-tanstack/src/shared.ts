@@ -304,6 +304,10 @@ export function tableNames(model: ModelIR) {
  */
 export const tableRef = (model: ModelIR) => `schema.${tableNames(model).table}`;
 
+/** Whether a field holds a calendar date or an instant. */
+export const isDated = (field: FieldIR) =>
+  field.type.kind === "scalar" && (field.type.name === "date" || field.type.name === "datetime");
+
 /** The namespace import that tableRef needs. */
 export const SCHEMA_IMPORT = 'import * as schema from "#/db/schema";';
 

@@ -17,6 +17,7 @@ import {
   HEADER,
   hasFavorites,
   inert,
+  isDated,
   names,
   ownCondition,
   storedFields,
@@ -94,8 +95,13 @@ export function recordsModule(model: ModelIR, ir: SpecIR, t: Texts, auth: AuthIR
     "createdAt: Within<Date>",
   ].map((line) => `  ${line.replace(": ", "?: ")};`);
   const ranged = lines.some((line) => line.includes("Within<"));
+  const dates = sorted.filter(isDated).map((f) => f.name);
   const args = listArguments(model, ir)
-    .map((name) => (name === "limit" ? "limitOf(ask.limit)" : "sortOf(COLUMNS, ask.order)"))
+    .map((name) =>
+      name === "limit"
+        ? "limitOf(ask.limit)"
+        : `sortOf(COLUMNS, ask.order${dates.length ? `, ${JSON.stringify(dates)}` : ""})`,
+    )
     .join(", ");
   // Only an app with a contract to hold code to has the calls that do.
   const held = ir.actions.some((a) => a.custom && a.touches);

@@ -66,7 +66,10 @@ export function mayLack(
     case "binary":
       return may(e.left) || may(e.right) || (e.op === "/" && !dividesByNumber(e.right));
     case "call":
-      return e.name === "PMT" || (e.name === "DATEADD" && !nearToday(e.args)) || e.args.some(may);
+      return (
+        e.name !== "ISBLANK" &&
+        (e.name === "PMT" || (e.name === "DATEADD" && !nearToday(e.args)) || e.args.some(may))
+      );
     case "aggregate": {
       const listed = listedModel(owner, e.list, ir);
       return (
@@ -346,6 +349,15 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         return `F.compare(${JSON.stringify(e.op)}, ${l}, ${r})`;
       }
       case "call": {
+        if (e.name === "ISBLANK") {
+          const arg = e.args[0] as Expr;
+          // Read stored fields before formula coercion turns an empty number into 0 or an empty yes/no into false.
+          const value =
+            arg.kind === "field" && !owner.fields.find((f) => f.name === arg.name)?.formula
+              ? `${row}.${arg.name}`
+              : compile(arg, owner, row);
+          return `F.ISBLANK(${mayLack(arg, owner, ir) ? `F.value(() => ${value})` : value})`;
+        }
         const a = e.args.map((arg) => compile(arg, owner, row));
         switch (e.name) {
           case "IF":
