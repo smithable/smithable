@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
@@ -207,7 +208,13 @@ test("a linked src is named and nothing behind it is read", async () => {
 
 test("an ownership list that is JSON but no list is said to be unreadable", async () => {
   const dir = await app();
-  for (const text of ["null", "[]", '{"own":"src/custom/merge.ts"}', '{"own":[null]}']) {
+  for (const text of [
+    "null",
+    "[]",
+    '{"own":"src/custom/merge.ts"}',
+    '{"own":[null]}',
+    '{"own":[""]}',
+  ]) {
     put(dir, CUSTOM_CODE, text);
     expect(ownCode(dir).unknown, text).toHaveLength(1);
   }
@@ -219,4 +226,32 @@ test("a test of a test is listed on its own line", async () => {
   put(dir, "src/custom/a.test.ts", "");
   put(dir, "src/custom/a.test.test.ts", "");
   expect(Object.keys(kinds(dir))).toContain("src/custom/a.test.test.ts");
+});
+
+test("what is no plain file in a recorded file's place is named and never read", async () => {
+  const dir = await app();
+  for (const [path, make] of [
+    ["src/db/schema.ts", (p: string) => mkdirSync(p)],
+    ["src/db/index.ts", (p: string) => execFileSync("mkfifo", [p])],
+  ] as const) {
+    rmSync(join(dir, path));
+    make(join(dir, path));
+  }
+  rmSync(join(dir, "src/custom/hooks.ts"));
+  execFileSync("mkfifo", [join(dir, "src/custom/hooks.ts")]);
+  const listed = kinds(dir);
+  expect(listed["src/db/schema.ts"]).toBe("edited");
+  expect(listed["src/db/index.ts"]).toBe("edited");
+  expect(listed["src/custom/hooks.ts"]).toBe("yours");
+});
+
+test("a directory or a file in another's place never fails the list", async () => {
+  const dir = await app();
+  for (const path of [CUSTOM_CODE, "smithable.context.yml", ".smithable/files.json"]) {
+    rmSync(join(dir, path), { force: true });
+    mkdirSync(join(dir, path));
+  }
+  rmSync(join(dir, "src/db"), { recursive: true });
+  writeFileSync(join(dir, "src/db"), "");
+  expect(ownCode(dir).none).toBeUndefined();
 });

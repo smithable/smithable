@@ -121,9 +121,13 @@ const OWN_CONTRACT = "src/custom/auth.ts";
 /** The first part of a path that is a link, the path itself too: nothing is read through one. */
 export function linkIn(dir: string, path: string): string | undefined {
   const parts = path.split("/");
-  return parts
-    .map((_, i) => parts.slice(0, i + 1).join("/"))
-    .find((at) => lstatSync(join(dir, at), { throwIfNoEntry: false })?.isSymbolicLink());
+  for (let i = 1; i <= parts.length; i++) {
+    const at = parts.slice(0, i).join("/");
+    const stat = lstatSync(join(dir, at), { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) return at;
+    // Nothing lies under a file, and looking there is an error.
+    if (!stat?.isDirectory()) return undefined;
+  }
 }
 
 /**
