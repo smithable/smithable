@@ -1,6 +1,7 @@
 import { isNode, LineCounter, parseDocument } from "yaml";
 import { actionAccess, modelAccess, pageAccess, readAccess, roleMay } from "./access.js";
 import type { AuthIR } from "./auth.js";
+import { closedLists } from "./closed-lists.js";
 import type { Diagnostic } from "./diagnostics.js";
 import type { Condition, FieldIR, FieldValue, ModelIR, SpecIR } from "./ir.js";
 import type { SpecFile } from "./spec.js";
@@ -10,6 +11,8 @@ interface Step {
   role: string;
   action: string;
   value: FieldValue | null;
+  /** Not an action: the page's edit form empties the field. */
+  clears?: true;
 }
 
 export interface RequiredPath {
@@ -33,9 +36,10 @@ function routes(ir: SpecIR, auth: AuthIR, model: ModelIR) {
     .map((r) => r.name)
     .sort((a, b) => Number(a === "admin") - Number(b === "admin"));
   const read = readAccess(model, ir.models, auth);
-  const create = modelAccess(model, auth).create;
+  const { create, write } = modelAccess(model, auth);
   const starts = [];
   const moves = [];
+  const edits = [];
   for (const page of [
     ...pages.filter((p) => menu.has(p.id)),
     ...pages.filter((p) => !menu.has(p.id)),
@@ -44,6 +48,14 @@ function routes(ir: SpecIR, auth: AuthIR, model: ModelIR) {
     const viewers = roles.filter((role) => roleMay(access, role));
     for (const role of viewers) {
       if (roleMay(create, role)) starts.push({ page: page.id, role });
+      // An edit, like a move, is on the person's own records unless the role reaches everyone's.
+      if (roleMay(read, role) && roleMay(write, role)) {
+        const own =
+          !!page.mine ||
+          !write.roles.includes(role) ||
+          !(read.roles.includes(role) || (read.public && !read.where));
+        edits.push({ role, page: page.id, own });
+      }
     }
     for (const action of ir.actions) {
       if (action.custom || action.on !== model.name || !page.actions?.includes(action.name))
@@ -59,7 +71,7 @@ function routes(ir: SpecIR, auth: AuthIR, model: ModelIR) {
       }
     }
   }
-  return { starts, moves };
+  return { starts, moves, edits };
 }
 
 function outside(ir: SpecIR, model: ModelIR): string {
@@ -130,6 +142,30 @@ function search(
   if (field.default !== undefined && !field.byApp)
     uncertainty ||= "The person may change the default in the form.";
   let reached = false;
+  // Lines of a list that closes may refuse the edit, and a checkbox is never empty.
+  const editable =
+    !model.ownedBy &&
+    !(field.type.kind === "scalar" && field.type.name === "bool") &&
+    !closedLists(ir).some((c) => c.child.name === model.name);
+  // A later action can lock the field after a form edit has emptied it.
+  const clear = (state: State) => {
+    const lock = field.locked;
+    // A field that is never locked can be asked for by the action that needs it.
+    if (!lock) return;
+    const maybe = `A person may clear ${field.name} in the form before the next action.`;
+    if (lock !== true && Object.keys(lock).some((k) => k !== status)) {
+      uncertainty ||= maybe;
+      return;
+    }
+    if (lock === true || (lock[status] !== undefined && matches(lock[status], state.value))) return;
+    const edit = paths.edits.find((e) => !e.own);
+    const mayOwn = paths.edits.some((e) => e.own && e.role === state.owner);
+    if (edit && editable) {
+      const { role, page } = edit;
+      const step: Step = { role, page, action: "edit", value: state.value, clears: true };
+      visit({ ...state, filled: false, steps: [...state.steps, step] });
+    } else if (edit || mayOwn) uncertainty ||= maybe;
+  };
   const visit = (state: State) => {
     const key = JSON.stringify([state.owner, state.value, state.filled]);
     if (seen.has(key)) return;
@@ -140,18 +176,7 @@ function search(
     seen.add(key);
     queue.push(state);
     if (matches(wanted, state.value)) reached = true;
-    else if (state.filled && !field.byApp && !field.required) {
-      // A later action can lock the field after a form edit has cleared it.
-      const lock = field.locked;
-      const staysLocked =
-        lock === true ||
-        (lock &&
-          Object.keys(lock).length === 1 &&
-          lock[status] !== undefined &&
-          matches(lock[status], state.value));
-      if (!staysLocked)
-        uncertainty ||= `A person may clear ${field.name} in the form before the next action.`;
-    }
+    else if (state.filled && !field.byApp && !field.required) clear(state);
   };
   for (const { role, page } of paths.starts) {
     for (const value of initial) {
@@ -241,8 +266,11 @@ export function requiredWarnings(ir: SpecIR, auth: AuthIR, file: SpecFile): Diag
     const { line, col } = at(path);
     const way = r.steps
       .map((s, i) => {
-        const place = at(i === 0 ? ["pages", s.page] : ["actions", s.action]);
-        return `${s.role} on ${s.page} (line ${place.line}): ${s.action} → ${s.value ?? "empty"}`;
+        const place = at(i === 0 || s.clears ? ["pages", s.page] : ["actions", s.action]);
+        const does = s.clears
+          ? `clears ${r.field} in the form`
+          : `${s.action} → ${s.value ?? "empty"}`;
+        return `${s.role} on ${s.page} (line ${place.line}): ${does}`;
       })
       .join(", then ");
     return {
