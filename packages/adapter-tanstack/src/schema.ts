@@ -825,10 +825,14 @@ export function seedModule(
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's
   // time or their time away (appointments.md): every free time stays free. Unless the app's
-  // samples file holds them: validate keeps those within the places there are.
+  // samples file holds them: validate keeps those within the places there are. Nor has a model
+  // whose samples file is an empty list any.
   const skipped = new Set<string>(
     ir.models
-      .filter((m) => (m.capacity || m.occupies) && !options.samples?.[m.name])
+      .filter((m) => {
+        const own = options.samples?.[m.name];
+        return own ? own.length === 0 : m.capacity || m.occupies;
+      })
       .map((m) => m.name)
       .concat(ir.models.flatMap((m) => (m.schedule?.away ? [m.schedule.away.model] : []))),
   );

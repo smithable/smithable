@@ -109,6 +109,10 @@ pages:
   expect(seed()).toContain("tx.run(sql`pragma defer_foreign_keys = on`);");
   expect(seed()).not.toMatch(/ \n/);
   expect(seed({ Copy: [], Loan: [] })).not.toMatch(/import|db\./);
+  // No copies, so no loans of them either; no loans, and the copies have no current one.
+  expect(seed({ Copy: [] })).not.toMatch(/import|db\./);
+  expect(seed({ Loan: [] })).toContain('{ barcode: "COP-1001", currentLoanId: null },');
+  expect(seed({ Loan: [] })).not.toContain("schema.loans");
   // Nothing refers in a ring: as before.
   expect(file("src/db/seed.ts")).not.toContain("defer_foreign_keys");
 });
