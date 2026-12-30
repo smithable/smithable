@@ -11,6 +11,10 @@ export const REPORT_HINT = " You can report it, and we will look at it.";
 export const UPDATE_SENTENCE =
   "This app was made with an earlier version of Smithable and has to be updated before it can be changed. Your change was not made: make it again after the update. The update may change how the app's records are kept. It is tried on a copy of them first, and if it would delete or change anything in them, you are asked before that happens. Undo takes the update back, with the records as they were, until you make another change.";
 
+/** Before the question of an update that is ready and only waits for a yes. */
+export const ASKED_FIRST =
+  "This app was made with an earlier version of Smithable and has to be updated before it can be changed. Your change was not made: make it again after the update.";
+
 /** What Smith says of his change meanwhile: Studio's own bar has the words and the button. */
 export const UPDATE_FIRST =
   "The app has to be updated before it can be changed. Update it from the message in Studio, then apply this again.";
@@ -21,10 +25,31 @@ export const UPDATE_FIRST =
  * never to report (then no offer, so no Report this); a refusal of the person's input says its own words.
  */
 export function stoppedNotice(
-  result: { ok: boolean; failed?: boolean; report?: "offer"; updateNeeded?: true },
+  result: {
+    ok: boolean;
+    failed?: boolean;
+    report?: "offer";
+    updateNeeded?: true;
+    updateAsks?: { digest: string; question: string };
+  },
   text: string,
   canUpdate = false,
-): { text: string; detail?: string; failure: boolean; report?: "offer"; update?: true } {
+): {
+  text: string;
+  detail?: string;
+  failure: boolean;
+  report?: "offer";
+  update?: true;
+  /** The yes the button gives: to the question in the text. */
+  agrees?: string;
+} {
+  if (!result.ok && result.updateAsks)
+    return {
+      text: `${ASKED_FIRST} ${result.updateAsks.question}`,
+      failure: false,
+      update: true,
+      agrees: result.updateAsks.digest,
+    };
   // Nothing went wrong: the app is only behind, and the person can bring it up to date.
   if (!result.ok && result.updateNeeded && canUpdate)
     return { text: UPDATE_SENTENCE, detail: text, failure: false, update: true };

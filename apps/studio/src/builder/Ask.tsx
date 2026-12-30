@@ -9,6 +9,7 @@ import {
   api,
   type Project,
   type Proposal,
+  type Result,
   type StyleProposal,
   type TraceEntry,
 } from "../api";
@@ -234,8 +235,8 @@ export function Ask({
   /** A change was made. */
   onDone?: () => void;
   onChangeApplied?: () => void;
-  /** The app has to be updated first, with the run's own text: given where it can be from here. */
-  onUpdateNeeded?: (output: string) => void;
+  /** The app has to be updated first: true when Studio offers that, in its own bar. */
+  onUpdateNeeded?: (result: Result) => boolean;
   words?: Words;
   /** Opens the page where a change shows, when it shows on one (the receipt's Show me). */
   showMe?: ShowMe;
@@ -633,8 +634,7 @@ export function Ask({
         setOutput(result.output);
         return;
       }
-      if (!result.ok && result.updateNeeded && onUpdateNeeded) {
-        onUpdateNeeded(result.output);
+      if (!result.ok && (result.updateNeeded || result.updateAsks) && onUpdateNeeded?.(result)) {
         setOutput(UPDATE_FIRST);
         return;
       }

@@ -10,7 +10,9 @@ import { databasePath, reopenDatabase } from "./database.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, hash, projectProfile, readRecord } from "./generate.js";
 import { changeRefusal, historyReady, ROUTE_TREE } from "./git.js";
+import { hostedLevel } from "./hosted-level.js";
 import { exec, type Io } from "./io.js";
+import { endKept, KEPT_BRANCH, keepUpgrade, mendedCode, onKept } from "./kept-upgrade.js";
 import { fixesSaid, fixesShown, type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
@@ -74,6 +76,12 @@ async function upgradeLocked(
     io.err(refused);
     return 1;
   }
+  if (onKept(dir)) {
+    io.err(
+      `This is the kept upgrade (${KEPT_BRANCH}): mend src/custom/ here until pnpm typecheck and pnpm test pass, and commit. Then run smithable upgrade in the project itself. Nothing was changed.\n`,
+    );
+    return 1;
+  }
   const news = newFixes(dir);
   if (!askFirst && !stillAsked(news, asked, io)) return 1;
   // What the database has yet to run goes first, as before any change made there.
@@ -94,12 +102,17 @@ async function upgradeLocked(
     writes = own;
     return upgradeFiles(dir, io, own, records, news, askFirst);
   });
-  // The files went back; what they had installed goes back too, for the app that runs meanwhile.
-  if (askFirst && code !== 0 && writes?.changedPaths().some((p) => PACKAGE_INPUTS.includes(p))) {
+  // The files went back; what they had installed goes back too, for the app that runs meanwhile
+  // and the next start. The service's rebuild throws its folder away.
+  if (
+    code !== 0 &&
+    (askFirst || !hostedLevel()) &&
+    writes?.changedPaths().some((p) => PACKAGE_INPUTS.includes(p))
+  ) {
     const args = ["install", "--frozen-lockfile", "--prefer-offline", "--silent"];
     if (existsSync(join(dir, "node_modules")) && installing(dir, () => exec("pnpm", args, dir)))
       io.err("The app's own packages could not be put back: run pnpm install.\n");
-    askFirst.onPackages?.();
+    askFirst?.onPackages?.();
   }
   // A running app that met the migration refused to start on it, and stays so until told.
   if (askFirst && code !== 0 && existsSync(join(dir, "src/db/index.ts"))) reopenDatabase(dir);
@@ -116,6 +129,13 @@ async function upgradeFiles(
   askFirst?: AskFirst,
 ): Promise<number> {
   const from = projectProfile(dir) ?? "unknown";
+  // The person's own code as they mended it on the branch of an upgrade that failed before.
+  const mended = mendedCode(dir);
+  if (typeof mended === "string") {
+    io.err(mended);
+    return 1;
+  }
+  if (mended?.changes.length) writes.change(mended.changes);
   const specPath = join(dir, "smithable.yml");
   let migrated: ReturnType<typeof migrateSpec>;
   try {
@@ -171,10 +191,11 @@ async function upgradeFiles(
     if (run.status !== 0) {
       const output = `${run.stdout}${run.stderr}`;
       const custom = customLines(output);
+      const kept = custom.length && !hostedLevel() ? keepUpgrade(dir, writes) : undefined;
       io.err(
         `The ${what} fails after upgrading from ${from} to ${STACK_PROFILE.id}, so the upgrade could not be kept.\n` +
           (custom.length
-            ? `Your code in src/custom/ no longer fits what Smithable generates:\n${custom.map((l) => `  ${l.trim()}\n`).join("")}Update that code for ${STACK_PROFILE.id}, commit it, and run smithable upgrade again.\n`
+            ? `The code in src/custom/ no longer fits what Smithable generates:\n${custom.map((l) => `  ${l.trim()}\n`).join("")}${kept ?? `Update that code for ${STACK_PROFILE.id}, commit it, and run smithable upgrade again.\n`}`
             : `${output.trim().split("\n").slice(-20).join("\n")}\n`),
       );
       return 1;
@@ -192,7 +213,10 @@ async function upgradeFiles(
   const behind = copiesBehind(dir, record, readRecord(dir))
     .map((line) => `${line}\n`)
     .join("");
-  const said = `${rulesSaid(rules)}${behind}`;
+  const own = mended?.names.length
+    ? `Your mended code came along from ${KEPT_BRANCH}: ${mended.names.join(", ")}.\n`
+    : "";
+  const said = `${rulesSaid(rules)}${behind}${own}`;
   // Rows it changes, such as those that go by an earlier name, are more than an addition here.
   const adds = migrationKind(written) === "additive" ? written : undefined;
   let ranHere = false;
@@ -256,7 +280,7 @@ async function upgradeFiles(
         : migration === "additive"
           ? "The database change only adds: the build before this one still runs on it.\n"
           : "The database change is not only additive: the build before this one may not run on it.\n"
-    }${database}${fixesShown(news)}`,
+    }${database}${endKept(dir, mended)}${fixesShown(news)}`,
   );
   return 0;
 }
