@@ -26,6 +26,7 @@ import { allows, type Rule, type Viewer } from "./access";
 import { ConsentSettings } from "./Consent";
 import { contactHref } from "./contact-href";
 import { useDrawnPath } from "./drawn-path";
+import { focusTarget } from "./focus";
 import { dayText, numberText } from "./format";
 import { PlaceFirst, useHeroPlace } from "./HeroPlace";
 import { ModelTable, PicturePlaceholder } from "./ModelTable";
@@ -3078,7 +3079,7 @@ function ContactView({
     if (!sent) return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     thanksRef.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
-    thanksRef.current?.focus({ preventScroll: true });
+    focusTarget(thanksRef.current, { preventScroll: true });
   }, [sent]);
   const hasDetails = Boolean(address || phone || email || hours);
   const details = Boolean(address || phone || email || hours) && (

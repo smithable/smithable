@@ -14,7 +14,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { contactHref } from "./contact-href";
 import { FieldInput } from "./FieldInput";
 import { pictureSet, versioned } from "./file-address";
-import { focusField } from "./focus";
+import { focusField, focusTarget } from "./focus";
 import { fileSize, formatValue, fromInput, toInput } from "./format";
 import {
   type AppUi,
@@ -814,7 +814,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               onClose={() => {
                 setInUse(undefined);
                 // Disabled while it asked, the button lost the focus the dialog would give back.
-                requestAnimationFrame(() => deleteButton.current?.focus());
+                requestAnimationFrame(() => focusTarget(deleteButton.current));
               }}
             />
           )}
