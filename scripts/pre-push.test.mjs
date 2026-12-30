@@ -501,6 +501,17 @@ test("the pair apps are asked for when their file or pairFlow changes, and only 
     asked(() => braced(2)),
     ["pair-a", "pair-b"],
   );
+  // A copy in a comment is read for neither: the runs are asked for.
+  asked(() => apps(1, ""));
+  asked(() => apps(1, "/*\nasync function pairFlow(name) {\n}\n*/"));
+  assert.deepEqual(
+    asked(() => apps(2, "/*\nasync function pairFlow(name) {\n}\n*/")),
+    ["pair-a", "pair-b"],
+  );
+  assert.match(
+    asked(() => pairsFile('/*\nexport const variants = ["pair-a"];\n*/'))[0],
+    /not read/,
+  );
   // A list not read whole, and a pair file taken away, ask for one no job has.
   for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
     assert.match(

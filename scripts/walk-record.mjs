@@ -177,11 +177,13 @@ const APPS = "scripts/test-apps.mjs";
 
 /**
  * pairFlow's whole text: up to the first closing brace at a line's start where it compiles, since
- * a text inside it may have such a line too. Compiled only, never run.
+ * a text inside it may have such a line too. Compiled only, never run. None when it is declared more
+ * than once by the look of its lines: a copy in a comment must not be read for the real one.
  */
 function pairFlowOf(source = "") {
-  const from = source.search(/^async function pairFlow\(/m);
-  if (from < 0) return;
+  const declared = [...source.matchAll(/^async function pairFlow\(/gm)];
+  if (declared.length !== 1) return;
+  const from = declared[0].index;
   for (const brace of source.slice(from).matchAll(/^}/gm)) {
     const text = source.slice(from, from + brace.index + 1);
     try {
@@ -207,7 +209,9 @@ function pairsNeeded(file, read, before) {
     const now = pairFlowOf(read(APPS));
     if (now !== undefined && now === pairFlowOf(before(APPS))) return;
   }
-  const list = /^export const variants = \[([^\]]*)\];/m.exec(source)?.[1];
+  // Once only, as for pairFlow: a copy in a comment is not the list.
+  const once = source.match(/^export const variants\b/gm)?.length === 1;
+  const list = once ? /^export const variants = \[([^\]]*)\];/m.exec(source)?.[1] : undefined;
   const names = (list ?? "")
     .split(",")
     .map((entry) => entry.trim())
