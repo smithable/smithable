@@ -41,7 +41,11 @@ async function page(sms: string | null, ai?: AI, running?: object, language = "e
     assistant: { for: "members", changes: false },
   };
   return renderToStaticMarkup(
-    createElement(LegalPage, { facts, title: "T", running: { days: 90, sms, ai, ...running } }),
+    createElement(LegalPage, {
+      facts,
+      title: "T",
+      running: { days: 90, lines: 365, linesAnnual: true, access: null, sms, ai, ...running },
+    }),
   );
 }
 
@@ -61,15 +65,19 @@ test.each([
 
 test("the page says how long an address and a copy are kept, by the app's own setting", async () => {
   const said = await page(null, null, { copies: true });
-  expect(said).toContain("Names and addresses in it are removed after 90 days.</p><p>When the app");
+  expect(said).toContain(
+    "Addresses, browsers and the names of deleted records are removed from it after 90 days.</p><p>When the app",
+  );
   expect(said).toContain(
     "When the app sends something by itself, such as a mail or a message to another service, it keeps a copy, with where it went, for 90 days. Then the copy is removed. What is saved in the app itself is not affected.",
   );
   const shorter = await page(null, null, { days: 30, copies: true });
-  expect(shorter).toContain("Names and addresses in it are removed after 30 days.");
+  expect(shorter).toContain(
+    "Addresses, browsers and the names of deleted records are removed from it after 30 days.",
+  );
   expect(shorter).toContain("with where it went, for 30 days.");
   // The access log's own days are not this setting.
-  expect(shorter).toContain("your address and browser for 90 days.");
+  expect(shorter).toContain("Whoever runs the app decides for how long.");
   expect(await page(null, null, { copies: true }, "sv")).toContain(
     "När appen själv skickar något, till exempel ett mejl eller ett meddelande till en annan tjänst, sparar den en kopia, med uppgift om vart det gick, i 90 dagar. Sedan tas kopian bort. Det som är sparat i själva appen påverkas inte.",
   );
