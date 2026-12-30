@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   authorsOf,
   branchAuthor,
@@ -312,11 +313,42 @@ test("the list on disk covers where actions and the page guard write access chec
     "packages/adapter-tanstack/templates/src/kit/consent.ts",
     "packages/adapter-tanstack/src/generate/privacy.ts",
     "packages/adapter-tanstack/src/pages/legal.ts",
+    // What an update does to an app's access file, its migrations and its records (T5556).
+    "packages/cli/src/generate.ts",
+    "packages/cli/src/older-rules.ts",
+    "packages/cli/src/runtime-preflight.ts",
+    "packages/cli/src/upgrade.ts",
+    "packages/cli/src/upgrade-records.ts",
+    "packages/cli/src/carried-names.ts",
+    "packages/cli/src/database.ts",
+    "packages/cli/src/kept-upgrade.ts",
+    "packages/cli/src/pending-first.ts",
+    "packages/cli/src/publish-drops.ts",
+    "packages/cli/src/repeated-migrations.ts",
+    "packages/cli/src/taken-back.ts",
+    "packages/cli/src/undo-forward.ts",
+    "packages/cli/src/undone-start.ts",
   ])
     assert.ok(
       globs.some((g) => g.test(path)),
       path,
     );
+});
+
+test("every line of the list names a file that is there: one that moves takes its place along (T5556)", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const files = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.split("\n");
+  const lines = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8")
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim())
+    .filter(Boolean);
+  assert.ok(lines.length > 20);
+  const gone = lines.filter((line) => !files.some((path) => globToRegExp(line).test(path)));
+  assert.deepEqual(
+    gone,
+    [],
+    `scripts/sensitive-paths.txt names what is not there: ${gone.join(", ")}. A file that was moved or renamed: put its new path on the list in the same change. One that was deleted: take its line away.`,
+  );
 });
 
 test("shared.ts, off the list, writes no access check: those are in owners.ts, on it (T5035)", () => {

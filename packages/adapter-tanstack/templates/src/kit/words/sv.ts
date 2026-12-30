@@ -141,6 +141,8 @@ export const w = {
     "records cleared": "tog bort användaren ur poster",
     "records reassigned": "gav poster till någon annan",
     "refund asked": "bad om återbetalning",
+    "refund not answered": "betaltjänsten svarade inte om återbetalningen",
+    "refund refused": "betaltjänsten nekade återbetalningen",
     refunded: "återbetalade",
     removed: "tog bort för gott",
     restored: "återställde",
@@ -235,6 +237,8 @@ export const w = {
     declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
     disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
     "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "no answer about the refund":
+      "Betaltjänsten har inte svarat om återbetalningen. Begär den igen: den görs inte två gånger.",
     "the fake provider refuses refunds":
       "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
     "the payment has no charge to refund":
@@ -1276,6 +1280,7 @@ export const w = {
   payments: "Betalningar",
   allPayments: "Alla betalningar",
   refund: "Återbetala",
+  refundAgain: "Begär återbetalningen igen",
   refundAsk: (amount: string) => `Återbetala ${amount} till betalaren?`,
   paymentStatus: (status: string) =>
     (
