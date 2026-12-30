@@ -486,3 +486,24 @@ test("only an answer that can be read in full and agrees with the exit status co
   // Its settings are gone, and what was there is untouched.
   expect(readdirSync(join(dir, "data/.smithable"))).toEqual(["osv-malicious.toml"]);
 });
+
+test("an update with a fix that lets visitors read more waits for a yes, and names it", async () => {
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Desk }\nmodels:\n  Ticket: { fields: { subject: string!, hidden: bool } }\npages:\n  tickets: { crud: Ticket }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\npublic: { read: [Ticket: { where: { hidden: false } }] }\n",
+  );
+  git(dir, ["add", "-A"]);
+  expect(git(dir, ["commit", "-qm", "An app"]).ok).toBe(true);
+  const { kept, said } = await run();
+  expect([kept, installed]).toEqual([false, false]);
+  expect(said).toContain("visitors may read more records than before");
+  const io = captureIo();
+  expect(await updateSecurity(dir, io, { yes: true }), io.stderr).toBe(0);
+  const body = git(dir, ["log", "-1", "--format=%B"]).out;
+  for (const text of [io.stdout, body]) expect(text).toContain("Fixes in this update");
+  expect(body).toContain("Smithable-Update: security");
+});

@@ -233,18 +233,24 @@ grep -v "\${LEFT_OUT:-^$}" "$SMITHABLE_READS/\${1//\\//__}/$3"
   chmodSync(path, 0o755);
   return path;
 };
-const fakeEnv = (dir) => ({
-  ...process.env,
-  PATH: `${dir}:${process.env.PATH}`,
-  FAKE_GH: dir,
-  MERGE_LOCK: join(dir, "lock"),
-  SMITHABLE_READS: join(dir, "reads"),
-  SESSION: "test",
-  // Never the machine's own recorder.
-  RECORD_MERGE: join(dir, "none"),
-  MERGE_TURN: join(dir, "none"),
-  READ_BASE: readBase(dir),
-});
+const fakeEnv = (dir) => {
+  mkdirSync(join(dir, "reads"), { recursive: true });
+  const families = join(dir, "reads", "reader-families");
+  if (!existsSync(families))
+    writeFileSync(families, "reader1 q\none q\ntwo q\nfable p\n@approver fable\n@default p\n");
+  return {
+    ...process.env,
+    PATH: `${dir}:${process.env.PATH}`,
+    FAKE_GH: dir,
+    MERGE_LOCK: join(dir, "lock"),
+    SMITHABLE_READS: join(dir, "reads"),
+    SESSION: "test",
+    // Never the machine's own recorder.
+    RECORD_MERGE: join(dir, "none"),
+    MERGE_TURN: join(dir, "none"),
+    READ_BASE: readBase(dir),
+  };
+};
 // The reader's record for o/r's head "old" (what read-record.sh leaves), as a merge needs one (T2231).
 const withRead = (dir, head = "old") => {
   mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
@@ -1257,6 +1263,25 @@ test("a merged pull request labelled release-fix starts main's full check once; 
   assert.ok(!existsSync(join(other.dir, "dispatched")));
 });
 
+test("an ordinary change is refused when only its advisor read it, even with no sensitive list", () => {
+  const { dir } = mergeGreen({ NOT_RUN: "1", NO_READ: "1" });
+  mkdirSync(join(dir, "reads", "o__r"), { recursive: true });
+  writeFileSync(join(dir, "reads", "reader-families"), "sonnet p\nopus p\nsol q\n@default p\n");
+  for (const head of ["old", "new"])
+    writeFileSync(
+      join(dir, "reads", "o__r", head),
+      `o/r #587 ${head} opus 2026-12-07T00:00:00Z verdict=approve\n`,
+    );
+  const run = spawnSync("bash", ["scripts/merge-green.sh", "587", "--repo", "o/r"], {
+    encoding: "utf8",
+    timeout: HANG,
+    env: { ...fakeEnv(dir), HEAD_REF: "sonnet-opus-4/x" },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /every read of it is by a model/);
+  assert.ok(!existsSync(join(dir, "merging")));
+});
+
 // T2231: no merge without a recorded read of the exact head, and no override; a head this script makes itself inherits the read.
 test("a sensitive path needs a fable approve or two other families' approving reads (T2529)", () => {
   const sens = { SENSITIVE: "LICENSE\nscripts/*.sh", CHANGED: "a.md\nscripts/gate.sh" };
@@ -1295,7 +1320,7 @@ test("a sensitive path needs a fable approve or two other families' approving re
     env: { ...fakeEnv(f.dir), ...sens, HEAD_REF: "fable-1/x" },
   });
   assert.equal(own.status, 1, own.stdout + own.stderr);
-  assert.match(own.stdout + own.stderr, /needs an approve by rx, or/);
+  assert.match(own.stdout + own.stderr, /every read of it is by a model/);
   // A rename out of a listed path shows its old name too, and that counts.
   const moved = mergeGreen({ SENSITIVE: "LICENSE", CHANGED: "docs/x.md", PREV: "LICENSE" });
   assert.notEqual(moved.run.status, 0);

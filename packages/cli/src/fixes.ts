@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { siteFrameMeetsGuest } from "@smithable/adapter-tanstack";
 import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
+import { recordedFixes } from "./generation-lock.js";
 import type { Io } from "./io.js";
 import { statements } from "./publish-drops.js";
 import { loadSpec } from "./validate.js";
@@ -26,6 +27,11 @@ export interface Fix {
    * visitors); none when the rebuild is all (fixes-reach-apps.md §4: mailed with the impact).
    */
   ownerAction?: string;
+  /**
+   * The features (as in `affects`, any one) of an app whose visitors may read more records with the
+   * fix than without it: such an app gets it only after a yes. `ownerAction` says which records.
+   */
+  opens?: string[];
   /** The engine commit that brought the bug, or "unknown". */
   introduced: string;
   /** Any one holding makes an app affected (OR). */
@@ -39,6 +45,7 @@ const KEYS = [
   "severity",
   "exposure",
   "owner_action",
+  "opens",
   "introduced",
   "affects",
   "migration",
@@ -70,6 +77,13 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
     errors.push(`${name}: "owner_action" is one plain sentence, or left out when there is none`);
   if (text_("owner_action").includes("\n"))
     errors.push(`${name}: "owner_action" is one sentence on one line`);
+  const opens = raw.opens as string[] | undefined;
+  if (opens !== undefined) {
+    if (!Array.isArray(opens) || !opens.length || opens.some((f) => !knownFeature(f)))
+      errors.push(`${name}: "opens" is a list of features, or left out when nobody reads more`);
+    if (!text_("owner_action"))
+      errors.push(`${name}: "opens" needs an "owner_action" that says which records`);
+  }
   if (text_("introduced") && !/^(?:unknown|[0-9a-f]{7,40})$/.test(text_("introduced")))
     errors.push(`${name}: "introduced" is an engine commit or "unknown"`);
   const affects = (raw.affects ?? {}) as Record<string, unknown>;
@@ -100,6 +114,7 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
       severity: raw.severity as Fix["severity"],
       exposure: text_("exposure"),
       ...(text_("owner_action") ? { ownerAction: text_("owner_action") } : {}),
+      ...(opens ? { opens } : {}),
       introduced: text_("introduced"),
       affects: lists,
       migration: raw.migration as Fix["migration"],
@@ -108,7 +123,8 @@ export function readFix(name: string, text: string): { fix: Fix } | { errors: st
 }
 
 const knownFeature = (feature: string) => {
-  if (["any", "action:touches", "list:locked", "frame:site"].includes(feature)) return true;
+  if (["any", "action:touches", "list:locked", "frame:site", "read:empty-no"].includes(feature))
+    return true;
   const m = /^(page|field|auth|section|theme):([\w-]+)$/.exec(feature);
   if (!m) return false;
   return m[1] !== "field" || [...SCALAR_TYPES, "choice", "reference", "list"].includes(m[2] ?? "");
@@ -127,16 +143,25 @@ export function allFixes(): Fix[] {
 
 export type Answer = { answer: "yes" | "no" | "unknown"; reason: string };
 
+/** The project's spec files, read at the first question and kept for the others. */
+export function specOnce(dir: string): () => ReturnType<typeof loadSpec> {
+  let spec: ReturnType<typeof loadSpec> | undefined;
+  return () => (spec ??= loadSpec(dir, { out: () => {}, err: () => {} }));
+}
+
+/** Whether visitors may read more of the app's records with the fix than without it. */
+export const opensReading = (fix: Fix, spec: ReturnType<typeof loadSpec>): boolean =>
+  fix.opens?.some((feature) => holds(feature, spec)) === true;
+
 /** Whether a fix affects the project in `dir`, from its spec files and package.json alone. */
-export function affects(dir: string, fix: Fix): Answer {
+export function affects(dir: string, fix: Fix, read = specOnce(dir)): Answer {
   const { kit = [], features = [], stack = [] } = fix.affects;
   const kitFile = kit.find((path) => existsSync(join(dir, path)));
   if (kitFile) return { answer: "yes", reason: `The app has ${kitFile}.` };
   // What could not be read leaves "unknown" only when nothing else says yes.
   let unread: string | undefined;
   if (features.length) {
-    const quiet = { out: () => {}, err: () => {} };
-    const spec = loadSpec(dir, quiet);
+    const spec = read();
     if (!spec.ir || !spec.auth || (!spec.ux && features.some((f) => /^(theme|frame):/.test(f))))
       unread = "The app's spec files could not be read.";
     else {
@@ -190,9 +215,11 @@ const FEATURE_WORDS = (feature: string) => {
               ? "a custom action with touches"
               : kind === "list"
                 ? "a list that is locked by a condition"
-                : kind === "frame"
-                  ? "sign-in, a page in the site's frame and a workspace page a guest may open"
-                  : `the ${value} theme`;
+                : kind === "read"
+                  ? "records visitors read only where a yes/no field that may be empty is no"
+                  : kind === "frame"
+                    ? "sign-in, a page in the site's frame and a workspace page a guest may open"
+                    : `the ${value} theme`;
 };
 
 /**
@@ -201,6 +228,7 @@ const FEATURE_WORDS = (feature: string) => {
  * section:<name> (non-empty), action:touches (a custom action whose contract names what it
  * touches), list:locked (a list with a condition in `locked`), frame:site (sign-in, a page the ux
  * file gives `frame: site`, and a workspace page a guest may open: the generator's own test),
+ * read:empty-no (visitors read a model only where a yes/no field that may be empty is no),
  * theme:<preset> (the app's theme, or a page's own; a page theme that names no preset keeps the
  * app's). One that needs two things together is written here as
  * one predicate, so a fix never needs AND.
@@ -243,6 +271,13 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         : plugin !== undefined;
   }
   if (kind === "list") return closedLists(ir).length > 0;
+  if (kind === "read")
+    return Object.entries(auth.public.readWhere).some(([name, where]) => {
+      const fields = ir.models.find((m) => m.name === name)?.fields;
+      return Object.entries(where).some(
+        ([key, wanted]) => wanted === false && !fields?.find((f) => f.name === key)?.required,
+      );
+    });
   if (kind === "frame") return ux !== undefined && siteFrameMeetsGuest(ir, ux, auth);
   if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")
@@ -253,7 +288,10 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
   return false;
 }
 
-/** `smithable affected <id> [--json]`: yes, no or unknown, with a one-line reason. */
+/**
+ * `smithable affected <id> [--json]`: yes, no, unknown or already in, with a one-line reason. In
+ * JSON the last is a "no" with `alreadyIn`, for those who ask whether the app needs an update.
+ */
 export function affectedCommand(
   dir: string,
   io: Io,
@@ -270,10 +308,12 @@ export function affectedCommand(
     return 2;
   }
   const result = affects(dir, fix);
+  const alreadyIn = result.answer !== "no" && recordedFixes(dir)?.has(fix.id) === true;
+  const reason = alreadyIn ? "The app was last generated with this fix." : result.reason;
   io.out(
     json
-      ? `${JSON.stringify({ fix: fix.id, ...result })}\n`
-      : `${result.answer}: ${result.reason}\n`,
+      ? `${JSON.stringify({ fix: fix.id, answer: alreadyIn ? "no" : result.answer, ...(alreadyIn ? { alreadyIn } : {}), reason })}\n`
+      : `${alreadyIn ? "already in" : result.answer}: ${reason}\n`,
   );
   return 0;
 }

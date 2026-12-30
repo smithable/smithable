@@ -11,6 +11,12 @@ export function readGenerationLock(dir: string): Record<string, unknown> | undef
   }
 }
 
+/** The ids of the fixes the app was generated with; undefined in a lock from before they were listed. */
+export function recordedFixes(dir: string): Set<string> | undefined {
+  const fixes = readGenerationLock(dir)?.fixes;
+  return Array.isArray(fixes) ? new Set(fixes.filter((id) => typeof id === "string")) : undefined;
+}
+
 export function recordedStackPins(lock: Record<string, unknown> | undefined): string | undefined {
   const pins = lock?.stackPinsHash;
   return typeof pins === "string" && /^[a-f0-9]{64}$/.test(pins) ? pins : undefined;

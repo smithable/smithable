@@ -237,6 +237,7 @@ export { lookImpact } from "./look-impact.js";
 export {
   CARDS_LOOKS,
   FIELD_LOOKS,
+  fieldEnvelope,
   fieldWashed,
   HEADER_MATERIALS,
   LOOK_PLUGINS,
@@ -389,6 +390,7 @@ export { type GroupEdge, looseReferrers, trashGroup } from "./trash-group.js";
 export { signInsGoneText } from "./undo-words.js";
 export { writeUniqueScopes } from "./unique-scopes.js";
 export { unplacedTransitions } from "./unplaced-transitions.js";
+export { DEFAULT_FIELD_STRENGTH, DEFAULT_FIELD_VARIANT } from "./ux/field-look.js";
 export type { Band, Icon, ListReadIR, PageUx, ReadIR, ThemePreset, UxIR, Voice } from "./ux.js";
 export {
   BANDS,

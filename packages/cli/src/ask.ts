@@ -30,6 +30,7 @@ import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
+import { type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
 import type { GoBack } from "./op-flags.js";
 import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
@@ -604,6 +605,26 @@ export async function confirmGoingBack(dir: string, io: Io, yes: boolean): Promi
   if (!asked) return true;
   io.out(`${asked.question}\n`);
   return confirm(io, "Go back and continue?", yes);
+}
+
+/**
+ * The yes to an update that lets visitors read more records, asked before the project is taken, since
+ * a person may think it over: what was asked ("" for nothing), which must still be so when the update
+ * begins (stillAsked), or the exit code.
+ */
+export async function askReading(dir: string, io: Io, yes: boolean): Promise<string | number> {
+  const asked = opensSaid(newFixes(dir));
+  if (!asked) return "";
+  io.out(`${asked}\n`);
+  const agreed = await confirm(io, "Update the app?", yes);
+  return agreed === true ? asked : agreed;
+}
+
+/** Whether the yes was to what the update brings now; said when it was not. */
+export function stillAsked(news: NewFixes, asked: string, io: Io): boolean {
+  if (opensSaid(news) === asked) return true;
+  io.err("The app changed while you were asked. Nothing was updated: run it again.\n");
+  return false;
 }
 
 /**

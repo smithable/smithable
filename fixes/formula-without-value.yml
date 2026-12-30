@@ -6,6 +6,9 @@ title: >-
   stored rounded.
 severity: fix
 exposure: none
+owner_action: >-
+  If you have code of your own in src/custom, look where it reads a worked-out number, date or
+  yes/no: it may now be empty (null), which the type check names.
 introduced: unknown
 affects:
   kit: [src/kit/formula.ts]
