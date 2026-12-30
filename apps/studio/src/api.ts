@@ -390,6 +390,8 @@ export interface Result {
   };
   /** It stopped on Smithable's side: the notice says so, whether or not a report is offered. */
   failed?: boolean;
+  /** The app has to be updated to this Smithable before it can be changed. */
+  updateNeeded?: true;
   /** A failure whose report can be offered (not when reports are set to never). */
   report?: "offer";
   /** The change it made, by its id; for an editSpec the newest after it, for the editor to grow. */
@@ -552,6 +554,7 @@ async function sendChange<R extends Result = Result>(
     | "/api/op"
     | "/api/undo"
     | "/api/redo"
+    | "/api/update"
     | "/api/ask/apply"
     | "/api/ask/build"
     | "/api/apply-version"
@@ -871,6 +874,9 @@ export const api = {
   undoCheck: (change: string) => sendChange("/api/undo", { change, check: true }),
   /** The change undone last, made again; one that takes values away asks, and its digest is the yes. */
   redo: (confirmationDigest?: string) => changing(sendChange("/api/redo", { confirmationDigest })),
+  /** Updates the app to this Smithable, a change of its own; what it deletes is asked first. */
+  update: (confirmationDigest?: string) =>
+    changing(sendChange("/api/update", { confirmationDigest })),
   /** Names a change as a milestone, renames it, or (an empty name) unnames it (A 232). */
   milestone: (change: string, name: string) =>
     call<{ ok: boolean; output: string }>("/api/milestone", { change, name }),

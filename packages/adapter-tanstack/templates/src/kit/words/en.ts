@@ -700,6 +700,48 @@ export const w = {
   howManyAre: (plural: string) => `How many ${plural} are there?`,
   perField: (plural: string, field: string) => `${plural} per ${field}`,
   showAll: (plural: string) => `Show all ${plural}`,
+  /** How Ask reads a question without a model, using the same words as its suggestions. */
+  askRules: {
+    expand: (text: string) =>
+      text.replace(/\b(what|who|where|when|how|that|there|it)'s\b/g, "$1 is"),
+    currency: /\beuros?\b|\beur\b/g,
+    singular: (word: string) =>
+      word.length > 3 && word.endsWith("ies")
+        ? `${word.slice(0, -3)}y`
+        : word.length > 4 && /(s|x|ch|sh)es$/.test(word)
+          ? word.slice(0, -2)
+          : word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
+            ? word.slice(0, -1)
+            : word,
+    filler:
+      "the a an all our my of do does did we have has are is was were there that which who still currently now right in at for with me us any it".split(
+        " ",
+      ),
+    anyKind: ["thing", "item", "record", "everything", "anything", "one"],
+    group: ["per", "by", "of each", "for each", "in each"],
+    monthLead: ["during", "from"],
+    dateWords: ["on", "date"],
+    bounds: [
+      ["more than", "over"],
+      ["less than", "under"],
+      ["over", "over"],
+      ["above", "over"],
+      ["under", "under"],
+      ["below", "under"],
+    ] as [string, "over" | "under"][],
+    ambiguousAmount: undefined as RegExp | undefined,
+    blocked: ["not", "no", "never", "without", "except", "and", "or", "but"],
+    whose: /^what is (?<record>.+?)'s? (?<field>.+)$/,
+    fieldSuffix: / (number|address)$/,
+    collectiveRecord: undefined as RegExp | undefined,
+    count: /^how many /,
+    sum: /^what is the (?:total|sum) (?:of )?/,
+    average: /^what is the average /,
+    extreme:
+      /^(?:what is|which is|show me|show) (?:the|our) (largest|biggest|highest|most expensive|smallest|lowest|cheapest) /,
+    descending: ["largest", "biggest", "highest", "most expensive"],
+    list: /^(?:which|show me|show|list|what) /,
+  },
   /** Ask's answer checks (ask-checks.md §3): a claim that a change was made, or that there is none. */
   doneWords:
     /\b(?:I(?:'ve| have)? (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved)|(?:has|have) been (?:added|changed|renamed|updated|marked|created|deleted|removed|saved|moved))\b|^done\b/im,

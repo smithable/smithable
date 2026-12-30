@@ -21,20 +21,22 @@ import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath, pruneSnapshots } from "./database.js";
-import { hash, hashFile, migrationHashes, readRecord } from "./generate.js";
+import { generate, hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
+import { ProjectWrites } from "./project-writes.js";
 import { STUBS } from "./test-app-packages.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
-import { upgrade } from "./upgrade.js";
+import { type AskFirst, upgrade } from "./upgrade.js";
 import {
   applyToRecords,
   beginRecords,
   endRecords,
+  runOnRecords,
   START,
   tryOnCopy,
   type UpgradeRecords,
@@ -46,6 +48,8 @@ const record = (files: Record<string, string>) => JSON.stringify({ files });
 let writes = "";
 /** What a test does once it is written, before the type check. */
 let written: ((dir: string) => void) | undefined;
+/** What else the upgrade writes. */
+let extra: { path: string; data: string }[] = [];
 vi.mock(import("./generate.js"), async (original) => ({
   ...(await original()),
   generate: async (dir, _io, flags) => {
@@ -75,6 +79,7 @@ vi.mock(import("./generate.js"), async (original) => ({
         }),
       },
     ]);
+    if (extra.length) flags.writes?.change(extra);
     written?.(dir);
     return 0;
   },
@@ -82,6 +87,7 @@ vi.mock(import("./generate.js"), async (original) => ({
 
 afterEach(() => {
   written = undefined;
+  extra = [];
   stopWorkers();
   vi.unstubAllEnvs();
 });
@@ -771,4 +777,152 @@ test("a clone without a development database is upgraded as before, and gets non
   expect(message(clone)).not.toContain("Smithable-Snapshot");
   expect(existsSync(join(clone, "data"))).toBe(false);
   tidy(clone);
+});
+
+/** An upgrade as Studio runs it: what it asked, if anything. */
+async function fromStudio(dir: string, agreed?: string) {
+  const io = captureIo();
+  let packages = false;
+  let asked: { digest: string; says: string } | undefined;
+  const ask: AskFirst = {
+    ...(agreed ? { agreed } : {}),
+    offer: (digest, says) => {
+      asked = { digest, says };
+    },
+    onPackages: () => {
+      packages = true;
+    },
+  };
+  const code = await upgrade(dir, io, { cutOffApart: true }, ask);
+  return { code, asked, packages, said: io.stdout + io.stderr };
+}
+const DROPS = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
+
+test("from Studio, one that only adds is made without a question", async () => {
+  const dir = app();
+  writes = ADDS;
+  const { code, asked, said } = await fromStudio(dir);
+  expect(code, said).toBe(0);
+  expect(asked).toBeUndefined();
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+});
+
+test("from Studio, one that deletes is asked about first and leaves the app able to start", async () => {
+  const dir = app();
+  writes = DROPS;
+  const before = head(dir);
+  const first = await fromStudio(dir);
+  expect(first.code).toBe(1);
+  expect(first.asked?.says).toMatch(/^deletes .*1 record/);
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+  // The yes to exactly that: on the records before the commit, so the app starts after it.
+  const second = await fromStudio(dir, first.asked?.digest);
+  expect(second.code, second.said).toBe(0);
+  expect(second.asked).toBeUndefined();
+  expect(head(dir)).not.toBe(before);
+  expect(message(dir)).toMatch(/^Smithable-Snapshot: [\w-]+$/m);
+  expect(dishes(dir)).toEqual(BEFORE.map(({ id, name }) => ({ id, name })));
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("from Studio, an update put back for the question brings the app's own packages back", async () => {
+  const dir = app();
+  writes = DROPS;
+  // A stand-in for pnpm that installs what the manifest names.
+  writeFileSync(
+    join(dirname(dir), "bin/pnpm"),
+    `#!${process.execPath}\nif (process.argv[2] === "install") require("node:fs").copyFileSync("package.json", "node_modules/installed.json");\n`,
+  );
+  const own = readFileSync(join(dir, "package.json"), "utf8");
+  // The generator writes a manifest of its own, and its install follows it.
+  extra = [{ path: join(dir, "package.json"), data: own.replace('"app"', '"newer"') }];
+  written = () => {
+    writeFileSync(
+      join(dir, "node_modules/installed.json"),
+      readFileSync(join(dir, "package.json")),
+    );
+  };
+  const first = await fromStudio(dir);
+  expect(first.asked, first.said).toBeDefined();
+  expect(first.packages).toBe(true);
+  expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(own);
+  expect(readFileSync(join(dir, "node_modules/installed.json"), "utf8")).toBe(own);
+  tidy(dir);
+  const second = await fromStudio(dir, first.asked?.digest);
+  expect(second.code, second.said).toBe(0);
+  expect(second.packages).toBe(false);
+});
+
+test("the route tree that a running preview wrote first is in the upgrade's commit", async () => {
+  const dir = app();
+  const tree = join(dir, "src/routeTree.gen.ts");
+  writeFileSync(tree, "// before\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A route tree"]);
+  writes = ADDS;
+  written = () => writeFileSync(tree, "// with the new routes\n");
+  const { code, said } = await fromStudio(dir);
+  expect(code, said).toBe(0);
+  expect(git(dir, ["show", "HEAD:src/routeTree.gen.ts"]).out.trim()).toBe("// with the new routes");
+  tidy(dir);
+});
+
+test("a yes given for other records is asked again, and nothing goes", async () => {
+  const dir = app();
+  writes = DROPS;
+  const { asked } = await fromStudio(dir);
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
+  const before = head(dir);
+  const again = await fromStudio(dir, asked?.digest);
+  expect(again.code).toBe(1);
+  expect(again.asked?.says).toContain("2 records");
+  expect(again.asked?.digest).not.toBe(asked?.digest);
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toHaveLength(3);
+  tidy(dir);
+});
+
+test("a record entered between the trial and the change stops an agreed one, and stays", async () => {
+  const dir = app();
+  writes = DROPS;
+  const records = beginRecords(dir);
+  const from = head(dir);
+  // The upgrade's files, as they lie when its trial has run and before its commit.
+  const own = new ProjectWrites(dir);
+  await generate(dir, captureIo(), { tools: true, force: false, writes: own });
+  const ours = readRecord(dir).files ?? {};
+  const tried = tryOnCopy(dir, captureIo(), records, ours, [DROPS]);
+  expect(tried?.asks?.says).toContain("1 record");
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
+  expect(runOnRecords(dir, records, tried?.asks, [DROPS])).toContain("2 records");
+  expect(dishes(dir)).toHaveLength(3);
+  expect(dishes(dir)[0]).toEqual(BEFORE[0]);
+  // Its files go back, and the app starts on the records it had.
+  expect(own.rollback()).toBe(true);
+  expect(startApp(dir)).toBe(true);
+  expect(head(dir)).toBe(from);
+});
+
+test("from Studio, one that could not be tried on a copy is not made", async () => {
+  const dir = app();
+  writes = DROPS;
+  const file = join(dir, "src/kit/people-match.ts");
+  writeFileSync(file, `${readFileSync(file, "utf8")}// mine\n`);
+  git(dir, ["commit", "-qam", "An edit of the start"]);
+  const before = head(dir);
+  const { code, asked, said } = await fromStudio(dir);
+  expect(code).toBe(1);
+  expect(asked).toBeUndefined();
+  expect(said).toContain("could not be tried on a copy of your records");
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
 });

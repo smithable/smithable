@@ -243,10 +243,6 @@ const ON_PURPOSE: Kept[] = [
     says: /^There is no field "…" to split by|^More than 10,000 records|^No .* has "…" in …; the nearest: |^… needs a number field: |^there are none$/,
   },
   {
-    why: "the English questions Ask reads without a model: read, never said",
-    in: /^src\/kit\/ask\.ts$/,
-  },
-  {
     why: "the app card is English for now (docs/design/app-card.md)",
     in: /^src\/lib\/app-card\.server\.ts$/,
   },

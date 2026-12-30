@@ -285,6 +285,26 @@ test("a proposal that waits for the question about an interrupted change stays t
   expect(await call("/api/ask/apply", { id })).toMatchObject({ ok: true });
 });
 
+test("a proposal stopped by an app that must be updated first says so, and stays to be applied after", async () => {
+  vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
+  const { ctx, call } = studio();
+  revision.now = "r1";
+  vi.mocked(proposeFor).mockImplementation(async () => ({ kind: "change", usage: [], ...keep }));
+  vi.mocked(applyProposal).mockImplementationOnce(
+    async (_dir, _io, _request, _change, _base, more) => {
+      if (more?.outcome) Object.assign(more.outcome, { runtimeFailed: true, updateNeeded: true });
+      return 1;
+    },
+  );
+  const { id } = await call("/api/ask", { request: "Add a place" });
+  expect(await call("/api/ask/apply", { id })).toMatchObject({
+    ok: false,
+    updateNeeded: true,
+    retry: true,
+  });
+  expect(ctx.pending.standard).toMatchObject({ id });
+});
+
 test("a plan to build waits for that question too: no coder starts, and the plan stays", async () => {
   vi.stubEnv("XDG_CONFIG_HOME", "/nowhere");
   const { ctx, call } = studio();

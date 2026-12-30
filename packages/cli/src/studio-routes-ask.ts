@@ -414,6 +414,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),
       ...(outcome.recovered ? { recovered: outcome.recovered } : {}),
       ...(retry ? { retry } : {}),
+      ...(!result.ok && outcome.updateNeeded ? { updateNeeded: true } : {}),
     });
   }
   return false;

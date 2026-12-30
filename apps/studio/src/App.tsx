@@ -105,7 +105,7 @@ import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./relea
 import { checkedRules } from "./rules-checked";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
-import { StoppedActions, StoppedText } from "./StoppedNotice";
+import { StoppedActions, StoppedText, stoppedNotice } from "./StoppedNotice";
 import { StudioHelp } from "./StudioHelp";
 import { type Hint, StudioHint, useStudioHint } from "./StudioHints";
 import { StudioOverlay } from "./StudioOverlay";
@@ -215,6 +215,8 @@ export function App() {
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
+    /** The app has to be updated before it can be changed: the bar offers it. */
+    update?: true;
     /** The technical text of a failure, folded under its plain sentence. */
     detail?: string;
     /** Left for Studio by the making or the daemon (a description that could not be used): its id. */
@@ -1063,7 +1065,7 @@ export function App() {
     if (!result.ok && !("plan" in result)) await catchUp();
   };
 
-  const { run, undo, undoChanges, redo, applyVersion, sectionTurn } = useChanges({
+  const { run, undo, undoChanges, redo, update, applyVersion, sectionTurn } = useChanges({
     project,
     spec,
     old,
@@ -1518,7 +1520,8 @@ export function App() {
   // refused (an answer to a question) is Smith's to say on the overlay.
   // biome-ignore lint/correctness/useExhaustiveDependencies: when a failure is said
   useEffect(() => {
-    if ((message?.failure || message?.notice) && layer === "overlay") closeOverlay();
+    if ((message?.failure || message?.notice || message?.update) && layer === "overlay")
+      closeOverlay();
   }, [message]);
   // Where the closing takes the thread: the panel's place, or the left window docked.
   const dockedAt = () => {
@@ -1793,6 +1796,15 @@ export function App() {
         }}
         onLook={() => openLook()}
         trace={project.trace}
+        {...(project.hosted
+          ? {}
+          : {
+              onUpdateNeeded: (output: string) =>
+                setMessage({
+                  ok: false,
+                  ...stoppedNotice({ ok: false, updateNeeded: true }, output, true),
+                }),
+            })}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
         speech={audio}
@@ -2336,19 +2348,21 @@ export function App() {
                       variant="danger"
                       disabled={busy}
                       onClick={() =>
-                        pending.redo
-                          ? redo(pending.redo)
-                          : pending.undo
-                            ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                            : pending.undoConfirmation
-                              ? undo(pending.undoes, pending.undoConfirmation)
-                              : run(
-                                  pending.name,
-                                  pending.args,
-                                  true,
-                                  pending.file,
-                                  pending.envelope,
-                                )
+                        pending.update
+                          ? update(pending.update)
+                          : pending.redo
+                            ? redo(pending.redo)
+                            : pending.undo
+                              ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                              : pending.undoConfirmation
+                                ? undo(pending.undoes, pending.undoConfirmation)
+                                : run(
+                                    pending.name,
+                                    pending.args,
+                                    true,
+                                    pending.file,
+                                    pending.envelope,
+                                  )
                       }
                     >
                       {anyway(pending)}
@@ -2367,6 +2381,9 @@ export function App() {
                     <StoppedActions
                       failure={message?.failure}
                       report={message?.report}
+                      update={message?.update}
+                      busy={busy}
+                      onUpdate={() => void update()}
                       onReport={() => setReporting(true)}
                       onTroubleshoot={() => setTroubleshooting(true)}
                       onDismiss={() => setMessage(undefined)}
