@@ -471,6 +471,28 @@ const checks = [
   ["invoicing", "copyFlow", "page-actions", ["smithable.yml.pages.*.actions"]],
   ["invoicing", "copyFlow", "copy-values", ["smithable.yml.actions.*.copy"]],
   ["invoicing", "copyFlow", "copy-with", ["smithable.yml.actions.*.with"]],
+  [
+    "status",
+    "chatCommandFlow",
+    "chat-command",
+    [
+      "smithable.yml.incoming",
+      "smithable.yml.incoming.*.create",
+      "smithable.yml.incoming.*.set",
+      "smithable.yml.incoming.*.body",
+      "smithable.yml.incoming.*.body=form",
+      "smithable.yml.incoming.*.signed",
+      "smithable.yml.incoming.*.signed.prefix",
+    ],
+  ],
+  [
+    "status",
+    "chatCommandFlow",
+    "chat-signature",
+    ["smithable.yml.incoming.*.header", "smithable.yml.incoming.*.signed.sha256"],
+  ],
+  ["status", "chatCommandFlow", "chat-time", ["smithable.yml.incoming.*.signed.timestamp"]],
+  ["status", "chatCommandFlow", "chat-challenge", ["smithable.yml.incoming.*.challenge"]],
 ];
 
 function* nodes(node) {

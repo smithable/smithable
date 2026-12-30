@@ -2070,6 +2070,8 @@ async function callReceiver() {
   // And the secret of the incoming call incomingFlow adds (integrations.md §3).
   process.env.INCOMING_MONITORDOWN_SECRET = "incoming-secret";
   process.env.INCOMING_PING_SECRET = "ping-secret";
+  // The spec's own chat command (chatCommandFlow).
+  process.env.INCOMING_CHATCOMMAND_SECRET = "chat-secret";
   return {
     calls,
     tunnels,
@@ -3955,6 +3957,65 @@ async function incomingFlow(dir, base) {
     smithable(dir, "op", "removeIncoming", "monitorDown");
   }
   await customIncomingFlow(dir, base);
+}
+
+/**
+ * The status app's own chat command: a form signed with its time opens an incident; a wrong
+ * signature and an old time are refused; the setup check is answered and adds nothing.
+ */
+async function chatCommandFlow(dir, base) {
+  const count = () => query(dir, "select count(*) as n from incidents")[0].n;
+  const send = (fields, { secret = "chat-secret", age = 0 } = {}) => {
+    const body = new URLSearchParams(fields).toString();
+    const time = String(Math.floor(Date.now() / 1000) - age);
+    const signature = createHmac("sha256", secret).update(`v0:${time}:${body}`).digest("hex");
+    return fetch(`${base}/incoming/chatCommand`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-slack-request-timestamp": time,
+        "x-slack-signature": `v0=${signature}`,
+      },
+      body,
+    });
+  };
+  try {
+    const title = `Payments are slow ${Date.now()}`;
+    const made = await send({ text: title });
+    const [row] = query(
+      dir,
+      `select status, detected_at as detected from incidents where title = '${title}'`,
+    );
+    if (
+      specFailed(
+        "chat-command",
+        made.status !== 201 || row?.status !== "investigating" || !row.detected,
+      )
+    )
+      throw new Error(`the command answers ${made.status}: ${JSON.stringify(row)}`);
+    const before = count();
+    const forged = await send({ text: "Forged" }, { secret: "wrong" });
+    if (specFailed("chat-signature", forged.status !== 401 || count() !== before))
+      throw new Error(`a wrong signature answers ${forged.status}`);
+    const stale = await send({ text: "Stale" }, { age: 600 });
+    if (specFailed("chat-time", stale.status !== 401 || count() !== before))
+      throw new Error(`a ten minutes old call answers ${stale.status}`);
+    const asked = await send({ challenge: "are-you-there" });
+    const said = await asked.text();
+    if (
+      specFailed(
+        "chat-challenge",
+        asked.status !== 200 || said !== "are-you-there" || count() !== before,
+      )
+    )
+      throw new Error(`the setup check answers ${asked.status}: ${said.slice(0, 100)}`);
+    console.log(
+      "  ✓ chat command: the signed form opens an incident; a wrong signature and an old time are refused; the setup check is answered and adds nothing",
+    );
+  } catch (error) {
+    console.log(`  ✗ chat command: ${error.message.split("\n")[0]}`);
+    failures.push("chat command");
+  }
 }
 
 /**
@@ -16092,6 +16153,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
       if (receiver) await incomingFlow(dir, base);
+      if (example === "status") await chatCommandFlow(dir, base);
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
       if (example === "api") await renamedFilesFlow(dir, base);
