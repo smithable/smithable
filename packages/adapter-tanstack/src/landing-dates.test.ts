@@ -218,3 +218,57 @@ test("each date a section is led by moves, also beside a calendar of another one
     'over: instantOf(aroundToday(new Date("2026-10-12T23:00:00Z"), 1), app.timeZone)',
   );
 });
+
+test("a chain of dated sections moves by one shift for the whole row, keeping order and distances", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Voyages }
+models:
+  Voyage: { fields: { name: string!, departs: date, arrives: date, returns: date } }
+pages:
+  home: { route: /, landing: { out: { records: Voyage }, in: { records: Voyage } } }
+  voyages: { crud: Voyage }
+`,
+  }).ir as SpecIR;
+  const seed = (sections: string, samples: Record<string, string>[]) => {
+    const { ux, diagnostics } = validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages: { home: { sections: { ${sections} } } }\n`,
+      },
+      spec,
+      [],
+    );
+    expect(diagnostics).toEqual([]);
+    return (
+      generateApp(spec, {
+        smithableVersion: "0.0.0",
+        auth,
+        ux,
+        samples: { Voyage: samples },
+      }).find((f) => f.path === "src/db/seed.ts")?.content ?? ""
+    );
+  };
+  const moved = (from: string, days: number) =>
+    `dayAfter(aroundToday(new Date("${from}T00:00:00Z"), 1).slice(0, 10), ${days})`;
+  const out = "layout: dates, line: [departs, arrives]";
+  const back = "layout: dates, by: arrives, line: [arrives, returns]";
+  // Arriving and returning each fall in a later week than the date before.
+  const row = { name: "Long", departs: "2026-10-12", arrives: "2026-10-20", returns: "2026-10-28" };
+  // Whichever link of the chain the page shows first.
+  for (const sections of [`out: { ${out} }, in: { ${back} }`, `out: { ${back} }, in: { ${out} }`]) {
+    const made = seed(sections, [row]);
+    expect(made).toContain(`arrives: ${moved("2026-10-12", 8)}`);
+    expect(made).toContain(`returns: ${moved("2026-10-12", 16)}`);
+  }
+  // A row without the chain's first date moves from the next one it has.
+  const late = seed(`out: { ${out} }, in: { ${back} }`, [{ ...row, departs: "" }]);
+  expect(late).toContain(`returns: ${moved("2026-10-20", 8)}`);
+  // Two sections that name the same two dates the other way round pair them once.
+  const round = seed(
+    `out: { ${out} }, in: { layout: dates, by: arrives, line: [arrives, departs] }`,
+    [row],
+  );
+  expect(round).toContain(`arrives: ${moved("2026-10-12", 8)}`);
+});
