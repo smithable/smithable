@@ -100,8 +100,8 @@ export function ReleaseReview({
   project?: string;
   /** The app's rules as checked, undefined when they could not be; none without the app read. */
   rules?: CheckedRules;
-  /** Puts words in Smith's box, for the person to send. */
-  onAsk: (words: string) => void;
+  /** Puts words in Smith's box, for the person to send; false when it holds words of theirs. */
+  onAsk: (words: string) => boolean;
   notice?: string;
   publishHint?: ReactNode;
   summary: ReactNode;
@@ -425,9 +425,12 @@ export function ReleaseReview({
   };
   const openItems = review ? needsLook(review, { hosted }) : undefined;
   const blocked = rules?.filter((rule) => rule.verdict === "blocked") ?? [];
+  // Said here and Review left open: the person's words are theirs to send or clear.
+  const [held, setHeld] = useState(false);
   const mend = (rule: CheckedRule) => {
-    onAsk(mendRequest(rule));
-    dialog.current?.close();
+    const taken = onAsk(mendRequest(rule));
+    setHeld(!taken);
+    if (taken) dialog.current?.close();
   };
   return (
     <dialog
@@ -538,6 +541,9 @@ export function ReleaseReview({
                   </summary>
                   <div className="mt-3 text-sm">
                     <BlockedRules rules={blocked} onMend={mend} />
+                    {held && (
+                      <p role="status">Smith's box has words of yours. Send or clear them first.</p>
+                    )}
                   </div>
                 </details>
               )}

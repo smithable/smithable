@@ -10,7 +10,7 @@ test("Review's header reaches the sheet's upper edge past its padding", () => {
       reload={async () => undefined}
       summary=""
       map=""
-      onAsk={() => {}}
+      onAsk={() => true}
       onClose={() => {}}
     />,
   );

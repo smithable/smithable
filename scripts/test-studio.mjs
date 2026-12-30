@@ -2085,7 +2085,26 @@ try {
         await reviewDialog
           .getByRole("heading", { name: "Can a record get stuck?", exact: true })
           .waitFor();
-        await item.getByRole("button", { name: "Mend it with Smith", exact: true }).click();
+        const each = reviewDialog.getByRole("button", { name: "Show each check", exact: true });
+        if (await each.count()) {
+          await each.click();
+          await reviewDialog
+            .getByRole("button", { name: "Hide the checks", exact: true })
+            .waitFor();
+        }
+        // With words of the person's own in the box, Review says so and stays.
+        const mend = item.getByRole("button", { name: "Mend it with Smith", exact: true });
+        await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+        await box.fill("words of my own");
+        await openReview();
+        await mend.click();
+        await item
+          .getByText("Smith's box has words of yours. Send or clear them first.", { exact: true })
+          .waitFor();
+        await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+        await box.fill("");
+        await openReview();
+        await mend.click();
         await reviewDialog.waitFor({ state: "detached" });
         await box.waitFor();
         for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)

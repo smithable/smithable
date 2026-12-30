@@ -84,6 +84,15 @@ test("an unsure rule says why, without the spec's names", () => {
   );
 });
 
+test("a rule with more than one condition names them all", () => {
+  const two = spec
+    .replace("closeReason:", "urgent: bool\n      closeReason:")
+    .replace("required: { stage: done }", "required: { stage: done, urgent: true }");
+  const [rule] = rules(two) ?? [];
+  expect(rule?.text).toContain("“Done”");
+  expect(rule?.text).toContain("Close reason is required when Stage is “Done” and Urgent is yes.");
+});
+
 test("an app without such a rule has none, and a checker that throws has no answer", () => {
   expect(rules(spec.replace(", required: { stage: done }", ""))).toEqual([]);
   expect(checkedRules({} as never, {} as never)).toBeUndefined();

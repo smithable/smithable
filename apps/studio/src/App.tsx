@@ -22,6 +22,7 @@ import {
   waking,
 } from "./api";
 import { Code, Guide, LookEditorDialog } from "./app-lazy";
+import { boxTakesAsked } from "./asked";
 import { Ask, asksIn, type SpeechInput, usePresentation, type WalkLine } from "./builder/Ask";
 import { type AskDraft, askDraftKey, keepAskDraft, readAskDraft } from "./builder/ask-draft";
 import { ContentLab } from "./builder/ContentLab";
@@ -2970,9 +2971,15 @@ export function App() {
             project={identity}
             rules={rules}
             onAsk={(words) => {
+              const box =
+                sharedDraft.current?.key === draftKey
+                  ? sharedDraft.current.text
+                  : readAskDraft(draftKey);
+              if (!boxTakesAsked(box, words)) return false;
               offered.offer(words);
               guideStop("change");
               if (!smithVisible) toggleSmith();
+              return true;
             }}
             notice={releaseNotice}
             publishHint={publishHint}
