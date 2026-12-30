@@ -2060,8 +2060,23 @@ try {
       const sentence =
         "Order can get stuck on the way to shipped: Packing code must be filled in by then, and on this way nobody can fill it in.";
       const item = reviewDialog.locator('[data-review-part="rules"]');
+      // Studio reads a change made outside it once it is committed; the commit is taken back after.
+      const git = (...args) => {
+        const done = spawnSync(
+          "git",
+          ["-c", "user.name=Test", "-c", "user.email=test@smithable.invalid", ...args],
+          { cwd: dir, encoding: "utf8" },
+        );
+        if (done.status !== 0) throw new Error(`git ${args[0]}: ${done.stderr}`);
+        return done.stdout.trim();
+      };
+      const head = git("rev-parse", "HEAD");
+      // Words left in the box by an earlier step would keep the offered ones out.
+      const box = page.getByLabel("Describe a change, or ask a question").first();
+      await box.fill("");
       try {
         writeFileSync(specFile, stuck);
+        git("commit", "-q", "-m", "test: a rule no one can meet", "smithable.yml");
         await openReview();
         await reviewDialog
           .getByRole("heading", { name: "What was checked", exact: true })
@@ -2072,7 +2087,6 @@ try {
           .waitFor();
         await item.getByRole("button", { name: "Mend it with Smith", exact: true }).click();
         await reviewDialog.waitFor({ state: "detached" });
-        const box = page.getByLabel("Describe a change, or ask a question").first();
         await box.waitFor();
         for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)
           await page.waitForTimeout(200);
@@ -2082,6 +2096,8 @@ try {
         await box.fill("");
       } finally {
         writeFileSync(specFile, before);
+        git("reset", "-q", "--soft", head);
+        git("reset", "-q", head, "--", "smithable.yml");
       }
       await openReview();
       await item.waitFor({ state: "detached", timeout: 60000 * P });
