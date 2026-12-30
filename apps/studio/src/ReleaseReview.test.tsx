@@ -6,7 +6,13 @@ import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 // short of the upper edge, and what scrolled showed above it.
 test("Review's header reaches the sheet's upper edge past its padding", () => {
   const markup = renderToStaticMarkup(
-    <ReleaseReview reload={async () => undefined} summary="" map="" onClose={() => {}} />,
+    <ReleaseReview
+      reload={async () => undefined}
+      summary=""
+      map=""
+      onAsk={() => {}}
+      onClose={() => {}}
+    />,
   );
   expect(markup).toMatch(/<dialog[^>]* p-4 /);
   expect(markup).toMatch(/<header class="sticky -top-4 [^"]*bg-panel/);

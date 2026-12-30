@@ -101,6 +101,7 @@ import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { plainRefusal } from "./refusal";
 import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
+import { checkedRules } from "./rules-checked";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
 import { StoppedActions, StoppedText } from "./StoppedNotice";
@@ -983,6 +984,15 @@ export function App() {
   const sections = useMemo(
     () => (spec.ir ? summarize(spec.ir, spec.auth, spec.content, spec.plugins, spec.ux) : []),
     [spec],
+  );
+  // The app's rules as they stand, worked out only while Review is open. Without the app read
+  // there are none to show, and Review's own items say what is wrong.
+  const rules = useMemo(
+    () =>
+      releaseView === "review" && spec.ir && spec.auth
+        ? checkedRules(spec.ir, spec.auth, spec.content)
+        : [],
+    [releaseView, spec.ir, spec.auth, spec.content],
   );
   // A change in the words Changes and Smith use ("Customers: added a website").
   const words = (op: string, args: Record<string, unknown>, proposed?: boolean) =>
@@ -2956,6 +2966,14 @@ export function App() {
             reload={release.reload}
             home={project.home}
             dir={project.localDir}
+            newestChange={project.trace[0]?.id}
+            project={identity}
+            rules={rules}
+            onAsk={(words) => {
+              offered.offer(words);
+              guideStop("change");
+              if (!smithVisible) toggleSmith();
+            }}
             notice={releaseNotice}
             publishHint={publishHint}
             onContinue={project.home ? () => publishReviewed(project) : undefined}

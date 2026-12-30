@@ -12,7 +12,9 @@ import {
   reviewNextLabel,
   reviewSections,
 } from "./release-review";
+import { type CheckedRule, type CheckedRules, mendRequest } from "./rules-checked";
 import { Button, Tabs, WindowCloseButton } from "./ui";
+import { BlockedRules, WhatWasChecked } from "./WhatWasChecked";
 
 /** One current read shared by the top-bar count and the open review. Older replies cannot win. */
 export function useReleaseReview(project: Project | undefined, enabled: boolean) {
@@ -74,6 +76,10 @@ export function ReleaseReview({
   reload,
   home,
   dir,
+  newestChange,
+  project,
+  rules,
+  onAsk,
   notice,
   publishHint,
   summary,
@@ -88,6 +94,14 @@ export function ReleaseReview({
   home?: string;
   /** The project's folder where it is on the person's own computer. */
   dir?: string;
+  /** The newest change's commit, whose verification is what was checked. */
+  newestChange?: string;
+  /** Which project is open: what one was tested with is never shown for another, or a newer change. */
+  project?: string;
+  /** The app's rules as checked, undefined when they could not be; none without the app read. */
+  rules?: CheckedRules;
+  /** Puts words in Smith's box, for the person to send. */
+  onAsk: (words: string) => void;
   notice?: string;
   publishHint?: ReactNode;
   summary: ReactNode;
@@ -410,6 +424,11 @@ export function ReleaseReview({
     ),
   };
   const openItems = review ? needsLook(review, { hosted }) : undefined;
+  const blocked = rules?.filter((rule) => rule.verdict === "blocked") ?? [];
+  const mend = (rule: CheckedRule) => {
+    onAsk(mendRequest(rule));
+    dialog.current?.close();
+  };
   return (
     <dialog
       ref={dialog}
@@ -503,6 +522,30 @@ export function ReleaseReview({
                   <div className="mt-3 space-y-2 text-sm">{content?.[part.id]}</div>
                 </details>
               ))}
+              {/* A finding is the person's to choose about: shown open, never an open item. */}
+              {blocked.length > 0 && (
+                <details
+                  open
+                  data-review-part="rules"
+                  data-review-state="suggestion"
+                  className="rounded-md border border-accent p-3 text-fg"
+                >
+                  <summary className="cursor-pointer text-sm">
+                    <span className="font-semibold">A record can get stuck:</span>{" "}
+                    {blocked.length === 1
+                      ? "one rule to look at"
+                      : `${blocked.length} rules to look at`}
+                  </summary>
+                  <div className="mt-3 text-sm">
+                    <BlockedRules rules={blocked} onMend={mend} />
+                  </div>
+                </details>
+              )}
+              <WhatWasChecked
+                key={`${project}:${newestChange}`}
+                newest={newestChange}
+                rules={rules}
+              />
               {onContinue && (
                 <Button disabled={loading || !!review?.ownCode?.length} onClick={onContinue}>
                   {reviewNextLabel(openItems ?? 0)}
