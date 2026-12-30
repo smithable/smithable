@@ -20,7 +20,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import type { OwnTimes, SignInRows } from "@smithable/adapter-tanstack";
@@ -242,19 +242,101 @@ function tellCutOffHere(dir: string, id: string, copies: number[]): void {
 const trials = (dir: string) => join(dir, "data", ".smithable", "trials");
 
 /**
- * A folder to start the app in on a copy of the dev database as it is now. It has the project's
+ * Clears the folders a killed try left, by the name a try gives them. Only while the project is held:
+ * no other try is under way then. What else lies there stays, and so does the one the app's own
+ * database is in, when that is a link.
+ */
+function sweepTrialsHere(dir: string): void {
+  if (!existsSync(trials(dir))) return;
+  stopIfAlone(dir);
+  const at = realpathSync(trials(dir));
+  const own = existsSync(databasePath(dir)) ? realpathSync(databasePath(dir)) : "";
+  for (const entry of readdirSync(at, { withFileTypes: true }))
+    if (
+      entry.isDirectory() &&
+      /^trial-\w{6}$/.test(entry.name) &&
+      !own.startsWith(join(at, entry.name) + sep)
+    )
+      rmSync(join(at, entry.name), { recursive: true, force: true });
+}
+
+/**
+ * A database that has run the project's first `first` migrations and no other: the snapshot `older`
+ * when its own list says that it is one, else a new one with no records.
+ */
+function standBefore(dir: string, target: string, first: number, older?: string): void {
+  const files = projectMigrations(dir)
+    .slice(0, first)
+    .map((f) => ({ ...f, hash: createHash("sha256").update(f.sql).digest("hex") }));
+  if (older && hasSnapshot(dir, older)) {
+    const from = snapshotPath(dir, older);
+    const has = appliedIn(from);
+    if (
+      has.length === first &&
+      files.every((f, i) => has[i]?.hash === f.hash && Number(has[i]?.created_at) === f.when)
+    ) {
+      copyFileSync(from, target);
+      return;
+    }
+  }
+  const db = new DatabaseSync(target);
+  try {
+    db.exec("PRAGMA foreign_keys = OFF; PRAGMA trusted_schema = OFF; BEGIN");
+    for (const i of takenBack(files).open) db.exec(files[i]?.sql ?? "");
+    db.exec(
+      "CREATE TABLE __drizzle_migrations (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)",
+    );
+    const list = db.prepare("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)");
+    for (const f of files) list.run(f.hash, f.when);
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+/** Every row of a trial's database but its list of migrations, as one short text, and the length of that list. */
+function databaseTextHere(folder: string): { rows: string; listed: number } {
+  const db = new DatabaseSync(databasePath(folder), { readOnly: true, timeout: BUSY_MS });
+  try {
+    const text = createHash("sha256");
+    const tables = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name <> '__drizzle_migrations' ORDER BY name",
+      )
+      .all() as { name: string; sql: string }[];
+    for (const { name, sql } of tables) {
+      text.update(`${name}\n${sql}\n`);
+      const rows = db.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`);
+      rows.setReadBigInts(true);
+      for (const row of rows.iterate())
+        text.update(`${JSON.stringify(row, (_, v) => (typeof v === "bigint" ? `${v}n` : v))}\n`);
+    }
+    return { rows: text.digest("hex"), listed: appliedIn(databasePath(folder)).length };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * A folder to start the app in on a copy of the dev database as it is now, or with `stands` on one
+ * from before the migrations after its `first`. It has the project's
  * migrations and `files`, copied, the installed packages, and a data folder that is the copy. Where
  * the app's imports lead is said here and not by the project, so they stay in this folder, and
  * neither DATA_DIR nor the app's own `data` leads to the database itself.
  */
-function copyForTrialHere(dir: string, files: string[]): string {
-  stopIfAlone(dir);
+function copyForTrialHere(
+  dir: string,
+  files: string[],
+  stands?: { first: number; older?: string },
+): string {
+  sweepTrialsHere(dir);
   mkdirSync(trials(dir), { recursive: true });
   // Made here under a name nobody knew, so nothing in it leads elsewhere and nothing is replaced.
   const folder = mkdtempSync(join(trials(dir), "trial-"));
   try {
     mkdirSync(join(folder, "data", "db"), { recursive: true });
-    vacuumInto(dir, databasePath(folder));
+    if (stands) standBefore(dir, databasePath(folder), stands.first, stands.older);
+    else vacuumInto(dir, databasePath(folder));
     // What a link leads to, and not the link: a file's imports are found beside it.
     cpSync(join(dir, "drizzle"), join(folder, "drizzle"), { recursive: true, dereference: true });
     for (const path of files.filter((path) => existsSync(join(dir, path)))) {
@@ -1215,6 +1297,8 @@ export const databaseMark = asProject("databaseMark", databaseMarkHere);
 export const tellCutOff = asProject("tellCutOff", tellCutOffHere);
 export const copyForTrial = asProject("copyForTrial", copyForTrialHere);
 export const dropTrial = asProject("dropTrial", dropTrialHere);
+export const sweepTrials = asProject("sweepTrials", sweepTrialsHere);
+export const databaseText = asProject("databaseText", databaseTextHere);
 export const replayedMigrations = asProject("replayedMigrations", replayedMigrationsHere);
 export const snapshotRows = asProject("snapshotRows", snapshotRowsHere);
 export const migrationsWait = asProject("migrationsWait", migrationsWaitHere);
