@@ -69,14 +69,20 @@ Commit it there, then run smithable upgrade again in the project. Only src/custo
  */
 export function keepUpgrade(dir: string, writes: ProjectWrites): string | undefined {
   const there = keptUpgrade(dir);
-  if (there && (there.tip !== there.made || unsaved(dir)?.length !== 0))
+  const folder = join(dir, KEPT_FOLDER);
+  if (there && (there.tip !== there.made || unsaved(dir)?.length !== 0)) {
+    // Somebody took the folder away: opened again, so the branch is never opened in the project.
+    if (!existsSync(folder)) {
+      git(dir, ["worktree", "prune"]);
+      if (!git(dir, ["worktree", "add", "-q", folder, KEPT_BRANCH]).ok) return undefined;
+    }
     return `The branch ${KEPT_BRANCH} has the upgraded app with your work on it, in ${KEPT_FOLDER}, and was left as it is. ${steps}`;
+  }
   // One nobody has worked on is made again; a branch of that name that is not ours stays.
   if (there && !drop(dir, there.tip)) return undefined;
   if (git(dir, ["rev-parse", "--verify", "--quiet", REF]).ok) return undefined;
   const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
   const head = git(dir, ["rev-parse", "HEAD"]);
-  const folder = join(dir, KEPT_FOLDER);
   if (!gitDir.ok || !head.ok || existsSync(folder)) return undefined;
   // Where the project does not leave its data out of Git, the folder would be a change of its own.
   if (!git(dir, ["check-ignore", "-q", "--", KEPT_FOLDER]).ok) return undefined;

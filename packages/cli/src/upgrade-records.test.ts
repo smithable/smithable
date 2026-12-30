@@ -1020,6 +1020,17 @@ test("work on the kept branch is never written over, and what is not committed i
   tidy(dir);
 });
 
+test("a folder that was taken away is opened again with the work on its branch", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  const folder = join(dir, KEPT_FOLDER);
+  mendIn(folder, "src/custom/other.ts", "export const half = 1;\n");
+  rmSync(folder, { recursive: true });
+  expect((await run(dir)).code).toBe(1);
+  expect(existsSync(join(folder, "src/custom/other.ts"))).toBe(true);
+  tidy(dir);
+});
+
 test("one nobody worked on is made again from the project as it is now", async () => {
   const dir = withOwnCode();
   await run(dir);
