@@ -47,6 +47,7 @@ import {
   askOptions,
   fitsCode,
   makesRecords,
+  tellsAfter,
   timed,
   whenKeys,
   whenNamesViewer,
@@ -255,6 +256,9 @@ function unchanged(now: Record<string, unknown>, seen: Record<string, unknown> |
 const at = (row: Record<string, unknown>) => (row.updatedAt instanceof Date ? row.updatedAt.getTime() : undefined);
 `;
 
+/** What a timer tells, called last in the action's transaction: queued with the change, or neither. */
+const TELL_PARAM = ", tell?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void";
+
 export function standardActionServer(
   action: StandardActionIR,
   ir: SpecIR,
@@ -392,7 +396,7 @@ export function standardActionServer(
       .filter(Boolean)
       .map((line) => `\n      ${line}`)
       .join("");
-  const writes = (p: string) => `{
+  const writes = (p: string, last = "") => `{
       const before = tx.select().from(${n.table}).where(eq(${n.table}.id, ${p}.id)).get();
       if (!before) throw new AccessDenied(viewer !== null);
       unchanged(before, ${p}.seen);
@@ -403,8 +407,15 @@ export function standardActionServer(
 ${adds.map(({ add, target, tn }, i) => `        tx.insert(${tn.table}).values({ ...${tn.data}.checkCreate(tx, viewer, ${withOwner(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${opening(ir, target, dataKeyOf(adds[i]?.add.reference ?? ""), isOrderLine(ir, target))})${ownerInsert(hasSignIn(auth), target, tn, `${p}.added${i}`, from(p), add.values)}${numbered(target, tn.table, `${p}.added${i}`, from(p), add.values)} }).returning().get(),`).join("\n")}
       ] as const;
 ${adds.map(({ target }, i) => `      audit(tx, viewer, { action: "created", model: ${JSON.stringify(target.name)}, record: inserted[${i}].id, details: { by: ${JSON.stringify(action.name)} } });${tell(target.name, '"created"', `inserted[${i}]`)}`).join("\n")}
-      return { changed, inserted };
+${last}      return { changed, inserted };
     }`;
+  const update = (
+    name: "update" | "updateNow",
+  ) => `${n.data}.${name}(viewer, id, one.values, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}, (tx) => {
+    guard?.(tx);
+    const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+    if (now) unchanged(now, seen);
+  }${granted || named ? ", undefined" : ""}${granted ? `, ${granted}` : ""}${whose});`;
   const hooks = (w: string) =>
     `  await afterChange("afterUpdate", ${JSON.stringify(model.name)}, ${w}.changed, viewer);
 ${adds.map(({ target }, i) => `  await afterChange("afterCreate", ${JSON.stringify(target.name)}, ${w}.inserted[${i}], viewer);`).join("\n")}`;
@@ -445,7 +456,7 @@ ${adds[i]?.values.map((v) => `      ${v}`).join("\n")}
 }
 
 /** Runs the "${action.name}" action on the ${label} as the viewer${asked ? ", with what was asked" : ""}. */
-export async function ${a.run}(viewer: Viewer | null, id: number${askedOrNobody}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void) {
+export async function ${a.run}(viewer: Viewer | null, id: number${askedOrNobody}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void${tellsAfter(action, ir) ? TELL_PARAM : ""}) {
   // The record as stored before it is read: a change from here to the write refuses the action.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
   const row = await ${n.data}.get(viewer, id);
@@ -458,15 +469,22 @@ ${
     ? `  // One transaction: the change and the records it adds, or nothing.
   const written = db.transaction((tx) => {
     guard?.(tx);
-    ${writes("one").slice(1, -1).trim()}
+    ${writes("one", tellsAfter(action, ir) ? "      tell?.(tx);\n" : "")
+      .slice(1, -1)
+      .trim()}
   });
 ${hooks("written")}
   return written.changed;`
-    : `  return ${n.data}.update(viewer, id, one.values, ${JSON.stringify(action.name)}, ${JSON.stringify(frees)}, (tx) => {
-    guard?.(tx);
-    const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
-    if (now) unchanged(now, seen);
-  }${granted || named ? ", undefined" : ""}${granted ? `, ${granted}` : ""}${whose});`
+    : tellsAfter(action, ir)
+      ? `  // One transaction: the change and what a timer tells of it, or nothing.
+  const written = db.transaction((tx) => {
+    const made = ${update("updateNow").replace(/^ {2}/gm, "    ")}
+    tell?.(tx);
+    return made;
+  });
+  await written.after();
+  return written.row;`
+      : `  return ${update("update")}`
 }
 }
 
@@ -708,7 +726,7 @@ ${lists.map((l) => `import { ${l.ln.schema} } from "${l.ln.module}.schema";\n${l
 ${asked ? 'import type { z } from "zod";\n' : ""}
 ${UNCHANGED}${ownerLine ? OWNER_ASKED : ""}
 /** Makes a copy of the ${inert(n.label.toLowerCase())} as the viewer${asked ? ", with what was asked" : ""}; returns the copy's id. */
-export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>${timed(action, ir) ? " | null" : ""}` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void): Promise<number> {
+export async function ${a.run}(viewer: Viewer | null, id: number${asked ? `, asked: z.output<typeof ${a.asks}>${timed(action, ir) ? " | null" : ""}` : ""}, guard?: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => void${tellsAfter(action, ir) ? TELL_PARAM : ""}): Promise<number> {
   // The record as stored before it is read: a change from here to the write refuses the copy.
   const seen = db.select().from(${n.table}).where(eq(${n.table}.id, id)).get();${lists
     .map(
@@ -762,7 +780,7 @@ ${lists
       return copy;
     });`,
   )
-  .join("\n")}
+  .join("\n")}${tellsAfter(action, ir) ? "\n    tell?.(tx);" : ""}
     return { created${lists.map((l) => `, ${l.name}Copies`).join("")} };
   });
   await afterChange("afterCreate", ${JSON.stringify(model.name)}, created, viewer);

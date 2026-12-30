@@ -149,6 +149,7 @@ export const w = {
     "records cleared": "records cleared",
     "records reassigned": "records reassigned",
     "refund asked": "refund asked",
+    "reply changed nothing": "reply kept, but it changed nothing",
     refunded: "refunded",
     removed: "removed",
     restored: "restored",

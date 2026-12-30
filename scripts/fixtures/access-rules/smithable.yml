@@ -38,7 +38,8 @@ models:
   Parcel: { fields: { name: string!, state: { type: open | paid, default: open }, lines: "Line[]", total: { type: money, formula: SUM(lines.freight) } } }
   Shop: { trash: true, fields: { name: string! } }
   # A conversation a mail's reply adds to, in an app without a ux file: our side is the first choice (T6145).
-  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]" } }
+  # An answer opens it again, but not one that is archived (T5599).
+  Request: { fields: { title: string!, email: email!, body: text, messages: "Message[]", archived: { type: bool, default: false }, state: { type: open | closed, default: open, locked: { archived: true } } } }
   Message: { fields: { request: Request!, from: email, body: text!, direction: in | out } }
   Remark: { ownedBy: sheet, fields: { body: text!, seen: bool, sheet: Sheet } }
 
@@ -78,7 +79,7 @@ incoming:
     mail: true
     create: Request
     fields: { from: email, subject: title, body: body }
-    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in } }
+    reply: { create: Message, fields: { from: from, body: body }, set: { direction: in }, then: { state: open } }
 
 pages:
   requests: { crud: Request }

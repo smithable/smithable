@@ -98,6 +98,11 @@ joined. A mail by the tag alone joins only from a known sender, and only a known
 reply changes its record: a stranger who answers a mail id passed on to them joins the
 thread, but is not known for it afterwards.
 
+The reply, what `then` changes and the mail's id in the thread are saved in one transaction, and
+the hooks run after it. A stop before its end leaves none of them, and the mail delivered again
+makes them all. A change that is refused (a locked field, a rule of the record) leaves the reply
+and a line in Activity on the record.
+
 A mail that matches joins the thread whoever sent it (the customer's colleague answering from
 another address is still about request 12; the message shows its own `from`). A mail about a
 deleted record is new. An automatic reply (`Auto-Submitted` other than `no`, `Precedence`

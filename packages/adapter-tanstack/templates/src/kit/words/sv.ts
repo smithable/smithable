@@ -141,6 +141,7 @@ export const w = {
     "records cleared": "tog bort användaren ur poster",
     "records reassigned": "gav poster till någon annan",
     "refund asked": "bad om återbetalning",
+    "reply changed nothing": "svaret sparades, men ändrade inget",
     refunded: "återbetalade",
     removed: "tog bort för gott",
     restored: "återställde",
