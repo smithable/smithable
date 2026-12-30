@@ -386,7 +386,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         if (e.name === "COUNT") return `${items}.length`;
         depth++;
         const item = `x${depth}`;
-        // An empty stored number is skipped, a real 0 counts; a worked-out one is never left empty.
+        // An empty stored number is skipped, a real 0 counts; a worked-out one without a value leaves the whole without one.
         const stored = !target.fields.find((f) => f.name === e.field)?.formula;
         const kept = stored ? `${items}.filter((${item}) => F.has(${item}.${e.field}))` : items;
         const value = fieldValue(target, e.field as string, item, true);

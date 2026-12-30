@@ -261,6 +261,7 @@ models:
       name: string!
       trips: Trip[]
       total: { type: decimal, formula: SUM(trips.total) }
+      usual: { type: decimal, formula: AVG(trips.total) }
   Trip:
     fields:
       tour: Tour!
@@ -284,13 +285,17 @@ pages:
   const tour = new Function(
     "F",
     `${["share", "trip", "tour"].map(plain).join("\n")}\nreturn tourFormulas;`,
-  )(F) as { total(row: Row): number | null };
+  )(F) as { total(row: Row): number | null; usual(row: Row): number | null };
   const by = (people: number) => ({ shares: [{ price: 10, people }] });
   expect(tour.total({ trips: [by(4), by(5)] })).toBe(4.5);
   expect(tour.total({ trips: [by(4), by(0)] })).toBeNull();
   // As a page has them: each trip's total worked out before, its shares not there.
   expect(tour.total({ trips: [{ total: 2.5 }, { total: 2 }] })).toBe(4.5);
   expect(tour.total({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
+  // An average does not skip it either: only a number left empty is skipped (T6976).
+  expect(tour.usual({ trips: [by(4), by(5)] })).toBe(2.25);
+  expect(tour.usual({ trips: [by(4), by(0)] })).toBeNull();
+  expect(tour.usual({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
 });
 
 test("AVG, MIN and MAX skip an empty number, count a real 0, and give the dashboard's figure (T6976)", async () => {
