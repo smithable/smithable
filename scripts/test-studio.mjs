@@ -3969,7 +3969,9 @@ try {
         await settings
           .getByRole("checkbox", { name: "Stays at the top when scrolling", exact: true })
           .setChecked(position === "sticky");
-        await loadedAnew(() => settings.getByRole("button", { name: "Apply", exact: true }).click());
+        await loadedAnew(() =>
+          settings.getByRole("button", { name: "Apply", exact: true }).click(),
+        );
         await topBar.and(preview.locator(`[data-position="${position}"]`)).waitFor();
         await settings.waitFor({ state: "hidden" });
       }
@@ -3985,7 +3987,9 @@ try {
         await pick(topBar, { x: 4, y: 4 });
         const settings = page.getByRole("form", { name: "Top bar", exact: true });
         await settings.getByRole("checkbox", { name, exact: true }).setChecked(false);
-        await loadedAnew(() => settings.getByRole("button", { name: "Apply", exact: true }).click());
+        await loadedAnew(() =>
+          settings.getByRole("button", { name: "Apply", exact: true }).click(),
+        );
         await settings.waitFor({ state: "hidden" });
       };
       const menuInBar = topBar.locator('[data-sm-concept="text:pages.customers.title"]');
