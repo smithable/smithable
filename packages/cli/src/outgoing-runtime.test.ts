@@ -558,9 +558,6 @@ test("worked-out values a mail names: written as the page writes them; one its o
     () => Number.NaN,
     () => Number.POSITIVE_INFINITY,
     () => new Date(Number.NaN),
-    () => {
-      throw new Error("no lines");
-    },
   ]) {
     const named: Parameters<typeof workedOut>[0] = [
       ["number", "Number", () => "2026-001", String],
@@ -570,6 +567,19 @@ test("worked-out values a mail names: written as the page writes them; one its o
     // Only listed, it is an empty line, and the change stands (T6906).
     expect(workedOut(named, ["number"]).values).toEqual({ number: "2026-001", total: "" });
   }
+  // A formula that fails is a fault, not a missing value: nothing goes out on it, listed or named.
+  const fails: Parameters<typeof workedOut>[0] = [
+    [
+      "total",
+      "Total",
+      () => {
+        throw new TypeError("no lines");
+      },
+      money,
+    ],
+  ];
+  for (const said of [["total"], []])
+    expect(() => workedOut(fails, said)).toThrow(new Conflict("no-value:Total"));
   // A value its page writes as nothing has none to send either.
   expect(() => workedOut([["total", "Total", () => 5, () => " "]], ["total"])).toThrow(
     new Conflict("no-value:Total"),

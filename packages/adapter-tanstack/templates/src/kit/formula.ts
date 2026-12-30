@@ -35,8 +35,9 @@ function of<T>(value: T | null): T {
 
 /** A number, or 0 for a blank value and a stored Infinity; NaN for a text that is no number. */
 function n(value: Value): number {
+  if (typeof value === "number") return Math.abs(value) === Number.POSITIVE_INFINITY ? 0 : value;
   const number = value == null || value === "" ? 0 : Number(value);
-  return Math.abs(number) === Number.POSITIVE_INFINITY ? 0 : number;
+  return Number.isFinite(number) ? number : Number.NaN;
 }
 
 /** A number to nine decimals and, below the limit, fifteen digits, as the noise grows with the number; + 0 makes -0 plain 0. From 1e13 fifteen digits no longer hold the cents. */
@@ -152,10 +153,11 @@ function DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): 
 
 /**
  * The payment per period that repays `amount` over `periods` at `rate` per period (the
- * spreadsheet PMT, as a positive number); with no interest, the amount split evenly.
+ * spreadsheet PMT, as a positive number); with no interest, the amount split evenly. Over no
+ * periods there is no payment to name: no value, never 0, which would read as nothing to pay.
  */
 function PMT(rate: number, periods: number, amount: number): number {
-  if (!(periods > 0)) return 0;
+  if (!(periods > 0)) throw new NoValue();
   if (rate === 0) return amount / periods;
   const growth = (1 + rate) ** periods;
   return div(amount * rate * growth, growth - 1);

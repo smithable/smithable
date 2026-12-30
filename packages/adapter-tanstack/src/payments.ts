@@ -154,7 +154,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
             : ""
       }${
         tells
-          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, "created", row);` : ""}
+          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, "created", row, before);` : ""}
       outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
           : ""
       }

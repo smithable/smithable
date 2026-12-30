@@ -217,6 +217,8 @@ export function App() {
     failure?: boolean;
     /** The app has to be updated before it can be changed: the bar offers it. */
     update?: true;
+    /** The yes that button gives, where the bar has asked already. */
+    agrees?: string;
     /** The technical text of a failure, folded under its plain sentence. */
     detail?: string;
     /** Left for Studio by the making or the daemon (a description that could not be used): its id. */
@@ -1796,15 +1798,11 @@ export function App() {
         }}
         onLook={() => openLook()}
         trace={project.trace}
-        {...(project.hosted
-          ? {}
-          : {
-              onUpdateNeeded: (output: string) =>
-                setMessage({
-                  ok: false,
-                  ...stoppedNotice({ ok: false, updateNeeded: true }, output, true),
-                }),
-            })}
+        onUpdateNeeded={(result) => {
+          const notice = stoppedNotice(result, result.output, !project.hosted);
+          if (notice.update) setMessage({ ok: false, ...notice });
+          return notice.update === true;
+        }}
         onShowChanges={showChanges}
         onFeedback={setFeedback}
         speech={audio}
@@ -2383,7 +2381,7 @@ export function App() {
                       report={message?.report}
                       update={message?.update}
                       busy={busy}
-                      onUpdate={() => void update()}
+                      onUpdate={() => void update(message?.agrees)}
                       onReport={() => setReporting(true)}
                       onTroubleshoot={() => setTroubleshooting(true)}
                       onDismiss={() => setMessage(undefined)}

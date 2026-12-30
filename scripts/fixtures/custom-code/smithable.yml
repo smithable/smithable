@@ -54,6 +54,8 @@ models:
       price: money
       months: decimal
       fee: { type: money, default: "(price / months)" }
+      seats: decimal
+      steep: { type: bool, default: "(price / seats > 10)" }
   Fare:
     fields:
       name: string!
@@ -175,6 +177,7 @@ outgoing:
     to: mail
     recipient: admin
   passMade: { when: Pass created, to: mail, recipient: admin }
+  passCheap: { when: Pass created, where: { steep: false }, to: mail, recipient: admin }
   fareMade: { when: Fare created, to: mail, recipient: admin }
   billSent: { when: Bill changed, where: { state: sent }, to: mail, recipient: payer }
 timers:
@@ -214,7 +217,7 @@ payments:
     when: { status: open }
     paid: { set: { paid: true } }
     description: "Order {number}"
-  passPayment: { on: Pass, amount: fee, when: created }
+  passPayment: { on: Pass, amount: fee, when: created, paid: { set: { seats: 4 } } }
   farePayment: { on: Fare, amount: share, when: created }
   sharePayment: { on: Share, amount: price, when: { dear: false }, paid: { set: { fixed: (price / (people - 4)) } } }
   billPayment: { on: Bill, amount: due, when: { state: sent }, refund: { by: [admin] } }

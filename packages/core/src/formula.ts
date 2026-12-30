@@ -79,13 +79,21 @@ function tokenize(source: string): Token[] {
       i += m[0].length;
     } else if (c === '"') {
       const end = source.indexOf('"', i + 1);
-      if (end === -1)
+      if (end === -1) {
+        // `"6\" pipe"`: the text ended at the quote the backslash was meant to keep. Where an
+        // operator, comma or bracket follows it, as in `"C:\" & "open`, the text was whole.
+        const escaped = tokens.some(
+          (t, n) =>
+            t.type === "str" &&
+            t.text.endsWith("\\") &&
+            !["op", ",", ")"].includes(tokens[n + 1]?.type ?? ""),
+        );
         throw new FormulaError(
           "A text value is missing its closing quote.",
           i,
-          // `"6\" pipe"`: the text ended at the quote the backslash was meant to keep.
-          tokens.some((t) => t.type === "str" && t.text.endsWith("\\")) ? QUOTE_HINT : undefined,
+          escaped ? QUOTE_HINT : undefined,
         );
+      }
       tokens.push({ type: "str", text: source.slice(i + 1, end), at: i });
       i = end + 1;
     } else if (/[A-Za-z_]/.test(c)) {
@@ -107,7 +115,7 @@ function tokenize(source: string): Token[] {
             ? "Use NOT(…) and OR(…) instead."
             : c === "'"
               ? 'Write text in double quotes, like "standard".'
-              : c === "\\"
+              : c === "\\" && source[i + 1] === '"'
                 ? QUOTE_HINT
                 : undefined,
         );
