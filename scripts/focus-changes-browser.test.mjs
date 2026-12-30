@@ -55,7 +55,7 @@ function App() {
       <div style={{height:3000}} />
       <Pager page={page} size={1} total={2} to={(n) => { to(n); window.scrollTo(0, 0); }} />
     </main>
-    <OrderPage app={{currency:"USD"}} ui={{fields:[]}} schema={z.object({})} title="Menu" least={1} most={3}
+    <OrderPage app={{currency:"USD"}} ui={{label:"Order",fields:[]}} schema={z.object({})} title="Menu" least={1} most={3}
       menu={{open:true,choices:[{id:1,name:"Soup",available:true,price:200}]}} sections={[]}
       place={async()=>({number:42,lines:[]})} />
   </>;
