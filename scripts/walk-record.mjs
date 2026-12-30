@@ -212,7 +212,9 @@ function pairsNeeded(file, read, before) {
   // Once only, as for pairFlow: a copy in a comment is not the list.
   const once = source.match(/^export const variants\b/gm)?.length === 1;
   const list = once ? /^export const variants = \[([^\]]*)\];/m.exec(source)?.[1] : undefined;
+  // Names hold no slash, so a comment beside one can go before the list is split.
   const names = (list ?? "")
+    .replace(/\/\/.*|\/\*[\s\S]*?\*\//g, "")
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);

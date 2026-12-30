@@ -543,6 +543,12 @@ test("the pair apps are asked for when their file or pairFlow changes, and only 
     asked(() => pairsFile('/*\nexport const variants = ["pair-a"];\n*/'))[0],
     /not read/,
   );
+  // A comment beside an entry is no part of its name (T6864).
+  const commented = 'export const variants = [\n  "pair-a", // one\n  /* two */ "pair-b",\n];';
+  assert.deepEqual(
+    asked(() => write("feature-pairs.mjs", `${commented}\n`)),
+    ["pair-a", "pair-b"],
+  );
   // A list not read whole, and a pair file taken away, ask for one no job has.
   for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
     assert.match(
