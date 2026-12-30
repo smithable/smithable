@@ -863,6 +863,14 @@ export function seedModule(
   };
   // What the rows use of the kit's zoned.ts, told as they are written: a text may look like a call.
   const helpers = new Set<string>();
+  // Models that refer to each other in a ring: whichever comes first names records not there yet.
+  const rings = ordered.some((model, i) =>
+    references(model).some((f) => ordered.findIndex((m) => m.name === f.type.model) > i),
+  );
+  // The tables the samples refer to: records of the developer's own there may leave out those named.
+  const referred = new Set<string>();
+  const refers = (samples: string, tables: Iterable<string>, code: string) =>
+    `addSamples(${JSON.stringify(samples)}, [${[...tables].map((t) => JSON.stringify(t)).join(", ")}], () => {\n  ${indent(code, 2).replace(/^ +$/gm, "")}\n});`;
   const blocks = ordered.flatMap((model) => {
     const n = tableNames(model);
     // A calendar's records are placed around the day the samples are loaded, never an empty week.
@@ -995,6 +1003,14 @@ export function seedModule(
     // A sample file that is an empty list: the model starts empty, and the seed inserts nothing
     // (an insert of no rows is refused).
     if (!rows.length) return [];
+    const targets = new Set(
+      references(model)
+        .filter((f) => f.type.model !== model.name && seeded.some((r) => r[f.name] != null))
+        .map((f) => tableNames(modelNamed(ir, f.type.model)).table),
+    );
+    for (const table of targets) referred.add(table);
+    const added = (block: string) =>
+      targets.size && !rings ? refers(n.table, targets, block) : block;
     // A required picture may have no sample to come from: such a row is left out, not inserted
     // without its picture (the column refuses it, and the types would too).
     const needed = model.fields.filter((f) => isPicture(f) && f.required).map(dataKey);
@@ -1007,7 +1023,7 @@ export function seedModule(
       const pictured = needed.length > 0;
       const list = pictured ? "pictured" : "rows";
       return [
-        `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
+        added(`if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
   type Row = typeof schema.${n.table}.$inferInsert;
   const rows: (${without([...needed.map((k) => `${k}: Picture | null`), ...numbers])})[] = [
 ${rows.map((r) => `  ${r}`).join("\n")}
@@ -1020,26 +1036,26 @@ ${pictured ? `  const pictured = rows.filter((r) => ${needed.map((k) => `r.${k} 
   });`
     : `  if (pictured.length) db.insert(schema.${n.table}).values(pictured).run();`
 }
-}`,
+}`),
       ];
     }
     if (some)
       return [
-        `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
+        added(`if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
   const rows: (typeof schema.${n.table}.$inferInsert)[] = [
 ${rows.map((r) => `  ${r}`).join("\n")}
   ];
   if (rows.length) db.insert(schema.${n.table}).values(rows).run();
-}`,
+}`),
       ];
     return [
-      `if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
+      added(`if (db.select().from(schema.${n.table}).limit(1).all().length === 0) {
   db.insert(schema.${n.table})
     .values([
 ${rows.join("\n")}
     ])
     .run();
-}`,
+}`),
     ];
   });
   // The sample users (samples/people.yml), in an app where people sign in: users of the
@@ -1059,19 +1075,15 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
     .onConflictDoNothing()
     .run();
 }`);
-  // Models that refer to each other in a ring: whichever comes first names records not there yet.
-  const ring =
-    blocks.length > 0 &&
-    ordered.some((model, i) =>
-      references(model).some((f) => ordered.findIndex((m) => m.name === f.type.model) > i),
-    );
-  const body = ring
-    ? `// Some of these records refer to each other: the references are checked once all are in.
-db.transaction((tx) => {
+  const ring = rings && blocks.length > 0;
+  const together = `db.transaction((tx) => {
   tx.run(sql\`pragma defer_foreign_keys = on\`);
 
   ${blocks.map((b) => indent(b, 2)).join("\n\n  ")}
-});`
+});`;
+  const body = ring
+    ? `// Some of these records refer to each other: the references are checked once all are in.
+${referred.size ? refers("all", referred, together) : together}`
     : blocks.join("\n\n");
   const counts = blocks.some((b) => b.includes("numbered(tx, "));
   // Only when a sample row has a picture: samples may leave every picture out.
@@ -1099,6 +1111,28 @@ function aroundToday(sample: Date, week: number): string {
   const day = (sample.getUTCDay() + 6) % 7;
   const moved = new Date(monday + (week * 7 + day) * 86_400_000).toISOString().slice(0, 10);
   return \`\${moved}T\${sample.toISOString().slice(11, 16)}\`;
+}
+`
+    : ""
+}${
+  referred.size
+    ? `
+/** The tables that lack samples others refer to: they had records before, or their samples were left out. */
+const lacking = new Set<string>();
+${[...referred].map((t) => `if (db.select().from(schema.${t}).limit(1).all().length > 0) lacking.add(${JSON.stringify(t)});`).join("\n")}
+
+/** Adds samples, or says why it leaves them out: a table they refer to lacks its own. Any other error stops the seed. */
+function addSamples(samples: string, refersTo: string[], add: () => void) {
+  try {
+    add();
+  } catch (error) {
+    const lacks = refersTo.filter((table) => lacking.has(table));
+    if (!lacks.length || (error as { code?: string }).code !== "SQLITE_CONSTRAINT_FOREIGNKEY") throw error;
+    lacking.add(samples);
+    console.log(
+      \`Left out samples (\${samples}): they refer to samples that are not in \${lacks.join(", ")}. A table that already has records gets none.\`,
+    );
+  }
 }
 `
     : ""

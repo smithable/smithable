@@ -113,6 +113,9 @@ pages:
   expect(seed({ Copy: [] })).not.toMatch(/import|db\./);
   expect(seed({ Loan: [] })).toContain('{ barcode: "COP-1001", currentLoanId: null },');
   expect(seed({ Loan: [] })).not.toContain("schema.loans");
+  // Samples that refer to others are left out where those are not there; here none refers.
+  expect(seed()).toContain('addSamples("all", ["copies", "loans"], () => {');
+  expect(seed({ Loan: [] })).not.toContain("addSamples");
   // Nothing refers in a ring: as before.
   expect(file("src/db/seed.ts")).not.toContain("defer_foreign_keys");
 });
