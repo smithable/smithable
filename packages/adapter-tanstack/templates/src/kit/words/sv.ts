@@ -126,6 +126,8 @@ export const w = {
     "mail not sent": "mejl inte skickat",
     "mail not sent yet": "mejl inte skickat ännu",
     "mail to nobody": "mejl inte skickat: ingen har rollen det är till för",
+    "message without a value":
+      "meddelande inte skickat: ett värde det beror på gick inte att räkna ut",
     mailed: "mejlade",
     merged: "slog ihop",
     "merged, kept": "slog ihop, behöll",
@@ -182,6 +184,7 @@ export const w = {
     entry: "utskick",
     error: "fel",
     expired: "påminnelser som inte längre var aktuella",
+    field: "fält",
     file: "fil",
     from: "från",
     import: "import",
@@ -223,6 +226,8 @@ export const w = {
       "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
     "the record no longer asks":
       "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "a value could not be worked out":
+      "Ett värde som betalningen sätter gick inte att räkna ut, så det fältet lämnades som det var.",
     "the record is gone":
       "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
     "left unfinished":

@@ -190,7 +190,14 @@ export function wordsOf(search: string | undefined): string[] {
   return (search ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
-/** The sum, average, smallest or largest of the numbers among the values; none: null. */
+/** A stored number; one that is none (Infinity, left by a division by zero) reads as empty. */
+export const finite = (column: Column) =>
+  sql<number | null>`case when abs(${column}) < 9e999 then ${column} end`;
+
+/**
+ * The sum, average, smallest or largest of worked-out numbers; none: null. A sum or an average with
+ * one that has no value has none either, never a total silent about the record it left out.
+ */
 export function aggregate(
   values: unknown[],
   how: "count" | "sum" | "average" | "smallest" | "largest",
@@ -198,6 +205,7 @@ export function aggregate(
   const numbers = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   if (how === "count") return numbers.length;
   if (!numbers.length) return null;
+  if ((how === "sum" || how === "average") && values.includes(null)) return null;
   const sum = numbers.reduce((a, b) => a + b, 0);
   if (how === "sum") return sum;
   if (how === "average") return sum / numbers.length;

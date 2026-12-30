@@ -61,10 +61,11 @@ test("the document sends only its named fields, also after a column is added to 
   );
   expect(before).toContain("if (!row) return null;\n    const owner = row.ownerId ?? viewer?.id;");
   expect(before).not.toContain("record.ownerId");
-  // A worked-out value missing refuses the document instead of printing a blank.
-  expect(before).toContain(
-    'lines.map((line) => missing(line, [["amount", "Net amount"], ["vatAmount", "VAT amount"]])).find(Boolean)',
+  // A total without a value refuses the document instead of printing a blank.
+  expect(before.replace(/\s/g, "")).toMatch(
+    /missing\(record,\[\["netTotal","[^"]+"\],\["vatTotal","[^"]+"\],\["total","[^"]+"\],?\]\)/,
   );
+  expect(before).not.toContain("missing(line,");
   const added = spec
     .split("      description: string!\n      quantity: decimal! = 1\n")
     .join("      description: string!\n      internalNote: string\n      quantity: decimal! = 1\n")

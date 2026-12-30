@@ -47,9 +47,10 @@ link to that document for one person outside.
   together or not at all.
 - It is written as the record page writes it: money with the app's currency, a date in the
   app's format. One formatter, the kit's, used by both.
-- A named worked-out value that has no value (a formula that fails) **refuses the action**: the
-  person sees which value is missing, nothing is changed and nothing is sent. A mail never goes
-  out with a hole where an amount should be.
+- A worked-out value that has no value (a division by zero) and that the mail's own subject or
+  text names **refuses the action**: the person sees which value is missing, nothing is changed
+  and nothing is sent. A mail never goes out with a hole where an amount should be. One that
+  `show` alone names is listed as empty, as the record's page shows it.
 - Validation keeps refusing files, lists, sensitive kinds and two hops, as today.
 
 ## 4 A record as a document
@@ -80,8 +81,8 @@ pages:
 - Every named field, in every block, is checked alike: no files, pictures or sensitive kinds,
   and a worked-out field's inputs are checked too. **The document holds exactly the named
   fields.** A column added to the lines' own table later does not appear here.
-- Missing values, the same for printing and for sending: a worked-out field anywhere in the
-  document that has no value refuses; an empty optional stored field is left out cleanly; a
+- Missing values, the same for printing and for sending: a worked-out field among the `totals`
+  that has no value refuses; one in `show` or in a line is printed empty; an empty optional stored field is left out cleanly; a
   `from` whose settings record does not exist yet refuses the send with "Fill in your business
   details first" and a link to the settings page.
 - A model has at most one document (a second page with `document` for the same model is

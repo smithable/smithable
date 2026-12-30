@@ -4,6 +4,7 @@
 // project's code in src/custom/incoming/.
 import {
   type FieldIR,
+  humanize,
   type IncomingIR,
   type IncomingMailIR,
   type IncomingValueIR,
@@ -78,6 +79,16 @@ const COERCES = {
   moment: "new Date(text)",
 };
 
+/** One thing wrong with a call's values, as code on the check's issue `i`. */
+const wrong = (missed: Missed) => {
+  const plain = '`${i.path.join(".")}: ${i.message}`';
+  if (!missed.size) return plain;
+  const said = [...missed].map(
+    ([key, label]) => `${key}: w.requiredValue(${JSON.stringify(label)})`,
+  );
+  return `(i.message.endsWith("null") && ({ ${said.join(", ")} } as Record<string, string>)[String(i.path[0])]) || ${plain}`;
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
 function coerced(field: FieldIR, text: string, used: Set<string>): string {
   const by = (name: keyof typeof COERCES) => {
@@ -101,13 +112,29 @@ function coerced(field: FieldIR, text: string, used: Set<string>): string {
   }
 }
 
+/** The required fields whose formula may have no value, with the label its refusal names. */
+type Missed = Map<string, string>;
+
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
-function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR, used: Set<string>): string {
+function valueCode(
+  model: ModelIR,
+  ir: SpecIR,
+  v: IncomingValueIR,
+  used: Set<string>,
+  t: Texts,
+  missed?: Missed,
+): string {
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`, used)},`;
   if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row", true)},`;
+  const { given, mayMiss } = formulaCompiler(model, ir);
+  const value = given(field, v.formula, "row", true);
+  if (!mayMiss(field, v.formula)) return `${field.name}: ${value},`;
+  const label = t.field(model, field).label ?? humanize(field.name);
+  // Said by the call's own check of its values, or, with none, where it is worked out.
+  missed?.set(field.name, label);
+  return `${field.name}: ${missed ? value : `filled(${value}, ${JSON.stringify(label)})`},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
@@ -177,8 +204,9 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
   // The parts a template's text is made a value with (COERCES), in the entry and in a reply.
   const used = new Set<string>();
+  const missed: Missed = new Map();
   const lines = [
-    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used)),
+    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used, t, missed)),
     ...mailLines,
   ];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
@@ -210,7 +238,7 @@ ${
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
-}${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
+}${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${reply?.code.includes(": filled(") ? '\nimport { filled } from "#/kit/refusal";' : ""}${missed.size || reply?.missed.size ? '\nimport { w } from "#/kit/words";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
 ${momentImports([...lines, reply?.code ?? ""].join("\n"))}
 const NAME = ${JSON.stringify(incoming.name)};
 const DAY = 86_400_000;
@@ -499,7 +527,7 @@ ${reply?.block ?? ""}${
 ${lines.map((l) => `          ${l}`).join("\n")}
         });
         if (!parsed.success) {
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          return answer(422, { error: parsed.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          return answer(422, { error: parsed.error.issues.map((i) => ${wrong(missed)}).join("; ") });
         }
         try {
           const made = ${
@@ -566,12 +594,13 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, 
   const files = reply.mail.attachments
     ? model.fields.find((f) => f.name === reply.mail.attachments)
     : undefined;
+  const missed: Missed = new Map();
   const lines = [
     `${dataKey(ref)}: thread,`,
-    ...reply.set.map((v) => valueCode(model, ir, v, used)),
+    ...reply.set.map((v) => valueCode(model, ir, v, used, t, missed)),
     ...mailLinesOf(reply.mail, model),
   ];
-  const update = reply.update.map((v) => valueCode(owner, ir, v, used));
+  const update = reply.update.map((v) => valueCode(owner, ir, v, used, t));
   const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
   const joins = fillsApp(model, given) ? rn.settable : rn.schema;
   const updatesApp = fillsApp(
@@ -624,7 +653,7 @@ ${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\bro
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
-${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
+${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => ${wrong(missed)}).join("; ") });
           }
           const to = thread;
           let madeId: number | undefined;
@@ -730,7 +759,7 @@ function keeper(mailId: string) {
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
   const checks = update.length ? [updatesApp ? on.settable : on.schema] : [];
-  return { imports, helpers, block, files, code, checks };
+  return { imports, helpers, block, files, code, checks, missed };
 }
 
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */
