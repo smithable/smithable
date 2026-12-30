@@ -3938,52 +3938,7 @@ try {
       const originalPosition = await topBar.getAttribute("data-position");
       const positions =
         originalPosition === "scrolling" ? ["sticky", "scrolling"] : ["scrolling", "sticky"];
-      for (const position of positions) {
-        await pick(topBar, { x: 4, y: 4 });
-        // Its box is drawn inside the bar, which runs to the window's edges (T1695).
-        const box = await topBar.evaluate((el) => {
-          const look = getComputedStyle(el);
-          return (
-            el.hasAttribute("data-sm-selected") && `${look.outlineStyle} ${look.outlineOffset}`
-          );
-        });
-        if (box !== "solid -2px") throw new Error(`the selected top bar's box: ${box}`);
-        const settings = page.getByRole("form", { name: "Top bar", exact: true });
-        await settings
-          .getByRole("checkbox", { name: "Stays at the top when scrolling", exact: true })
-          .setChecked(position === "sticky");
-        await settings.getByRole("button", { name: "Apply", exact: true }).click();
-        await topBar.and(preview.locator(`[data-position="${position}"]`)).waitFor();
-        await settings.waitFor({ state: "hidden" });
-      }
-      // The bar's own panel hides its menu, then the whole bar; Look, the only way back once there
-      // is no bar to select, kept the menu's choice (T3868).
-      const barHides = () =>
-        ["bar", "menu", "signIn"].filter((part) =>
-          new RegExp(`^ {2}${part}: false$`, "m").test(
-            readFileSync(join(dir, "smithable.ux.yml"), "utf8"),
-          ),
-        );
-      const hideInPanel = async (name) => {
-        await pick(topBar, { x: 4, y: 4 });
-        const settings = page.getByRole("form", { name: "Top bar", exact: true });
-        await settings.getByRole("checkbox", { name, exact: true }).setChecked(false);
-        await settings.getByRole("button", { name: "Apply", exact: true }).click();
-        await settings.waitFor({ state: "hidden" });
-      };
-      const menuInBar = topBar.locator('[data-sm-concept="text:pages.customers.title"]');
-      await hideInPanel("Show page menu");
-      await menuInBar.first().waitFor({ state: "detached" });
-      await hideInPanel("Show top bar");
-      await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
-      await topBar.waitFor({ state: "detached", timeout: 60000 * P });
-      await page.getByRole("button", { name: "Look", exact: true }).click();
-      const siteLook = page.getByRole("complementary", { name: "Look", exact: true });
-      const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
-      const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
-      if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
-        throw new Error("Look does not keep the page menu's choice while the bar is hidden");
-      // Each of these loads the preview again, and a page that loads closes what was selected on the
+      // Each change below loads the preview again, and a page that loads closes what was selected on the
       // one before it: the pick below waits for the new page, not for what the old one shows (T6396).
       // Studio answers a new page's "ready" with select mode in the same turn that it closes the
       // selection, so a new page in select mode has nothing left to close.
@@ -4000,6 +3955,55 @@ try {
           .locator("html[data-sm-selecting] body[data-hydrated=true]")
           .waitFor({ timeout: 60000 * P });
       };
+      for (const position of positions) {
+        await pick(topBar, { x: 4, y: 4 });
+        // Its box is drawn inside the bar, which runs to the window's edges (T1695).
+        const box = await topBar.evaluate((el) => {
+          const look = getComputedStyle(el);
+          return (
+            el.hasAttribute("data-sm-selected") && `${look.outlineStyle} ${look.outlineOffset}`
+          );
+        });
+        if (box !== "solid -2px") throw new Error(`the selected top bar's box: ${box}`);
+        const settings = page.getByRole("form", { name: "Top bar", exact: true });
+        await settings
+          .getByRole("checkbox", { name: "Stays at the top when scrolling", exact: true })
+          .setChecked(position === "sticky");
+        await loadedAnew(() =>
+          settings.getByRole("button", { name: "Apply", exact: true }).click(),
+        );
+        await topBar.and(preview.locator(`[data-position="${position}"]`)).waitFor();
+        await settings.waitFor({ state: "hidden" });
+      }
+      // The bar's own panel hides its menu, then the whole bar; Look, the only way back once there
+      // is no bar to select, kept the menu's choice (T3868).
+      const barHides = () =>
+        ["bar", "menu", "signIn"].filter((part) =>
+          new RegExp(`^ {2}${part}: false$`, "m").test(
+            readFileSync(join(dir, "smithable.ux.yml"), "utf8"),
+          ),
+        );
+      const hideInPanel = async (name) => {
+        await pick(topBar, { x: 4, y: 4 });
+        const settings = page.getByRole("form", { name: "Top bar", exact: true });
+        await settings.getByRole("checkbox", { name, exact: true }).setChecked(false);
+        await loadedAnew(() =>
+          settings.getByRole("button", { name: "Apply", exact: true }).click(),
+        );
+        await settings.waitFor({ state: "hidden" });
+      };
+      const menuInBar = topBar.locator('[data-sm-concept="text:pages.customers.title"]');
+      await hideInPanel("Show page menu");
+      await menuInBar.first().waitFor({ state: "detached" });
+      await hideInPanel("Show top bar");
+      await preview.locator('[data-kit="landing"][data-header="none"]').waitFor();
+      await topBar.waitFor({ state: "detached", timeout: 60000 * P });
+      await page.getByRole("button", { name: "Look", exact: true }).click();
+      const siteLook = page.getByRole("complementary", { name: "Look", exact: true });
+      const barSwitch = siteLook.getByRole("checkbox", { name: "Show top bar", exact: true });
+      const menuSwitch = siteLook.getByRole("checkbox", { name: "Show page menu", exact: true });
+      if ((await menuSwitch.isChecked()) || (await menuSwitch.isEnabled()))
+        throw new Error("Look does not keep the page menu's choice while the bar is hidden");
       await loadedAnew(() => barSwitch.click());
       await topBar.waitFor();
       if (barHides().join() !== "menu" || (await menuInBar.count()))

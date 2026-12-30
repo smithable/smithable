@@ -9,6 +9,7 @@ import {
   type AuthIR,
   applyOperation,
   checkJson,
+  findOperation,
   forModels,
   type Language,
   operationsFor,
@@ -64,7 +65,7 @@ import {
 } from "./draft-repairs.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
-import { A_FORM, REACHES, unkeptPromises } from "./promises.js";
+import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
 import { ModelTimeoutError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -583,10 +584,11 @@ const SETS = new Set(["setItems", "setText", "setTexts", "setFieldRules", "setFi
 const TAKES = new Set(["removeSection", "removeField", "setOutgoingBody"]);
 /**
  * The steps of an answer about a promise that are applied: those that add, with no phone number
- * or email address in them, and what stands in the way of a form the same answer adds: a contact
- * section without one on its page, and a field that links its record to another.
+ * or email address in them, a visitor's one-line field made long, and what stands in the way of a
+ * form the same answer adds: a contact section without one on its page, and a field that links its
+ * record to another.
  */
-function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
+function addingSteps(files: ProjectFiles, steps: Step[], offered: Longer[]): Step[] {
   const forms = steps.filter((s) => s.op === "addSection" && s.args.form).map((s) => s.args);
   const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
   const field = ({ args }: Step) =>
@@ -595,6 +597,14 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
+  const lengthens = ({ op, args }: Step) => {
+    const { model, field: name, type, ...rest } = args;
+    return (
+      op === "changeField" &&
+      !Object.keys(rest).length &&
+      offered.some((o) => o.model === model && o.field === name && o.type === type)
+    );
+  };
   const content = new YamlEditor(files.content ?? "");
   /** Whether the content file has no text of a page or a model at this place yet. */
   const isEmpty = (path: unknown) => {
@@ -619,6 +629,7 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   };
   return steps.flatMap((step) => {
     const { op, args } = step;
+    if (lengthens(step)) return [step];
     if (ADDS.has(op) || (SETS.has(op) && replacesNothing(step)))
       return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
@@ -807,6 +818,9 @@ export async function draftProjectByOperations(options: {
     ).ux?.theme.preset;
   const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
+  // A promise's round may name changeField, which a first draft is not otherwise given.
+  const change = findOperation("changeField");
+  const lengthening = answerSchema(change ? [...operations, change] : operations, detailed);
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
   const fence = (name: string) => {
@@ -868,6 +882,8 @@ export async function draftProjectByOperations(options: {
     let explained = 0;
     // Whether the round is only about promises, so its answer may add and never open anything.
     let adding = false;
+    // The changes of a field the unkept promises' remedies offer.
+    let offered: Longer[] = [];
     // The promises that wait while a round is about flaws.
     let waiting: string[] = [];
     // The refusals that wait for a round about promises, and the flaws the draft had before it.
@@ -919,7 +935,9 @@ export async function draftProjectByOperations(options: {
     while (round < MAX_ROUNDS) {
       round += 1;
       let answer: { operations?: unknown; assumptions?: unknown };
-      const ask = () => completeDraftJson(provider, { system, user: prompt, schema }, usage);
+      const answering = adding && offered.length ? lengthening : schema;
+      const ask = () =>
+        completeDraftJson(provider, { system, user: prompt, schema: answering }, usage);
       try {
         answer = answerOf(
           await ask().catch((error) => {
@@ -968,7 +986,7 @@ export async function draftProjectByOperations(options: {
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]).map(withArgs);
       const room = MAX_OPERATIONS - done.length;
-      const wanted = adding ? addingSteps(files, answered) : answered;
+      const wanted = adding ? addingSteps(files, answered, offered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.
       const steps = (
         adding && wanted.length > room ? wanted.filter((step) => !TAKES.has(step.op)) : wanted
@@ -1050,6 +1068,7 @@ export async function draftProjectByOperations(options: {
             imported || (critique && round === 1)
               ? []
               : unkeptPromises(toFiles(files), options.description, options.teamSendsForm);
+          offered = unkept.flatMap((u) => u.longer ?? []);
           const flawed = flawsOf(files, options.fullWebsiteImport, options.requireHeroTarget);
           const broken = [
             ...flawed,

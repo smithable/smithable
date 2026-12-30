@@ -99,6 +99,7 @@ export function Preview({
   inCode,
   addressHost,
   onShowPage,
+  onSamples,
   highlight,
   pages = [],
   go,
@@ -131,6 +132,8 @@ export function Preview({
   inCode?: boolean;
   addressHost: HTMLElement | null;
   onShowPage: () => void;
+  /** Whether the note that the preview's records are samples is up. */
+  onSamples?: (up: boolean) => void;
   /** What the last change touched, flashed once in the preview (motion.md 9a); `key` names the change. */
   highlight?: { key: string; concepts: string[] };
   /** The app's pages, each its address and its title: offered under the address as it is typed. */
@@ -168,6 +171,7 @@ export function Preview({
     const timer = setTimeout(dismissSamples, SAMPLES_NOTICE_MS);
     return () => clearTimeout(timer);
   }, [samples, holdingSamples, dismissSamples]);
+  useEffect(() => onSamples?.(samples), [samples, onSamples]);
   // The page the preview is on, as it reports it: a reload after a change comes back to it, and
   // so does reloading Studio (kept for the browser tab's session, like the place in each mode).
   const current = useRef(keptPage());
@@ -712,15 +716,21 @@ export function Preview({
           </fieldset>,
           addressHost,
         )}
-      <div data-guide="preview" className="flex h-full flex-col">
+      <div data-guide="preview" className="relative flex h-full flex-col">
+        {/* Laid over the preview's top edge, so it takes no room: the preview has one size while
+            it is up and after it (T6888). */}
         {samples && (
           <div
             role="note"
             onPointerEnter={() => setHoldingSamples(true)}
             onPointerLeave={() => setHoldingSamples(false)}
-            className="flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+            className="absolute inset-x-0 top-0 z-10 flex items-start gap-3 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-sm"
           >
-            <p className="flex-1">
+            {/* Two lines at most on a phone. */}
+            <p className="flex-1 sm:hidden">
+              These records are samples. Your published app starts empty.
+            </p>
+            <p className="flex-1 max-sm:hidden">
               The records you see are samples for trying the app. Your published app starts empty:
               what you add or change here is not published.
             </p>
@@ -803,7 +813,7 @@ export function Preview({
               {late && !stale && (
                 <p
                   role="status"
-                  className="absolute top-3 left-1/2 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
+                  className="absolute top-3 left-1/2 z-20 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
                 >
                   The preview is slow: it may still show the page from before your change.
                   <button
@@ -826,7 +836,7 @@ export function Preview({
               {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
                 <p
                   role="status"
-                  className="appear-late absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
+                  className="appear-late absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
                 >
                   {runtimeProgress ? (
                     <RuntimeProgressText progress={runtimeProgress} />

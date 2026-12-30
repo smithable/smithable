@@ -102,15 +102,36 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     props;
   const [chosen, setChosen] = useState<Record<number, number>>({});
   const [placed, setPlaced] = useState<{ number: string; lines: PlacedLine[] }>();
+  // The tab's basket is read once the page is in the browser: until then, its step is not known.
+  const [read, setRead] = useState(false);
   const router = useRouter();
   // The details are a step in the browser's history, so Back leads to what was chosen.
-  const search: { step?: string } = useSearch({ strict: false });
+  // `from` is the record a link came from, chosen as the page opens.
+  const search: { step?: string; from?: number } = useSearch({ strict: false });
   const navigate = useNavigate();
   // Only the step changes: what stands beside the order keeps its own place in the address.
   const goTo = (step?: "details") =>
     navigate({ to: ".", search: ((now: object) => ({ ...now, step })) as never, replace: !step });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the page opens
   useEffect(() => {
-    setChosen(basket.read());
+    const kept = basket.read();
+    // Only what the page offers now; anything else is passed over without a word.
+    const asked = menu.open
+      ? menu.choices.find((c) => c.id === search.from && c.available)
+      : undefined;
+    if (asked && !kept[asked.id]) {
+      kept[asked.id] = least;
+      basket.keep(kept);
+    }
+    setChosen(kept);
+    setRead(true);
+    // Taken once: taken away again, a reload must not bring it back.
+    if (search.from !== undefined)
+      void navigate({
+        to: ".",
+        search: ((now: object) => ({ ...now, from: undefined })) as never,
+        replace: true,
+      });
   }, []);
   const choose = (next: Record<number, number>) => {
     basket.keep(next);
@@ -123,7 +144,10 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   });
   // Still the details when the last thing chosen has just sold out: the form says so.
   const step = search.step === "details" && Object.keys(chosen).length ? "details" : "choose";
-  const root = useStepFocus(placed ? "placed" : step, !placed && step === "details" ? "h2" : "h1");
+  const root = useStepFocus(
+    placed ? "placed" : read ? step : undefined,
+    !placed && step === "details" ? "h2" : "h1",
+  );
   const count = lines.reduce((sum, [, q]) => sum + q, 0);
   const total = lines.reduce((sum, [c, q]) => sum + c.price * q, 0);
   const change = (id: number, by: 1 | -1) => {

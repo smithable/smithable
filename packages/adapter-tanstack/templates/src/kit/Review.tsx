@@ -5,9 +5,10 @@
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
-import { focusAfter } from "./focus";
+import { focusAfter, focusIfLost, useAfterDraw } from "./focus";
 import { formatValue } from "./format";
 import type { AppUi, FieldUi } from "./model";
+import { refusalText } from "./refusal";
 import { w } from "./words";
 
 export interface ReviewItem {
@@ -105,10 +106,24 @@ function Waiting({
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  // The first Reject and its question replace each other, and the focus goes along.
+  const reasonField = useRef<HTMLTextAreaElement>(null);
+  const rejectButton = useRef<HTMLButtonElement>(null);
+  const failed = useRef<HTMLParagraphElement>(null);
+  const afterDraw = useAfterDraw();
+  const ask = (on: boolean) => {
+    setRejecting(on);
+    afterDraw(() => (on ? reasonField : rejectButton).current?.focus());
+  };
   const decide = async (approve: boolean) => {
     setBusy(true);
+    setFailure(undefined);
     try {
       await onDecide(item.id, approve, approve ? undefined : reason.trim() || undefined);
+    } catch (error) {
+      setFailure(refusalText(error, w.tryAgain, { changes: true }));
+      afterDraw(() => focusIfLost(() => failed.current));
     } finally {
       setBusy(false);
     }
@@ -150,6 +165,7 @@ function Waiting({
           <label className="block text-sm">
             {w.rejectReason}
             <textarea
+              ref={reasonField}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               maxLength={500}
@@ -160,7 +176,7 @@ function Waiting({
             <Button variant="destructive" disabled={busy} onClick={() => decide(false)}>
               {w.reject}
             </Button>
-            <Button variant="outline" disabled={busy} onClick={() => setRejecting(false)}>
+            <Button variant="outline" disabled={busy} onClick={() => ask(false)}>
               {w.cancel}
             </Button>
           </div>
@@ -170,10 +186,15 @@ function Waiting({
           <Button disabled={busy} onClick={() => decide(true)}>
             {w.approve}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={() => setRejecting(true)}>
+          <Button ref={rejectButton} variant="outline" disabled={busy} onClick={() => ask(true)}>
             {w.reject}
           </Button>
         </div>
+      )}
+      {failure && (
+        <p ref={failed} role="alert" className="text-sm text-destructive">
+          {failure}
+        </p>
       )}
     </Card>
   );

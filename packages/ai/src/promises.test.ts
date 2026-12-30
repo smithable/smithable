@@ -371,16 +371,16 @@ test("a form with no room for a message is not the form to write to the team", (
   // By what it asks for, whatever it is called.
   expect(names(site("SignUp", "name: string!, email: email!, message: text!"), text)).toEqual([]);
   expect(names(site("Lead", "name: string!, phone: phone!, job: string!"), text)).toEqual([]);
+  // A line of text is no room, whatever it is called.
   expect(names(site("Lead", "name: string!, kind: roof | wall"), text)).toEqual([]);
-  expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([]);
+  expect(names(site("Enquiry", "email: email!, message: string!"), text)).toEqual([FORM]);
   const person = "firstName: string!, lastName: string!, email: email!";
   expect(names(site("SignUp", person), text)).toEqual([FORM]);
   // A phone number is left to be called: that is a way to write to the team.
-  for (const phone of ["phone: phone!", "phone: string!"])
-    expect(names(site("Callback", `name: string!, ${phone}`), text)).toEqual([]);
-  // Only a person's own name says nothing: which project, or which firm, is something to say.
+  expect(names(site("Callback", "name: string!, phone: phone!"), text)).toEqual([]);
+  expect(names(site("Callback", "name: string!, phone: string!"), text)).toEqual([FORM]);
   for (const about of ["projectName", "companyName", "eventName", "subject", "ort"])
-    expect(names(site("Enquiry", `email: email!, ${about}: string!`), text)).toEqual([]);
+    expect(names(site("Enquiry", `email: email!, ${about}: string!`), text)).toEqual([FORM]);
   for (const own of ["name", "fullName", "contactName", "surname", "namn", "efternamn"])
     expect(names(site("SignUp", `email: email!, ${own}: string!`), text)).toEqual([FORM]);
   // Also where the email is kept as plain text.
@@ -400,6 +400,106 @@ test("a form with no room for a message is not the form to write to the team", (
   );
   // The only page visitors open has its contact section in use: no second one is asked for there.
   expect(unkeptPromises(both, text)[0]?.fix).not.toContain("addSection");
+});
+
+/** The same forms with their fields named in four languages. */
+const NAMED = {
+  english: {
+    name: "name",
+    first: "firstName",
+    last: "lastName",
+    email: "email",
+    message: "message",
+  },
+  swedish: {
+    name: "namn",
+    first: "fornamn",
+    last: "efternamn",
+    email: "epost",
+    message: "meddelande",
+  },
+  german: {
+    name: "name",
+    first: "vorname",
+    last: "nachname",
+    email: "email",
+    message: "nachricht",
+  },
+  finnish: {
+    name: "nimi",
+    first: "etunimi",
+    last: "sukunimi",
+    email: "sahkoposti",
+    message: "viesti",
+  },
+};
+
+test.each(Object.entries(NAMED))(
+  "a form's fields say what it is by type, named in %s",
+  (_, { name, first, last, email, message }) => {
+    const text = "A public site for a club, with a contact form.";
+    const site = (fields: string, create = "Entry", section = "contact: { form: Entry }") => ({
+      "smithable.yml": SPEC.replace(
+        "pages:\n",
+        `models:\n  Entry:\n    fields: { ${fields} }\npages:\n`,
+      ).replace("      hero:", `      hero:\n      ${section}`),
+      "smithable.auth.yml": `${AUTH}  create: [${create}]\n`,
+    });
+    const contact = `${name}: string!, ${email}: email!, ${message}: text!`;
+    expect(names(site(contact), text)).toEqual([]);
+    // On a page only members open, on no page, and nobody may send it.
+    const members = site(contact, "Entry", "");
+    members["smithable.yml"] = members["smithable.yml"].replace(
+      "pages:\n  first:",
+      "pages:\n  inner:\n    route: /inner\n    landing:\n      contact: { form: Entry }\n  first:",
+    );
+    expect(names(members, text)).toEqual([FORM]);
+    expect(names(site(contact, "Entry", ""), text)).toEqual([FORM]);
+    expect(names(site(contact, ""), text)).toEqual([FORM]);
+    // A newsletter's sign-up is no form to write in, whatever its names.
+    for (const signUp of [
+      `${name}: string!, ${email}: email!`,
+      `${first}: string!, ${last}: string!, ${email}: email!`,
+    ])
+      expect(names(site(signUp), text)).toEqual([FORM]);
+  },
+);
+
+test("a line of text is no room for a message, whatever it is called", () => {
+  const form = (fields: string) => ({
+    "smithable.yml": SPEC.replace(
+      "pages:\n",
+      `models:\n  Entry:\n    fields: { ${fields} }\npages:\n`,
+    ).replace("      hero:", "      hero:\n      contact: { form: Entry }"),
+    "smithable.auth.yml": `${AUTH}  create: [Entry]\n`,
+  });
+  const text = "A public site for a club, with a contact form.";
+  for (const said of ["message", "subject", "nachricht", "phone"])
+    expect(names(form(`email: email!, ${said}: string!`), text)).toEqual([FORM]);
+  // The one line beside the title is made long; two are left to the model to add to.
+  const [one] = unkeptPromises(form("name: string!, email: email!, viesti: string!"), text);
+  expect(one?.fix).toContain("Entry's viesti is one line, too short for a message.");
+  // Either the line is made long or a field is added, never both asked for.
+  expect(one?.fix).toContain("otherwise add a text field (addField)");
+  expect(one?.fix).not.toContain("give that one a field");
+  const unplaced = form("name: string!, email: email!, viesti: string!");
+  unplaced["smithable.yml"] = unplaced["smithable.yml"].replace(
+    "      contact: { form: Entry }",
+    "",
+  );
+  const [bareOne] = unkeptPromises(unplaced, text);
+  expect(bareOne?.fix).toContain("Entry's viesti is one line");
+  expect(bareOne?.fix).not.toContain("give it a text field first");
+  expect(one?.fix).toContain(
+    '(changeField, e.g. {"model":"Entry","field":"viesti","type":"text!"})',
+  );
+  for (const fields of [
+    "name: string!, email: email!",
+    "a: string!, b: string!, c: string!",
+    // What the change would lose keeps the line as it is: a field is added instead.
+    "name: string!, email: email!, about: string! unique",
+  ])
+    expect(unkeptPromises(form(fields), text)[0]?.fix).not.toContain("changeField");
 });
 
 test("photos that only a private record has a place for are named by it, not passed over", () => {
@@ -874,6 +974,67 @@ test("a link the list filters by and a mail shows leaves both, and nothing else 
   expect(two.spec).toMatch(/show: \[email\]/);
 });
 
+test("a promise's round may make a visitor's line long, and changes nothing else by it", async () => {
+  const first = FIRST.map((step) =>
+    step.op === "addModel" && "model" in step.args && step.args.model === "Enquiry"
+      ? {
+          op: "addModel",
+          args: {
+            model: "Enquiry",
+            fields: { name: "string!", email: "email!", message: "string!" },
+          },
+        }
+      : step,
+  );
+  const change = (model: string, field: string, type: string) => ({
+    op: "changeField",
+    args: { model, field, type },
+  });
+  const draft = await drafted([
+    first,
+    [
+      // Optional where it was required, and a record visitors may not add: both left out.
+      change("Enquiry", "message", "text"),
+      // The title, asked for as it stands: not the line that holds a message.
+      change("Enquiry", "name", "text!"),
+      change("Project", "name", "text!"),
+      change("Enquiry", "message", "text!"),
+      ADD_FORM,
+      ADD_PHOTOS,
+    ],
+  ]);
+  expect(draft.prompts[1]).toContain("Enquiry's message is one line");
+  expect(draft.spec).toContain("message: text!");
+  expect(draft.spec).not.toContain("name: text");
+  expect(draft.missing).not.toContain(FORM);
+  // A round that offered no change takes none: here the form has its room, and only photos lack,
+  // beside a newsletter whose one line is a surname.
+  const photos = await drafted([
+    [
+      ...FIRST,
+      // A form cannot be with a link, so it goes first: the form then has its room.
+      UNLINK,
+      {
+        op: "addModel",
+        args: {
+          model: "Newsletter",
+          fields: { name: "string!", surname: "string!", email: "email!" },
+        },
+      },
+      { op: "setPublic", args: { ...PUBLIC, create: ["Enquiry", "Newsletter"] } },
+      ADD_FORM,
+    ],
+    // The flaws' round first (nobody reads the newsletter), left as it is.
+    [],
+    [change("Newsletter", "surname", "text!"), ADD_PHOTOS],
+  ]);
+  expect(photos.prompts[2]).toContain("a place for photos");
+  expect(photos.prompts[2]).not.toContain("changeField");
+  expect(photos.spec).toContain("form: Enquiry");
+  expect(photos.spec).toContain("surname: string!");
+  expect(photos.spec).toContain("photos: pictures");
+});
+
 test("no number of missing things outweighs one that exposes somebody", () => {
   const missing = Array.from({ length: 2_000_000 }, () => ({ code: "promise-unkept" }));
   expect(weigh([{ code: "public-personal-data" }])).toBeGreaterThan(weigh(missing));
@@ -894,13 +1055,13 @@ test("no remedy opens anything: a form only for what the draft lets visitors add
   };
   const sent = form("Visitors send us an enquiry.", open)?.fix;
   expect(sent).toContain('"form": "Enquiry"');
-  // Room to write is asked for only where there is none: a message kept as a string is one.
+  // A message kept as a line of text is no room.
   const holds = (fields: string) => ({
     ...open,
     "smithable.yml": open["smithable.yml"].replace("email: email!, message: text!", fields),
   });
   const short = holds("email: email!, message: string!");
-  expect(form("Visitors send us an enquiry.", short)?.fix).toBe(sent);
+  expect(form("Visitors send us an enquiry.", short)?.fix).toContain("give it a text field first");
   expect(form("Visitors send us an enquiry.", holds("email: email!"))?.fix).toContain(
     "When the one is Enquiry, it has nowhere to write a message yet: give it a text field first (addField)",
   );
