@@ -1408,6 +1408,10 @@ test("what a publish deletes goes by the start of the version published", async 
   const review = JSON.stringify(releaseReview(dir));
   expect(review).toContain("Publishing deletes the allergens values on dishes");
   expect(review).toContain("does not ask first");
+  const none = captureIo();
+  expect(releaseDeletes(dir, none, git(dir, ["rev-parse", "HEAD"]).out, false)).toBe(0);
+  expect(none.stdout).toContain("Nothing found");
+  expect(none.stdout).toContain("does not ask");
 
   // A deploy stops for a yes to exactly these migrations.
   const ship = async (agreed: string) => {

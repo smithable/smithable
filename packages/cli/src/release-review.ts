@@ -410,7 +410,7 @@ export function releaseDeletes(dir: string, io: Io, commit: string | undefined, 
     io.out(
       found.deletes.length
         ? `This version deletes, where the app has any:\n${found.deletes.map((d) => `  ${d.says}\n`).join("")}${startOf(dir).asks ? "The app's start says how many records, and asks for MIGRATION_DELETES or says what to correct first." : NOT_ASKED}\n`
-        : "Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. The app's start compares the records itself, and asks before any is lost.\n",
+        : `Nothing found in this version's migrations that says a table, a column or values go or change; SQL written by hand is not read in full. ${startOf(dir).asks ? "The app's start compares the records itself, and asks before any is lost." : "This version's own start does not look for that, and does not ask."}\n`,
     );
   return 0;
 }
