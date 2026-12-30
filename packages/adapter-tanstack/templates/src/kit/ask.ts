@@ -44,53 +44,21 @@ export type ToolCall =
       limit?: number;
     };
 
-const MONTHS = [
-  "january",
-  "february",
-  "march",
-  "april",
-  "may",
-  "june",
-  "july",
-  "august",
-  "september",
-  "october",
-  "november",
-  "december",
-];
-/** Words that carry no condition. */
-const FILLER = new Set(
-  "the a an all our my of do does did we have has are is was were there that which who still currently now right in at for with me us any it".split(
-    " ",
-  ),
-);
-/** Words for "the records of the app's only kind". */
-const ANY_KIND = new Set(["thing", "item", "record", "everything", "anything", "one"]);
-
-const singular = (w: string) =>
-  w.length > 3 && w.endsWith("ies")
-    ? `${w.slice(0, -3)}y`
-    : w.length > 4 && /(s|x|ch|sh)es$/.test(w)
-      ? w.slice(0, -2)
-      : w.length > 3 && w.endsWith("s") && !w.endsWith("ss")
-        ? w.slice(0, -1)
-        : w;
-
 /** A text as comparable words: lowercase, no punctuation, singular, "5 000" as one number. */
 function words(text: string): string[] {
+  const rules = w.askRules;
   return (
-    text
-      .toLowerCase()
-      .replace(/[’`]/g, "'")
-      .replace(/\b(what|who|where|when|how|that|there|it)'s\b/g, "$1 is")
+    rules
+      .expand(text.toLowerCase().replace(/[’`]/g, "'"))
       .replace(/(\d)[  ](?=\d{3}\b)/g, "$1")
-      .replace(/[€$£]|\beuros?\b|\beur\b/g, " ")
-      .replace(/[^a-z0-9'.\-åäöéü ]+/g, " ")
+      .replace(/[€$£]/g, " ")
+      .replace(rules.currency, " ")
+      .replace(/[^\p{L}\p{M}0-9'.\- ]+/gu, " ")
       .replace(/\.(?!\d)/g, " ")
       .split(/\s+/)
       .filter(Boolean)
       // A possessive keeps its mark ("timber's"): it is how a name is told from the field asked for.
-      .map((w) => (w.includes("'") ? w : singular(w)))
+      .map((w) => (w.includes("'") ? w : rules.singular(w)))
   );
 }
 
@@ -123,6 +91,7 @@ interface Read {
 
 /** The kind a phrase is about, its conditions, and whatever words are left over. */
 function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
+  const rules = w.askRules;
   const left = [...tokens];
   // The kind: its plural or singular label, the longest that occurs; an app with one kind needs none.
   const named = kinds
@@ -135,7 +104,7 @@ function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
   const kind = named?.k ?? (kinds.length === 1 ? kinds[0] : undefined);
   if (!kind) return undefined;
   if (!named) {
-    const i = left.findIndex((w) => ANY_KIND.has(w));
+    const i = left.findIndex((w) => rules.anyKind.includes(w));
     if (i >= 0) left.splice(i, 1);
   }
   const where: Where = {};
@@ -146,7 +115,8 @@ function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
 
   // "per status", "of each kind": what a number is split by.
   let by: string | undefined;
-  for (const lead of [["per"], ["by"], ["of", "each"], ["for", "each"], ["in", "each"]]) {
+  for (const prefix of rules.group) {
+    const lead = prefix.split(" ");
     const i = at(left, lead);
     if (i < 0) continue;
     const rest = left.slice(i + lead.length);
@@ -159,12 +129,13 @@ function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
   }
 
   // "in september 2026": the month of the kind's one date.
-  const m = left.findIndex((w, i) => MONTHS.includes(w) && /^\d{4}$/.test(left[i + 1] ?? ""));
+  const months = w.months.map((month) => rules.singular(month.toLowerCase()));
+  const m = left.findIndex((w, i) => months.includes(w) && /^\d{4}$/.test(left[i + 1] ?? ""));
   if (m >= 0) {
     const dates = kind.filters.filter((f) => f.by === "date");
     if (dates.length !== 1) return undefined;
     const year = Number(left[m + 1]);
-    const month = MONTHS.indexOf(left[m] as string);
+    const month = months.indexOf(left[m] as string);
     const pad = (n: number) => String(n).padStart(2, "0");
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     where[(dates[0] as AskFilter).field] = {
@@ -173,23 +144,17 @@ function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
     };
     left.splice(m, 2);
     const lead = left[m - 1];
-    if (lead === "during" || lead === "from") left.splice(m - 1, 1);
+    if (lead && rules.monthLead.includes(lead)) left.splice(m - 1, 1);
     // "placed in september" is about when (placedAt), not about the status "placed": the
     // date's own words are its, before any value is looked for.
     for (const p of fieldWords((dates[0] as AskFilter).field))
-      for (const w of p) if (!FILLER.has(w) && w !== "on" && w !== "date") take(left, [w]);
+      for (const w of p)
+        if (!rules.filler.includes(w) && !rules.dateWords.includes(w)) take(left, [w]);
   }
 
   // "over 5000", "under 100": the kind's one number.
-  const bounds: [string[], "over" | "under"][] = [
-    [["more", "than"], "over"],
-    [["less", "than"], "under"],
-    [["over"], "over"],
-    [["above"], "over"],
-    [["under"], "under"],
-    [["below"], "under"],
-  ];
-  for (const [lead, side] of bounds) {
+  for (const [prefix, side] of rules.bounds) {
+    const lead = prefix.split(" ");
     const i = at(left, lead);
     const amount = i >= 0 ? left[i + lead.length] : undefined;
     if (amount === undefined || !/^\d+(\.\d+)?$/.test(amount)) continue;
@@ -233,7 +198,12 @@ function readRecords(tokens: string[], kinds: AskKind[]): Read | undefined {
       where[chosen.f.field] = (where[chosen.f.field] as string[])[0] as string;
   }
 
-  return { kind, where, ...(by ? { by } : {}), left: left.filter((w) => !FILLER.has(w)) };
+  return {
+    kind,
+    where,
+    ...(by ? { by } : {}),
+    left: left.filter((w) => !rules.filler.includes(w)),
+  };
 }
 
 const filled = (where: Where) => (Object.keys(where).length ? { where } : {});
@@ -252,11 +222,11 @@ function numberOf(read: Read): string | undefined {
  * `kinds` are the kinds of record the person asking may read.
  */
 export function readQuestion(question: string, kinds: AskKind[]): ToolCall | undefined {
+  const rules = w.askRules;
   const all = words(question);
   if (all.length === 0 || kinds.length === 0) return undefined;
   // What turns a question into another one is never skipped over.
-  if (all.some((w) => ["not", "no", "never", "without", "except", "and", "or", "but"].includes(w)))
-    return undefined;
+  if (all.some((w) => rules.blocked.includes(w))) return undefined;
   const text = all.join(" ");
   const rest = (lead: RegExp) => {
     const found = lead.exec(text);
@@ -265,10 +235,10 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
   const done = (read: Read | undefined) => (read && read.left.length === 0 ? read : undefined);
 
   // "What is Nordic Timber's credit limit?": one field of the record a name finds.
-  const whose = /^what is (.+?)'s? (.+)$/.exec(text);
-  if (whose && /'s?$/.test(text.slice(0, text.length - (whose[2] as string).length).trim())) {
+  const whose = rules.whose.exec(text);
+  if (whose) {
     // "phone number" and "email address" are the fields people call phone and email.
-    const asked = [whose[2] as string, (whose[2] as string).replace(/ (number|address)$/, "")];
+    const asked = [whose[2] as string, (whose[2] as string).replace(rules.fieldSuffix, "")];
     const owners = kinds.flatMap((k) =>
       k.fields
         .filter((f) => [phrase(f.label), phrase(f.name)].some((p) => asked.includes(p.join(" "))))
@@ -287,7 +257,7 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
     return undefined;
   }
 
-  const count = rest(/^how many /);
+  const count = rest(rules.count);
   if (count) {
     const read = done(readRecords(count, kinds));
     return read
@@ -301,8 +271,8 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
   }
 
   for (const [lead, of] of [
-    [/^what is the (?:total|sum) (?:of )?/, "sum"],
-    [/^what is the average /, "average"],
+    [rules.sum, "sum"],
+    [rules.average, "average"],
   ] as const) {
     const words = rest(lead);
     if (!words) continue;
@@ -313,15 +283,12 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
       : undefined;
   }
 
-  const most =
-    /^(?:what is|which is|show me|show) (?:the|our) (largest|biggest|highest|most expensive|smallest|lowest|cheapest) /.exec(
-      text,
-    );
+  const most = rules.extreme.exec(text);
   if (most) {
     const read = done(readRecords(text.slice(most[0].length).split(" "), kinds));
     const field = read?.kind.numbers.length === 1 && !read.by ? read.kind.numbers[0] : undefined;
     if (!read || !field) return undefined;
-    const down = ["largest", "biggest", "highest", "most expensive"].includes(most[1] as string);
+    const down = rules.descending.includes(most[1] as string);
     return {
       tool: "find",
       kind: read.kind.model,
@@ -331,7 +298,7 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
     };
   }
 
-  const list = rest(/^(?:which|show me|show|list|what) /);
+  const list = rest(rules.list);
   if (list) {
     const read = done(readRecords(list, kinds));
     if (!read || read.by) return undefined;

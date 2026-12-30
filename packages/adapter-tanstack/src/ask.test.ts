@@ -3,13 +3,34 @@ import {
   assistantOffer,
   type ContentIR,
   emptyContent,
+  LANGUAGES,
   type SpecIR,
   validateAuth,
   validateContent,
   validateSpec,
 } from "@smithable/core";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
+
+const display = vi.hoisted(() => ({ language: "en" }));
+vi.mock("../templates/src/kit/words.ts", async (original) => {
+  const words = Object.fromEntries(
+    await Promise.all(
+      LANGUAGES.map(async (language) => {
+        const path: string = `../templates/src/kit/words/${language}.ts`;
+        const { w } = (await import(path)) as { w: Record<string, unknown> };
+        return [language, w] as const;
+      }),
+    ),
+  );
+  return {
+    ...(await original<object>()),
+    w: new Proxy({}, { get: (_, key: string) => words[display.language]?.[key] }),
+  };
+});
+afterEach(() => {
+  display.language = "en";
+});
 
 // The kit file is the app's own; it is loaded as the app would have it, not compiled here.
 const path: string = "../templates/src/kit/ask.ts";
@@ -195,6 +216,47 @@ test("a chat: small talk by rule, questions to try that the rules read, earlier 
   expect(turns.map((t) => t.question)).toEqual(["q3", "q4", "q5", "q6", "q7"]);
   expect(turns[0]?.answer.length).toBe(500);
   expect(turnsOf("nope")).toEqual([]);
+});
+
+test.each(LANGUAGES)("Ask's suggestions and the single-kind list work in %s", (language) => {
+  display.language = language;
+  const picked = crm.filter((kind) => kind.model === "Customer");
+  expect(picked).toHaveLength(1);
+  const [kind] = picked.map((kind) =>
+    language === "sv" ? { ...kind, label: "Kund", pluralLabel: "Kunder" } : kind,
+  );
+  if (!kind) throw new Error("Missing the customer kind");
+  const by = kind.by[0];
+  expect(by).toBeDefined();
+  expect(suggestions([kind]).map((question) => ask(question, [kind]))).toEqual([
+    { tool: "measure", kind: "Customer" },
+    { tool: "measure", kind: "Customer", by },
+  ]);
+  const one = [{ ...kind, by: [] }];
+  expect(starters(one).map((question) => ask(question, one))).toEqual([
+    { tool: "measure", kind: "Customer" },
+    { tool: "find", kind: "Customer", limit: 50 },
+  ]);
+});
+
+test("Swedish questions can use a localized month and bounds and leave unsupported clauses unread", () => {
+  display.language = "sv";
+  const kinds = crm.map((kind) =>
+    kind.model === "Order" ? { ...kind, label: "Order", pluralLabel: "Ordrar" } : kind,
+  );
+  expect(ask("Hur många ordrar under oktober 2026?", kinds)).toEqual({
+    tool: "measure",
+    kind: "Order",
+    where: { placedAt: { from: "2026-10-01", to: "2026-10-31" } },
+  });
+  expect(ask("Visa ordrar över 5 000 kr", kinds)).toEqual({
+    tool: "find",
+    kind: "Order",
+    where: { total: { over: 5000 } },
+    limit: 50,
+  });
+  expect(ask("Visa alla ordrar utom de som är placerade", kinds)).toBeUndefined();
+  expect(ask("Hur många ordrar i Mariehamn finns det?", kinds)).toBeUndefined();
 });
 
 test("Ask opened with nothing asked starts with two to four questions the rules read (T4157)", () => {
