@@ -165,9 +165,11 @@ function customSources(
       const path = `${folder}/${entry.name}`;
       if (entry.isDirectory()) walk(path);
       else if (entry.isSymbolicLink()) links.push(path);
-      else if (isCode(path) && (all || path !== OWN_CONTRACT))
-        files.push({ path, text: treeText(join(dir, path)) });
-      else if (isTypes(path)) types.push({ path, text: treeText(join(dir, path)) });
+      else if (entry.isFile()) {
+        if (isCode(path) && (all || path !== OWN_CONTRACT))
+          files.push({ path, text: treeText(join(dir, path)) });
+        else if (isTypes(path)) types.push({ path, text: treeText(join(dir, path)) });
+      }
     }
   };
   const stat = lstatSync(join(dir, root), { throwIfNoEntry: false });
