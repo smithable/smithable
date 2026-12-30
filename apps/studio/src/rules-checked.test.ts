@@ -37,9 +37,9 @@ test("a blocked rule says where a record gets stuck, and the way there", () => {
   const [rule] = rules() ?? [];
   expect(rule).toMatchObject({
     verdict: "blocked",
-    text: "Ticket can get stuck on the way to done: Close reason must be filled in by then, and on this way nobody can fill it in.",
+    text: "Ticket: a record can get stuck on the way to “Done”. Close reason must be filled in by then, and on this way nobody can fill it in.",
     steps: [
-      "as Clerk, on Desk: a new Ticket",
+      "as Clerk, on Desk: a new record",
       "as Clerk, on Desk: Submit",
       "as Manager, on Checks: Finish it",
     ],
@@ -53,7 +53,7 @@ test("a rule that holds is said with what it covers", () => {
       {
         key: "Ticket.closeReason",
         verdict: "holds",
-        text: "Ticket can be made done: Close reason can be filled in on the way.",
+        text: "Ticket: a record can be made “Done”. Close reason can be filled in on the way.",
         steps: [],
       },
     ],
@@ -80,7 +80,7 @@ test("an unsure rule says why, without the spec's names", () => {
   const [rule] = checkedRules(project.ir, project.auth) ?? [];
   expect(rule?.verdict).toBe("unknown");
   expect(rule?.text).toBe(
-    "It cannot be told whether Ticket can get stuck on the way to done: A person may clear Close reason in the form before the next action.",
+    "Ticket: it cannot be told whether Close reason can always be filled in before “Done”. A person may clear Close reason in the form before the next action.",
   );
 });
 

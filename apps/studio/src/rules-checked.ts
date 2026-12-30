@@ -32,12 +32,12 @@ function words(content: ContentIR | undefined) {
   const value = (m: string, f: string, v: unknown) =>
     content?.models?.[m]?.fields?.[f]?.values?.[String(v)] ?? humanize(String(v));
   const action = (a: string) => content?.actions?.[a]?.label ?? humanize(a);
-  /** "done", "done or closed", "big" or "not big": how a record is while the field is required. */
+  /** “Done”, “Done” or “Closed”, “Big” or not “Big”: how a record is while a field is required. */
   const state = (m: string, f: string, v: unknown): string => {
     if (Array.isArray(v)) return either(v.map((x) => state(m, f, x)));
-    if (v === true) return field(m, f).toLowerCase();
-    if (v === false) return `not ${field(m, f).toLowerCase()}`;
-    return v === null ? "empty" : value(m, f, v).toLowerCase();
+    if (v === true) return `“${field(m, f)}”`;
+    if (v === false) return `not “${field(m, f)}”`;
+    return v === null ? "empty" : `“${value(m, f, v)}”`;
   };
   /** The checker's reason, with its names of the spec said as the app says them. */
   const reason = (m: string, text: string) =>
@@ -71,15 +71,15 @@ export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): Che
         const reached = end === undefined ? when : say.state(path.model, path.status, end);
         const text =
           path.verdict === "holds"
-            ? `${record} can be made ${when}: ${name} can be filled in on the way.`
+            ? `${record}: a record can be made ${when}. ${name} can be filled in on the way.`
             : path.verdict === "unknown"
-              ? `It cannot be told whether ${record} can get stuck on the way to ${when}: ${say.reason(path.model, path.reason)}`
-              : `${record} can get stuck on the way to ${reached}: ${name} must be filled in by then, and on this way nobody can fill it in.`;
+              ? `${record}: it cannot be told whether ${name} can always be filled in before ${when}. ${say.reason(path.model, path.reason)}`
+              : `${record}: a record can get stuck on the way to ${reached}. ${name} must be filled in by then, and on this way nobody can fill it in.`;
         const steps =
           path.verdict === "blocked"
             ? path.steps.map((step, i) => {
                 const page = content?.pages?.[step.page]?.title ?? humanize(step.page);
-                const done = i === 0 ? `a new ${record}` : say.action(step.action);
+                const done = i === 0 ? "a new record" : say.action(step.action);
                 return `as ${humanize(step.role)}, on ${page}: ${done}`;
               })
             : [];

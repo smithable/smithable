@@ -83,34 +83,56 @@ const UNTESTED = "The app could not be tested.";
 export function Verified({
   verification,
   newest = false,
-  openAtFirst = false,
+  inReview = false,
   onTested,
 }: {
   verification: Verification;
   /** The newest change: "Test it" runs the next depth on it. */
   newest?: boolean;
-  /** The checks are shown without a press, where they are what was asked for. */
-  openAtFirst?: boolean;
+  /** In Review: the sentence in the size around it, "Test it" below, each check behind a press. */
+  inReview?: boolean;
   onTested?: (v: Verification) => void;
 }) {
   const codeMode = useCodeModeOn();
-  const [open, setOpen] = useState(openAtFirst);
+  const [open, setOpen] = useState(false);
   const depth = newest ? nextDepth(verification) : undefined;
   // Held here, so that a test under way is still shown after the checks are folded and opened.
   const test = useTest(verification.revision, onTested);
   const failed = verification.checks.some((c) => c.state === "failed");
+  // In Review a failed check is never folded.
+  const stands = inReview && (failed || ruleLines(verification).some((r) => r.failed));
+  const line = verifiedLine(verification, codeMode);
+  const tone = failed ? "text-red-700" : "text-muted";
+  const button = depth && <TestButton depth={depth} {...test} />;
   return (
-    <div data-verified className="text-xs">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={cx("text-left hover:underline", failed ? "text-red-700" : "text-muted")}
-      >
-        {verifiedLine(verification, codeMode)}
-      </button>
-      {open && (
-        <div className="mt-1 space-y-1">
+    <div data-verified className={inReview ? "space-y-1" : "text-xs"}>
+      {inReview ? (
+        <>
+          <p className={tone}>{line}</p>
+          {button && <div className="text-xs">{button}</div>}
+          {!stands && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="block text-accent hover:underline"
+            >
+              Show each check
+            </button>
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={cx("text-left hover:underline", tone)}
+        >
+          {line}
+        </button>
+      )}
+      {(open || stands) && (
+        <div className={cx("mt-1 space-y-1", inReview && "text-xs")}>
           <ul aria-label="What was checked" className="space-y-0.5 text-muted">
             {checkLines(verification, codeMode).map((c) => (
               <li key={c.id} className={c.state === "failed" ? "text-red-700" : undefined}>
@@ -134,7 +156,7 @@ export function Verified({
               ))}
             </ul>
           )}
-          {depth && <TestButton depth={depth} {...test} />}
+          {!inReview && button}
         </div>
       )}
     </div>

@@ -3,14 +3,14 @@
 import type { Verification } from "@smithable/core";
 import { useState } from "react";
 import type { CheckedRule, CheckedRules } from "./rules-checked";
-import { Button, cx } from "./ui";
+import { Button } from "./ui";
 import { TestIt, useVerified, Verified } from "./Verified";
 
 /** A rule's sentence, and for a blocked one the way to it. */
 function Rule({ rule }: { rule: CheckedRule }) {
   return (
     <>
-      <p className={cx(rule.verdict === "blocked" && "text-red-700")}>{rule.text}</p>
+      <p>{rule.text}</p>
       {rule.steps.length > 0 && (
         <ol className="list-decimal pl-5 text-muted">
           {rule.steps.map((step) => (
@@ -48,7 +48,10 @@ const SHOWN = 5;
 function Rules({ rules }: { rules: CheckedRules }) {
   if (!rules) return <p>The rules could not be checked.</p>;
   if (!rules.length) return null;
-  const holds = rules.filter((rule) => rule.verdict === "holds");
+  // A blocked rule stands whole in its own item above; here it is only answered.
+  const blocked = rules.filter((rule) => rule.verdict === "blocked").length;
+  const others = rules.filter((rule) => rule.verdict !== "blocked");
+  const holds = others.filter((rule) => rule.verdict === "holds");
   const list = (shown: CheckedRule[]) => (
     <ul className="list-disc space-y-1 pl-5">
       {shown.map((rule) => (
@@ -58,10 +61,11 @@ function Rules({ rules }: { rules: CheckedRules }) {
       ))}
     </ul>
   );
-  const rest = holds.length > SHOWN ? rules.filter((rule) => rule.verdict !== "holds") : rules;
+  const rest = holds.length > SHOWN ? others.filter((rule) => rule.verdict !== "holds") : others;
   return (
     <div className="space-y-1">
       <h4 className="font-semibold">Can a record get stuck?</h4>
+      {blocked > 0 && <p>Yes, {blocked === 1 ? "one" : blocked} can: see above.</p>}
       {rest.length > 0 && list(rest)}
       {holds.length > SHOWN && (
         <details>
@@ -89,7 +93,7 @@ export function WhatWasChecked({ newest, rules }: { newest?: string; rules: Chec
         <Verified
           verification={verification}
           newest
-          openAtFirst
+          inReview
           onTested={(v) => (newest && verified[newest] ? setVerified(newest, v) : setFirst(v))}
         />
       ) : newest && !answered ? (
