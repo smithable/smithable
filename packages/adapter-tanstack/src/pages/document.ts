@@ -96,7 +96,8 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     const test = `missing(${part}, ${literal(worked)})`;
     if (worked.length) checks.push(optional ? `(${part} ? ${test} : undefined)` : test);
   };
-  check("record", model, [...doc.show, ...(doc.totals ?? [])]);
+  // Its totals each need a value; another worked-out field without one is printed empty.
+  check("record", model, doc.totals ?? []);
   const body: string[] = [];
   const result = [
     `row: pick(record, ${literal(keysOf(model, [...doc.show, ...(doc.totals ?? []), ...(doc.note ? [doc.note] : [])]))})`,
@@ -143,9 +144,6 @@ function documentParts(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts, auth:
     if (!read) return { refused: "read" as const };
     lines.push(read);
   }`);
-    const worked = workedOut(listed, doc.lines.show, t);
-    if (worked.length)
-      checks.push(`lines.map((line) => missing(line, ${literal(worked)})).find(Boolean)`);
     result.push(
       `lines: lines.map((line) => pick(line, ${literal(keysOf(listed, doc.lines.show))}))`,
     );

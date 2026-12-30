@@ -62,9 +62,10 @@ export interface PaymentEntry {
   refund?: { by: readonly string[]; when?: Condition };
   /**
    * The successful payment's work on the record, in the event's transaction: true, or why it was
-   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid).
+   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid);
+   * false when done but for a field it could not work out a value for.
    */
-  paid: (tx: Tx, record: number, amount: number) => true | string;
+  paid: (tx: Tx, record: number, amount: number) => boolean | string;
   /** Removes a held record nobody paid for, its place freed. */
   release: (tx: Tx, record: number) => void;
   /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
@@ -525,7 +526,8 @@ function recordEvent(
     if (event.kind === "disputed") {
       // The payer's bank reverses it (§4.4): noted on the Payment and in Activity; the record is
       // not changed, and acting on it is the owner's, at the provider.
-      if (!payment.note)
+      // A dispute weighs more than a field left as it was.
+      if (!payment.note || payment.note === UNSET)
         tx.update(payments).set({ note: "disputed" }).where(eq(payments.id, payment.id)).run();
       audit(tx, APP, {
         action: "payment disputed",
@@ -562,8 +564,11 @@ function recordEvent(
     if (note && entry?.created) entry.release(tx, payment.record);
     const done = note || !entry ? true : entry.paid(tx, payment.record, payment.amount);
     if (done !== true)
-      tx.update(payments).set({ note: done }).where(eq(payments.id, payment.id)).run();
-    else if (entry?.created && entry.after) {
+      tx.update(payments)
+        .set({ note: done || payment.note || UNSET })
+        .where(eq(payments.id, payment.id))
+        .run();
+    if (!note && typeof done !== "string" && entry?.created && entry.after) {
       const after = entry.after;
       afterwards.push(() => after(payment.record));
     }
@@ -698,6 +703,9 @@ const refundedOf = (tx: Tx | typeof db, payment: number) =>
     .where(and(eq(paymentRefunds.paymentId, payment), eq(paymentRefunds.status, "done")))
     .all()
     .reduce((sum, r) => sum + r.amount, 0);
+
+/** The note of a payment that did all it does but set a field its formula has no value for. */
+const UNSET = "a value could not be worked out";
 
 /** The notes of money that should not have come: refunded to its payer whatever the entry says. */
 export const UNASKED = [
@@ -892,6 +900,9 @@ export function paymentsOf(
       .all()
       .map((r) => [r.payment, r.note]),
   );
+  // A field left as it was says less than why the money did not go back.
+  const noteOf = ({ id, note }: Payment) =>
+    note && note !== UNSET ? note : (refusals.get(id) ?? note);
   const sold = (p: Payment) =>
     (p.status === "paid" || p.status === "refunding") &&
     !(UNASKED as readonly string[]).includes(p.note ?? "");
@@ -914,7 +925,7 @@ export function paymentsOf(
         ...(staffOf(viewer, p.entry)
           ? {
               reference: p.reference,
-              note: again ? NO_ANSWER : (p.note ?? refusals.get(p.id) ?? null),
+              note: again ? NO_ANSWER : noteOf(p),
             }
           : {}),
         refundable: mayRefund(viewer, p, row),

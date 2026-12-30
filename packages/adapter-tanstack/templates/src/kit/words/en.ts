@@ -135,6 +135,7 @@ export const w = {
     "mail not sent": "mail not sent",
     "mail not sent yet": "mail not sent yet",
     "mail to nobody": "mail not sent: nobody has the role it is for",
+    "message without a value": "message not sent: a value it depends on could not be worked out",
     mailed: "mailed",
     merged: "merged",
     "merged, kept": "merged, kept",
@@ -191,6 +192,7 @@ export const w = {
     entry: "entry",
     error: "error",
     expired: "reminders past their time",
+    field: "field",
     file: "file",
     from: "from",
     import: "import",
@@ -231,6 +233,8 @@ export const w = {
       "The amount or currency did not match. Check whether the payment still needs a refund.",
     "the record no longer asks":
       "The record no longer requires payment. Check whether the money needs to be returned.",
+    "a value could not be worked out":
+      "A value the payment sets could not be worked out, so that field was left as it was.",
     "the record is gone": "The record is gone. Check whether the money needs to be returned.",
     "left unfinished": "Payment did not finish. Check with the provider before trying again.",
     "not paid in time": "Time ran out. Start a new payment if one is still needed.",

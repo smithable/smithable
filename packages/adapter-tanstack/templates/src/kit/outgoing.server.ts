@@ -161,10 +161,13 @@ export type Worked = [
 /**
  * The worked-out values a mail names (record-documents.md §3), worked out now, in the change's
  * transaction, and written as the record page writes them. One with no value (its formula fails,
- * or gives nothing) refuses the change, so a mail never goes out with a hole where an amount
- * should be.
+ * or gives nothing) is empty in the mail's list, and refuses the change where the mail's own words
+ * name it (`said`), so none goes out with a hole where an amount should be.
  */
-export function workedOut(fields: Worked[]): {
+export function workedOut(
+  fields: Worked[],
+  said: string[] = [],
+): {
   labels: [string, string][];
   values: Record<string, string>;
 } {
@@ -175,9 +178,8 @@ export function workedOut(fields: Worked[]): {
     try {
       v = value();
     } catch (error) {
-      // A refusal already made stands; a formula that fails has no value.
-      if (error instanceof Conflict) throw error;
-      v = undefined;
+      // A formula without a value gives null; one that fails is a fault, and nothing goes out on it.
+      throw error instanceof Conflict ? error : new Conflict(`no-value:${label}`);
     }
     const text =
       v == null ||
@@ -186,7 +188,7 @@ export function workedOut(fields: Worked[]): {
       (v instanceof Date && Number.isNaN(v.getTime()))
         ? ""
         : written(v);
-    if (!text.trim()) throw new Conflict(`no-value:${label}`);
+    if (!text.trim() && said.includes(name)) throw new Conflict(`no-value:${label}`);
     labels.push([name, label]);
     values[name] = text;
   }

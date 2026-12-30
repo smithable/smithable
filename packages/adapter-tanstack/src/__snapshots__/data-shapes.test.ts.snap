@@ -5257,7 +5257,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
-import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
+import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -5476,7 +5476,7 @@ export const businessProfileData = {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(schema.businessProfiles).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(schema.businessProfiles).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -5503,7 +5503,7 @@ export const businessProfileData = {
     const row = db
       .select({ id: schema.businessProfiles.id, title: schema.businessProfiles.businessName })
       .from(schema.businessProfiles)
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(schema.businessProfiles.id))
       .limit(1)
       .get();
@@ -5549,7 +5549,7 @@ export const businessProfileData = {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -5983,7 +5983,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
-import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
+import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -6217,7 +6217,7 @@ export const clientData = {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(schema.clients).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(schema.clients).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -6244,7 +6244,7 @@ export const clientData = {
     const row = db
       .select({ id: schema.clients.id, title: schema.clients.name })
       .from(schema.clients)
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(schema.clients.id))
       .limit(1)
       .get();
@@ -6290,7 +6290,7 @@ export const clientData = {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -6752,7 +6752,7 @@ import { outgoing } from "#/generated/outgoing.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
-import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
+import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
@@ -7092,7 +7092,7 @@ export const invoiceData = {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(schema.invoices).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(schema.invoices).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -7119,7 +7119,7 @@ export const invoiceData = {
     const row = db
       .select({ id: schema.invoices.id, title: schema.invoices.number })
       .from(schema.invoices)
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(schema.invoices.id))
       .limit(1)
       .get();
@@ -7165,7 +7165,7 @@ export const invoiceData = {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -7250,9 +7250,11 @@ export const invoiceData = {
   async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
     if (readScope(invoiceAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    // A stored number that is none (Infinity, from a division by zero before it had no value) counts as empty.
+    const number = sql\`case when abs(\${value}) < 9e999 then \${value} end\`;
     const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
     return db
-      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
+      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${number}), 0)\`, count: sql<number>\`count(\${number})\` })
       .from(schema.invoices)
       .where(and(invoiceData.readable(viewer), where))
       .groupBy(...groups)
@@ -7929,7 +7931,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { contains } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
-import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
+import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
 import { removeCopies } from "#/kit/view.server";
 import { afterChange, afterDelete } from "./hooks";
@@ -8164,7 +8166,7 @@ export const invoiceLineData = {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(schema.invoiceLines).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(schema.invoiceLines).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -8191,7 +8193,7 @@ export const invoiceLineData = {
     const row = db
       .select({ id: schema.invoiceLines.id, title: schema.invoiceLines.description })
       .from(schema.invoiceLines)
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(schema.invoiceLines.id))
       .limit(1)
       .get();
@@ -8237,7 +8239,7 @@ export const invoiceLineData = {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -9301,7 +9303,7 @@ export const bookData = {
     const condition = and(bookData.readable(viewer), where);
     const total = db.select({ n: count() }).from(schema.books).where(condition).get()?.n ?? 0;
     // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ price: sql<number>\`coalesce(sum(\${schema.books.price}), 0)\` }).from(schema.books).where(condition).get() ?? { price: 0 };
+    const sums = db.select({ price: sql<number>\`coalesce(sum(case when abs(\${schema.books.price}) < 9e999 then \${schema.books.price} end), 0)\` }).from(schema.books).where(condition).get() ?? { price: 0 };
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
     const rows = bookData.shownRefs(viewer, await db.query.books.findMany({
       where: condition,
@@ -10446,7 +10448,7 @@ export const requestData = {
     const condition = and(requestData.readable(viewer), where);
     const total = db.select({ n: count() }).from(schema.requests).where(condition).get()?.n ?? 0;
     // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ cost: sql<number>\`coalesce(sum(\${schema.requests.cost}), 0)\` }).from(schema.requests).where(condition).get() ?? { cost: 0 };
+    const sums = db.select({ cost: sql<number>\`coalesce(sum(case when abs(\${schema.requests.cost}) < 9e999 then \${schema.requests.cost} end), 0)\` }).from(schema.requests).where(condition).get() ?? { cost: 0 };
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
     const found = requestData.shownRefs(viewer, await db.query.requests.findMany({
       where: condition,
@@ -10930,7 +10932,7 @@ export const taskData = {
     const condition = and(taskData.readable(viewer), where);
     const total = db.select({ n: count() }).from(schema.tasks).where(condition).get()?.n ?? 0;
     // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ hours: sql<number>\`coalesce(sum(\${schema.tasks.hours}), 0)\` }).from(schema.tasks).where(condition).get() ?? { hours: 0 };
+    const sums = db.select({ hours: sql<number>\`coalesce(sum(case when abs(\${schema.tasks.hours}) < 9e999 then \${schema.tasks.hours} end), 0)\` }).from(schema.tasks).where(condition).get() ?? { hours: 0 };
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));
     const rows = taskData.shownRefs(viewer, await db.query.tasks.findMany({
       where: condition,

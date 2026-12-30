@@ -359,13 +359,14 @@ function readForRequired(action: StandardActionIR, model: ModelIR, ir: SpecIR): 
 }
 
 /**
- * What a payment's amount is worked out from, where a record is paid for to be made: with none of it
- * the amount has no value, and the app rightly refuses the record.
+ * What a payment's amount is worked out from, where a record is paid for to be made, and what a
+ * message on the model says in its own words (`said`): with none of it that has no value, and the
+ * app rightly refuses the record or its change.
  */
-function readForAmount(model: ModelIR, ir: SpecIR): Set<string> {
+function readForValues(model: ModelIR, ir: SpecIR, said: FieldIR[] = []): Set<string> {
   const amount = model.fields.find((f) => f.name === payToCreate(ir, model)?.amount);
-  if (amount?.formula) return fieldsRead(model, [amount]);
-  return new Set(amount?.defaultFormula ? [amount.name] : []);
+  const read = fieldsRead(model, [...said, ...(amount?.formula ? [amount] : [])]);
+  return amount?.defaultFormula ? read.add(amount.name) : read;
 }
 
 /** Whether two test records may differ in this field: a user is the same one both times. */
@@ -410,6 +411,8 @@ export function accessTestSource(
   ux: UxIR = emptyUx(),
   /** Other tests on the same records, in place of the access tests (kept-test.ts). */
   other?: { imports: string; tests: string[] },
+  /** Each model's worked-out fields a message says and that may have no value (outgoing.ts, saidWorked). */
+  said: Map<ModelIR, FieldIR[]> = new Map(),
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -435,7 +438,7 @@ export function accessTestSource(
       ]),
     ]);
     const groupedFields = new Set(groups.flat());
-    const priced = readForAmount(model, ir);
+    const priced = readForValues(model, ir, said.get(model));
     const entries = fields.map((f) => {
       const key = f.type.kind === "relation" ? `${f.name}Id` : f.name;
       // A required owner (on a condition too) still needs a user when the test acts as a visitor

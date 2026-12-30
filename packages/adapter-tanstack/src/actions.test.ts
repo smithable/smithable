@@ -750,7 +750,8 @@ pages:
   expect(given("b")).toBe("new Date(row.start)");
   expect(given("c")).toBe("F.d(row.day) ? new Date(F.d(row.day)) : null");
   expect(given("d")).toBe("new Date(F.NOW())");
-  expect(given("e")).toBe('F.DATEADD(F.d(row.day), 1, "month") || null');
+  // A day may be moved past the calendar, which gives no value; today by a few days may not.
+  expect(given("e")).toBe('F.t(F.value(() => F.DATEADD(F.d(row.day), 1, "month"))) || null');
   expect(given("f")).toBe('F.DATEADD(F.TODAY(), 14, "day")');
   expect(given("g")).toMatch(/^F\.t\(\(.* \? F\.d\(row\.first\) : F\.d\(row\.day\)\)\) \|\| null$/);
   // Required: an empty text is no date, so the field's check refuses it.

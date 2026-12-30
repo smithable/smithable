@@ -267,7 +267,7 @@ export function standardActionServer(
   const a = actionNames(action);
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
-  const { given: worked, imports } = formulaCompiler(model, ir);
+  const { given: worked, mayMiss, imports } = formulaCompiler(model, ir);
   // A value as code: a literal or a formula on the record ("row"), or what was asked.
   const valueCode = (target: ModelIR, v: StandardActionIR["set"][number], key: string) => {
     const field = target.fields.find((f) => f.name === v.field) as FieldIR;
@@ -285,7 +285,9 @@ export function standardActionServer(
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
     if (!("formula" in v))
       return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-    return `${field.name}: ${worked(field, v.formula, "row")},`;
+    const value = worked(field, v.formula, "row");
+    if (!mayMiss(field, v.formula)) return `${field.name}: ${value},`;
+    return `${field.name}: filled(${value}, ${JSON.stringify(t.field(target, field).label ?? humanize(field.name))}),`;
   };
   if (action.copy)
     return withQuestion(
@@ -313,6 +315,7 @@ export function standardActionServer(
   });
   const all = [...values, ...adds.flatMap((x) => x.values)];
   const usesF = all.some((v) => v.includes("F."));
+  const usesFilled = all.some((v) => v.includes(": filled("));
   const asked = askedFields(action).length > 0;
   const askedParam = asked ? `, asked: z.output<typeof ${a.asks}>` : "";
   const askedOrNobody = `${askedParam}${asked && timed(action, ir) ? " | null" : ""}`;
@@ -414,7 +417,7 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionCloses(action, model) ? ", Conflict" : ""}, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput${usesFilled ? ", filled" : ""} } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports([...values, ...adds.flatMap((x) => x.values)].join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
@@ -677,6 +680,7 @@ function copyActionServer(
   });
   const asked = askedFields(action).length > 0;
   const usesF = values.some((v) => v.includes("F."));
+  const usesFilled = values.some((v) => v.includes(": filled("));
   const pick = (from: string, keys: string[]) => keys.map((k) => `${k}: ${from}.${k}`).join(", ");
   // The copy, and its lists' copies, get their own numbers counting up (orders.md §4).
   const numbered = (
@@ -705,7 +709,7 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput${usesFilled ? ", filled" : ""} } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports(values.join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${checks} } from "${n.module}.schema";
