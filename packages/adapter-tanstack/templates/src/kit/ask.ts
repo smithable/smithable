@@ -238,6 +238,21 @@ export function readQuestion(question: string, kinds: AskKind[]): ToolCall | und
   // "What is Nordic Timber's credit limit?": one field of the record a name finds.
   const whose = rules.whose.exec(text)?.groups;
   if (whose?.record && whose.field) {
+    if (rules.collectiveRecord) {
+      // A kind or a date period after the field is not a record name.
+      const name = whose.record.replace(rules.collectiveRecord, "");
+      const isKind = kinds.some((kind) =>
+        [kind.label, kind.pluralLabel, kind.model].some(
+          (label) => phrase(label).join(" ") === name,
+        ),
+      );
+      const [month, year, ...rest] = words(name);
+      const isPeriod =
+        rest.length === 0 &&
+        /^\d{4}$/.test(year ?? "") &&
+        [...w.months, ...w.monthsShort].some((label) => label.toLowerCase() === month);
+      if (isKind || isPeriod) return undefined;
+    }
     // "phone number" and "email address" are the fields people call phone and email.
     const asked = [whose.field, whose.field.replace(rules.fieldSuffix, "")];
     const owners = kinds.flatMap((k) =>

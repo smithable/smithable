@@ -704,6 +704,7 @@ export const w = {
     ],
     whose: /^vad är (?<field>.+?) för (?<record>.+)$/,
     fieldSuffix: / (nummer|adress)$/,
+    collectiveRecord: /^alla /,
     count: /^hur många /,
     sum: /^vad är (?:summan|totalen)(?: av)? /,
     average: /^vad är (?:medelvärdet|genomsnittet)(?: av)? /,

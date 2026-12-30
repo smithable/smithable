@@ -289,6 +289,18 @@ test("Swedish questions can use a localized month and bounds and leave unsupport
     of: "sum total",
   });
   expect(ask("Vad är summan av alla ordrars belopp?", kinds)).toBeUndefined();
+  const invoices = kindsOf("invoicing")
+    .filter((kind) => kind.model === "Invoice")
+    .map((kind) => ({
+      ...kind,
+      label: "Faktura",
+      pluralLabel: "Fakturor",
+      fields: [...kind.fields, { name: "belopp", label: "Belopp" }],
+    }));
+  expect(invoices).toHaveLength(1);
+  expect(ask("Vad är belopp för alla fakturor?", invoices)).toBeUndefined();
+  expect(ask("Vad är belopp för oktober 2026?", invoices)).toBeUndefined();
+  expect(ask("Vad är summan av alla fakturors belopp?", invoices)).toBeUndefined();
   expect(ask("Visa alla ordrar utom de som är placerade", kinds)).toBeUndefined();
   expect(ask("Hur många ordrar i Mariehamn finns det?", kinds)).toBeUndefined();
 });

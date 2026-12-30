@@ -729,6 +729,7 @@ export const w = {
     blocked: ["not", "no", "never", "without", "except", "and", "or", "but"],
     whose: /^what is (?<record>.+?)'s? (?<field>.+)$/,
     fieldSuffix: / (number|address)$/,
+    collectiveRecord: undefined as RegExp | undefined,
     count: /^how many /,
     sum: /^what is the (?:total|sum) (?:of )?/,
     average: /^what is the average /,
