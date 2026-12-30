@@ -78,10 +78,13 @@ packages/cli/src/older-rules.ts
 packages/cli/src/runtime-preflight.ts
 packages/cli/src/upgrade.ts
 packages/cli/src/upgrade-records.ts
-# what a migration of an app that is there already carries along, whether it runs, and an undo's own (T5556)
+# what a migration of an app that is there already carries along, whether it runs, and an undo's own; the
+# copies of a person's records, and what a publish says will be lost (T5556)
 packages/cli/src/carried-names.ts
+packages/cli/src/database.ts
 packages/cli/src/kept-upgrade.ts
 packages/cli/src/pending-first.ts
+packages/cli/src/publish-drops.ts
 packages/cli/src/repeated-migrations.ts
 packages/cli/src/taken-back.ts
 packages/cli/src/undo-forward.ts
