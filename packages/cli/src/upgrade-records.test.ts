@@ -21,11 +21,12 @@ import { DatabaseSync } from "node:sqlite";
 import { STACK_PROFILE } from "@smithable/adapter-tanstack";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath, pruneSnapshots } from "./database.js";
-import { hash, hashFile, migrationHashes, readRecord } from "./generate.js";
+import { generate, hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
+import { ProjectWrites } from "./project-writes.js";
 import { STUBS } from "./test-app-packages.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -35,6 +36,7 @@ import {
   applyToRecords,
   beginRecords,
   endRecords,
+  runOnRecords,
   START,
   tryOnCopy,
   type UpgradeRecords,
@@ -838,21 +840,25 @@ test("a yes given for other records is asked again, and nothing goes", async () 
   tidy(dir);
 });
 
-test("records entered after the trial stop an agreed one: files and records stay, and undo is free", async () => {
+test("a record entered between the trial and the change stops an agreed one, and stays", async () => {
   const dir = app();
   writes = DROPS;
-  const { asked } = await fromStudio(dir);
-  const before = head(dir);
-  const tables = readFileSync(databasePath(dir));
-  expect(tables.length).toBeGreaterThan(0);
   const records = beginRecords(dir);
+  const from = head(dir);
+  // The upgrade's files, as they lie when its trial has run and before its commit.
+  const own = new ProjectWrites(dir);
+  await generate(dir, captureIo(), { tools: true, force: false, writes: own });
+  const ours = readRecord(dir).files ?? {};
+  const tried = tryOnCopy(dir, captureIo(), records, ours, [DROPS]);
+  expect(tried?.asks?.says).toContain("1 record");
   sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
-  endRecords(dir, captureIo(), records, { kept: false, undone: true });
-  const late = await fromStudio(dir, asked?.digest);
-  expect(late.code).toBe(1);
-  expect(head(dir)).toBe(before);
+  expect(runOnRecords(dir, records, tried?.asks, [DROPS])).toContain("2 records");
+  expect(dishes(dir)).toHaveLength(3);
+  expect(dishes(dir)[0]).toEqual(BEFORE[0]);
+  // Its files go back, and the app starts on the records it had.
+  expect(own.rollback()).toBe(true);
   expect(startApp(dir)).toBe(true);
-  tidy(dir);
+  expect(head(dir)).toBe(from);
 });
 
 test("from Studio, one that could not be tried on a copy is not made", async () => {

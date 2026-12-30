@@ -11,6 +11,10 @@ export const REPORT_HINT = " You can report it, and we will look at it.";
 export const UPDATE_SENTENCE =
   "This app was made with an earlier version of Smithable and has to be updated before it can be changed. Your change was not made: make it again after the update. The update may change how the app's records are kept. It is tried on a copy of them first, and if it would delete or change anything in them, you are asked before that happens. Undo takes the update back, with the records as they were, until you make another change.";
 
+/** What Smith says of his change meanwhile: Studio's own bar has the words and the button. */
+export const UPDATE_FIRST =
+  "The app has to be updated before it can be changed. Update it from the message in Studio, then apply this again.";
+
 /**
  * What a result says in the notice. A change that stopped on Smithable's side (failed) says the plain
  * sentence with the run's own text folded under it, and has Troubleshoot, also for a person who chose
