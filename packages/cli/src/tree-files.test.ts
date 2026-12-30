@@ -70,6 +70,7 @@ const WRITES_ITSELF: Record<string, string> = {
   "tool-steps.ts": "the app's tools: in the project worker where no project code loads here",
   "tree-files.ts": "the child's side of changeTree",
   "undo.ts": "its own scratch folder (wx)",
+  "undone-start.ts": "a note for the next question, inside .git (never in the tree)",
   "validate.ts": "the command line's validate --write",
   "verify.ts": "--out; the kept result goes through changeTree; test runs are the command line's",
   "website-assets.ts":

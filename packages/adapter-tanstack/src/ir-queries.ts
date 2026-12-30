@@ -4,7 +4,9 @@ import {
   channelsOf,
   type FieldIR,
   type ModelIR,
+  modelAccess,
   type PageIR,
+  pageAccess,
   pageModel,
   type SpecIR,
   type StandardActionIR,
@@ -115,6 +117,26 @@ export function addable(model: ModelIR, ir: SpecIR, threads: string[] = []) {
     // A thread adds by its reply box, an inline list by its empty row: no page of the related
     // model needed.
     return (route || threads.includes(list.name)) && ref ? [{ list, target, ref, route }] : [];
+  });
+}
+
+/**
+ * The related lists that are left out of a record's page while they are empty, for a viewer who
+ * neither reads every record of that kind nor may add one: an empty list would say that there are
+ * none, which only who reads them all is told. Only the lists some viewer of the page is such a
+ * one for.
+ */
+export function unsaidLists(model: ModelIR, ir: SpecIR, auth: AuthIR) {
+  const opens = ir.pages.filter((p) => pageModel(p) === model.name).map((p) => pageAccess(p, auth));
+  const visitors = opens.some((rule) => rule.public);
+  return lists(model).flatMap((list) => {
+    const target = modelNamed(ir, list.type.model);
+    const { read, create } = modelAccess(target, auth);
+    if ((read.public && !read.where) || create.public) return [];
+    const told = [...read.roles, ...create.roles];
+    return visitors || opens.some((rule) => rule.roles.some((role) => !told.includes(role)))
+      ? [{ list, target }]
+      : [];
   });
 }
 
