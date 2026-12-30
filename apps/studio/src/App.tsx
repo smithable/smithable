@@ -1203,6 +1203,10 @@ export function App() {
     setGuideLine(undefined);
     setLit(undefined);
   };
+  const skipTour = () => {
+    if (skipGuide.current) skipGuide.current();
+    else endGuide();
+  };
   // Every way into Look: the panel, or, with no readable look file, what is wrong (T4298).
   const openLook = () => {
     clearHint();
@@ -1753,10 +1757,7 @@ export function App() {
         onClose={() => closeOverlay(true)}
         peopleRunning={people?.running}
         guiding={guiding && !guideBlocked}
-        onSkipGuide={() => {
-          if (skipGuide.current) skipGuide.current();
-          else endGuide();
-        }}
+        onSkipGuide={skipTour}
         guide={
           guiding && !guideBlocked && guideInSmith && (!narrow || phoneWindow === "smith")
             ? guideLine
@@ -1891,6 +1892,9 @@ export function App() {
       hideSmith();
       return;
     }
+    openSmith();
+  };
+  const openSmith = () => {
     if (smithHintDue) setSmithHintSpent(projectKey);
     hint.dismiss("smith-hidden");
     if (floating) {
@@ -2977,8 +2981,11 @@ export function App() {
                   : readAskDraft(draftKey);
               if (!boxTakesAsked(box, words)) return false;
               offered.offer(words);
+              // Asked for, so it can be sent at once: the tour ends, as by "Skip the guide".
+              if (guiding) skipTour();
               guideStop("change");
-              if (!smithVisible) toggleSmith();
+              // The tour's end puts the panels back, which may hide him.
+              if (guiding || !smithVisible) openSmith();
               return true;
             }}
             notice={releaseNotice}

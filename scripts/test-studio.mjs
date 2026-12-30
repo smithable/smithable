@@ -2106,6 +2106,31 @@ try {
         await openReview();
         await mend.click();
         await reviewDialog.waitFor({ state: "detached" });
+        // With the tour open, Mend it ends it, so the words can be sent at once.
+        const touring = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        try {
+          await touring.goto(base);
+          await touring.getByRole("button", { name: "Help", exact: true }).click();
+          await touring
+            .getByRole("dialog", { name: "Help", exact: true })
+            .getByRole("button", { name: /^Tour Studio/ })
+            .click();
+          const waits = touring.getByText("Finish the guide to write to Smith.").first();
+          await waits.waitFor({ timeout: 60000 * P });
+          await touring.locator("[data-review-launch]:not([title*='reading'])").click();
+          await touring
+            .getByRole("dialog", { name: "Review", exact: true })
+            .getByRole("button", { name: "Mend it with Smith", exact: true })
+            .click();
+          await waits.waitFor({ state: "detached" });
+          const send = touring.getByRole("button", { name: "Send", exact: true }).first();
+          for (let i = 0; i < 50 * P && !(await send.isEnabled()); i++)
+            await touring.waitForTimeout(200);
+          if (!(await send.isEnabled()))
+            throw new Error("Send stays grey after Mend it with Smith");
+        } finally {
+          await touring.close();
+        }
         await box.waitFor();
         for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)
           await page.waitForTimeout(200);
