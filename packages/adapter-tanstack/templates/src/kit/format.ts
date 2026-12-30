@@ -223,10 +223,7 @@ export function formatValue(field: FieldUi, value: unknown, app: AppUi): string 
 
 /** Whether there is nothing to show: an empty value, or a number that is none (Infinity, NaN). */
 export const isEmpty = (value: unknown): value is null | undefined | "" =>
-  value === null ||
-  value === undefined ||
-  value === "" ||
-  (typeof value === "number" && !Number.isFinite(value));
+  (value ?? "") === "" || (typeof value === "number" && !Number.isFinite(value));
 
 /** The form input's text for a stored value, date-times in `timeZone`. Booleans stay booleans. */
 export function toInput(field: FieldUi, value: unknown, timeZone?: string): string | boolean {
