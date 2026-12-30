@@ -157,7 +157,7 @@ function PMT(rate: number, periods: number, amount: number): number {
   if (!(periods > 0)) return 0;
   if (rate === 0) return amount / periods;
   const growth = (1 + rate) ** periods;
-  return (amount * rate * growth) / (growth - 1);
+  return div(amount * rate * growth, growth - 1);
 }
 
 /** Days from `start` to `end`. */

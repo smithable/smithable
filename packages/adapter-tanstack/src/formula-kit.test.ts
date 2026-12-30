@@ -11,6 +11,7 @@ const { F } = (await import(path)) as {
     compare(op: Op, a: unknown, b: unknown): boolean;
     value<T>(formula: () => T): T | null;
     div(a: number, b: number): number;
+    PMT(rate: number, periods: number, amount: number): number;
     of<T>(value: T | null): T;
     n(value: unknown): number;
     decimal(value: number): number;
@@ -41,6 +42,11 @@ describe("no value", () => {
       F.value(() => (F.compare("=", people, 0) ? 0 : F.div(10, people)));
     expect([guarded(0), guarded(4)]).toEqual([0, 2.5]);
     expect(F.value(() => F.compare("<>", 0, 0) && F.div(1, 0) > 1)).toBe(false);
+  });
+
+  test("a payment over more periods than a number holds is none, in a comparison too", () => {
+    expect(F.value(() => F.PMT(0.01, 1e6, 1_000) > 5)).toBeNull();
+    expect(F.value(() => F.PMT(0, 4, 1_000))).toBe(250);
   });
 
   test("a failure of another kind is not taken for a missing value", () => {
