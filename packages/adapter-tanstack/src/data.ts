@@ -128,6 +128,7 @@ import {
   there,
   threadLists,
   titleField,
+  unsaidLists,
   userFields,
 } from "./shared.js";
 
@@ -444,6 +445,16 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
+  // The lists its page leaves out while they are empty, by who looks.
+  const unsaid = unsaidLists(model, ir, auth);
+  const saysEmpty = unsaid.length
+    ? `saysEmpty: { ${unsaid
+        .map(({ list, target }) => {
+          const { access } = names(target, t);
+          return `${list.name}: readScope(${access}.read, viewer) === "all" || allows(${access}.create, viewer)`;
+        })
+        .join(", ")} },`
+    : "";
   // The closed lists its page says so of: those it would have a button for.
   const noted = adds.filter((a) => shuts.some((c) => c.list === a.list));
   // Rows edited in place on its page that another record can close too, each on its own.
@@ -504,7 +515,7 @@ export const ${reserveNames(model).book} = createServerFn({ method: "POST" })
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import type * as schema from "#/db/schema";
-import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, type Rule } from "#/kit/access";
+import { ${model.ownerKind === "address" ? "addressOwner, " : ""}allows, ${unsaid.length ? "readScope, " : ""}type Rule } from "#/kit/access";
 import { w } from "#/kit/words";
 ${t.translated ? 'import { tx } from "#/kit/words";\n' : ""}import type { RecordUi } from "#/kit/model";
 ${momentImports(uiSource)}${model.fields.some(isMarkdown) ? 'import { MarkdownEditor, MarkdownText } from "#/kit/Markdown";\n' : ""}${model.occupies || asksBooked ? `import { ${[...(asksBooked ? ["asksBooked"] : []), ...(model.occupies ? ["bindSlots"] : [])].join(", ")} } from "#/kit/Slots";\n` : ""}${model.fields.some(storesPictures) ? `import { ${[...(model.fields.some(isPicture) ? ["bindPicture"] : []), ...(model.fields.some(isPictures) ? ["bindPictures"] : [])].join(", ")} } from "#/kit/PictureInput";\n` : ""}${model.fields.some((f) => isFile(f) || isFiles(f)) ? `import { ${[...(model.fields.some(isFile) ? ["bindFile"] : []), ...(model.fields.some(isFiles) ? ["bindFiles"] : [])].join(", ")} } from "#/kit/FileInput";\n` : ""}${model.fields.some(isSound) ? 'import { bindSound, Sound } from "#/kit/SoundInput";\n' : ""}${formulas ? `import { ${defaultsName(model)}, ${withFormulasName(model)} } from "./${kebab(model.name)}.formulas";\n` : ""}import { ${n.access}, ${n.data} } from "./${kebab(model.name)}.server";
@@ -513,7 +524,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
 )
   .filter((m) => m !== model && m !== perModel)
   .map((m) => `import { ${names(m, t).data} } from "./${kebab(m.name)}.server";\n`)
-  .join("")}${[...new Set(adds.map((a) => a.target))]
+  .join("")}${[...new Set([...adds, ...unsaid].map((a) => a.target))]
   .filter((m) => m !== model)
   .map((m) => `import { ${names(m, t).access} } from "./${kebab(m.name)}.server";\n`)
   .join("")}${
@@ -626,7 +637,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${paid ? " paid: false," : ""}${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${saysEmpty && ` ${saysEmpty}`}${paid ? " paid: false," : ""}${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
@@ -693,6 +704,9 @@ export const ${n.get} = createServerFn()
         ir.payments.some((p) => p.on === model.name)
           ? `\n      // Its payments, and Pay where it asks for one (payments.md §3.3, §4.1).\n      payments: (await import("#/kit/payments.server")).paymentsOf(viewer, ${JSON.stringify(model.name)}, id, row),`
           : ""
+      }${
+        saysEmpty &&
+        `\n      // Who is told that a related list is empty: whoever reads all of that kind, or may add one.\n      ${saysEmpty}`
       }${
         adds.length
           ? `\n      // Who may add to its related lists from here ("Add line" on an invoice).\n      canAdd: { ${adds.map((a) => `${a.list.name}: allows(${names(a.target, t).access}.create, viewer)${shuts.some((c) => c.list === a.list) ? ` && !shut.${a.list.name}` : ""}`).join(", ")} },`

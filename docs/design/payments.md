@@ -334,7 +334,8 @@ held).
   outline called the event `paid`; the entry's name is how `when` already names actions and
   timers, and it keeps two entries apart.
 - **Money that came for nothing.** The money is the payer's in these cases, and the Payment says
-  so in `note`, shown to admins and the refund roles on the Payments page:
+  so in `note`, shown to admins and the refund roles on the Payments page, which opens for nobody
+  else (a visitor is sent to sign in):
   - *After the hold* (paid after the record was released, the checkout not closed in time): the
     record is not brought back, and the app refunds the payment by itself, the one refund no
     person asks for. The refund is retried with growing pauses for a day, as the outbox's calls

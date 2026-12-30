@@ -35,6 +35,19 @@ export function didText(action: string, labels: Record<string, string> = {}): st
   return own(w.did as Record<string, string>, action) ?? inWords(action);
 }
 
+/**
+ * Who did what a line of the activity log says: a person or a key by name, the timer, the app
+ * itself (a payment's own changes too), or someone removed since. A key's line once keys are gone
+ * from the app still says it was a key.
+ */
+export function whoText(who: string, named: ReadonlyMap<string, string>): string {
+  if (who === "visitor") return w.visitor;
+  if (who === "the app" || who === "payments") return w.theApp;
+  if (named.has(who)) return named.get(who) as string;
+  if (who.startsWith("key:")) return w.aKey(who.slice(4));
+  return who.startsWith("timer:") ? w.byTimer(who.slice(6)) : w.aRemovedUser(who);
+}
+
 /** An action may be called what every object has (toString, valueOf): only the list's own count. */
 const own = (list: Record<string, string>, name: string) =>
   Object.hasOwn(list, name) ? list[name] : undefined;
