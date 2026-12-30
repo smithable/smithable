@@ -154,8 +154,8 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
             : ""
       }${
         tells
-          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoing(tx, APP, ${JSON.stringify(model.name)}, "created", row);` : ""}
-      outgoing(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
+          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, "created", row);` : ""}
+      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
           : ""
       }
       return ${unsure.length ? "!Object.values(sets).includes(null)" : "true"};
@@ -208,7 +208,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? `import { ${usesAsked ? "amountAsked, " : ""}fits } from "#/kit/model";\n` : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoingPaid } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 

@@ -565,10 +565,10 @@ function recordEvent(
     const done = note || !entry ? true : entry.paid(tx, payment.record, payment.amount);
     if (done !== true)
       tx.update(payments)
-        .set({ note: done || UNSET })
+        .set({ note: done || payment.note || UNSET })
         .where(eq(payments.id, payment.id))
         .run();
-    if (typeof done !== "string" && entry?.created && entry.after) {
+    if (!note && typeof done !== "string" && entry?.created && entry.after) {
       const after = entry.after;
       afterwards.push(() => after(payment.record));
     }

@@ -99,6 +99,8 @@ test("a worked-out number without a value leaves its bar without one; a stored o
   expect(sum(holding(null), amount)).toBe(10);
   expect(average(holding(Number.NaN), amount)).toBeNull();
   expect(average(holding(null), amount)).toBe(5);
+  expect(average(holding(Number.POSITIVE_INFINITY), amount)).toBe(5);
+  expect(sums(Number.POSITIVE_INFINITY, "average")).toEqual([6, 4]);
 });
 
 test("by a date: the window ends at the latest record's month; an empty month is 0, or missing for an average", () => {

@@ -40,8 +40,8 @@ function decimalsOf(value: number): number {
 }
 
 /**
- * Whether a formula may have no value: it divides by something that may be zero, or reads a formula
- * that does. The others compile as they always have, to a value that is always there.
+ * Whether a formula may have no value: it divides by something that may be zero, moves a date that may
+ * leave the calendar, or reads a formula that does. The others compile as they always have, to a value that is always there.
  */
 export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
   const named = (model: ModelIR, name?: string): boolean => {
@@ -57,7 +57,7 @@ export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
     case "binary":
       return may(e.left) || may(e.right) || (e.op === "/" && !dividesByNumber(e.right));
     case "call":
-      return e.name === "PMT" || e.args.some(may);
+      return e.name === "PMT" || (e.name === "DATEADD" && !nearToday(e.args)) || e.args.some(may);
     case "aggregate": {
       const listed = listedModel(owner, e.list, ir);
       return (
@@ -71,6 +71,13 @@ export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
 }
 
 const dividesByNumber = (e: Expr) => e.kind === "number" && e.value !== 0;
+
+/** DATEADD(TODAY(), 14, "day"): today and a small number written out never leave the calendar. */
+const nearToday = ([date, amount]: Expr[]) =>
+  date?.kind === "call" &&
+  date.name === "TODAY" &&
+  amount?.kind === "number" &&
+  amount.value < 1000;
 
 /** Whether a computed field may have no value. */
 export const lacksValue = (field: FieldIR, owner: ModelIR, ir: SpecIR): boolean =>

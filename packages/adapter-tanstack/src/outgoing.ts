@@ -2,12 +2,14 @@
 // transaction, works out which entries count, whom they mail and what the mail shows, and queues
 // it through src/kit/outgoing.server.ts. The data functions and actions call it.
 import {
+  type ActionValueIR,
   type AuthIR,
   type ContentIR,
   camel,
   channelsOf,
   type FieldIR,
   humanize,
+  type IncomingValueIR,
   kebab,
   type ModelIR,
   type OutgoingIR,
@@ -542,9 +544,28 @@ ${sendable(model)
           : [],
       );
       const byDefault = f.defaultFormula && mayLack(f.defaultFormula, model, ir);
-      if (byDefault) defaultsRead.add(model);
+      // Made by an incoming call or by another record's action, whose formula may have no value: the
+      // record does not say why it is empty, so an empty one is no answer however it was made.
+      const lacks = (values: (ActionValueIR | IncomingValueIR)[] = [], on: ModelIR) =>
+        values.some((v) => v.field === f.name && "formula" in v && mayLack(v.formula, on, ir));
+      const made =
+        ir.incoming.some(
+          (i) =>
+            (i.create === model.name && lacks(i.set, model)) ||
+            (i.reply?.create === model.name && lacks(i.reply.set, model)),
+        ) ||
+        ir.actions.some((a) => {
+          if (a.custom) return false;
+          const on = modelNamed(ir, a.on);
+          return (
+            (a.on === model.name && lacks(a.copy, on)) ||
+            (a.add ?? []).some((x) => x.model === model.name && lacks(x.values, on))
+          );
+        });
+      if (byDefault && !made) defaultsRead.add(model);
       const missing = [
-        ...(byDefault
+        ...(made ? [`(what === "created" && ${empty})`] : []),
+        ...(byDefault && !made
           ? [
               `(what === "created" && ${empty} && ${defaultsName(model)}.${f.name}(r as never) === null)`,
             ]
@@ -671,9 +692,91 @@ ${each.join("\n")}
     ...(live ? ["isNull"] : []),
     ...(users ? ["type SQL"] : []),
   ];
+  // Told of a payment that came in, each entry stands alone: the money is taken, so a message that
+  // cannot be written is left out and said in Activity, and never undoes the payment.
+  const paid = ir.payments.some((p) => toldAbout(ir, p.on));
+  const seen = mails.length || unsured ? "viewer" : "_viewer";
+  const rest = `model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}`;
+  const given = `tx, viewer, model, what, record, before${lateNotices ? ", claimRecipient" : ""}`;
+  const telling = `    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
+    unsured
+      ? `
+    const missing = entry.unsure?.(what, record);
+    if (missing) {
+      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, field: missing } });
+      continue;
+    }`
+      : ""
+  }${
+    calls.length
+      ? `
+    if (entry.target) {
+      const sent = SENT[model]?.(record);
+      if (sent)
+        queueCall(tx, {
+          entry: entry.name,
+          model,
+          record: record.id as number,
+          target: entry.target,
+          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
+        });
+      continue;
+    }`
+      : ""
+  }${
+    mails.length
+      ? `
+    const shown = SHOWN[model]?.(tx, record);
+    if (!shown || !entry.to) continue;
+    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
+    const to = entry.to(tx, record);
+${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
+    ${
+      workers.length
+        ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
+    // The worked-out values it names, worked out now: one its texts name and that has no value refuses the change.
+    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;
+    // A worked-out field joins the listed fields only where show names it; a placeholder fills its value.
+    const labels = worked && Array.isArray(entry.show) ? [...pageLabels, ...worked.labels] : pageLabels;
+    const values = worked ? { ...pageValues, ...worked.values } : pageValues;`
+        : "const { title, labels, values, ...rest } = shown;"
+    }
+    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
+    const more = entry.more?.(tx, record);
+    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
+    const fill = (text: string, oneLine = false) =>
+      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
+    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}
+    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, to, entry.when === "created");`
+      : ""
+  }
+`;
+  const tellOne = paid
+    ? `/** Queues what one entry asks for of a change, when it counts. */
+function tellOne(entry: (typeof ENTRIES)[number], tx: Tx, ${seen}: Viewer | null, ${rest}): void {
+${telling.replaceAll("continue;", "return;")}}
+
+`
+    : "";
+  const tellsPaid = `
+
+/**
+ * \`outgoing\` for a payment that came in: the money is taken, so nothing here refuses it. A message
+ * that cannot be written, as a value it names has none, is left out whole and said in Activity.
+ */
+export function outgoingPaid(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer, model: string, what: string, record: Row, before?: Row): void {
+  for (const entry of ENTRIES)
+    try {
+      tx.transaction((one) => tellOne(entry, one, viewer, model, what, record, before));
+    } catch (error) {
+      if (!(error instanceof Conflict)) throw error;
+      const field = /^no-value:(.+)$/.exec(error.message)?.[1];
+      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, ...(field ? { field } : { reason: error.message }) } });
+    }
+}`;
   return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
-${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}import type { Viewer } from "#/kit/access";
-${unsured ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}${paid ? 'import { Conflict, type Viewer } from "#/kit/access";' : 'import type { Viewer } from "#/kit/access";'}
+${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
 type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
@@ -881,66 +984,18 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
 
 `
     : ""
-}/**
+}${tellOne}/**
  * Queues what a change asks for, in its transaction: \`what\` is created, changed, deleted or the
  * action's name; \`record\` the record after (a deleted one as it was), \`before\` before a change.
  */
-export function outgoing(tx: Tx, ${mails.length || unsured ? "viewer" : "_viewer"}: Viewer | null, model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
-  for (const entry of ENTRIES) {
-    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
-      unsured
-        ? `
-    const missing = entry.unsure?.(what, record);
-    if (missing) {
-      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, field: missing } });
-      continue;
-    }`
-        : ""
-    }${
-      calls.length
-        ? `
-    if (entry.target) {
-      const sent = SENT[model]?.(record);
-      if (sent)
-        queueCall(tx, {
-          entry: entry.name,
-          model,
-          record: record.id as number,
-          target: entry.target,
-          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
-        });
-      continue;
-    }`
-        : ""
-    }${
-      mails.length
-        ? `
-    const shown = SHOWN[model]?.(tx, record);
-    if (!shown || !entry.to) continue;
-    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
-    const to = entry.to(tx, record);
-${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
-    ${
-      workers.length
-        ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
-    // The worked-out values it names, worked out now: one its texts name and that has no value refuses the change.
-    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;
-    // A worked-out field joins the listed fields only where show names it; a placeholder fills its value.
-    const labels = worked && Array.isArray(entry.show) ? [...pageLabels, ...worked.labels] : pageLabels;
-    const values = worked ? { ...pageValues, ...worked.values } : pageValues;`
-        : "const { title, labels, values, ...rest } = shown;"
-    }
-    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
-    const more = entry.more?.(tx, record);
-    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
-    const fill = (text: string, oneLine = false) =>
-      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}
-    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, to, entry.when === "created");`
-        : ""
-    }
-  }
+export function outgoing(tx: Tx, ${paid ? "viewer" : seen}: Viewer | null, ${rest}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
+${
+  paid
+    ? `  for (const entry of ENTRIES) tellOne(entry, ${given});`
+    : `  for (const entry of ENTRIES) {
+${telling}  }`
 }
+}${paid ? tellsPaid : ""}
 ${
   pushes.length
     ? `

@@ -6,7 +6,7 @@ import { instantOf, wallTime } from "./zoned";
 
 type Value = unknown;
 
-/** Thrown inside a formula that has no value, like a division by zero: `value` gives none for the whole. */
+/** Thrown inside a formula that has no value, like a division by zero or a day after year 9999: `value` gives none for the whole. */
 class NoValue extends Error {}
 
 /** A formula's value, or null where it has none: never Infinity or NaN, and never 0 in its place. */
@@ -144,9 +144,10 @@ function DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): 
     ).getUTCDate();
     value.setUTCDate(Math.min(day, last)); // 31 January + 1 month is 28 or 29 February
   }
-  // An amount that leaves the calendar gives no date.
+  // An amount that leaves the calendar gives no value.
   const year = value.getUTCFullYear();
-  return year >= 0 && year <= 9999 ? value.toISOString().slice(0, 10) : "";
+  if (!(year >= 0 && year <= 9999)) throw new NoValue();
+  return value.toISOString().slice(0, 10);
 }
 
 /**

@@ -72,6 +72,8 @@ models:
   Trip:
     fields:
       name: string!
+      days: decimal
+      long: bool
       shares: Share[]
       total: { type: money, formula: SUM(shares.each) }
   Share:
@@ -127,6 +129,10 @@ incoming:
     create: Share
     as: sales
     set: { name: "{name}", settled: (price / people) }
+  tripReceived:
+    create: Trip
+    as: sales
+    set: { name: "{name}", long: (10 / days > 5) }
   paymentReceived:
     custom: true
     as: sales
@@ -151,6 +157,10 @@ outgoing:
     when: tellShare
     to: mail
     recipient: admin
+  tripShort: { when: Trip created, where: { long: false }, to: mail, recipient: admin }
+  # Two of one payment: the first names a day its record may not have, and never undoes the payment.
+  sharePaidBy: { when: sharePayment, to: mail, recipient: admin }
+  sharePaid: { when: sharePayment, to: mail, recipient: admin }
   orderMade:
     when: Order created
     to: mail

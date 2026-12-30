@@ -2,3 +2,4 @@ smithableContent: 0.1
 outgoing:
   billSent: { subject: Your bill, text: "Pay here: {pay}" }
   shareTold: { subject: "{name}", text: "Each pays {each}." }
+  sharePaidBy: { subject: "{name}", text: "Paid, for {later}." }

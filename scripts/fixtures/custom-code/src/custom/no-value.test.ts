@@ -1,9 +1,9 @@
 // A formula that divides by nothing has no value: on a real database, nothing stands for it but an
 // empty, and what cannot do without it refuses whole, in words (T6906).
 import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { db } from "#/db";
-import { auditLog, outgoingMail, shares } from "#/db/schema";
+import { auditLog, outgoingMail, payments, shares, trips } from "#/db/schema";
 import { runFixShare } from "#/generated/actions/fix-share.server";
 import { runSettleShare } from "#/generated/actions/settle-share.server";
 import { runTellShare } from "#/generated/actions/tell-share.server";
@@ -12,9 +12,19 @@ import { PAYMENT_ENTRIES } from "#/generated/payments.server";
 import { shareData } from "#/generated/share.server";
 import { tripData } from "#/generated/trip.server";
 import { formatValue, paymentNote } from "#/kit/format";
+import { applyEvent, provider } from "#/kit/payments.server";
 import { caller } from "#/kit/testing";
 import { w } from "#/kit/words";
 import { Route } from "#/routes/incoming/shareReceived";
+import { Route as TripRoute } from "#/routes/incoming/tripReceived";
+
+beforeAll(() => {
+  vi.stubEnv("PAYMENTS_SECRET_KEY", "sk_test_stand_in");
+  vi.stubEnv("PAYMENTS_WEBHOOK_SECRET", "whsec_stand_in");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const admin = caller("admin");
 /** Whoever makes a change is not mailed of it: the other administrator is. */
@@ -32,11 +42,11 @@ const mails = (entry: string, id: number) =>
 const kept = (trip: number) =>
   shareData.tally(admin, { value: shares.kept }, eq(shares.tripId, trip));
 /** What the record's history says was not sent, and for want of which field. */
-const unsent = (id: number) =>
+const unsent = (id: number, model = "Share") =>
   db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.model, "Share"), eq(auditLog.recordId, id)))
+    .where(and(eq(auditLog.model, model), eq(auditLog.recordId, id)))
     .all()
     .filter((line) => line.action === "message without a value")
     .map((line) => line.details);
@@ -151,4 +161,85 @@ test("a payment leaves what it cannot work out, and says so; its condition fits 
   // Without a value "dear" is neither yes nor no: it is not asked for.
   const none = await add(1_000, 0);
   expect(due(none.id)).toBeUndefined();
+});
+
+/** The provider's verified word on a payment of this share, as its calls bring it. */
+function told(share: number) {
+  const from = provider();
+  if (!from) throw new Error("no provider");
+  const payment = db
+    .insert(payments)
+    .values({
+      entry: "sharePayment",
+      record: share,
+      amount: 1_000,
+      currency: app.currency,
+      provider: from.name,
+      providerMode: "test",
+    })
+    .returning()
+    .get();
+  return {
+    says: (kind: "paid" | "disputed", amount = 1_000) =>
+      applyEvent(
+        {
+          id: `evt_no_value_${payment.id}_${kind}`,
+          payment: payment.id,
+          kind,
+          amount,
+          currency: app.currency,
+          mode: "test",
+        },
+        from,
+      ),
+    now: () => db.select().from(payments).where(eq(payments.id, payment.id)).get(),
+  };
+}
+
+test("a message that cannot be written never undoes a payment: it is left out, and the others go", async () => {
+  const { id } = await add(1_000, 2);
+  const payment = told(id);
+  expect(payment.says("paid")).toBe("done");
+  expect(payment.now()).toMatchObject({ status: "paid", note: null });
+  expect(stored(id)).toMatchObject({ fixed: -500 });
+  expect(mails("sharePaidBy", id)).toHaveLength(0);
+  expect(mails("sharePaid", id)).not.toHaveLength(0);
+  expect(unsent(id)).toEqual([{ outgoing: "sharePaidBy", field: "Later" }]);
+  // The provider's call again is the same event: nothing is told twice.
+  expect(payment.says("paid")).toBe("seen");
+  const dated = await add(1_000, 2, { day: "2026-12-30" });
+  expect(told(dated.id).says("paid")).toBe("done");
+  expect(mails("sharePaidBy", dated.id)).not.toHaveLength(0);
+});
+
+test("a payment disputed before its word came stays noted so, whatever could not be worked out", async () => {
+  const { id } = await add(1_000, 4);
+  const payment = told(id);
+  payment.says("disputed");
+  payment.says("paid");
+  expect(payment.now()).toMatchObject({ status: "paid", note: "disputed" });
+  const other = told((await add(1_000, 4)).id);
+  other.says("paid");
+  expect(other.now()).toMatchObject({ note: "a value could not be worked out" });
+});
+
+test("a call that leaves a yes/no without a value sends no message that asks for no", async () => {
+  process.env.INCOMING_TRIPRECEIVED_SECRET = "s3cret";
+  const { POST } = (
+    TripRoute.options as unknown as {
+      server: { handlers: { POST(given: { request: Request }): Promise<Response> } };
+    }
+  ).server.handlers;
+  const request = new Request("http://app.test/incoming/tripReceived", {
+    method: "POST",
+    headers: { authorization: "Bearer s3cret", "idempotency-key": "no-value-trip" },
+    body: JSON.stringify({ name: "Trip by call" }),
+  });
+  expect((await POST({ request })).status).toBe(201);
+  const made = db.select().from(trips).where(eq(trips.name, "Trip by call")).get();
+  expect(made).toMatchObject({ long: null });
+  expect(mails("tripShort", made?.id ?? 0)).toHaveLength(0);
+  expect(unsent(made?.id ?? 0, "Trip")).toEqual([{ outgoing: "tripShort", field: "Long" }]);
+  const short = await tripData.create(admin, { name: "Short", long: false });
+  expect(mails("tripShort", short.id)).not.toHaveLength(0);
 });

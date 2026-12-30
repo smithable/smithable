@@ -7,9 +7,9 @@ import { wallTime } from "./zoned";
  * is a worked-out one without a value: it stays, and leaves what it is added to without one.
  */
 function counted(value: unknown): number {
-  const number = Number(value ?? 0);
-  return Math.abs(number) === Number.POSITIVE_INFINITY ? 0 : number;
+  return endless(value) ? 0 : Number(value ?? 0);
 }
+const endless = (value: unknown) => Math.abs(Number(value)) === Number.POSITIVE_INFINITY;
 
 const orNone = (number: number) => (Number.isNaN(number) ? null : number);
 
@@ -20,7 +20,7 @@ export function sum<R>(rows: R[], value: (row: R) => unknown): number | null {
 
 /** The average of a number over records that have one, or null when none do. */
 export function average<R>(rows: R[], value: (row: R) => unknown): number | null {
-  const numbers = rows.map(value).filter((v) => v !== null && v !== undefined);
+  const numbers = rows.map(value).filter((v) => v !== null && v !== undefined && !endless(v));
   const total = sum(numbers, Number);
   return numbers.length && total !== null ? total / numbers.length : null;
 }
@@ -163,7 +163,7 @@ export function aggregate<R>(
   return chart(
     rows.map((row) => {
       const raw = measure === "count" ? 1 : value(row);
-      const none = raw === null || raw === undefined || raw === "";
+      const none = raw === null || raw === undefined || raw === "" || endless(raw);
       return {
         key: keyOf(row),
         part: series?.of(row),
