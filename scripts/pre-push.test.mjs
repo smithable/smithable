@@ -101,7 +101,15 @@ esac
 `,
   );
   chmodSync(join(work, ".githooks", "commit-msg"), 0o755);
-  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh", "push-branch.sh"])
+  for (const script of [
+    "mark-verified.sh",
+    "walk-record.mjs",
+    "commit-model.sh",
+    "push-branch.sh",
+    "lane-scope.mjs",
+    "sensitive-read.mjs",
+    "sensitive-paths.txt",
+  ])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const publishBase = noPush
@@ -185,6 +193,29 @@ test("a code change is refused until lint is marked on its tree; the units are n
   assert.equal(r.status, 0, r.stderr);
   // Whether the branch has a pull request is not looked up.
   assert.ok(!existsSync(ghLog), "gh was called");
+});
+
+test("Rule A accepts an eligible branch without a lint marker and still scans for secrets", () => {
+  const { run } = scratch();
+  const added = run(
+    "mkdir -p apps/studio/src && touch apps/studio/src/widget.ts && git add . && git commit -qm change",
+  );
+  assert.equal(added.status, 0, added.stderr);
+  const option = { SMITHABLE_RULE_A: "1" };
+  assert.match(run("git push -q origin c/x", { ...option, FAKE_LEAK: "1" }).stderr, /secret scan/);
+  const pushed = run("git push -q origin c/x", option);
+  assert.equal(pushed.status, 0, pushed.stderr);
+  assert.match(pushed.stderr, /hosted CI must lint and build this head/);
+  assert.match(run("git push -q origin HEAD:refs/tags/v1", option).stderr, /lint has not passed/);
+  for (const path of ["apps/studio/src/session.ts", "packages/core/src/item.ts", "docs/ai.md"]) {
+    const changed = run(
+      `git switch -q -C restricted origin/c/x && mkdir -p "$(dirname ${path})" && touch ${path} && git add . && git commit -qm restricted`,
+    );
+    assert.equal(changed.status, 0, changed.stderr);
+    const rejected = run("git push -q origin restricted", option);
+    assert.notEqual(rejected.status, 0, path);
+    assert.match(rejected.stderr, /lint has not passed/, path);
+  }
 });
 
 test("a run before an amend does not stand for the amended tree", () => {

@@ -244,10 +244,11 @@ export const ${n.table}Reads = sqliteTable(
         field.type.model === USER_MODEL
           ? "user"
           : tableNames(modelNamed(ir, field.type.model)).table;
+      const name = relationName(ir, model, field);
       return field.type.many
-        ? [`  ${field.name}: many(${target}),`]
+        ? [`  ${field.name}: many(${target}${name ? `, { relationName: ${name} }` : ""}),`]
         : [
-            `  ${field.name}: one(${target}, { fields: [${n.table}.${field.name}Id], references: [${target}.id] }),`,
+            `  ${field.name}: one(${target}, { fields: [${n.table}.${field.name}Id], references: [${target}.id]${name ? `, relationName: ${name}` : ""} }),`,
           ];
     });
     if (entries.length === 0) return [];
@@ -280,6 +281,26 @@ export const ${n.table}Reads = sqliteTable(
 ${momentImports(tables.join("\n"))}${stored.length ? `import type { ${stored.join(", ")} } from "#/kit/uploads";\n` : ""}
 ${[...authBlock, AUDIT_TABLE, ...(ir.models.some((m) => m.review) ? [FILE_REVIEW_TABLE] : []), ...(ir.models.some((m) => m.fields.some(isUpload)) ? [UPLOADS_TABLE] : []), ...(hasKeys(ir, auth) ? [KEY_TABLE] : []), ...(hasOutbox(ir) ? [OUTGOING_TABLE, OUTGOING_CALL_TABLE] : []), ...(pushEntries(ir, auth).length || smsEntries(ir, auth).length ? [CHOICES_TABLE] : []), ...(pushEntries(ir, auth).length ? PUSH_TABLES : []), ...(pushEntries(ir, auth).length || ir.payments.length ? [APP_KEYS_TABLE] : []), ...(payments ? PAYMENT_TABLES : []), ...(linkEntries(ir, content).length ? SENT_TABLES : []), ...(smsEntries(ir, auth).length ? SMS_TABLES : []), ...(ir.timers.length ? [TIMER_RUNS_TABLE] : []), ...(hasTimerSteps(ir) ? [TIMER_STEPS_TABLE] : []), ...(ir.incoming.length || ir.payments.length ? [INCOMING_SEEN_TABLE] : []), ...(ir.incoming.some((i) => i.reply) ? [MAIL_THREADS_TABLE] : []), ...(ir.models.some((m) => m.fields.some((f) => f.sequence)) ? [SEQUENCES_TABLE] : []), ...tables, ...relationBlocks].join("\n\n")}
 `;
+}
+
+/**
+ * The name a list and its reference share, where Drizzle cannot pair them by their tables alone: the
+ * two models have more between them (a copy's current loan beside its loans), or are the same one.
+ */
+function relationName(ir: SpecIR, model: ModelIR, field: FieldIR): string | undefined {
+  if (field.type.kind !== "relation" || field.type.model === USER_MODEL) return undefined;
+  const other = modelNamed(ir, field.type.model);
+  // The model that lists, and the one listed, which holds the reference.
+  const [lister, listed] = field.type.many ? [model, other] : [other, model];
+  const between = (from: ModelIR, to: ModelIR) =>
+    from.fields.filter((f) => f.type.kind === "relation" && f.type.model === to.name);
+  if (!between(lister, listed).some((f) => f.type.kind === "relation" && f.type.many))
+    return undefined;
+  const back = between(listed, lister);
+  if (lister !== listed && back.length < 2) return undefined;
+  // A list has exactly one reference back (checkRelations in core).
+  const reference = back.find((f) => f.type.kind === "relation" && !f.type.many);
+  return reference && JSON.stringify(`${listed.name}.${reference.name}`);
 }
 
 /**
@@ -736,7 +757,12 @@ export function column(field: FieldIR, timeZone?: string): { expr: string; uses:
  * A model's rows for the seed: its sample file's (samples/<Model>.yml) when it has one, with a
  * date and time read as written, or generated ones.
  */
-function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "content">) {
+function seedRows(
+  model: ModelIR,
+  options: Pick<GenerateOptions, "samples" | "content">,
+  /** The models the seed makes no records of: a reference to one is left empty. */
+  skipped: ReadonlySet<string>,
+) {
   const own = options.samples?.[model.name];
   // A number counting up is given when the seed runs, from the app's own counter (seedModule).
   const counting = model.fields.filter((f) => f.sequence).map((f) => f.name);
@@ -745,7 +771,9 @@ function seedRows(model: ModelIR, options: Pick<GenerateOptions, "samples" | "co
   if (!own)
     return sampleRows(model, options.content).map((row) => {
       for (const field of model.fields) {
-        const rows = field.type.kind === "relation" && options.samples?.[field.type.model];
+        if (field.type.kind !== "relation") continue;
+        if (skipped.has(field.type.model)) row[field.name] = null;
+        const rows = options.samples?.[field.type.model];
         const id = row[field.name];
         if (rows && typeof id === "number")
           row[field.name] = rows.length ? ((id - 1) % rows.length) + 1 : null;
@@ -797,23 +825,30 @@ export function seedModule(
   // A record that must refer to a user cannot be invented, nor can records that need it; nor
   // a person's place (a model with a capacity): every place stays free. Nor bookings of someone's
   // time or their time away (appointments.md): every free time stays free. Unless the app's
-  // samples file holds them: validate keeps those within the places there are.
+  // samples file holds them: validate keeps those within the places there are. Nor has a model
+  // whose samples file is an empty list any.
   const skipped = new Set<string>(
     ir.models
-      .filter((m) => (m.capacity || m.occupies) && !options.samples?.[m.name])
+      .filter((m) => {
+        const own = options.samples?.[m.name];
+        return own ? own.length === 0 : m.capacity || m.occupies;
+      })
       .map((m) => m.name)
       .concat(ir.models.flatMap((m) => (m.schedule?.away ? [m.schedule.away.model] : []))),
   );
-  for (const model of dependencyOrder(ir.models)) {
-    const needs = model.fields.filter((f) => f.required && f.type.kind === "relation");
-    if (
-      needs.some(
-        (f) =>
-          (f.type as { model: string }).model === USER_MODEL ||
-          skipped.has((f.type as { model: string }).model),
+  // Until none is added: in a ring, no order has every model after those it needs.
+  for (let before = -1; before !== skipped.size; ) {
+    before = skipped.size;
+    for (const model of ir.models)
+      if (
+        model.fields.some(
+          (f) =>
+            f.required &&
+            f.type.kind === "relation" &&
+            (f.type.model === USER_MODEL || skipped.has(f.type.model)),
+        )
       )
-    )
-      skipped.add(model.name);
+        skipped.add(model.name);
   }
   const ordered = dependencyOrder(ir.models).filter((m) => !skipped.has(m.name));
   // A sample record's owner (`owner:` in its file): the sample user's id, in a build that has
@@ -855,7 +890,7 @@ export function seedModule(
     };
     // What a calendar shows is in its weeks, this one first: its own date, or the start that moves it.
     const thisWeek = inCalendar && firstOf(inCalendar);
-    const seeded = seedRows(model, options);
+    const seeded = seedRows(model, options, skipped);
     // Where such a date may not be the same twice, the samples keep their distance: all of them
     // move by the same number of weeks, counted here from the first one's.
     const moved = [...starts, ...startOf.keys()];
@@ -1024,13 +1059,27 @@ ${people.map((u) => `      { id: ${JSON.stringify(u.id)}, name: ${JSON.stringify
     .onConflictDoNothing()
     .run();
 }`);
+  // Models that refer to each other in a ring: whichever comes first names records not there yet.
+  const ring =
+    blocks.length > 0 &&
+    ordered.some((model, i) =>
+      references(model).some((f) => ordered.findIndex((m) => m.name === f.type.model) > i),
+    );
+  const body = ring
+    ? `// Some of these records refer to each other: the references are checked once all are in.
+db.transaction((tx) => {
+  tx.run(sql\`pragma defer_foreign_keys = on\`);
+
+  ${blocks.map((b) => indent(b, 2)).join("\n\n  ")}
+});`
+    : blocks.join("\n\n");
   const counts = blocks.some((b) => b.includes("numbered(tx, "));
   // Only when a sample row has a picture: samples may leave every picture out.
   const pictures = blocks.some((b) => b.includes("samplePicture("));
   // A model that needs a person who signs in gets no sample rows; with no rows at all, the seed
   // has nothing to import.
   return `${HEADER}// Sample data for development. Run with \`pnpm db:seed\`; tables that already have rows are left alone.
-${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${counts ? 'import { numbered } from "#/kit/sequence.server";\n' : ""}${
+${ring ? 'import { sql } from "drizzle-orm";\n' : ""}${blocks.length ? 'import { db } from "./index";\n' : ""}${blocks.length ? 'import * as schema from "./schema";\n' : ""}${pictures ? `import { ${blocks.some((b) => b.includes(": Picture")) ? "type Picture, " : ""}samplePicture } from "#/kit/uploads";\n` : ""}${counts ? 'import { numbered } from "#/kit/sequence.server";\n' : ""}${
   helpers.size
     ? `import { app } from "#/generated/app";
 import { ${[...helpers].sort().join(", ")} } from "#/kit/zoned";
@@ -1054,7 +1103,7 @@ function aroundToday(sample: Date, week: number): string {
 `
     : ""
 }
-${blocks.join("\n\n")}
+${body}
 `;
 }
 

@@ -1,0 +1,8 @@
+id: named-relations
+title: Two models with more than one relation between them, such as a copy's current loan beside its loans, gave an error on their records' pages; a model that lists its own kind could not be built; and the sample data stopped where models refer to each other, or to one that has no samples.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:reference]
+migration: none
