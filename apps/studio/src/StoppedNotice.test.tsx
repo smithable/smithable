@@ -6,6 +6,7 @@ import {
   StoppedActions,
   StoppedText,
   stoppedNotice,
+  UPDATE_SENTENCE,
 } from "./StoppedNotice";
 import { TroubleshootDialog } from "./Troubleshoot";
 
@@ -23,7 +24,12 @@ test("Troubleshoot's own Report button follows the offer for this change", () =>
   expect(dialog()).toContain("Undo last change");
 });
 
-const actions = (props: { failure?: boolean; report?: "offer" }) =>
+const actions = (props: {
+  failure?: boolean;
+  report?: "offer";
+  update?: boolean;
+  busy?: boolean;
+}) =>
   renderToStaticMarkup(
     <StoppedActions {...props} onReport={none} onTroubleshoot={none} onDismiss={none} />,
   );
@@ -77,4 +83,25 @@ test("a stopped change says the plain sentence with its text folded, offer or no
   expect(refused).toEqual({ text: "That name is used.", failure: false, report: undefined });
   expect(actions(refused)).not.toContain("Troubleshoot");
   expect(stoppedNotice({ ok: true }, "Done.").failure).toBe(false);
+});
+
+test("an app that has to be updated first says what the update does, with the button, before it is pressed", () => {
+  const raw =
+    'src/db/schema.ts needs an explicit change. Run "smithable upgrade" to review and check it.';
+  const behind = { ok: false, failed: true, report: "offer", updateNeeded: true } as const;
+  const notice = stoppedNotice(behind, raw, true);
+  expect(notice).toEqual({ text: UPDATE_SENTENCE, detail: raw, failure: false, update: true });
+  for (const said of ["Your change was not made", "on a copy", "you are asked", "Undo"])
+    expect(notice.text).toContain(said);
+  expect(notice.text).not.toContain("smithable upgrade");
+  const markup = actions(notice);
+  expect(markup).toContain("Update the app");
+  expect(markup).not.toContain("Troubleshoot");
+  expect(actions({ ...notice, busy: true })).toContain("disabled");
+});
+
+test("where the app cannot be updated from here, the notice is as before and has no such button", () => {
+  const notice = stoppedNotice({ ok: false, failed: true, updateNeeded: true }, "raw", false);
+  expect(notice).toMatchObject({ text: STOPPED_SENTENCE, failure: true });
+  expect(actions(notice)).not.toContain("Update the app");
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { inTurn, withRecovery } from "./changes";
+import { anyway, inTurn, withRecovery } from "./changes";
 
 const later = () => {
   let settle!: () => void;
@@ -65,4 +65,10 @@ test("what an earlier interrupted change left is said below what this one did", 
     text: "Renamed the app.\nIt went back.",
   });
   expect(withRecovery(message)).toBe(message);
+});
+
+test("the yes to an update names the update", () => {
+  const pending = { name: "update", args: {}, impact: "" };
+  expect(anyway({ ...pending, update: "d1" })).toBe("Update anyway");
+  expect(anyway(pending)).toBe("Apply anyway");
 });

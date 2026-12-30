@@ -30,7 +30,7 @@ import { STUBS } from "./test-app-packages.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
-import { upgrade } from "./upgrade.js";
+import { type AskFirst, upgrade } from "./upgrade.js";
 import {
   applyToRecords,
   beginRecords,
@@ -771,4 +771,102 @@ test("a clone without a development database is upgraded as before, and gets non
   expect(message(clone)).not.toContain("Smithable-Snapshot");
   expect(existsSync(join(clone, "data"))).toBe(false);
   tidy(clone);
+});
+
+/** An upgrade as Studio runs it: what it asked, if anything. */
+async function fromStudio(dir: string, agreed?: string) {
+  const io = captureIo();
+  let asked: { digest: string; says: string } | undefined;
+  const ask: AskFirst = {
+    ...(agreed ? { agreed } : {}),
+    offer: (digest, says) => {
+      asked = { digest, says };
+    },
+  };
+  const code = await upgrade(dir, io, { cutOffApart: true }, ask);
+  return { code, asked, said: io.stdout + io.stderr };
+}
+const DROPS = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
+
+test("from Studio, one that only adds is made without a question", async () => {
+  const dir = app();
+  writes = ADDS;
+  const { code, asked, said } = await fromStudio(dir);
+  expect(code, said).toBe(0);
+  expect(asked).toBeUndefined();
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  tidy(dir);
+});
+
+test("from Studio, one that deletes is asked about first and leaves the app able to start", async () => {
+  const dir = app();
+  writes = DROPS;
+  const before = head(dir);
+  const first = await fromStudio(dir);
+  expect(first.code).toBe(1);
+  expect(first.asked?.says).toMatch(/^deletes .*1 record/);
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+  // The yes to exactly that: on the records before the commit, so the app starts after it.
+  const second = await fromStudio(dir, first.asked?.digest);
+  expect(second.code, second.said).toBe(0);
+  expect(second.asked).toBeUndefined();
+  expect(head(dir)).not.toBe(before);
+  expect(message(dir)).toMatch(/^Smithable-Snapshot: [\w-]+$/m);
+  expect(dishes(dir)).toEqual(BEFORE.map(({ id, name }) => ({ id, name })));
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("a yes given for other records is asked again, and nothing goes", async () => {
+  const dir = app();
+  writes = DROPS;
+  const { asked } = await fromStudio(dir);
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
+  const before = head(dir);
+  const again = await fromStudio(dir, asked?.digest);
+  expect(again.code).toBe(1);
+  expect(again.asked?.says).toContain("2 records");
+  expect(again.asked?.digest).not.toBe(asked?.digest);
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toHaveLength(3);
+  tidy(dir);
+});
+
+test("records entered after the trial stop an agreed one: files and records stay, and undo is free", async () => {
+  const dir = app();
+  writes = DROPS;
+  const { asked } = await fromStudio(dir);
+  const before = head(dir);
+  const tables = readFileSync(databasePath(dir));
+  expect(tables.length).toBeGreaterThan(0);
+  const records = beginRecords(dir);
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
+  endRecords(dir, captureIo(), records, { kept: false, undone: true });
+  const late = await fromStudio(dir, asked?.digest);
+  expect(late.code).toBe(1);
+  expect(head(dir)).toBe(before);
+  expect(startApp(dir)).toBe(true);
+  tidy(dir);
+});
+
+test("from Studio, one that could not be tried on a copy is not made", async () => {
+  const dir = app();
+  writes = DROPS;
+  const file = join(dir, "src/kit/people-match.ts");
+  writeFileSync(file, `${readFileSync(file, "utf8")}// mine\n`);
+  git(dir, ["commit", "-qam", "An edit of the start"]);
+  const before = head(dir);
+  const { code, asked, said } = await fromStudio(dir);
+  expect(code).toBe(1);
+  expect(asked).toBeUndefined();
+  expect(said).toContain("could not be tried on a copy of your records");
+  expect(head(dir)).toBe(before);
+  expect(dishes(dir)).toEqual(BEFORE);
+  tidy(dir);
 });

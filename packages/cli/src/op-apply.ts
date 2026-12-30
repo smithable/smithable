@@ -360,7 +360,10 @@ export async function applyAndCheckpoint(
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
-    if (flags.outcome) flags.outcome.runtimeFailed = true;
+    if (flags.outcome) {
+      flags.outcome.runtimeFailed = true;
+      if (runtime.updateNeeded) flags.outcome.updateNeeded = true;
+    }
     // The runtime update stopped on our side (its dependencies, routes or checks), and nothing of
     // the person's was wrong: a failure worth a report (T4140).
     return FAILED;

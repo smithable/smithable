@@ -6,12 +6,14 @@ import { closedLists, conditionText, migrateSpec, type SpecIR } from "@smithable
 import { goBackFirst } from "./ask.js";
 import { LEFT_NAMES, leftBehind, namesRecord } from "./carried-names.js";
 import { copiesBehind } from "./copies.js";
+import { databasePath, reopenDatabase } from "./database.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile, readRecord } from "./generate.js";
 import { changeRefusal, historyReady } from "./git.js";
 import type { Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
+import { pendingStops } from "./pending-first.js";
 import { projectCommand } from "./project-command.js";
 import { type ProjectWrites, withProjectWrites } from "./project-writes.js";
 import { childOptions } from "./secrets.js";
@@ -19,6 +21,8 @@ import {
   applyToRecords,
   beginRecords,
   endRecords,
+  lossDigest,
+  runOnRecords,
   tryOnCopy,
   type UpgradeRecords,
 } from "./upgrade-records.js";
@@ -26,30 +30,59 @@ import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 
 /**
+ * For a host whose person cannot start the app with a yes (Studio): the update is kept only with
+ * its database change on the records. One that deletes or changes some is offered first, with
+ * nothing kept, and made when it comes back with the digest of exactly that.
+ */
+export interface AskFirst {
+  agreed?: string;
+  offer: (digest: string, says: string) => void;
+}
+
+/**
  * `smithable upgrade [dir]` (ARCHITECTURE §14): moves the app to this Smithable's spec version
  * and stack profile through the normal change pipeline. It is kept only when the type check
  * and the tests pass; a contract that no longer fits the app's own code is reported, with
  * the places it breaks, and never fixed silently.
  */
-export async function upgrade(dir: string, io: Io, goBack?: GoBack): Promise<number> {
+export async function upgrade(
+  dir: string,
+  io: Io,
+  goBack?: GoBack,
+  askFirst?: AskFirst,
+): Promise<number> {
   const back = await goBackFirst(dir, io, goBack);
   if (back !== true) return back;
-  return projectCommand(dir, io, (root) => upgradeLocked(root, io));
+  return projectCommand(dir, io, (root) => upgradeLocked(root, io, askFirst));
 }
 
-async function upgradeLocked(dir: string, io: Io): Promise<number> {
+async function upgradeLocked(dir: string, io: Io, askFirst?: AskFirst): Promise<number> {
   if (!historyReady(dir, io)) return 1;
   const refused = changeRefusal(dir, "so the upgrade can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
   }
+  // What the database has yet to run goes first, as before any change made there.
+  const stops = askFirst && pendingStops(dir);
+  if (stops) {
+    io.err(`${stops}\n`);
+    return 1;
+  }
   const records = beginRecords(dir);
+  if (askFirst && !records.snapshot && existsSync(databasePath(dir))) {
+    io.err(
+      "A copy of your records could not be made first, so the update was not started. Nothing was changed. Try again.\n",
+    );
+    return 1;
+  }
   let writes: ProjectWrites | undefined;
   const code = await withProjectWrites(dir, io, (own) => {
     writes = own;
-    return upgradeFiles(dir, io, own, records);
+    return upgradeFiles(dir, io, own, records, askFirst);
   });
+  // A running app that met the migration refused to start on it, and stays so until told.
+  if (askFirst && code !== 0 && existsSync(join(dir, "src/db/index.ts"))) reopenDatabase(dir);
   endRecords(dir, io, records, { kept: code === 0, undone: writes?.undone === true });
   return code;
 }
@@ -59,6 +92,7 @@ async function upgradeFiles(
   io: Io,
   writes: ProjectWrites,
   records: UpgradeRecords,
+  askFirst?: AskFirst,
 ): Promise<number> {
   const from = projectProfile(dir) ?? "unknown";
   const specPath = join(dir, "smithable.yml");
@@ -138,6 +172,31 @@ async function upgradeFiles(
     .map((line) => `${line}\n`)
     .join("");
   const said = `${rulesSaid(rules)}${behind}`;
+  // Rows it changes, such as those that go by an earlier name, are more than an addition here.
+  const adds = migrationKind(written) === "additive" ? written : undefined;
+  let ranHere = false;
+  if (askFirst && records.snapshot && migration !== "none") {
+    if (!tried.ran) {
+      io.err(
+        "The update's database change could not be tried on a copy of your records, since the app's start was edited (src/db/index.ts or a file it uses). Nothing was changed. \"smithable upgrade\" in a terminal makes it without the trial.\n",
+      );
+      return 1;
+    }
+    const digest = tried.asks && lossDigest(tried.asks, written);
+    if (tried.asks && digest && digest !== askFirst.agreed) {
+      askFirst.offer(digest, tried.asks.says);
+      io.err(`The update ${tried.asks.says}. Nothing has changed yet.\n`);
+      return 1;
+    }
+    if (tried.asks || !adds) {
+      const refused = runOnRecords(dir, records, tried.asks, written);
+      if (refused) {
+        io.err(`The update was not made. ${refused}\n`);
+        return 1;
+      }
+      ranHere = true;
+    }
+  }
   records.named = migration !== "none";
   const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
@@ -146,17 +205,12 @@ async function upgradeFiles(
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
     return 1;
   }
-  // Rows it changes, such as those that go by an earlier name, are more than an addition here.
   const database =
     migration === "none"
       ? ""
-      : await applyToRecords(
-          dir,
-          io,
-          records,
-          migrationKind(written) === "additive" ? written : undefined,
-          tried,
-        );
+      : ranHere
+        ? "It ran on a copy of your records first, and your development database has it now.\n"
+        : await applyToRecords(dir, io, records, adds, tried);
   io.out(
     `Upgraded from stack profile ${from} to ${STACK_PROFILE.id}; the type check and tests pass. Undo with: smithable undo\n${said}${
       names.length

@@ -22,6 +22,8 @@ export interface Outcome {
   /** The checked runtime commit, even if the user's change stopped afterwards. */
   runtime?: { commit: string; revision: string };
   runtimeFailed?: boolean;
+  /** The app needs `smithable upgrade` before any change: the silent update may not make this one. */
+  updateNeeded?: true;
   /** It stopped on Smithable's side (not a refusal of the input), whether or not a report is offered. */
   failed?: boolean;
   /** It failed partway and its files and database were put back as they were. */

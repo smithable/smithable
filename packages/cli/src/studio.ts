@@ -110,6 +110,7 @@ import { projectRoutes } from "./studio-routes-project.js";
 import { reportRoutes } from "./studio-routes-report.js";
 import { styleRoutes } from "./studio-routes-style.js";
 import { redoRoute, undoRoute } from "./studio-routes-undo.js";
+import { updateRoute } from "./studio-routes-update.js";
 import { versionRoutes } from "./studio-routes-versions.js";
 import { changeDetail, trace } from "./studio-trace.js";
 import { changeTree } from "./tree-files.js";
@@ -1421,6 +1422,7 @@ export async function studio(
       if (await changesRoutes(ctx, exchange)) return;
       if (await fixRoute(ctx, exchange)) return;
       if (await undoRoute(ctx, exchange)) return;
+      if (await updateRoute(ctx, exchange)) return;
       // The Studio app itself; unknown paths get index.html (a single-page app).
       const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
       let file = join(STUDIO, path);

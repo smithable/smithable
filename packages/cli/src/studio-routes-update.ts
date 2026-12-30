@@ -1,0 +1,51 @@
+import { hostedLevel } from "./hosted-level.js";
+import type { Outcome } from "./op.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { upgrade } from "./upgrade.js";
+
+/**
+ * Update the app (POST /api/update): `smithable upgrade` for a person in Studio, a change of its own
+ * and never a part of theirs. What it would delete or change in their records is asked first, by the
+ * digest of exactly that, with nothing kept until the yes. True when it answered.
+ */
+export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
+  const { req, url, json, body } = x;
+  if (req.method !== "POST" || url.pathname !== "/api/update") return false;
+  // The hosted service brings updates its own way: none is started from its Studio yet.
+  if (ctx.home || hostedLevel())
+    return json({ ok: false, output: "This app cannot be updated from here." }, 403);
+  const { dir, installed, capture, restored } = ctx;
+  const { confirmationDigest } = await body();
+  const packages = installed();
+  const outcome: Outcome = {};
+  let confirmation: { digest: string; impact: string } | undefined;
+  ctx.runtimeChecking?.(true);
+  try {
+    const result = await capture((io) =>
+      upgrade(
+        dir,
+        io,
+        { cutOffApart: true, outcome },
+        {
+          ...(typeof confirmationDigest === "string" ? { agreed: confirmationDigest } : {}),
+          offer: (digest, says) => {
+            confirmation = {
+              digest,
+              impact: `Updating the app ${says}. It was tried on a copy: your records are as they were, and the app is not updated yet. Undo brings them back until you make another change.`,
+            };
+          },
+        },
+      ),
+    );
+    // Also after a stop: the running app may have met the update's files before they went back.
+    void restored(packages);
+    return json({
+      ...result,
+      ...outcome,
+      ...(confirmation ? { confirmation } : {}),
+      ...(!result.ok && !confirmation && !outcome.cutOff ? { failed: true } : {}),
+    });
+  } finally {
+    ctx.runtimeChecking?.(false);
+  }
+}

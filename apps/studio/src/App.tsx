@@ -215,6 +215,8 @@ export function App() {
     report?: "offer";
     /** Something went wrong (not a change refused): the bar offers Troubleshoot. */
     failure?: boolean;
+    /** The app has to be updated before it can be changed: the bar offers it. */
+    update?: true;
     /** The technical text of a failure, folded under its plain sentence. */
     detail?: string;
     /** Left for Studio by the making or the daemon (a description that could not be used): its id. */
@@ -1061,7 +1063,7 @@ export function App() {
     if (!result.ok && !("plan" in result)) await catchUp();
   };
 
-  const { run, undo, undoChanges, redo, applyVersion, sectionTurn } = useChanges({
+  const { run, undo, undoChanges, redo, update, applyVersion, sectionTurn } = useChanges({
     project,
     spec,
     old,
@@ -2331,19 +2333,21 @@ export function App() {
                       variant="danger"
                       disabled={busy}
                       onClick={() =>
-                        pending.redo
-                          ? redo(pending.redo)
-                          : pending.undo
-                            ? undoChanges(pending.undo, true, pending.undoConfirmation)
-                            : pending.undoConfirmation
-                              ? undo(pending.undoes, pending.undoConfirmation)
-                              : run(
-                                  pending.name,
-                                  pending.args,
-                                  true,
-                                  pending.file,
-                                  pending.envelope,
-                                )
+                        pending.update
+                          ? update(pending.update)
+                          : pending.redo
+                            ? redo(pending.redo)
+                            : pending.undo
+                              ? undoChanges(pending.undo, true, pending.undoConfirmation)
+                              : pending.undoConfirmation
+                                ? undo(pending.undoes, pending.undoConfirmation)
+                                : run(
+                                    pending.name,
+                                    pending.args,
+                                    true,
+                                    pending.file,
+                                    pending.envelope,
+                                  )
                       }
                     >
                       {anyway(pending)}
@@ -2362,6 +2366,9 @@ export function App() {
                     <StoppedActions
                       failure={message?.failure}
                       report={message?.report}
+                      update={message?.update}
+                      busy={busy}
+                      onUpdate={() => void update()}
                       onReport={() => setReporting(true)}
                       onTroubleshoot={() => setTroubleshooting(true)}
                       onDismiss={() => setMessage(undefined)}

@@ -20,7 +20,7 @@ import {
 } from "./database.js";
 import { hash, hashFile, migrationHashes } from "./generate.js";
 import type { Io } from "./io.js";
-import { otherData, startApp } from "./pending-first.js";
+import { type Loss, otherData, startApp } from "./pending-first.js";
 import { stepsFor } from "./project-worker.js";
 import { projectMigrations } from "./taken-back.js";
 
@@ -50,6 +50,12 @@ export function beginRecords(dir: string): UpgradeRecords {
   };
 }
 
+/** Whether the migration ran on the copy, and what the app's start asks a yes for, if anything. */
+export interface Tried {
+  ran: boolean;
+  asks?: Loss;
+}
+
 /** All the app's own code that its start runs (src/db/index.ts and what it imports). */
 export const START = [
   "src/db/index.ts",
@@ -77,7 +83,7 @@ export function tryOnCopy(
   { snapshot, from, waited }: UpgradeRecords,
   ours: Record<string, string>,
   written: string[],
-): { ran: boolean; asks?: string } | undefined {
+): Tried | undefined {
   if (!snapshot) return { ran: false };
   if (!waited) {
     io.err(
@@ -106,7 +112,7 @@ export function tryOnCopy(
     }
     const asks = typeof first === "object" ? first : undefined;
     const ran = asks ? startApp(copy, asks.word, undefined, data) : first;
-    if (ran === true) return { ran: true, ...(asks ? { asks: asks.says } : {}) };
+    if (ran === true) return { ran: true, ...(asks ? { asks } : {}) };
     io.err(
       `The upgrade's database change fails on the records in your development database. It was tried on a copy, not on the records themselves.\n${typeof ran === "string" ? `${ran}\n` : ""}`,
     );
@@ -125,10 +131,10 @@ export async function applyToRecords(
   io: Io,
   { id, snapshot, from, waited }: UpgradeRecords,
   adds: string[] | undefined,
-  { ran, asks }: { ran: boolean; asks?: string },
+  { ran, asks }: Tried,
 ): Promise<string> {
   if (!snapshot) return "";
-  const next = `Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks}` : ""}.\n`;
+  const next = `Your development database gets it when the app next starts${asks ? `, which asks first: it ${asks.says}` : ""}.\n`;
   // Somebody else's migrations are not this command's to run, nor is a deletion its to agree to.
   if (!adds || !ran || asks || waited?.length)
     return migratedSince(dir, id)
@@ -147,6 +153,35 @@ export async function applyToRecords(
     return "It ran on a copy of your records first, and your development database has it now.\n";
   }
   return `It ran on a copy of your records, but could not be run on your development database now. ${next}`;
+}
+
+/**
+ * The question to somebody who cannot start the app with a yes themselves (Studio), by a name of
+ * exactly what goes: the tables and columns with a mark of the records in them, and the migration's
+ * SQL. Not the start's own word, which holds a migration's file name, another on each run.
+ */
+export function lossDigest({ word }: Loss, written: string[]): string {
+  const goes = word.slice(word.indexOf(":") + 1);
+  return hash(JSON.stringify([goes, ...written.map(hash)])).slice(0, 32);
+}
+
+/**
+ * Before the commit, for the same: runs the migration on the records through the app's own start,
+ * which deletes only what the yes names and is one transaction. After the commit a refusal would
+ * leave the app without a start, and undo with it, which runs what waits first. Why not, if not.
+ */
+export function runOnRecords(
+  dir: string,
+  { id, from }: UpgradeRecords,
+  asks: Loss | undefined,
+  written: string[],
+): string | undefined {
+  if (migratedSince(dir, id)) return undefined;
+  const ran = startApp(dir, asks?.word, { from, hashes: written.map(hash) });
+  if (ran === true) return undefined;
+  return typeof ran === "string"
+    ? ran
+    : `What it would delete has changed since you were asked: now it ${ran.says}.`;
 }
 
 /**
