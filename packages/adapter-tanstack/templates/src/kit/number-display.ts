@@ -4,6 +4,7 @@ import { numberText } from "./formats";
 type NumberFormat = "plain" | "percent" | number;
 
 export const FALLBACK_NUMBER_LOCALE = "en-US";
+export const NUMBER_LOCALE_HEADER = "accept-language";
 let localeFrom: () => string | undefined = () => undefined;
 
 /** The page uses the server's chosen locale again when the browser takes over. */
@@ -43,7 +44,7 @@ const requestLocales = new WeakMap<Headers, string>();
 export function requestNumberLocale(headers: Headers): string {
   const found = requestLocales.get(headers);
   if (found) return found;
-  const locale = numberLocaleOf(headers.get("accept-language") ?? "");
+  const locale = numberLocaleOf(headers.get(NUMBER_LOCALE_HEADER) ?? "");
   requestLocales.set(headers, locale);
   return locale;
 }

@@ -228,10 +228,7 @@ export const setNumberFormat: Operation<{
   decimals?: number;
 }> = {
   name: "setNumberFormat",
-  sets: [
-    "smithable.yml:models.*.fields.*.numberFormat",
-    "smithable.yml:pages.*.calculator.fields.*.numberFormat",
-  ],
+  sets: ["smithable.yml:models.*.fields.*.numberFormat"],
   summary:
     "Show an int or decimal field without grouping, as percent without scaling, or with an exact number of decimal places. Default removes the display choice.",
   schema: {
