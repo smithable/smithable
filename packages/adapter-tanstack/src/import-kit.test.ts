@@ -348,6 +348,35 @@ const run = (made: unknown[], o: Record<string, unknown>) =>
     ...o,
   });
 
+test("a 5,000-row import lets a timer run at least every 100 ms", async () => {
+  const rows = [["Number"], ...Array.from({ length: 5_000 }, (_, i) => [`A-${i}`])];
+  let created = 0;
+  const ticks = [performance.now()];
+  const timer = setInterval(() => ticks.push(performance.now()), 10);
+  try {
+    const answer = await run([], {
+      rows,
+      dryRun: false,
+      create: () => {
+        const id = ++created;
+        // Stand in for synchronous database work so a microtask-only loop starves the timer.
+        if (id % 10 === 0) {
+          const until = performance.now() + 1;
+          while (performance.now() < until) {}
+        }
+        return { row: { id }, after: async () => {} };
+      },
+    });
+    const gaps = [...ticks.slice(1), performance.now()].map((time, i) => time - (ticks[i] ?? time));
+    expect(answer).toMatchObject({ count: 5_000, refusals: [] });
+    expect(created).toBe(5_000);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(100);
+  } finally {
+    clearInterval(timer);
+  }
+});
+
 test("preview reports a used value and a repeated value against the selected column", async () => {
   const made: unknown[] = [];
   const preview = await run(made, {

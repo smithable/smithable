@@ -9,6 +9,7 @@
 // with a digest only this server makes, and the import goes in only with the digest of the same
 // file and choice.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "#/db";
 import { auditLog } from "#/db/schema";
@@ -27,6 +28,18 @@ const PART = 500;
 const undoing = new Set<number>();
 /** The key of this server's preview digests: a restart asks for a new preview. */
 const DIGEST_KEY = randomBytes(32);
+
+/** Yield between rows so one import cannot keep the event loop busy for its whole run. */
+async function forEachImportRow<T>(rows: T[], read: (i: number, row: T) => Promise<void>) {
+  let started = performance.now();
+  for (const [i, row] of rows.entries()) {
+    if (performance.now() - started >= 20) {
+      await setImmediate();
+      started = performance.now();
+    }
+    await read(i, row);
+  }
+}
 
 export interface ImportAnswer {
   columns: { column: string; field: string }[];
@@ -327,7 +340,7 @@ export async function importRows(o: {
     else answer.count++;
   };
   try {
-    for (const [i, cells] of lines.entries()) await read(i, cells);
+    await forEachImportRow(lines, read);
     const id = into.end();
     if (id !== undefined && mayUndo) answer.undo = id;
   } finally {
@@ -499,7 +512,7 @@ export async function importItems(
     }
   };
   try {
-    for (const [i, item] of items.entries()) await add(i, item);
+    await forEachImportRow(items, add);
     const undo = into.end();
     return { results, ...(undo !== undefined ? { undo } : {}) };
   } finally {
