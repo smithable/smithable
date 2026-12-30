@@ -9,7 +9,8 @@
 # scripts/slow-tests.txt are left out. A gate that exits 0 marks its tree too.
 # The unit tests are the test files the change touched (src/**/*.test.ts under packages/<name>/ and
 # apps/<name>/, from the same changed list as changed_checks), the test beside a snapshot it touched,
-# and the generated-code snapshot test for a change to the kit templates. A change that selects no
+# the example-spec snapshots for a changed example spec, and the generated-code snapshot test for
+# a change to the kit templates. A change that selects no
 # test runs none (a change to the scripts has their own tests in lint), and so does a list
 # that cannot be made, which gets no end marker either. No package's whole tests run here (Johan, 2026-12-13, T3223): GitHub's units job
 # runs every test and decides the pull request. There is no full local run: pnpm test with no
@@ -18,8 +19,8 @@
 # Schemas with core's sources, without a build, and says "run pnpm schema" when it fails (T1957). While
 # Studio's walk runs no test may start (scripts/walk-guard.mjs): CI's units job has that test then (T3647).
 # --lint also runs, when the change touches apps/studio or examples and no gate runs or waits, the
-# build (it has Studio's own type check, T1838: it failed first in CI). For examples it names the tests that
-# create from a starter and leaves them to CI's units job (T5220): on a loaded machine they fail on time alone.
+# build (it has Studio's own type check, T1838: it failed first in CI). For a changed example spec
+# it also runs core's spec snapshots. It leaves the starter creation tests to CI (T5220).
 # While a gate is in a browser step, lint and build run at low priority and Biome on two threads: a
 # lint beside it timed the gate out (T1855).
 # At most two lint runs at a time on the machine, over all worktrees (T5033: eight at once took 20 minutes
@@ -120,6 +121,8 @@ walk_runs() {
   node --input-type=module -e 'import { walkRunning } from "./scripts/walk-guard.mjs"; if (walkRunning()) process.exit(78);' 2>/dev/null || rc=$?
   [ "$rc" = 78 ]
 }
+example_spec_pattern='^examples/[^/]+/smithable\.yml$'
+example_specs=packages/core/src/spec.test.ts
 changed_checks() {
   local changed idle=0
   changed=$(changed_files) || changed=$'apps/studio/\nexamples/\npackages/core/'
@@ -146,6 +149,9 @@ changed_checks() {
   [ "$idle" = 0 ] || return 1
   echo "verify: apps/studio or examples changed: building."
   gently pnpm build || return 1
+  if grep -qE "$example_spec_pattern" <<<"$changed"; then
+    gently pnpm exec vitest run "$example_specs" || return 1
+  fi
   grep -q '^examples/' <<<"$changed" || return 0
   echo "verify: examples changed: the tests that create from a starter are left to CI's units job:" \
     $(git grep -lE 'STARTERS|starters\.gen|create\(' -- 'packages/cli/src/*.test.ts')
@@ -258,8 +264,7 @@ fi
 # T2821: the unit run starts on a machine not busier than its cores (VERIFY_LOAD_WAIT seconds at most, 600; 0 turns it off; CI does not wait).
 . "$(dirname "${BASH_SOURCE[0]}")/load-wait.sh"
 wait_for_load verify "${VERIFY_LOAD_WAIT:-600}" VERIFY_LOAD_WAIT
-# Asked before a lint place is taken: the question also sweeps old temporary folders, which can take
-# minutes on a busy machine.
+# Ask before taking a lint place so the worker limit reflects any active gate.
 gates_idle=0
 scripts/gate.sh --idle || gates_idle=$?
 # Before the unit run's note: a run that waits for a lint place is no unit run yet.
@@ -290,6 +295,10 @@ if changed_files_z > "$list" 2>/dev/null; then
     echo "verify: kit templates or snapshots changed: running the generated-code snapshot test."
   fi
   if [ -n "${VERIFY_SNAPSHOT:-}$templates_changed" ] && ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test"; then filters+=("$snapshot_test"); fi
+  if grep -zqE "$example_spec_pattern" "$list" &&
+    ! printf '%s\0' "${filters[@]}" | grep -zqxF -- "$example_specs"; then
+    filters+=("$example_specs")
+  fi
   # The end marker's claim: the snapshot's test ran, or the plan does not ask (nothing under packages/ or examples/).
   if printf '%s\0' "${filters[@]}" | grep -zqxF -- "$snapshot_test" || ! grep -zqE '^(packages|examples)/' "$list"; then proof=1; fi
   if [ ${#filters[@]} -gt 0 ]; then echo "verify: the test files the change touched: ${filters[*]}"

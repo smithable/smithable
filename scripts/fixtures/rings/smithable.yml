@@ -1,0 +1,60 @@
+# Models that refer to each other, or to themselves, and a reference to a model the sample data
+# leaves empty: type-checked and tested by scripts/typecheck-app.sh (src/custom/rings.test.ts).
+smithable: 0.1
+app: { name: Library }
+models:
+  Copy:
+    fields:
+      barcode: string!
+      currentLoan: Loan
+      loans: Loan[]
+  Loan:
+    fields:
+      copy: Copy!
+      lentOn: date!
+      number: { type: int!, sequence: true }
+      copies: Copy[]
+  Series:
+    fields:
+      name: string!
+      continues: Series
+      continuedBy: Series[]
+  Crate:
+    trash: true
+    fields:
+      name: string!
+      fee: money
+      inside: Crate
+      crates: Crate[]
+      total: { type: money, formula: fee + SUM(crates.fee) }
+  Session:
+    fields:
+      name: string!
+      places: int! = 12
+      bookings: Booking[]
+  Booking:
+    fields:
+      session: Session!
+    capacity: { per: session, max: session.places }
+  Remark:
+    fields:
+      text: string!
+      booking: Booking
+  # A ring where one of the two needs a person, whom the sample data cannot invent: both stay empty.
+  Badge:
+    fields:
+      holder: Member!
+  Member:
+    fields:
+      person: User!
+      badge: Badge
+pages:
+  copies: { crud: Copy }
+  loans: { crud: Loan }
+  series: { crud: Series }
+  crates: { crud: Crate }
+  sessions: { crud: Session }
+  bookings: { crud: Booking }
+  remarks: { crud: Remark }
+  badges: { crud: Badge }
+  members: { crud: Member }

@@ -91,6 +91,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
         with: { browser: "true" }
       - run: pnpm build
       - name: The example app
@@ -130,6 +131,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
         with: { browser: "true" }
       - run: pnpm build
       - run: pnpm site

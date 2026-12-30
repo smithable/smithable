@@ -319,6 +319,7 @@ jobs:
         timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
       # A kit, template or generator change says which built apps it reaches (fixes/README.md).
       - if: github.event_name == 'pull_request'
         run: node scripts/fix-file-rule.mjs
@@ -371,6 +372,7 @@ jobs:
       # The scan's own tests (scripts/secret-scan.test.mjs) leave out what needs the scanner where it is not.
       - run: docker pull "$(grep -oE 'ghcr\.io/gitleaks/gitleaks:[^ ]+' .github/workflows/ci.yml | head -n 1)"
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
       - run: pnpm lint
 
   build:
@@ -390,6 +392,7 @@ jobs:
         timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
       - run: pnpm build
       # The build rewrites the committed generated files; on a pull request this is its merge with main.
       - name: The build changes no committed file
@@ -458,6 +461,7 @@ jobs:
         timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
       - run: pnpm build
       - run: pnpm test
 
@@ -496,6 +500,7 @@ jobs:
         timeout-minutes: 3
         with: { fetch-depth: 0 }
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
       - run: pnpm site
 
   # Only in the wide lane: says on the pull request what has not run on it. scripts/merge-green.sh knows by
@@ -519,6 +524,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
         with: { browser: "true" }
       - run: pnpm build
       - run: pnpm test:studio:smoke
@@ -625,6 +631,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
         with: { browser: "true" }
       - run: pnpm build
       - name: The example apps
@@ -691,6 +698,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+        timeout-minutes: 10
         with: { browser: "true" }
       - run: pnpm build
       - run: pnpm site
