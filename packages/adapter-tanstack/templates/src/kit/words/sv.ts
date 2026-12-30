@@ -1217,6 +1217,9 @@ export const w = {
   paymentDecline: "Avböj",
   paymentUnavailable: "Betalning går inte just nu. Försök igen.",
   paymentGone: "Den här betalningen är inte längre öppen.",
+  amountUnknown:
+    "Beloppet att betala gick inte att räkna ut. Kontrollera talen det räknas ut från och försök igen.",
+  amountMissing: (label: string) => `${label} gick inte att räkna ut, så inget kan betalas.`,
   payLinkEnded: "Länken fungerar inte längre. Be avsändaren om en ny.",
   payLinkViews: "visningar av en betalningslänk",
   refundRefused:

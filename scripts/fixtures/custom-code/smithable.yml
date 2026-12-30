@@ -46,6 +46,28 @@ models:
       contact: email!
       status: { type: booked | cancelled, default: booked }
     occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
+  # Paid for by an amount a formula works out, which has none where it divides by nothing (T6928):
+  # as a default, on reading, and for a record that is there already.
+  Pass:
+    fields:
+      name: string!
+      price: money
+      months: decimal
+      fee: { type: money, default: "(price / months)" }
+  Fare:
+    fields:
+      name: string!
+      price: money
+      people: decimal
+      share: { type: money, formula: price / people }
+  Bill:
+    fields:
+      name: string!
+      state: { type: draft | sent, default: draft }
+      payer: email
+      price: money
+      parts: decimal
+      due: { type: money, formula: price / parts }
 actions:
   # Asks for a person of a visit; it writes a call too, which names one of its own.
   handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
@@ -91,6 +113,9 @@ outgoing:
     when: countOrders
     to: mail
     recipient: admin
+  passMade: { when: Pass created, to: mail, recipient: admin }
+  fareMade: { when: Fare created, to: mail, recipient: admin }
+  billSent: { when: Bill changed, where: { state: sent }, to: mail, recipient: payer }
 timers:
   morning: { every: day, at: "06:30", run: countOrders }
 pages:
@@ -110,6 +135,9 @@ pages:
   rooms: { crud: Room }
   stays: { crud: Stay }
   people: { users: manage }
+  passes: { crud: Pass }
+  fares: { crud: Fare }
+  bills: { crud: Bill }
 ledger: { on: Order }
 payments:
   orderPayment:
@@ -118,3 +146,6 @@ payments:
     when: { status: open }
     paid: { set: { paid: true } }
     description: "Order {number}"
+  passPayment: { on: Pass, amount: fee, when: created }
+  farePayment: { on: Fare, amount: share, when: created }
+  billPayment: { on: Bill, amount: due, when: { state: sent }, refund: { by: [admin] } }

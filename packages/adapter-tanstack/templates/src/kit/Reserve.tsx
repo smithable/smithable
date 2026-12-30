@@ -5,11 +5,11 @@
 
 import { useRouter } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button, buttonVariants } from "#/components/ui/button";
 import { AppLink } from "./AppLink";
 import { announce } from "./announce";
-import { focusAfter, focusTarget } from "./focus";
+import { focusIfLost, focusTarget, useAfterDraw } from "./focus";
 import { textMarker } from "./model";
 import { refusalText } from "./refusal";
 import { clockText, dateText, whenAt } from "./time-text";
@@ -85,13 +85,15 @@ export function Reserve({
   // changes nothing, so Enter pressed twice cancels nothing, and back.
   const cancelButtons = useRef(new Map<number, HTMLButtonElement | null>());
   const keepButton = useRef<HTMLButtonElement>(null);
+  const afterDraw = useAfterDraw();
   const ask = (booking: number, on: boolean) => {
     setAsking(on ? booking : undefined);
-    requestAnimationFrame(() =>
-      focusTarget(on ? keepButton.current : cancelButtons.current.get(booking)),
-    );
+    afterDraw(() => focusTarget(on ? keepButton.current : cancelButtons.current.get(booking)));
   };
   const booked = useRef<HTMLParagraphElement>(null);
+  const failed = useRef<HTMLParagraphElement>(null);
+  const count = useRef<HTMLParagraphElement>(null);
+  const bookId = useId();
   const router = useRouter();
   useEffect(() => {
     load({ data: id }).then(setPlaces, () => setPlaces(null));
@@ -100,7 +102,7 @@ export function Reserve({
     return <p className="text-sm text-muted-foreground">{w.checkingPlaces}</p>;
   if (places === null) return null;
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, cancelled?: number) => {
     setBusy(true);
     setFailure(undefined);
     let done = false;
@@ -117,7 +119,14 @@ export function Reserve({
       // A refusal is an alert of its own.
       if (done && after)
         announce(after.own.length ? bookedLabel : w.placesLeft(after.left, after.max));
-      if (!places.own.length) focusAfter(() => booked.current);
+      // The pressed button is gone: to what says how it went, or to the next thing to do.
+      const next = () => {
+        if (cancelled === undefined) return booked.current ?? failed.current;
+        if (!done) return failed.current ?? cancelButtons.current.get(cancelled);
+        if (after?.own.length) return booked.current;
+        return document.getElementById(bookId) ?? count.current;
+      };
+      afterDraw(() => focusIfLost(next));
       // What the page around the block shows of the bookings, too.
       void router.invalidate();
     }
@@ -139,7 +148,7 @@ export function Reserve({
 
   return (
     <div data-kit="reserve" className="space-y-3">
-      <p className="font-semibold tabular-nums">
+      <p ref={count} className="font-semibold tabular-nums">
         {full ? <span {...mark("full")}>{fullLabel}</span> : w.placesLeft(places.left, places.max)}
       </p>
       {places.own.length ? (
@@ -165,7 +174,7 @@ export function Reserve({
                         type="button"
                         variant="destructive"
                         disabled={busy}
-                        onClick={() => run(() => cancel({ data: { id: booking.id } }))}
+                        onClick={() => run(() => cancel({ data: { id: booking.id } }), booking.id)}
                       >
                         {w.yesCancelIt}
                       </Button>
@@ -221,6 +230,7 @@ export function Reserve({
         <>
           {book ? (
             <Button
+              id={bookId}
               type="button"
               disabled={busy}
               onClick={() =>
@@ -234,7 +244,11 @@ export function Reserve({
               {busy ? w.booking : <span {...mark("book")}>{bookLabel}</span>}
             </Button>
           ) : (
-            <AppLink href={form as string} className={buttonVariants({ variant: "default" })}>
+            <AppLink
+              id={bookId}
+              href={form as string}
+              className={buttonVariants({ variant: "default" })}
+            >
               <span {...mark("book")}>{bookLabel}</span>
             </AppLink>
           )}
@@ -242,7 +256,7 @@ export function Reserve({
         </>
       ) : null}
       {failure && (
-        <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
+        <p ref={failed} role="alert" className="flex items-center gap-2 text-sm text-destructive">
           <CircleAlert aria-hidden className="size-4 shrink-0" />
           {failure}
         </p>

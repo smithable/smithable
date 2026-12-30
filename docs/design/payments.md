@@ -81,7 +81,8 @@ payments:
 - **`on`** names a model; one entry per model at first (a second entry on the same model is
   refused; deposits and balances are later, §9).
 - **`amount`** names a money field of `on`, stored or computed. It is read on the server when
-  the payment is started, never taken from the browser.
+  the payment is started, never taken from the browser. One that a formula works out, computed or
+  as the field's default, and that gives no number is not known, and never nothing to pay (§4.1).
 - **`when`** says when payment is asked (§3.2): `created`, or a condition in the actions' `when`
   grammar.
 - **`paid.set`** gives fields of the record their values when the payment succeeds, with the
@@ -248,6 +249,10 @@ payments: { provider: mollie }       # stripe | mollie | fake
    two clicks at once make one; a click while one is pending goes to step 4. An amount of zero
    needs no payment: the record is not held, its `created` events fire at once, no Payment line
    is written and the payments entry's outgoing event does not fire. A negative amount is refused.
+   So is one a formula works out that gives no number: nothing is written, the person is told the
+   amount could not be worked out, and the app's log names the field. On a record that is there
+   already Pay is then not offered, those who may refund see which field it is, and a mail with
+   `{pay}` is refused with the change that sends it. An empty amount with no formula is zero.
 3. **The checkout.** After that transaction (a provider's call never sits inside one), the kit
    asks the provider for a checkout session: the amount and currency, the description, the
    success and cancel addresses of the app (`/payments/<payment id>/back`), the Payment's own id

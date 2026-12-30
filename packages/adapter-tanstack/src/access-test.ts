@@ -32,7 +32,7 @@ import {
 } from "@smithable/core";
 import { actionNames, askedKeys } from "./actions.js";
 import { closedBy, isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
-import { aggregatedLists, totalsOf } from "./formulas.js";
+import { aggregatedLists, fieldsRead, totalsOf } from "./formulas.js";
 import {
   type Closing,
   closing,
@@ -45,6 +45,7 @@ import {
 } from "./occupies.js";
 import { hasOutbox } from "./outgoing.js";
 import { settingsModel } from "./pages/document.js";
+import { payToCreate } from "./payments.js";
 import {
   addressOwned,
   creatorOwned,
@@ -357,6 +358,16 @@ function readForRequired(action: StandardActionIR, model: ModelIR, ir: SpecIR): 
   );
 }
 
+/**
+ * What a payment's amount is worked out from, where a record is paid for to be made: with none of it
+ * the amount has no value, and the app rightly refuses the record.
+ */
+function readForAmount(model: ModelIR, ir: SpecIR): Set<string> {
+  const amount = model.fields.find((f) => f.name === payToCreate(ir, model)?.amount);
+  if (amount?.formula) return fieldsRead(model, [amount]);
+  return new Set(amount?.defaultFormula ? [amount.name] : []);
+}
+
 /** Whether two test records may differ in this field: a user is the same one both times. */
 function differs(field: FieldIR): boolean {
   if (field.type.kind === "relation") return field.type.model !== USER_MODEL;
@@ -424,6 +435,7 @@ export function accessTestSource(
       ]),
     ]);
     const groupedFields = new Set(groups.flat());
+    const priced = readForAmount(model, ir);
     const entries = fields.map((f) => {
       const key = f.type.kind === "relation" ? `${f.name}Id` : f.name;
       // A required owner (on a condition too) still needs a user when the test acts as a visitor
@@ -442,7 +454,10 @@ export function accessTestSource(
             f.unique && f.type.kind === "relation" && f.type.model === USER_MODEL && signedIn
             ? // Someone no other record names.
               `signedIn(${JSON.stringify(auth.defaultRole)}).id`
-            : f.required || f.unique || requiredOnTest(model, f)
+            : f.required ||
+                f.unique ||
+                requiredOnTest(model, f) ||
+                (priced.has(f.name) && f.type.kind === "scalar")
               ? testValue(f, model, ir, "owner", groupedFields.has(key))
               : "null";
       return `${key}: ${value}`;
@@ -2313,7 +2328,14 @@ async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
     : ""
 }
 
-let counter = 0;
+${
+  ir.models.some((m) => m.heldByPayment)
+    ? `// A record that is paid for to be made asks for its payment: of the fake provider, which takes no money.
+process.env.PAYMENTS_FAKE = "on";
+
+`
+    : ""
+}let counter = 0;
 const next = () => ++counter;
 ${
   hasCompound

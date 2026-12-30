@@ -64,12 +64,15 @@ test("a mail that says {pay} makes the pay page, a link per recipient and the bo
   expect(entries).toMatch(
     /due\(tx, record\) \{[\s\S]*?const now = with\w+Formulas\([\s\S]*?fits\(.*, now\)/,
   );
+  // One that gives no number is not known, never nothing to pay; its label says which it is.
+  expect(entries).toContain("return amountAsked(now.total, true);");
+  expect(entries).toContain('worked: "Total",');
   // The mail: a link of its own per recipient, bound to the entry and the amount.
   const outgoing = [...files.values()].find((c) => c.includes("PAY_MARK"));
   expect(outgoing).toContain('pay: "invoicePayment",');
   expect(outgoing).toContain('path === "pay" ? PAY_MARK : ');
   expect(outgoing).toContain(
-    "PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number) ?? 0",
+    "amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked",
   );
   // The kit's page and the links; no Sent list without {view}.
   for (const kit of ["kit/pay-link.server.ts", "kit/PayLink.tsx", "kit/view.server.ts"])

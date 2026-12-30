@@ -582,6 +582,8 @@ export function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   // Spent only by the person's own opening of Smith while it was due, never by one Studio makes.
   const [smithHintSpent, setSmithHintSpent] = useState<string>();
+  // The preview's note that its records are samples is up.
+  const [samplesUp, setSamplesUp] = useState(false);
   // Counts the times the person opened the floating Smith themselves (focus goes in, T3977).
   const [smithAsked, setSmithAsked] = useState(0);
   const [smithHidden, setSmithHidden] = useState(false);
@@ -1851,42 +1853,45 @@ export function App() {
   };
   // "Need a hand? Ask Smith" beside the folded face (T3980): due once the first look and the guide
   // are over and nothing else has the person's attention.
-  const smithHintDue = smithHintEligible({
-    folded: !smithVisible,
-    making,
-    busy: busy || Boolean(pending),
-    welcome: welcome.pending,
-    guideDone: guideIsDone({
-      off: guideOff(),
-      finished: guideFinished,
-      project: projectKey,
-      stored: seenOnboarding("guide", projectKey),
-    }),
-    guiding,
-    guideStarted,
-    // The picker is off with the guide (?guide=off), which is a look skipped.
-    lookDone:
-      guideOff() ||
-      seenOnboarding("look", projectKey) ||
-      lookFinished === projectKey ||
-      !(project?.asMade && project.lookProject && project.revision && spec.ux),
-    looking: Boolean(pickingLook || editingLook),
-    walking,
-    overlaid,
-    dialog: Boolean(
-      feedback !== undefined ||
-        reporting ||
-        troubleshooting ||
-        outbox ||
-        peopleOpen ||
-        labOpen ||
-        whichAiOpen ||
-        help ||
-        versionApply ||
-        releaseView,
-    ),
-    question: Boolean(studioQuestion) || questionWaiting,
-  });
+  // On a phone the hint hangs over the preview's top, where that note lies: it waits (T6888).
+  const smithHintDue =
+    !(narrow && samplesUp) &&
+    smithHintEligible({
+      folded: !smithVisible,
+      making,
+      busy: busy || Boolean(pending),
+      welcome: welcome.pending,
+      guideDone: guideIsDone({
+        off: guideOff(),
+        finished: guideFinished,
+        project: projectKey,
+        stored: seenOnboarding("guide", projectKey),
+      }),
+      guiding,
+      guideStarted,
+      // The picker is off with the guide (?guide=off), which is a look skipped.
+      lookDone:
+        guideOff() ||
+        seenOnboarding("look", projectKey) ||
+        lookFinished === projectKey ||
+        !(project?.asMade && project.lookProject && project.revision && spec.ux),
+      looking: Boolean(pickingLook || editingLook),
+      walking,
+      overlaid,
+      dialog: Boolean(
+        feedback !== undefined ||
+          reporting ||
+          troubleshooting ||
+          outbox ||
+          peopleOpen ||
+          labOpen ||
+          whichAiOpen ||
+          help ||
+          versionApply ||
+          releaseView,
+      ),
+      question: Boolean(studioQuestion) || questionWaiting,
+    });
   const toggleSmith = () => {
     if (smithVisible) {
       hideSmith();
@@ -2523,6 +2528,7 @@ export function App() {
                     inCode={selectingCode}
                     addressHost={addressHost}
                     onShowPage={openPreviewWindow}
+                    onSamples={setSamplesUp}
                     highlight={highlight}
                     pages={pages}
                     go={go}

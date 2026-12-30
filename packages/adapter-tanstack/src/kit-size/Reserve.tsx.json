@@ -1,4 +1,4 @@
 {
-  "limit": 252,
-  "reason": "Tells that the place is booked, or how many are left."
+  "limit": 266,
+  "reason": "Keeps the keyboard's place on a refused booking and after a cancelled one."
 }

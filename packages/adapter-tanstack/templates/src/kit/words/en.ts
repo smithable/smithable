@@ -1285,6 +1285,9 @@ export const w = {
   paymentDecline: "Decline",
   paymentUnavailable: "Payment is not possible right now. Please try again.",
   paymentGone: "This payment is no longer open.",
+  amountUnknown:
+    "The amount to pay could not be worked out. Check the numbers it comes from and try again.",
+  amountMissing: (label: string) => `${label} could not be worked out, so nothing can be paid.`,
   /** The page a pay link opens (payments.md §4.1). */
   payLinkEnded: "This link no longer works. Ask the sender for a new one.",
   payLinkViews: "views of a payment link",
