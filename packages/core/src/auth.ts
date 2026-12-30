@@ -1212,6 +1212,8 @@ function checkGrants(
  * A short `unique` that is per owner, since some role reads only its own records, while a role
  * besides admin reads everyone's (docs/design/uniqueness.md): that role sees the same value twice.
  * Not the reference a capacity counts by: one per person is what `unique` is there for.
+ * A number counting up is a warning instead: the app gives the numbers, so the same one comes
+ * twice as soon as a second person adds a record, and nobody typed it.
  */
 function uniqueReadByAll(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: At): void {
   for (const model of ir.models) {
@@ -1227,7 +1229,14 @@ function uniqueReadByAll(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: At): v
         `Say where outright: ${op} app for the whole app (look for duplicates first), or ${op} owner to keep it as it is.`,
       );
     for (const f of model.fields)
-      if (f.unique === true && f.name !== model.capacity?.per)
+      if (f.sequence && (f.unique || true) === true)
+        ctx.warning(
+          at,
+          "sequence-per-owner",
+          `${model.name}.${f.name} counts up for each owner by itself, not once for the whole app, though ${readers.join(", ")} may read everyone's: two people can each have ${article(model.name)} with ${f.name} 1.`,
+          `Say where outright: setFieldRules ${model.name} ${f.name} --unique app for one count in the whole app (look for duplicates first), or setFieldRules ${model.name} ${f.name} --unique owner to keep it as it is.`,
+        );
+      else if (f.unique === true && f.name !== model.capacity?.per)
         say(
           `${model.name}.${f.name}`,
           "is",

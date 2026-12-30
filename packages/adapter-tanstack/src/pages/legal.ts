@@ -333,9 +333,15 @@ const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } 
 
 
 /** What the app is set up with now: for how many whole days it keeps an address, and the services it uses. */
-const runningFacts = createServerFn().handler(async () => ({
-  days: Math.ceil(auditKeeping().client),${copies ? `\n  copies: ${copies},` : ""}${ai ? "\n  ai: aiFacts()," : ""}${sms ? "\n  sms: smsProvider()," : ""}${mail ? "\n  mail: mailServer()," : ""}
-}));
+const runningFacts = createServerFn().handler(async () => {
+  const keeping = auditKeeping();
+  return {
+    days: keeping.client,
+    lines: keeping.lines,
+    linesAnnual: keeping.linesAnnual,
+    access: keeping.access,${copies ? `\n    copies: ${copies},` : ""}${ai ? "\n    ai: aiFacts()," : ""}${sms ? "\n    sms: smsProvider()," : ""}${mail ? "\n    mail: mailServer()," : ""}
+  };
+});
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: () => runningFacts(),

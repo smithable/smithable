@@ -7,7 +7,11 @@
 
 import { numberText } from "../formats";
 
+const legalLogs = (days: number, lines: number, access: number | null, annual: boolean) =>
+  `${access === null ? "A log of requests is kept, with your address, your browser and, when you are signed in, which user you are. Whoever runs the app decides for how long." : `A log of requests is kept for ${access} ${access === 1 ? "day" : "days"}, with your address, your browser and, when you are signed in, which user you are.`} Changes to records, and signing in where the app has it, are kept in the activity log for ${annual ? "12 months" : `${lines} ${lines === 1 ? "day" : "days"}`}, with who did it, their address and their browser. Addresses, browsers and the names of deleted records are removed from it after ${days} ${days === 1 ? "day" : "days"}.`;
+
 export const w = {
+  callExpired: "The address was not set before the call expired.",
   accept: "Accept",
   addFiles: "Add files",
   addOne: (label: string) => `Add ${label}`,
@@ -1252,8 +1256,7 @@ export const w = {
   legalMailDone:
     "It also sends mail when certain things are done in the app, to people with a certain role or to users the mail concerns.",
   legalLogsTitle: "Logs and backups",
-  legalLogs: (days: number) =>
-    `Requests are logged with your address and browser for 90 days. Changes to records are kept in the activity log for 12 months. Names and addresses in it are removed after ${days} ${days === 1 ? "day" : "days"}.`,
+  legalLogs,
   legalCopies: (days: number) =>
     `When the app sends something by itself, such as a mail or a message to another service, it keeps a copy, with where it went, for ${days} ${days === 1 ? "day" : "days"}. Then the copy is removed. What is saved in the app itself is not affected.`,
   legalBackups: "Backups are kept so the app can be restored after a mistake.",
@@ -1514,8 +1517,8 @@ export const w = {
     holds: (model: string, fields: string, readers: string, visitorsWhere?: string) =>
       `${model} hold ${fields}; read by ${readers}${visitorsWhere ? `, and by visitors where ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Pictures or documents are stored with ${models}.`,
-    auditLog:
-      "Every change is written to the activity log in the app's database (who, when, which fields, never their values). Addresses and browsers in it are blanked after 90 days, and its lines are removed after 12 months. Each request's access line goes to the server's output, kept as long as whoever runs the app keeps it.",
+    auditLog: (days: number, lines: number, access: number | null, annual: boolean) =>
+      `Every change is written to the activity log in the app's database (who, when, which fields). ${legalLogs(days, lines, access, annual)}`,
     sensitiveKinds: {
       "card-data": "a payment card's number, security code or expiry",
       "secret-field": "a password, a key or a token",

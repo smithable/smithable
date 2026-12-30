@@ -2047,6 +2047,64 @@ try {
     },
   );
   await step(
+    "Review says where a record can get stuck: an item that holds up nothing, and Mend puts words in Smith's box without sending them",
+    async () => {
+      const specFile = join(dir, "smithable.yml");
+      const before = readFileSync(specFile, "utf8");
+      // A field the app alone fills in, required in a status a new record may be given.
+      const stuck = before.replace(
+        /^( +)status: draft \| placed \| shipped \| cancelled.*$/m,
+        "$&\n$1packingCode: { type: string, by: app, required: { status: shipped } }",
+      );
+      if (stuck === before) throw new Error("the walk's app has no order status to add a rule to");
+      const sentence =
+        "Order: a record can get stuck on the way to “Shipped”. Packing code must be filled in by then, and on this way nobody can fill it in.";
+      const item = reviewDialog.locator('[data-review-part="rules"]');
+      // Studio reads a change made outside it once it is committed; the commit is taken back after.
+      const git = (...args) => {
+        const done = spawnSync(
+          "git",
+          ["-c", "user.name=Test", "-c", "user.email=test@smithable.invalid", ...args],
+          { cwd: dir, encoding: "utf8" },
+        );
+        if (done.status !== 0) throw new Error(`git ${args[0]}: ${done.stderr}`);
+        return done.stdout.trim();
+      };
+      const head = git("rev-parse", "HEAD");
+      // Words left in the box by an earlier step would keep the offered ones out.
+      const box = page.getByLabel("Describe a change, or ask a question").first();
+      await box.fill("");
+      try {
+        writeFileSync(specFile, stuck);
+        git("commit", "-q", "-m", "test: a rule no one can meet", "smithable.yml");
+        await openReview();
+        await reviewDialog
+          .getByRole("heading", { name: "What was checked", exact: true })
+          .waitFor();
+        await item.getByText(sentence, { exact: true }).waitFor({ timeout: 60000 * P });
+        await reviewDialog
+          .getByRole("heading", { name: "Can a record get stuck?", exact: true })
+          .waitFor();
+        await item.getByRole("button", { name: "Mend it with Smith", exact: true }).click();
+        await reviewDialog.waitFor({ state: "detached" });
+        await box.waitFor();
+        for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)
+          await page.waitForTimeout(200);
+        const words = await box.inputValue();
+        if (!words.startsWith(sentence))
+          throw new Error(`Smith's box does not hold the request: ${words}`);
+        await box.fill("");
+      } finally {
+        writeFileSync(specFile, before);
+        git("reset", "-q", "--soft", head);
+        git("reset", "-q", head, "--", "smithable.yml");
+      }
+      await openReview();
+      await item.waitFor({ state: "detached", timeout: 60000 * P });
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
     "Who can: each tick one grant, the all headers, the record rule's warning, anyone, a new role",
     async () => {
       const authFile = join(dir, "smithable.auth.yml");

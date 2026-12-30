@@ -22,7 +22,7 @@ import {
  */
 export function useVerified(
   ids: string[],
-): [Record<string, Verification>, (id: string, v: Verification) => void] {
+): [Record<string, Verification>, (id: string, v: Verification) => void, boolean] {
   const [found, setFound] = useState<Record<string, Verification>>({});
   const key = ids.join(",");
   // The changes whose first question has its answer: only then is the newest asked for again, so
@@ -74,7 +74,8 @@ export function useVerified(
       clearInterval(timer);
     };
   }, [waiting, newest]);
-  return [found, (id, v) => setFound((f) => ({ ...f, [id]: v }))];
+  // The third: whether what is kept for these has been asked and answered.
+  return [found, (id, v) => setFound((f) => ({ ...f, [id]: v })), asked === key];
 }
 
 const UNTESTED = "The app could not be tested.";
@@ -82,32 +83,56 @@ const UNTESTED = "The app could not be tested.";
 export function Verified({
   verification,
   newest = false,
+  inReview = false,
   onTested,
 }: {
   verification: Verification;
   /** The newest change: "Test it" runs the next depth on it. */
   newest?: boolean;
+  /** In Review: the sentence in the size around it, "Test it" below, each check behind a press. */
+  inReview?: boolean;
   onTested?: (v: Verification) => void;
 }) {
   const codeMode = useCodeModeOn();
   const [open, setOpen] = useState(false);
-  const [testing, setTesting] = useState(false);
-  // What came instead of a result: to an owner, and in Code mode as the command wrote it.
-  const [said, setSaid] = useState<{ owner: string; code: string }>();
   const depth = newest ? nextDepth(verification) : undefined;
+  // Held here, so that a test under way is still shown after the checks are folded and opened.
+  const test = useTest(verification.revision, onTested);
   const failed = verification.checks.some((c) => c.state === "failed");
+  // In Review a failed check is never folded.
+  const stands = inReview && (failed || ruleLines(verification).some((r) => r.failed));
+  const line = verifiedLine(verification, codeMode);
+  const tone = failed ? "text-red-700" : "text-muted";
+  const button = depth && <TestButton depth={depth} {...test} />;
   return (
-    <div data-verified className="text-xs">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={cx("text-left hover:underline", failed ? "text-red-700" : "text-muted")}
-      >
-        {verifiedLine(verification, codeMode)}
-      </button>
-      {open && (
-        <div className="mt-1 space-y-1">
+    <div data-verified className={inReview ? "space-y-1" : "text-xs"}>
+      {inReview ? (
+        <>
+          <p className={tone}>{line}</p>
+          {button && <div className="text-xs">{button}</div>}
+          {!stands && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="block text-accent hover:underline"
+            >
+              Show each check
+            </button>
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={cx("text-left hover:underline", tone)}
+        >
+          {line}
+        </button>
+      )}
+      {(open || stands) && (
+        <div className={cx("mt-1 space-y-1", inReview && "text-xs")}>
           <ul aria-label="What was checked" className="space-y-0.5 text-muted">
             {checkLines(verification, codeMode).map((c) => (
               <li key={c.id} className={c.state === "failed" ? "text-red-700" : undefined}>
@@ -131,38 +156,75 @@ export function Verified({
               ))}
             </ul>
           )}
-          {depth && (
-            <button
-              type="button"
-              disabled={testing}
-              className="rounded border border-line px-2 py-0.5 text-accent hover:border-accent disabled:opacity-50"
-              onClick={() => {
-                setTesting(true);
-                setSaid(undefined);
-                void api
-                  .verify(depth)
-                  .then(
-                    (r) => {
-                      // Tested on the newest revision: filed under this change only when it is that.
-                      if (r.verification?.revision === verification.revision)
-                        onTested?.(r.verification);
-                      else if (r.verification) {
-                        const newer = "A newer change came since; it was tested instead.";
-                        setSaid({ owner: newer, code: newer });
-                      } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
-                    },
-                    (e: Error) =>
-                      setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
-                  )
-                  .finally(() => setTesting(false));
-              }}
-            >
-              {testing ? "Testing…" : "Test it"}
-            </button>
-          )}
-          {said && <p className="text-red-700">{codeMode ? said.code : said.owner}</p>}
+          {!inReview && button}
         </div>
       )}
     </div>
   );
+}
+
+/** A test under way, and what came instead of a result when none did. */
+function useTest(
+  /** The revision the result belongs under; without one, whatever was tested is taken. */
+  of: string | undefined,
+  onTested: ((v: Verification) => void) | undefined,
+) {
+  const [testing, setTesting] = useState(false);
+  // To an owner, and in Code mode as the command wrote it.
+  const [said, setSaid] = useState<{ owner: string; code: string }>();
+  const run = (depth: "tests" | "browser") => {
+    setTesting(true);
+    setSaid(undefined);
+    void api
+      .verify(depth)
+      .then(
+        (r) => {
+          // Tested on the newest revision: filed under this change only when it is that.
+          if (r.verification && (of === undefined || r.verification.revision === of))
+            onTested?.(r.verification);
+          else if (r.verification) {
+            const newer = "A newer change came since; it was tested instead.";
+            setSaid({ owner: newer, code: newer });
+          } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
+        },
+        (e: Error) => setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
+      )
+      .finally(() => setTesting(false));
+  };
+  return { testing, said, run };
+}
+
+function TestButton({
+  depth,
+  testing,
+  said,
+  run,
+}: { depth: "tests" | "browser" } & ReturnType<typeof useTest>) {
+  const codeMode = useCodeModeOn();
+  return (
+    <>
+      <button
+        type="button"
+        disabled={testing}
+        className="rounded border border-line px-2 py-0.5 text-accent hover:border-accent disabled:opacity-50"
+        onClick={() => run(depth)}
+      >
+        {testing ? "Testing…" : "Test it"}
+      </button>
+      {said && <p className="text-red-700">{codeMode ? said.code : said.owner}</p>}
+    </>
+  );
+}
+
+/** "Test it" where nothing is kept to fold it under. */
+export function TestIt({
+  depth,
+  of,
+  onTested,
+}: {
+  depth: "tests" | "browser";
+  of?: string;
+  onTested?: (v: Verification) => void;
+}) {
+  return <TestButton depth={depth} {...useTest(of, onTested)} />;
 }
