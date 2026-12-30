@@ -1,5 +1,8 @@
+import { goBackFirst } from "./ask.js";
 import { hostedLevel } from "./hosted-level.js";
 import type { Outcome } from "./op.js";
+import { projectCommand } from "./project-command.js";
+import { updateFirst } from "./runtime-preflight.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { upgrade } from "./upgrade.js";
 
@@ -11,9 +14,8 @@ import { upgrade } from "./upgrade.js";
 export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<boolean> {
   const { req, url, json, body } = x;
   if (req.method !== "POST" || url.pathname !== "/api/update") return false;
-  // The hosted service brings updates its own way: none is started from its Studio yet.
-  if (ctx.home || hostedLevel())
-    return json({ ok: false, output: "This app cannot be updated from here." }, 403);
+  if (hostedLevel()) return hostedUpdate(ctx, x);
+  if (ctx.home) return json({ ok: false, output: "This app cannot be updated from here." }, 403);
   const { dir, installed, capture, restored } = ctx;
   const { confirmationDigest } = await body();
   const packages = installed();
@@ -63,4 +65,38 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
   } finally {
     ctx.runtimeChecking?.(false);
   }
+}
+
+/**
+ * On the hosted service: the silent update an edit makes first, by itself and with the person's yes
+ * to what visitors may read from then on. Never `smithable upgrade`: a change of the database or of
+ * the stack profile stops it, as it stops the edit.
+ */
+async function hostedUpdate(ctx: StudioContext, { json, body }: Exchange): Promise<boolean> {
+  const { dir, installed, capture, restored, runtimeChecking, runtimeProgress } = ctx;
+  const { confirmationDigest } = await body();
+  const packages = installed();
+  const outcome: Outcome = {};
+  const result = await capture(async (io) => {
+    const back = await goBackFirst(dir, io, { cutOffApart: true, outcome });
+    if (back !== true) return back;
+    return projectCommand(dir, io, async (root) =>
+      (await updateFirst(root, io, {
+        outcome,
+        runtimeChecking,
+        runtimeProgress,
+        ...(typeof confirmationDigest === "string" ? { agreed: confirmationDigest } : {}),
+      }))
+        ? 0
+        : 1,
+    );
+  });
+  if (outcome.runtime) void restored(packages);
+  const { updateAsks: asks, ...rest } = outcome;
+  return json({
+    ...result,
+    ...rest,
+    ...(asks ? { confirmation: { digest: asks.digest, impact: asks.question } } : {}),
+    ...(!result.ok && !asks && !outcome.cutOff ? { failed: true } : {}),
+  });
 }
