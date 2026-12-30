@@ -133,6 +133,33 @@ describe("parseFormula", () => {
   ])("%s → %s", (text, message) => {
     expect(() => parseFormula(text)).toThrow(message);
   });
+
+  const hintOf = (text: string) => {
+    try {
+      parseFormula(text);
+    } catch (error) {
+      if (error instanceof FormulaError) return error.hint;
+    }
+    throw new Error("expected an error");
+  };
+
+  test.each([
+    '"say ""hi"""',
+    '"say \\"hi\\""',
+    '"say "hi""',
+    'IF(a = 1, "say ""hi""", "")',
+    'CONCAT("6"" pipe", b)',
+    '"6\\" pipe"',
+  ])("%s says a text cannot hold a double quote", (text) => {
+    expect(hintOf(text)).toContain("cannot hold a double quote");
+  });
+
+  test.each(['a = "x")', '"a" "b', '"open', '"a" (1)', "1 2"])(
+    "%s says nothing of double quotes",
+    (text) => {
+      expect(hintOf(text) ?? "").not.toContain("double quote");
+    },
+  );
 });
 
 describe("checkFormula", () => {
