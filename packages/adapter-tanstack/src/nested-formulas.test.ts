@@ -6,7 +6,7 @@ import {
   validateSpec,
 } from "@smithable/core";
 import { describe, expect, test, vi } from "vitest";
-import { listTree } from "./formulas.js";
+import { listTree, mayLack } from "./formulas.js";
 import { generateApp } from "./generate.js";
 
 vi.mock("#/generated/app", () => ({ app: { timeZone: "UTC" } }));
@@ -348,4 +348,41 @@ pages:
   // A sum of nothing is still 0, and a guard still chooses.
   expect(shop.all?.({ visits: [{ score: null }] })).toBe(0);
   expect(shop.guarded?.({ visits: [] })).toBe(0);
+});
+
+test("a long chain of formulas that each name the one before twice is walked once (T7004)", () => {
+  const chain = Array.from(
+    { length: 40 },
+    (_, i) => `      f${i + 1}: { type: decimal, formula: "IF(flag, f${i}, f${i})" }`,
+  ).join("\n");
+  const model = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Chain }
+models:
+  Item:
+    fields:
+      name: string!
+      flag: bool
+      price: decimal
+      people: decimal
+      f0: { type: decimal, formula: price / people }
+${chain}
+pages:
+  items: { crud: Item }
+`,
+  });
+  const spec = model.ir as SpecIR;
+  const item = spec.models.find((m) => m.name === "Item") as SpecIR["models"][number];
+  const last = item.fields.find((f) => f.name === "f40")?.formula;
+  // Each formula named looks its field up once: counted in place of timed.
+  let looked = 0;
+  const counted = Object.defineProperty({ ...item }, "fields", {
+    get: () => {
+      looked++;
+      return item.fields;
+    },
+  });
+  expect(last && mayLack(last, counted, spec)).toBe(true);
+  expect(looked).toBeLessThan(200);
 });

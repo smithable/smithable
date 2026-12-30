@@ -42,13 +42,22 @@ function decimalsOf(value: number): number {
 /**
  * Whether a formula may have no value: it divides by something that may be zero, moves a date that may
  * leave the calendar, takes the average, smallest or largest of a list that may hold none, or reads a formula that does. The others compile as they always have, to a value that is always there.
+ * `seen` keeps each formula's answer for this one question, since a chain may name each field many times.
  */
-export function mayLack(e: Expr, owner: ModelIR, ir: SpecIR): boolean {
+export function mayLack(
+  e: Expr,
+  owner: ModelIR,
+  ir: SpecIR,
+  seen = new Map<Expr, boolean>(),
+): boolean {
   const named = (model: ModelIR, name?: string): boolean => {
     const formula = model.fields.find((f) => f.name === name)?.formula;
-    return formula !== undefined && mayLack(formula, model, ir);
+    if (!formula) return false;
+    const answer = seen.get(formula) ?? mayLack(formula, model, ir, seen);
+    seen.set(formula, answer);
+    return answer;
   };
-  const may = (x: Expr) => mayLack(x, owner, ir);
+  const may = (x: Expr) => mayLack(x, owner, ir, seen);
   switch (e.kind) {
     case "field":
       return named(owner, e.name);
