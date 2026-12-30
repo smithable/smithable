@@ -24,6 +24,7 @@ import { databasePath, pruneSnapshots } from "./database.js";
 import { generate, hash, hashFile, migrationHashes, readRecord } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import type { Io } from "./io.js";
+import { KEPT_BRANCH, KEPT_FOLDER } from "./kept-upgrade.js";
 import { startApp } from "./pending-first.js";
 import { stopWorkers } from "./project-worker.js";
 import { ProjectWrites } from "./project-writes.js";
@@ -925,4 +926,163 @@ test("from Studio, one that could not be tried on a copy is not made", async () 
   expect(head(dir)).toBe(before);
   expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
+});
+
+/** An app with code of its own that fits the schema only when it says the same columns. */
+function withOwnCode(): string {
+  const dir = app();
+  const pnpm = join(dirname(dir), "bin/pnpm");
+  writeFileSync(
+    pnpm,
+    `#!${process.execPath}
+const { readFileSync, appendFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(join(dirname(dir), "ran"))}, process.argv.slice(2).join(" ") + "\\n");
+if (process.argv[2] !== "typecheck") process.exit(0);
+const own = readFileSync("src/custom/menu.ts", "utf8").includes("note");
+const now = readFileSync("src/db/schema.ts", "utf8").includes('"note"');
+if (own !== now) { console.log("src/custom/menu.ts(1,1): error TS2741: note"); process.exit(2); }
+`,
+    { mode: 0o755 },
+  );
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  writeFileSync(join(dir, "src/custom/menu.ts"), "export const columns = [];\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "Code of my own"]);
+  writes = ADDS;
+  return dir;
+}
+const mendIn = (folder: string, path: string, text: string) => {
+  mkdirSync(dirname(join(folder, path)), { recursive: true });
+  writeFileSync(join(folder, path), text);
+  expect(git(folder, ["add", "-A"]).ok).toBe(true);
+  expect(git(folder, ["commit", "-qm", `Mend ${path}`]).ok).toBe(true);
+};
+const run = async (dir: string) => {
+  const io = captureIo();
+  return { code: await upgrade(dir, io), out: io.stdout, err: io.stderr };
+};
+const MENDED = 'export const columns = ["note"];\n';
+
+test("an upgrade the app's own code no longer fits is kept on a branch, and finished once it is mended", async () => {
+  const dir = withOwnCode();
+  const was = head(dir);
+  const first = await run(dir);
+  expect(first.code).toBe(1);
+  expect(first.err).toContain("src/custom/menu.ts(1,1)");
+  expect(first.err).toContain(KEPT_BRANCH);
+  // The project is as it was; the branch has the new types and the old code, in its own folder.
+  expect(head(dir)).toBe(was);
+  tidy(dir);
+  expect(dishes(dir)).toEqual(BEFORE);
+  const folder = join(dir, KEPT_FOLDER);
+  expect(readFileSync(join(folder, "src/db/schema.ts"), "utf8")).toBe(schema("allergens", "note"));
+  expect(readFileSync(join(folder, "src/custom/menu.ts"), "utf8")).not.toContain("note");
+  // Its migration cannot meet the project's records: Git opens the branch nowhere else.
+  expect(existsSync(databasePath(folder))).toBe(false);
+  expect(git(dir, ["switch", KEPT_BRANCH]).ok).toBe(false);
+
+  mendIn(folder, "src/custom/menu.ts", MENDED);
+  const second = await run(dir);
+  expect(second.code, second.err).toBe(0);
+  expect(readFileSync(join(dir, "src/custom/menu.ts"), "utf8")).toBe(MENDED);
+  expect(message(dir)).toContain("src/custom/menu.ts");
+  // One commit on the project's own line, with the records as any upgrade leaves them.
+  expect(git(dir, ["rev-parse", "HEAD^"]).out).toBe(was);
+  expect(dishes(dir)).toEqual(BEFORE.map((dish) => ({ ...dish, note: null })));
+  expect(existsSync(folder)).toBe(false);
+  expect(git(dir, ["branch", "--list", KEPT_BRANCH]).out).toBe("");
+  tidy(dir);
+
+  expect(await undoLatest(dir, captureIo(), { yes: true })).toBe(0);
+  expect(readFileSync(join(dir, "src/custom/menu.ts"), "utf8")).not.toContain("note");
+  expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("work on the kept branch is never written over, and what is not committed is asked for", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  const folder = join(dir, KEPT_FOLDER);
+  mendIn(folder, "src/custom/other.ts", "export const half = 1;\n");
+  const tip = git(folder, ["rev-parse", "HEAD"]).out;
+  // Half mended: it still fails, and the branch stays as the person left it.
+  const still = await run(dir);
+  expect(still.code).toBe(1);
+  expect(still.err).toContain("left as it is");
+  expect(git(folder, ["rev-parse", "HEAD"]).out).toBe(tip);
+  expect(existsSync(join(dir, "src/custom/other.ts"))).toBe(false);
+  tidy(dir);
+
+  writeFileSync(join(folder, "src/custom/menu.ts"), MENDED);
+  const unsaved = await run(dir);
+  expect(unsaved.code).toBe(1);
+  expect(unsaved.err).toContain("not committed");
+  expect(readFileSync(join(folder, "src/custom/menu.ts"), "utf8")).toBe(MENDED);
+  tidy(dir);
+});
+
+test("one nobody worked on is made again from the project as it is now", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  writeFileSync(join(dir, "src/custom/later.ts"), "export const later = 1;\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "Later"]);
+  expect((await run(dir)).code).toBe(1);
+  expect(existsSync(join(dir, KEPT_FOLDER, "src/custom/later.ts"))).toBe(true);
+  tidy(dir);
+});
+
+test("code changed in the project and on the branch is named, and neither is taken", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  mendIn(join(dir, KEPT_FOLDER), "src/custom/menu.ts", MENDED);
+  const mine = "export const columns = [];\nexport const mine = 1;\n";
+  writeFileSync(join(dir, "src/custom/menu.ts"), mine);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "Mine"]);
+  const { code, err } = await run(dir);
+  expect(code).toBe(1);
+  expect(err).toContain("Changed both");
+  expect(err).toContain("src/custom/menu.ts");
+  expect(readFileSync(join(dir, "src/custom/menu.ts"), "utf8")).toBe(mine);
+  tidy(dir);
+});
+
+test("only src/custom/ is taken from the branch, and the rest is named and stays there", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  const folder = join(dir, KEPT_FOLDER);
+  mendIn(folder, "src/custom/menu.ts", MENDED);
+  mendIn(folder, "drizzle/0001_upgrade.sql", "DROP TABLE `dishes`;");
+  const { code, out, err } = await run(dir);
+  expect(code, err).toBe(0);
+  expect(out).toContain("drizzle/0001_upgrade.sql");
+  expect(readFileSync(join(dir, "drizzle/0001_upgrade.sql"), "utf8")).toBe(ADDS);
+  expect(dishes(dir)).toHaveLength(2);
+  expect(existsSync(folder)).toBe(true);
+  tidy(dir);
+});
+
+test("the kept branch is no place to upgrade from", async () => {
+  const dir = withOwnCode();
+  await run(dir);
+  const { code, err } = await run(join(dir, KEPT_FOLDER));
+  expect(code).toBe(1);
+  expect(err).toContain("in the project itself");
+});
+
+test("a file Git ignores, such as .env, is not put on the branch", async () => {
+  const dir = withOwnCode();
+  writeFileSync(join(dir, ".git/info/exclude"), ".env\n");
+  extra = [{ path: join(dir, ".env"), data: "KEY=1\n" }];
+  await run(dir);
+  expect(git(dir, ["ls-tree", "-r", "--name-only", KEPT_BRANCH]).out.split("\n")).not.toContain(
+    ".env",
+  );
+});
+
+test("in a terminal too, an upgrade that is put back brings the app's own packages back", async () => {
+  const dir = withOwnCode();
+  extra = [{ path: join(dir, "package.json"), data: '{"name":"app","type":"module"}' }];
+  expect((await run(dir)).code).toBe(1);
+  expect(readFileSync(join(dirname(dir), "ran"), "utf8")).toContain("install --frozen-lockfile");
 });
