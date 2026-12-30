@@ -1120,7 +1120,12 @@ async function bookingFlow(dir, base) {
     await session(page).click();
     await page.waitForURL(/\/sessions\/\d+$/);
     await page.getByText(/^No mats left$/).waitFor({ timeout: 10000 * P });
-    if (await page.getByRole("button", { name: "Book a mat" }).count())
+    if (
+      specFailed(
+        "capacity-full",
+        (await page.getByRole("button", { name: "Book a mat" }).count()) !== 0,
+      )
+    )
       throw new Error("a full session offers a place");
     // The session's bookings name who booked (the attendee, made the member's own booking). The
     // member's, not the sample data's (Maja's, samples/Booking.yml).
@@ -1163,6 +1168,14 @@ async function bookingFlow(dir, base) {
       .getByText(/^1 of 1 place left$/)
       .waitFor({ timeout: 10000 * P });
     await panel.getByRole("button", { name: "Book a mat" }).waitFor();
+    const reserve = panel.locator("[data-kit=reserve]");
+    if (
+      specFailed(
+        "reserve-words",
+        (await panel.getByRole("button", { name: "Book a mat" }).count()) !== 1,
+      )
+    )
+      throw new Error(`the booking button does not read as written: ${await reserve.innerText()}`);
     // Booking and cancelling close when the class starts (closes, cancelUntil: its start): the
     // block says until when; once it has started the member can no longer cancel here.
     await panel.getByRole("button", { name: "Book a mat" }).click();
@@ -1182,7 +1195,12 @@ async function bookingFlow(dir, base) {
     moved.searchParams.set("open", String(booked.id));
     await open(page, moved.toString());
     await panel.getByText(/^Cancelling closed at /).waitFor({ timeout: 10000 * P });
-    if (await panel.getByRole("button", { name: "Cancel booking" }).count())
+    if (
+      specFailed(
+        "cancel-until",
+        (await panel.getByRole("button", { name: "Cancel booking" }).count()) !== 0,
+      )
+    )
       throw new Error("a started class still offers to cancel");
     // Nor on the booking's own page (closesChanges): no Delete, nothing to save, its class shown
     // as text since the member has nothing left to change, and the same words; staff still may.
@@ -1197,7 +1215,7 @@ async function bookingFlow(dir, base) {
     const away = page.getByRole("button", { name: "Move to trash" });
     if (await away.count()) throw new Error("a started class's booking still offers Delete");
     const classField = page.getByRole("combobox", { name: "Session" });
-    if (await classField.count())
+    if (specFailed("closes-changes", (await classField.count()) !== 0))
       throw new Error("a started class's booking still has its class to choose");
     if (await page.getByRole("button", { name: "Save changes" }).count())
       throw new Error("a started class's booking still offers to save");
@@ -5958,7 +5976,7 @@ async function marketplaceFlow(dir, base) {
       ),
     );
     await open(page, `${base}/saved`);
-    if ((await titles()).join() !== "Turntable")
+    if (specFailed("favourites", (await titles()).join() !== "Turntable"))
       throw new Error(`Saved shows ${(await titles()).join()}`);
     await page.getByRole("button", { name: "Save Turntable" }).filter({ visible: true }).click();
     await page.getByText("No saved items yet.").waitFor({ timeout: 10000 * P });
@@ -9865,6 +9883,9 @@ async function landingFlow(dir, base) {
     await page
       .getByText("Thank you! We will get back to you within a day.")
       .waitFor({ timeout: 10000 * P });
+    const thanks = page.getByText("Thank you! We will get back to you within a day.");
+    if (specFailed("form-thanks", !(await thanks.isVisible())))
+      throw new Error("the contact form does not thank in the content file's words");
     await signInAs(page, base, "admin");
     await open(page, `${base}/messages`);
     const message = page.getByRole("rowheader", { name: "Aino Visitor", exact: true });
@@ -10709,6 +10730,12 @@ async function addChildFlow(dir, base) {
       "Added in place"
     )
       throw new Error("the added line is not the last row");
+    const saved = query(
+      dir,
+      `select count(*) n from invoice_lines where invoice_id = ${draft.id} and description = 'Added in place'`,
+    );
+    if (specFailed("lines-inline", saved[0].n !== 1))
+      throw new Error("the line added on the invoice was not saved");
     // A change saves when the focus leaves the row: its amount follows.
     await added.getByRole("textbox", { name: "Quantity", exact: true }).fill("2");
     await page.getByRole("heading", { level: 1 }).click();
@@ -11809,6 +11836,257 @@ async function pictureDialogFlow(base) {
   }
 }
 
+/** The CRM's forms as its spec and ux file lay them out: groups, columns, controls, limits. */
+async function crmFormsFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/customers/new`);
+    const form = page.locator('[data-kit="model-form"]');
+    const groups = await form
+      .locator('[data-part="section"]')
+      .evaluateAll((sections) =>
+        sections.map((section) => [
+          section.querySelector('[data-part="title"]')?.textContent ?? "",
+          ...[...section.querySelectorAll('[data-kit="field"]')].map((f) => f.dataset.field),
+        ]),
+      );
+    if (
+      specFailed(
+        "form-groups",
+        !JSON.stringify(groups).startsWith(
+          '[["Customer","name","segment","email","phone"],["Terms","creditLimit","accountManagerId"],',
+        ),
+      )
+    )
+      throw new Error(`the customer form's groups are ${JSON.stringify(groups)}`);
+    const field = (name) => form.locator(`[data-kit="field"][data-field="${name}"]`);
+    const [name, segment] = [
+      await field("name").boundingBox(),
+      await field("segment").boundingBox(),
+    ];
+    if (specFailed("form-columns", name.y !== segment.y || segment.x <= name.x))
+      throw new Error("name and segment are not beside each other");
+    if (
+      specFailed(
+        "control-combobox",
+        !(await field("accountManagerId").getByRole("combobox").count()),
+      )
+    )
+      throw new Error("the account manager is not a searchable picker");
+    if (specFailed("control-textarea", !(await field("notes").locator("textarea").count())))
+      throw new Error("the notes are not a long text box");
+    const words = await form.innerText();
+    if (specFailed("field-value-word", !words.includes("Small business")))
+      throw new Error("the segment's value does not read as the content file says");
+    const help = field("creditLimit").locator('[data-part="help"]');
+    if (specFailed("field-help", !(await help.innerText()).startsWith("Orders are held when")))
+      throw new Error("the credit limit has no help text");
+    await page.getByRole("textbox", { name: "Name *" }).fill("Below Zero Ab");
+    await page.getByRole("textbox", { name: "Credit limit" }).fill("-1");
+    await page.getByRole("button", { name: "Create customer" }).click();
+    await field("creditLimit")
+      .locator('[data-part="error"]')
+      .waitFor({ timeout: 5000 * P });
+    const below = query(dir, "select count(*) n from customers where name = 'Below Zero Ab'")[0].n;
+    if (specFailed("field-min", below !== 0))
+      throw new Error("a credit limit below its minimum was saved");
+    const [order] = query(
+      dir,
+      "select id from orders where deleted_at is null order by id limit 1",
+    );
+    await open(page, `${base}/orders/${order.id}`);
+    const aside = page.locator('[data-kit="record-summary"][data-place="aside"]');
+    await aside.waitFor({ timeout: 10000 * P });
+    const number = page.locator('[data-kit="field"][data-field="number"]');
+    const [box, main] = [await aside.boundingBox(), await number.boundingBox()];
+    if (specFailed("form-aside", box.x < main.x + main.width))
+      throw new Error("the order's summary is not beside its form");
+    const placed = page.locator('[data-kit="field"][data-field="placedAt"] [data-part="label"]');
+    if (specFailed("field-label", (await placed.innerText()).trim() !== "Placed on"))
+      throw new Error("placedAt is not labelled as the content file says");
+    await open(page, `${base}/orders/new`);
+    await page.getByRole("textbox", { name: "Number *" }).fill("ORD-FORMULA");
+    await chooseRecord(page, "Customer *", "Nordic Timber Oy");
+    await page.getByRole("textbox", { name: "Total *" }).fill("80");
+    await page.getByRole("button", { name: "Create order" }).click();
+    await page.waitForURL(`${base}/orders`);
+    await page.getByRole("rowheader", { name: "ORD-FORMULA", exact: true }).click();
+    const cost = page.locator('[data-kit="field"][data-field="shippingCost"]');
+    await cost.waitFor({ timeout: 10000 * P });
+    if (specFailed("field-formula", !(await cost.innerText()).includes("€5.00")))
+      throw new Error(`the shipping cost of an 80 order is ${await cost.innerText()}`);
+    write(dir, "delete from orders where number = 'ORD-FORMULA'");
+    console.log(
+      "  ✓ browser: the customer form has its groups, two columns, controls, words and minimum; an order's summary stands beside its form and its shipping cost is calculated",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("crm forms flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The booking starter's session form, its defaults and names, and booking closed at the start. */
+async function bookingFormsFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/sessions/new`);
+    const form = page.locator('[data-kit="model-form"]');
+    const order = await form
+      .locator('[data-kit="field"]')
+      .evaluateAll((fields) => fields.map((f) => f.dataset.field));
+    if (
+      specFailed(
+        "field-order",
+        !order.join().startsWith("classTypeId,instructorId,startsAt,capacity"),
+      )
+    )
+      throw new Error(`the session form's fields are ${order.join()}`);
+    const field = (name) => form.locator(`[data-kit="field"][data-field="${name}"]`);
+    if (specFailed("control-select", !(await field("classTypeId").locator("select").count())))
+      throw new Error("the class type is not a select");
+    if (
+      specFailed(
+        "control-stepper",
+        !(await field("capacity").locator('[data-part="stepper"]').count()),
+      )
+    )
+      throw new Error("the capacity has no stepper");
+    await open(page, `${base}/class-types/new`);
+    const level = await page.locator('[data-field="level"] select').inputValue();
+    if (specFailed("field-default", level !== "allLevels"))
+      throw new Error(`a new class type starts at level ${level}`);
+    await open(page, `${base}/bookings/new`);
+    await page.getByRole("combobox", { name: /^Session/ }).click();
+    const option = page.getByRole("listbox").getByRole("option").first();
+    await option.waitFor({ timeout: 10000 * P });
+    const named = await option.innerText();
+    if (specFailed("named-by", !/^[A-Za-z ]+ · .*\d{2}:\d{2}/.test(named)))
+      throw new Error(`a session is offered as ${named}`);
+    // A class that has started, which the member has not booked.
+    const [past] = query(
+      dir,
+      "select s.id, s.starts_at as at from sessions s where not exists (select 1 from bookings b where b.session_id = s.id) order by s.starts_at limit 1",
+    );
+    write(dir, `update sessions set starts_at = ${Date.now() - 60_000} where id = ${past.id}`);
+    try {
+      await signInAs(page, base, "member");
+      await open(page, `${base}/schedule?open=${past.id}`);
+      const panel = page.getByRole("dialog");
+      await panel.getByText(/^Booking closed at /).waitFor({ timeout: 10000 * P });
+      if (
+        specFailed(
+          "booking-closes",
+          (await panel.getByRole("button", { name: "Book a mat" }).count()) !== 0,
+        )
+      )
+        throw new Error("a started class can still be booked");
+    } finally {
+      write(dir, `update sessions set starts_at = ${past.at} where id = ${past.id}`);
+    }
+    console.log(
+      "  ✓ browser: the session form keeps its order and controls, a class type has its default level, a session is offered by name, and a started class takes no booking",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("booking forms flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/** What an invoice's form refuses and sets by itself: defaults, the app's own fields, locks, limits. */
+async function invoiceFormsFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/invoices/new`);
+    const issued = await page.getByLabel(/^Issued on/).inputValue();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(issued))
+      throw new Error(`a new invoice is issued on "${issued}"`);
+    if (
+      specFailed(
+        "set-by-app",
+        (await page.locator('[data-kit="model-form"] [data-field="status"]').count()) !== 0,
+      )
+    )
+      throw new Error("the form offers the status, which the app sets");
+    // Numbers are one of a kind among an owner's invoices: the second of the same is refused.
+    const [client] = query(dir, "select name from clients limit 1");
+    for (const second of [false, true]) {
+      if (second) await open(page, `${base}/invoices/new`);
+      await page.getByRole("textbox", { name: "Number *" }).fill("TWICE-1");
+      await chooseRecord(page, "Client *", client.name);
+      await page.getByRole("button", { name: "Create invoice" }).click();
+      if (!second) await page.waitForURL((url) => !url.pathname.endsWith("/new"));
+    }
+    const twice = page.getByText("Another invoice already has this number.").first();
+    await twice.waitFor({ timeout: 10000 * P });
+    const same = query(dir, "select count(*) n from invoices where number = 'TWICE-1'")[0].n;
+    if (specFailed("field-unique", same !== 1)) throw new Error("two invoices have one number");
+    write(dir, "delete from invoices where number = 'TWICE-1'");
+    const [paid] = query(dir, "select id from invoices where status = 'paid' limit 1");
+    await open(page, `${base}/invoices/${paid.id}`);
+    const number = page.getByRole("textbox", { name: "Number" });
+    await number.waitFor({ timeout: 10000 * P });
+    if (specFailed("field-locked", await number.isEditable()))
+      throw new Error("a paid invoice's number can be changed");
+    const [draft] = query(dir, "select id from invoices where status = 'draft' limit 1");
+    await open(page, `${base}/invoices/${draft.id}`);
+    const fresh = page.locator('[data-kit="inline-rows"] [data-part="new-row"]');
+    await fresh.getByRole("textbox", { name: "Description", exact: true }).fill("Too much VAT");
+    await fresh.getByRole("textbox", { name: "Unit price", exact: true }).fill("10");
+    await fresh.getByRole("textbox", { name: /^VAT rate/ }).fill("101");
+    await fresh.getByRole("textbox", { name: "Unit price", exact: true }).press("Enter");
+    await page.getByRole("alert").or(fresh.locator('[aria-invalid="true"]')).first().waitFor();
+    const over = query(dir, "select count(*) n from invoice_lines where vat_rate > 100")[0].n;
+    if (specFailed("field-max", over !== 0))
+      throw new Error("a VAT rate above its maximum was saved");
+    console.log(
+      "  ✓ browser: a new invoice has its date and no status to set; a taken number, a VAT rate over 100 and a change to a paid invoice's number are refused",
+    );
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("invoicing forms flow");
+  } finally {
+    await browser.close();
+  }
+}
+
+/** The status page's incident form shows the four states at once (control: radio). */
+async function statusFormsFlow(base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  try {
+    await signInAs(page, base, "admin");
+    await open(page, `${base}/incidents/new`);
+    const states = page.locator('[data-field="status"]').getByRole("radio");
+    await states.first().waitFor({ timeout: 10000 * P });
+    if (specFailed("control-radio", (await states.count()) !== 4))
+      throw new Error("the incident's states are not four radio buttons");
+    console.log("  ✓ browser: an incident's state is chosen from radio buttons");
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("status forms flow");
+  } finally {
+    await browser.close();
+  }
+}
+
 /** In the invoicing app, a new member is welcomed by the onboarding, then edits it in settings. */
 async function onboardingFlow(base) {
   const browser = await chromium.launch();
@@ -11822,6 +12100,13 @@ async function onboardingFlow(base) {
     await page.getByRole("textbox", { name: "Business name *" }).fill("Åland Design Studio");
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("heading", { name: "Getting paid" }).waitFor();
+    if (
+      specFailed(
+        "onboarding-steps",
+        !(await page.getByRole("textbox", { name: "IBAN" }).isVisible()),
+      )
+    )
+      throw new Error("the second step does not ask for the IBAN");
     await page.getByRole("button", { name: "Back" }).click();
     if (
       (await page.getByRole("textbox", { name: "Business name *" }).inputValue()) !==
@@ -11840,15 +12125,18 @@ async function onboardingFlow(base) {
     await page.waitForURL(`${base}/overview`);
     await open(page, `${base}/settings`);
     const name = page.getByRole("textbox", { name: "Business name *" });
-    if ((await name.inputValue()) !== "Åland Design Studio")
+    if (specFailed("onboarding-record", (await name.inputValue()) !== "Åland Design Studio"))
       throw new Error("settings do not show the onboarding's business name");
     await name.fill("Åland Design Studio Ab");
     await page.getByRole("button", { name: "Save changes" }).click();
     await page.getByRole("status").getByText("Saved.").waitFor();
     await open(page, `${base}/settings`);
     if (
-      (await page.getByRole("textbox", { name: "Business name *" }).inputValue()) !==
-      "Åland Design Studio Ab"
+      specFailed(
+        "settings-saved",
+        (await page.getByRole("textbox", { name: "Business name *" }).inputValue()) !==
+          "Åland Design Studio Ab",
+      )
     )
       throw new Error("the settings change was not saved");
     console.log("  ✓ browser: the onboarding is done once; settings edit the same record");
@@ -13368,6 +13656,8 @@ async function browserFlow(dir, base) {
     await page.getByRole("textbox", { name: "Credit limit" }).fill("lots");
     await page.getByRole("button", { name: "Create customer" }).click();
     await expectText("a non-number amount says Enter a number", "Enter a number");
+    if (specFailed("field-type", !page.url().endsWith("/customers/new")))
+      throw new Error("a money field took a word");
 
     await page.getByRole("textbox", { name: "Credit limit" }).fill("1500");
     await page.getByRole("button", { name: "Create customer" }).click();
@@ -13383,6 +13673,9 @@ async function browserFlow(dir, base) {
     await page.getByRole("button", { name: "Create customer" }).click();
     await page.waitForURL(`${base}/customers`);
     await expectText("create: the new customer is listed with its amount", "€1,500.00");
+    const added = page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true });
+    if (specFailed("model-create", (await added.count()) !== 1))
+      throw new Error("the created customer is not listed once");
 
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).click();
     await page.locator("main h1:focus").waitFor();
@@ -13441,6 +13734,12 @@ async function browserFlow(dir, base) {
     await banner.waitFor({ state: "detached" });
     await open(page, `${base}/customers`);
     await page.getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true }).waitFor();
+    const restored = query(
+      dir,
+      "select count(*) n from customers where name = 'Mariehamn Marine AB' and deleted_at is null",
+    );
+    if (specFailed("trash-restore", restored[0].n !== 1))
+      throw new Error("the customer did not come back from the trash");
     await trashIt();
     await open(page, `${base}/customers/trash`);
     await page.locator("tr", { hasText: "Mariehamn Marine AB" }).getByRole("checkbox").check();
@@ -15432,6 +15731,7 @@ test("the session cookie's name and attributes", async () => {
         await pagingFlow(dir, base);
         await favoritesFlow(base);
         await contactFlow(dir, base);
+        await crmFormsFlow(dir, base);
         await topbarFlow(dir, base);
       }
       if (example === "booking") {
@@ -15440,6 +15740,7 @@ test("the session cookie's name and attributes", async () => {
         await filmFlow(dir, base);
         await calendarFlow(base);
         await bookingFlow(dir, base);
+        await bookingFormsFlow(dir, base);
         await clockFlow(dir, base);
         await personTimeFlow(dir, base);
         await outgoingFlow(dir, base);
@@ -15493,6 +15794,7 @@ test("the session cookie's name and attributes", async () => {
         await checkSignInButtons(browser, dir, base, { P }).finally(() => browser.close());
       }
       if (example === "status") await statusFlow(base);
+      if (example === "status") await statusFormsFlow(base);
       if (example === "status") await refusedSectionFlow(dir, base);
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
@@ -15512,6 +15814,7 @@ test("the session cookie's name and attributes", async () => {
         await rowMenuFlow(dir, base);
         await pickFlow(dir, base);
         await addChildFlow(dir, base);
+        await invoiceFormsFlow(dir, base);
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);
