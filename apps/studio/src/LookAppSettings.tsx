@@ -1,3 +1,4 @@
+import { FONT_ASSETS } from "@smithable/adapter-tanstack/fonts";
 import {
   FIELD_LOOKS,
   HEADER_MATERIALS,
@@ -15,6 +16,52 @@ import { Select } from "./ui";
 /** The Look settings of the whole app that are written at once, so Cancel undoes them with the rest. */
 export const SHELL: UxCapabilityId[] = ["navigation", "chrome", "menuActive"];
 const MOTIONS = ["none", "subtle", "lively"];
+/**
+ * Links each hosted font's stylesheet from the app's own packages, once: only when the font list
+ * is about to show, so Look loads no font before then.
+ */
+export function linkFonts(page: Document = document): void {
+  for (const { package: pkg } of FONT_ASSETS) {
+    const id = `studio-font:${pkg}`;
+    if (page.getElementById(id)) continue;
+    const link = page.createElement("link");
+    link.id = id;
+    link.rel = "stylesheet";
+    link.href = `/api/fonts/${pkg}/index.css`;
+    page.head.append(link);
+  }
+}
+
+/** The app's font: each name in its own font, in browsers that style a select's list. */
+export function FontSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (font: string) => void;
+}) {
+  return (
+    <Select
+      id={id}
+      className="font-list"
+      value={value}
+      options={[
+        [OWN, "Theme's own"],
+        ...FONT_ASSETS.map(
+          ({ font, family }) =>
+            [font, font, { fontFamily: `"${family}"` }] as [string, string, React.CSSProperties],
+        ),
+      ]}
+      // A keyboard opens a focused list with no event of its own; not every browser focuses on a press.
+      onFocus={() => linkFonts()}
+      onPointerDown={() => linkFonts()}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
 /** The app's background: the field looks of the landing pages' sections (T4163), by plain name. */
 const BACKGROUNDS: [string, string][] = [
   ["none", "Plain"],

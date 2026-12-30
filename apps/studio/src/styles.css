@@ -285,3 +285,11 @@ body:has(
     padding-right: 432px;
   }
 }
+
+/* The font list names each font in its own font (Chrome); other browsers keep the native list. */
+@supports (appearance: base-select) {
+  select.font-list,
+  select.font-list::picker(select) {
+    appearance: base-select;
+  }
+}

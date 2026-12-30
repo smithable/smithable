@@ -1,5 +1,4 @@
 import {
-  FONTS,
   hasSite,
   humanize,
   type PictureKind,
@@ -45,6 +44,7 @@ import { LicensedLook } from "./LicensedLook";
 import {
   AppLook,
   appSettingValues,
+  FontSelect,
   HeaderStyle,
   ImportTheme,
   MenuLook,
@@ -1015,11 +1015,10 @@ export function LookPanel({
             </Row>
           )}
           <Row label="Font" note={pageIsOwn("theme.brand.font")} htmlFor={`${id}-font`}>
-            <Select
+            <FontSelect
               id={`${id}-font`}
               value={draft.font ?? authored(ux, "font", pageId)}
-              options={[[OWN, "Theme's own"], ...FONTS.map((f) => [f, f] as [string, string])]}
-              onChange={(event) => chooseSetting("font", event.target.value)}
+              onChange={(value) => chooseSetting("font", value)}
             />
           </Row>
           <Row label="Density" note={pageIsOwn("theme.density")} htmlFor={`${id}-density`}>

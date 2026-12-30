@@ -156,13 +156,16 @@ export function Input(props: ComponentProps<"input">) {
 export function Select({
   options,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { options: (string | [string, string])[] }) {
+}: React.SelectHTMLAttributes<HTMLSelectElement> & {
+  /** A value, or a value with its label and, where the option has one, its own style. */
+  options: (string | [string, string, React.CSSProperties?])[];
+}) {
   return (
     <select {...props} className={cx(control, props.className)}>
       {options.map((o) => {
-        const [value, label] = typeof o === "string" ? [o, o] : o;
+        const [value, label, style] = typeof o === "string" ? [o, o] : o;
         return (
-          <option key={value} value={value}>
+          <option key={value} value={value} style={style}>
             {label}
           </option>
         );
