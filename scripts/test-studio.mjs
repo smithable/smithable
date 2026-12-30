@@ -2047,6 +2047,46 @@ try {
     },
   );
   await step(
+    "Review says where a record can get stuck: an item that holds up nothing, and Mend puts words in Smith's box without sending them",
+    async () => {
+      const specFile = join(dir, "smithable.yml");
+      const before = readFileSync(specFile, "utf8");
+      // A field the app alone fills in, required in a status a new record may be given.
+      const stuck = before.replace(
+        /^( +)status: draft \| placed \| shipped \| cancelled.*$/m,
+        "$&\n$1packingCode: { type: string, by: app, required: { status: shipped } }",
+      );
+      if (stuck === before) throw new Error("the walk's app has no order status to add a rule to");
+      const sentence =
+        "Order can get stuck on the way to shipped: Packing code must be filled in by then, and nobody can fill it in.";
+      const item = reviewDialog.locator('[data-review-part="rules"]');
+      try {
+        writeFileSync(specFile, stuck);
+        await openReview();
+        await reviewDialog.getByRole("heading", { name: "What was checked", exact: true }).waitFor();
+        await item.getByText(sentence, { exact: true }).waitFor({ timeout: 60000 * P });
+        await reviewDialog
+          .getByRole("heading", { name: "Can a record get stuck?", exact: true })
+          .waitFor();
+        await item.getByRole("button", { name: "Mend it with Smith", exact: true }).click();
+        await reviewDialog.waitFor({ state: "detached" });
+        const box = page.getByLabel("Describe a change, or ask a question").first();
+        await box.waitFor();
+        for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)
+          await page.waitForTimeout(200);
+        const words = await box.inputValue();
+        if (!words.startsWith(sentence))
+          throw new Error(`Smith's box does not hold the request: ${words}`);
+        await box.fill("");
+      } finally {
+        writeFileSync(specFile, before);
+      }
+      await openReview();
+      await item.waitFor({ state: "detached", timeout: 60000 * P });
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
     "Who can: each tick one grant, the all headers, the record rule's warning, anyone, a new role",
     async () => {
       const authFile = join(dir, "smithable.auth.yml");

@@ -41,6 +41,11 @@ export function useAsked(described: string | undefined, read = readAsked, projec
             setOffer(text === undefined ? undefined : { text, project: open.current });
         });
     },
+    /** Words Studio itself offers for the box, to read and send. */
+    offer: (text: string) => {
+      turn.current++;
+      setOffer({ text, project: open.current });
+    },
     /** The person typed or dictated into Smith's box. */
     pass: () => {
       turn.current++;

@@ -22,7 +22,7 @@ import {
  */
 export function useVerified(
   ids: string[],
-): [Record<string, Verification>, (id: string, v: Verification) => void] {
+): [Record<string, Verification>, (id: string, v: Verification) => void, boolean] {
   const [found, setFound] = useState<Record<string, Verification>>({});
   const key = ids.join(",");
   // The changes whose first question has its answer: only then is the newest asked for again, so
@@ -74,7 +74,8 @@ export function useVerified(
       clearInterval(timer);
     };
   }, [waiting, newest]);
-  return [found, (id, v) => setFound((f) => ({ ...f, [id]: v }))];
+  // The third: whether what is kept for these has been asked and answered.
+  return [found, (id, v) => setFound((f) => ({ ...f, [id]: v })), asked === key];
 }
 
 const UNTESTED = "The app could not be tested.";
@@ -82,18 +83,18 @@ const UNTESTED = "The app could not be tested.";
 export function Verified({
   verification,
   newest = false,
+  openAtFirst = false,
   onTested,
 }: {
   verification: Verification;
   /** The newest change: "Test it" runs the next depth on it. */
   newest?: boolean;
+  /** The checks are shown without a press, where they are what was asked for. */
+  openAtFirst?: boolean;
   onTested?: (v: Verification) => void;
 }) {
   const codeMode = useCodeModeOn();
-  const [open, setOpen] = useState(false);
-  const [testing, setTesting] = useState(false);
-  // What came instead of a result: to an owner, and in Code mode as the command wrote it.
-  const [said, setSaid] = useState<{ owner: string; code: string }>();
+  const [open, setOpen] = useState(openAtFirst);
   const depth = newest ? nextDepth(verification) : undefined;
   const failed = verification.checks.some((c) => c.state === "failed");
   return (
@@ -131,38 +132,58 @@ export function Verified({
               ))}
             </ul>
           )}
-          {depth && (
-            <button
-              type="button"
-              disabled={testing}
-              className="rounded border border-line px-2 py-0.5 text-accent hover:border-accent disabled:opacity-50"
-              onClick={() => {
-                setTesting(true);
-                setSaid(undefined);
-                void api
-                  .verify(depth)
-                  .then(
-                    (r) => {
-                      // Tested on the newest revision: filed under this change only when it is that.
-                      if (r.verification?.revision === verification.revision)
-                        onTested?.(r.verification);
-                      else if (r.verification) {
-                        const newer = "A newer change came since; it was tested instead.";
-                        setSaid({ owner: newer, code: newer });
-                      } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
-                    },
-                    (e: Error) =>
-                      setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
-                  )
-                  .finally(() => setTesting(false));
-              }}
-            >
-              {testing ? "Testing…" : "Test it"}
-            </button>
-          )}
-          {said && <p className="text-red-700">{codeMode ? said.code : said.owner}</p>}
+          {depth && <TestIt depth={depth} of={verification.revision} onTested={onTested} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** "Test it", with what came instead of a result when none did. */
+export function TestIt({
+  depth,
+  of,
+  onTested,
+}: {
+  depth: "tests" | "browser";
+  /** The revision the result belongs under; without one, whatever was tested is taken. */
+  of?: string;
+  onTested?: (v: Verification) => void;
+}) {
+  const codeMode = useCodeModeOn();
+  const [testing, setTesting] = useState(false);
+  // What came instead of a result: to an owner, and in Code mode as the command wrote it.
+  const [said, setSaid] = useState<{ owner: string; code: string }>();
+  return (
+    <>
+      <button
+        type="button"
+        disabled={testing}
+        className="rounded border border-line px-2 py-0.5 text-accent hover:border-accent disabled:opacity-50"
+        onClick={() => {
+          setTesting(true);
+          setSaid(undefined);
+          void api
+            .verify(depth)
+            .then(
+              (r) => {
+                // Tested on the newest revision: filed under this change only when it is that.
+                if (r.verification && (of === undefined || r.verification.revision === of))
+                  onTested?.(r.verification);
+                else if (r.verification) {
+                  const newer = "A newer change came since; it was tested instead.";
+                  setSaid({ owner: newer, code: newer });
+                } else setSaid({ owner: UNTESTED, code: r.output ?? "" });
+              },
+              (e: Error) =>
+                setSaid({ owner: e.message === LOST ? LOST : UNTESTED, code: e.message }),
+            )
+            .finally(() => setTesting(false));
+        }}
+      >
+        {testing ? "Testing…" : "Test it"}
+      </button>
+      {said && <p className="text-red-700">{codeMode ? said.code : said.owner}</p>}
+    </>
   );
 }
