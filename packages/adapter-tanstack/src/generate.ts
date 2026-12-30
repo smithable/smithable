@@ -13,7 +13,7 @@ import {
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
 import { paidModule } from "./data/paid.js";
-import { outgoingRetentionTest } from "./outgoing-retention-test.js";
+import { outgoingRetentionTest } from "./outgoing-retention.test.source.js";
 import "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
