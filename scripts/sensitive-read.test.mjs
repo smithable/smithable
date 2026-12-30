@@ -18,6 +18,7 @@ import {
   check,
   familyOf,
   globToRegExp,
+  independentRead,
   speaksFor,
 } from "./sensitive-read.mjs";
 
@@ -166,10 +167,51 @@ test("a line that says no fix file is needed may stand among the trailers", () =
 });
 test("the branch names its author only as <model>[-<advisor>]-<nr>/ with a known model", () => {
   const known = { ...families, rx: "q" };
-  assert.equal(branchAuthor("sonnet-opus-1/T1", known), "sonnet");
-  assert.equal(branchAuthor("rx-2/t-1", known), "rx");
+  assert.deepEqual(branchAuthor("sonnet-opus-1/T1", known), ["sonnet", "opus"]);
+  assert.deepEqual(branchAuthor("rx-2/t-1", known), ["rx"]);
   for (const b of ["w4/x", "mystery-1/x", "sonnet/x", "sonnet-1", undefined])
-    assert.equal(branchAuthor(b, known), undefined);
+    assert.deepEqual(branchAuthor(b, known), []);
+});
+test("an ordinary read must be independent of every branch author and advisor", () => {
+  const known = { ...families, sol: "q", terra: "q", argon: "s", "@same:opus": ["sonnet"] };
+  const judge = (branch, message, reads) =>
+    independentRead({ branch, messages: [message], reads, families: known });
+  assert.match(judge("sonnet-opus-4/x", sonnet, [r("opus")]), /every read/);
+  assert.equal(judge("sonnet-opus-4/x", sonnet, [r("sol", "verdict=medium")]), "");
+  assert.equal(judge("terra-1/x", "x\n\nCo-Authored-By: GPT-6.1 Terra <a@b>", [r("opus")]), "");
+  assert.match(
+    judge("opus-1/x", "x\n\nCo-Authored-By: Claude Opus 5.6 <a@b>", [r("opus")]),
+    /every read/,
+  );
+  assert.match(judge("fix/x", sonnet, [r("sonnet")]), /every read/);
+  assert.match(judge("fix/x", "x", [r("opus")]), /every read/);
+  assert.equal(judge("fix/x", "x", [r("sol")]), "");
+  assert.deepEqual(authorsOf("x\n\nCo-Authored-By: GPT-6.1 Terra <a@b>"), ["terra"]);
+  assert.deepEqual(authorsOf("x\n\nCo-Authored-By: GPT-6.1-Terra <a@b>"), ["terra"]);
+  assert.deepEqual(authorsOf("x\n\nCo-Authored-By: Sol (gpt-6.2-sol) <a@b>"), ["sol"]);
+  assert.deepEqual(authorsOf("x\n\nCo-Authored-By: GPT-6 <a@b>"), ["gpt-6"]);
+  assert.match(
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: [r("opus")],
+      messages: [sonnet],
+      families: known,
+      branch: "sonnet-opus-4/x",
+    }),
+    /LICENSE/,
+  );
+  assert.equal(
+    check({
+      globs,
+      paths: ["LICENSE"],
+      reads: [r("argon"), r("sol")],
+      messages: [sonnet],
+      families: known,
+      branch: "sonnet-opus-4/x",
+    }),
+    "",
+  );
 });
 test("a family with an @only line is spoken for by the readers it names", () => {
   const strict = { ...families, "@only:q": ["r1", "old"], old: "q" };
@@ -240,11 +282,11 @@ test("the command prints ok on a pass and the reason on a refusal, through a sym
     "r1 q\nsonnet p\n@approver fable rx\nrx q\n@same:rx r1 Sonnet\n@default p\n",
   );
   const alike = go(join(odd, "sensitive-read.mjs"), "LICENSE\n");
-  assert.deepEqual([alike.status, /by fable, or/.test(alike.stdout)], [1, true]);
+  assert.deepEqual([alike.status, /every read/.test(alike.stdout)], [1, true]);
   writeFileSync(join(dir, "fam"), "r1 q\nr2 s\nsonnet p\n@approver fable rx\nrx q\n@default p\n");
   const own = go(join(odd, "sensitive-read.mjs"), "LICENSE\n", "rx-1/t");
   assert.equal(own.status, 1);
-  assert.match(own.stdout, /an approve by fable, or/);
+  assert.match(own.stdout, /every read/);
 });
 
 test("the list on disk covers where actions and the page guard write access checks (T5001)", () => {

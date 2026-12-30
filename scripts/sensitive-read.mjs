@@ -68,15 +68,45 @@ export function authorsOf(message) {
     ...blocks
       .slice(from)
       .join("\n")
-      .matchAll(/^Co-Authored-By:\s*(?:Claude\s+)?(\S+)/gim),
-  ].map((m) => m[1].toLowerCase());
+      .matchAll(/^Co-Authored-By:\s*([^\n]+)/gim),
+  ].map((m) => {
+    const value = m[1].toLowerCase().replace(/^claude\s+/, "");
+    const terra = /^gpt[- ]6\.1[- ]+terra(?=[\s<]|$)/.test(value);
+    if (terra) return "terra";
+    return value.split(/\s+/)[0];
+  });
   return [...new Set(names.map((n) => (n.startsWith("<") ? "claude" : n)))];
 }
 
-/** The model a session's branch names (`<model>[-<advisor>]-<nr>/...`), when the families file knows it; else undefined. */
+/** The known models a session's branch names, including its advisor. */
 export function branchAuthor(branch, families) {
-  const name = /^([a-z]+)(?:-[a-z]+)*-\d+\//.exec((branch ?? "").toLowerCase())?.[1];
-  return name && familyOf(name, families) ? name : undefined;
+  const names = /^([a-z]+(?:-[a-z]+)*)-\d+\//.exec((branch ?? "").toLowerCase())?.[1];
+  return names ? names.split("-").filter((name) => familyOf(name, families)) : [];
+}
+
+/** A standing verdict must come from outside every author and advisor. */
+export function independentRead({ reads, messages, families, branch }) {
+  const perCommit = messages.map(authorsOf);
+  const authors = [...new Set([...perCommit.flat(), ...branchAuthor(branch, families)])];
+  const unknown =
+    !perCommit.length ||
+    perCommit.some(
+      (names) =>
+        !names.length || names.some((name) => name === "claude" || !familyOf(name, families)),
+    );
+  const verdicts = reads.filter((r) =>
+    /^verdict=(approve|none|low|medium|high|reject)$/.test(r.verdict),
+  );
+  if (
+    verdicts.some(
+      ({ reader }) =>
+        familyOf(reader, families) &&
+        !(unknown && familyOf(reader, families) === families["@default"]) &&
+        !authors.some((author) => mayBe(author, reader, families)),
+    )
+  )
+    return "";
+  return `every read of it is by a model that wrote or advised it (${authors.join(", ") || "unknown"}). Get a read by another model.`;
 }
 
 /** The refusal, or "" when the reads suffice. */
@@ -92,7 +122,7 @@ export function check({ globs, paths, reads, messages, families, branch }) {
   const unknown =
     !perCommit.length ||
     perCommit.some((a) => !a.length || a.some((n) => n === "claude" || !familyOf(n, families)));
-  const authors = [...new Set([...trailers, ...(named ? [named] : [])])];
+  const authors = [...new Set([...trailers, ...named])];
   const authorFamilies = new Set(authors.map((a) => familyOf(a, families)).filter(Boolean));
   // A commit nobody claims is the default family's too, also beside commits of another family.
   if (unknown || !authorFamilies.size) authorFamilies.add(families["@default"]);
@@ -154,14 +184,20 @@ if (
       return { reader: f[3]?.toLowerCase(), verdict: f[5] ?? "" };
     })
     .filter((r) => r.reader !== "weighed" && r.reader !== "merge-green");
+  const messages = readFileSync(msgFile, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+  const independent = independentRead({ reads, messages, families, branch });
+  if (independent) {
+    console.log(independent);
+    process.exit(1);
+  }
   const why = check({
     globs,
     paths,
     reads,
-    messages: readFileSync(msgFile, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l)),
+    messages,
     families,
     branch,
   });
