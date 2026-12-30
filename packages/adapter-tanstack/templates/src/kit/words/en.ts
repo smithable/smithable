@@ -725,6 +725,7 @@ export const w = {
       ["under", "under"],
       ["below", "under"],
     ] as [string, "over" | "under"][],
+    ambiguousAmount: undefined as RegExp | undefined,
     blocked: ["not", "no", "never", "without", "except", "and", "or", "but"],
     whose: /^what is (?<record>.+?)'s? (?<field>.+)$/,
     fieldSuffix: / (number|address)$/,

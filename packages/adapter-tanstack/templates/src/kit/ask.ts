@@ -223,6 +223,7 @@ function numberOf(read: Read): string | undefined {
  */
 export function readQuestion(question: string, kinds: AskKind[]): ToolCall | undefined {
   const rules = w.askRules;
+  if (rules.ambiguousAmount?.test(question)) return undefined;
   const all = words(question);
   if (all.length === 0 || kinds.length === 0) return undefined;
   // What turns a question into another one is never skipped over.

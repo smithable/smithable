@@ -677,7 +677,7 @@ export const w = {
     singular: (word: string) => word,
     filler: "alla av de den det ett en finns för har i med mig nu på som till vi är".split(" "),
     anyKind: ["sak", "saker", "post", "poster", "allt", "något"],
-    group: ["per", "efter", "för varje"],
+    group: ["per", "för varje"],
     monthLead: ["under", "från"],
     dateWords: ["datum"],
     bounds: [
@@ -686,6 +686,9 @@ export const w = {
       ["över", "over"],
       ["under", "under"],
     ],
+    // A plausible year after under/över can mean during/after that year.
+    ambiguousAmount:
+      /(?<!\p{L})(?:under|över)\s+(?:19\d{2}|20\d{2}|2100)\b(?![.,]\d)(?!\s*(?:[€$£]|(?:eur|euro|sek|kr|kronor)\b))/iu,
     blocked: [
       "inte",
       "ej",

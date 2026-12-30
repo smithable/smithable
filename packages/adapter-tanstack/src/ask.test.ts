@@ -270,6 +270,25 @@ test("Swedish questions can use a localized month and bounds and leave unsupport
     fields: ["phone"],
     limit: 3,
   });
+  expect(ask("Hur många ordrar under 2026?", kinds)).toBeUndefined();
+  expect(ask("Hur många ordrar över 2026?", kinds)).toBeUndefined();
+  expect(ask("Hur många ordrar under 2026 kr?", kinds)).toEqual({
+    tool: "measure",
+    kind: "Order",
+    where: { total: { under: 2026 } },
+  });
+  expect(ask("Hur många ordrar under 2 000 kr?", kinds)).toEqual({
+    tool: "measure",
+    kind: "Order",
+    where: { total: { under: 2000 } },
+  });
+  expect(ask("Visa ordrar efter oktober 2026", kinds)).toBeUndefined();
+  expect(ask("Vad är summan av alla ordrar?", kinds)).toEqual({
+    tool: "measure",
+    kind: "Order",
+    of: "sum total",
+  });
+  expect(ask("Vad är summan av alla ordrars belopp?", kinds)).toBeUndefined();
   expect(ask("Visa alla ordrar utom de som är placerade", kinds)).toBeUndefined();
   expect(ask("Hur många ordrar i Mariehamn finns det?", kinds)).toBeUndefined();
 });
