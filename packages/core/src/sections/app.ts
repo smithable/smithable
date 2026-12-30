@@ -1,5 +1,5 @@
 import { checkKeys, mapEntries, readString } from "../context.js";
-import { CURRENCIES } from "../currencies.js";
+import { CURRENCIES, THREE_DECIMAL_CURRENCIES } from "../currencies.js";
 import { FORMAT_KEYS, FORMATS } from "../formats.js";
 import type { AppIR } from "../ir.js";
 import type { SpecSection } from "../section.js";
@@ -104,6 +104,13 @@ export const appSection: SpecSection<"app"> = {
           );
         } else if (currency !== undefined) {
           app.currency = currency;
+          if (THREE_DECIMAL_CURRENCIES.includes(currency))
+            ctx.warning(
+              value,
+              "currency-decimals",
+              `${currency} counts in thousandths, but amounts are kept with two decimals, so a finer amount is rounded.`,
+              `Where the third decimal matters, use a "decimal" field.`,
+            );
         }
       } else if (key === "timezone") {
         const timezone = readString(ctx, value, `"app.timezone"`);
