@@ -419,6 +419,38 @@ pages:
   );
 });
 
+test("a message that asks who made its record may read the history, whatever else the app has (T6906)", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Trips }
+models:
+  Trip:
+    fields:
+      name: string!
+      days: decimal
+      long: bool
+incoming:
+  tripReceived:
+    create: Trip
+    as: admin
+    set: { name: "{name}", long: (10 / days > 5) }
+outgoing:
+  tripShort: { when: Trip created, where: { long: false }, to: mail, recipient: admin }
+pages:
+  trips: { crud: Trip }
+`,
+  });
+  const files = generateApp(ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  expect(module).toContain('madeBy(tx, "Trip", r.id as number, ["key:incoming-tripReceived"])');
+  expect(module).toContain('type Tx = Pick<typeof db, "select" | "insert" | "query">;');
+});
+
 test.each(["", "    trash: true\n"])("a list's mail goes to those who paid (%j)", (trash) => {
   const paid = validateSpec({
     path: "smithable.yml",

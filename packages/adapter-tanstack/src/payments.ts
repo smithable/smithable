@@ -13,6 +13,7 @@ import {
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
 import {
+  emptyAsNone,
   formulaCompiler,
   formulasName,
   lacksValue,
@@ -73,7 +74,8 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
     const model = modelNamed(ir, p.on);
     const table = tableRef(model);
     const created = p.when === "created";
-    const { given, imports } = formulaCompiler(model, ir);
+    const compiler = formulaCompiler(model, ir);
+    const { given, imports } = compiler;
     // What a formula may have no value for is worked out first: such a field is left as it was.
     const unsure: string[] = [];
     const set = (p.paid?.set ?? []).flatMap((v) => {
@@ -82,10 +84,20 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
       if (!("formula" in v))
         return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
-      const value = given(field, v.formula, "before");
-      if (!mayLack(v.formula, model, ir)) return [`${dataKey(field)}: ${value}`];
-      unsure.push(`${dataKey(field)}: ${value}`);
-      return [`${dataKey(field)}: sets.${dataKey(field)} ?? before.${dataKey(field)}`];
+      const key = dataKey(field);
+      if (!mayLack(v.formula, model, ir)) return [`${key}: ${given(field, v.formula, "before")}`];
+      const code = compiler.stored(field, compiler.compile(v.formula, model, "before"));
+      // An empty text a formula gives is a value: it clears an optional date, as it always has.
+      const moment = field.type.kind === "scalar" && field.type.name === "datetime";
+      const blank = emptyAsNone(field, `sets.${key}`);
+      const worked = moment || blank ? `F.t(${code})` : compiler.whole(field, code);
+      unsure.push(`${key}: ${compiler.valued(v.formula, worked)}`);
+      const keeps = `sets.${key} === null ? before.${key}`;
+      if (moment) {
+        const empty = field.required ? `before.${key}` : `${keeps} : null`;
+        return [`${key}: sets.${key} ? new Date(sets.${key}) : ${empty}`];
+      }
+      return [blank ? `${key}: ${keeps} : ${blank}` : `${key}: sets.${key} ?? before.${key}`];
     });
     for (const m of imports) formulas.add(m);
     // The lists the set's formulas add up, themselves or through a computed field: the record is
