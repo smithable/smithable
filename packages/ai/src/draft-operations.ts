@@ -9,6 +9,7 @@ import {
   type AuthIR,
   applyOperation,
   checkJson,
+  findOperation,
   forModels,
   type Language,
   operationsFor,
@@ -595,6 +596,24 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
     op === "removeField" &&
     forms.some((f) => f.form === args.model) &&
     field({ op, args })?.type.kind === "relation";
+  /** A line of a record visitors may add, made long for their message: nothing else of it changes. */
+  const lengthens = (step: Step) => {
+    const now = step.op === "changeField" ? field(step) : undefined;
+    if (!ir || now?.type.kind !== "scalar" || now.type.name !== "string") return false;
+    const { auth } = validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir);
+    const { model, field: name, type, ...rest } = step.args;
+    return (
+      !!auth?.public.create.includes(String(model)) &&
+      type === (now.required ? "text!" : "text") &&
+      !Object.keys(rest).length &&
+      // What the shorthand would not carry over.
+      now.unique === false &&
+      now.default === undefined &&
+      now.max === undefined &&
+      now.min === undefined &&
+      !now.byApp
+    );
+  };
   const content = new YamlEditor(files.content ?? "");
   /** Whether the content file has no text of a page or a model at this place yet. */
   const isEmpty = (path: unknown) => {
@@ -619,6 +638,7 @@ function addingSteps(files: ProjectFiles, steps: Step[]): Step[] {
   };
   return steps.flatMap((step) => {
     const { op, args } = step;
+    if (lengthens(step)) return [step];
     if (ADDS.has(op) || (SETS.has(op) && replacesNothing(step)))
       return REACHES.test(JSON.stringify(args)) ? [] : [step];
     const section =
@@ -807,6 +827,9 @@ export async function draftProjectByOperations(options: {
     ).ux?.theme.preset;
   const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
+  // A promise's round may name changeField, which a first draft is not otherwise given.
+  const change = findOperation("changeField");
+  const lengthening = answerSchema(change ? [...operations, change] : operations, detailed);
   let problem = "";
   // The starter's spec and its auth file (roles, default access, what is public), as the example.
   const fence = (name: string) => {
@@ -919,7 +942,9 @@ export async function draftProjectByOperations(options: {
     while (round < MAX_ROUNDS) {
       round += 1;
       let answer: { operations?: unknown; assumptions?: unknown };
-      const ask = () => completeDraftJson(provider, { system, user: prompt, schema }, usage);
+      const answering = adding && prompt.includes("(changeField, ") ? lengthening : schema;
+      const ask = () =>
+        completeDraftJson(provider, { system, user: prompt, schema: answering }, usage);
       try {
         answer = answerOf(
           await ask().catch((error) => {

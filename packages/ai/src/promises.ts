@@ -15,6 +15,7 @@ import {
   plural,
   type SpecIR,
   storesPictures,
+  titleField,
   validateAuth,
   validateContent,
   validateSpec,
@@ -300,19 +301,18 @@ function contactMissing(app: App, all: string): Unkept | undefined {
 /** What a missing form is called. */
 export const A_FORM = "a form for visitors to write to you";
 
-/** A person's own name or email kept as plain text. A field of any other name counts as something to say. */
-const WHO =
-  /^(?:contact|your)?_?(?:(?:first|last|full|given|family|sur|nick)?_?name|(?:för|efter)?namn|(?:e-?mail|epost)(?:_?(?:address|adress))?)$/i;
+/** A line of text holds a person's surname in any language as well as a subject. */
+const isLine = ({ type }: FieldIR) => type.kind === "scalar" && type.name === "string";
 /**
- * What a form asks for beside a person's name, an email and a box to tick, which a sign-up has too.
- * Whoever leaves a phone number asks for a call.
+ * Room for what a visitor writes: a long text, or what a sign-up does not ask for beside a name, an
+ * email and a box to tick (a phone number, a date, a number, a choice). Told by the field's type
+ * alone, never by its name, so never by the language it is named in; a line of text is no room.
  */
-const says = ({ name, type, byApp, formula }: FieldIR) =>
-  !byApp &&
-  !formula &&
-  type.kind !== "relation" &&
-  !(type.kind === "scalar" && ["email", "bool"].includes(type.name)) &&
-  !(type.kind === "scalar" && type.name === "string" && WHO.test(name));
+const says = (field: FieldIR) => {
+  const { type, byApp, formula } = field;
+  if (byApp || formula || type.kind === "relation" || isLine(field)) return false;
+  return type.kind !== "scalar" || (type.name !== "email" && type.name !== "bool");
+};
 
 /**
  * Whether a record has room for what a visitor writes. A sign-up for an event or a newsletter has
@@ -320,6 +320,21 @@ const says = ({ name, type, byApp, formula }: FieldIR) =>
  */
 const takesWords = ({ ir }: App, model: string) =>
   ir.models.some((m) => m.name === model && m.fields.some(says));
+
+/**
+ * What to do with a form whose message may be in its one line of text beside the record's title:
+ * it is made long, not doubled. Which line that is, if any, is the model's to judge.
+ */
+function lengthen({ ir }: App, name: string): string {
+  const model = ir.models.find((m) => m.name === name);
+  const [line, ...more] =
+    model?.fields.filter(
+      (f) => isLine(f) && !f.byApp && !f.formula && f.name !== titleField(model),
+    ) ?? [];
+  if (!line || more.length) return "";
+  const step = { model: name, field: line.name, type: line.required ? "text!" : "text" };
+  return `${name}'s ${line.name} is one line, too short for a message. When that is where the message goes, make it long text (changeField, e.g. ${JSON.stringify(step)}) and add no field beside it. `;
+}
 
 /** Whether visitors can add this model's records somewhere they may open. */
 const takesForm = (model: string, open: PageIR[]) =>
@@ -541,7 +556,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
   // A record with a form of its own and no room to write is not offered a second form, only the room.
   const placed = added.filter((m) => takesForm(m, open));
   const room = placed.length
-    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, give that one a field for the message (addField, type text) and add no other form. `
+    ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, give that one a field for the message (addField, type text) and add no other form. ${placed.map((m) => lengthen(app, m)).join("")}`
     : "";
   const may = added
     .filter((m) => !placed.includes(m))
@@ -558,7 +573,7 @@ function formMissing(app: App, own: string): Unkept | undefined {
     .join(", ");
   return {
     what,
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: give it a text field first (addField). ` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: give it a text field first (addField). ${bare.map((m) => lengthen(app, m)).join("")}` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
