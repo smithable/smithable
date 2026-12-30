@@ -47,7 +47,9 @@ async function post(data: object, home?: string, path = "/api/update") {
 test("what goes is asked with the digest to agree to, which the next call hands on", async () => {
   upgrade.mockImplementation(async (_dir, _io, _back, ask: AskFirst) => {
     if (ask.agreed === "d1") return 0;
-    ask.offer("d1", "deletes dishes.allergens (1 record), and they do not come back");
+    ask.offer("d1", {
+      records: "deletes dishes.allergens (1 record), and they do not come back",
+    });
     ask.onPackages?.();
     return 1;
   });
@@ -66,6 +68,24 @@ test("what goes is asked with the digest to agree to, which the next call hands 
   expect(second.answer).toMatchObject({ ok: true });
   expect(second.restored).toHaveBeenCalledWith("the packages");
   expect(second.answer.confirmation).toBeUndefined();
+});
+
+test("what visitors may read from then on is asked by itself, and before what goes", async () => {
+  const reading = "With this update visitors may read more records than before.";
+  upgrade.mockImplementation(async (_dir, _io, _back, ask: AskFirst) => {
+    ask.offer("d2", { reading });
+    return 1;
+  });
+  expect((await post({})).answer.confirmation).toEqual({
+    digest: "d2",
+    impact: `${reading} The app is not updated yet.`,
+  });
+  upgrade.mockImplementation(async (_dir, _io, _back, ask: AskFirst) => {
+    ask.offer("d3", { reading, records: "deletes 1 record" });
+    return 1;
+  });
+  const { impact } = (await post({})).answer.confirmation as { impact: string };
+  expect(impact.startsWith(`${reading} Updating the app deletes 1 record.`)).toBe(true);
 });
 
 test("one that stops without a question is a failure, and the checking mark goes when it throws", async () => {

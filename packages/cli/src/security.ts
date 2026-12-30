@@ -10,7 +10,7 @@ import {
   type Read,
   readAdvisories,
 } from "./advisories.js";
-import { goBackFirst } from "./ask.js";
+import { askReading, goBackFirst, stillAsked } from "./ask.js";
 import { appName } from "./build.js";
 import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
 import { customNew, ownSources } from "./custom-code.js";
@@ -19,6 +19,7 @@ import { changeRefusal, historyReady } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { notAProject } from "./needs-project.js";
+import { fixesSaid, fixesShown, newFixes } from "./new-fixes.js";
 import type { GoBack } from "./op-flags.js";
 import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
@@ -939,16 +940,21 @@ export async function security(dir: string, io: Io, level: Level): Promise<numbe
 export async function updateSecurity(dir: string, io: Io, goBack?: GoBack): Promise<number> {
   const back = await goBackFirst(dir, io, goBack);
   if (back !== true) return back;
-  return projectCommand(dir, io, (root) => updateSecurityLocked(root, io));
+  // It brings the whole engine, so also a fix that lets visitors read more.
+  const asked = await askReading(dir, io, goBack?.yes === true);
+  if (typeof asked === "number") return asked;
+  return projectCommand(dir, io, (root) => updateSecurityLocked(root, io, asked));
 }
 
-async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
+async function updateSecurityLocked(dir: string, io: Io, asked: string): Promise<number> {
   if (!historyReady(dir, io)) return 1;
   const refused = changeRefusal(dir, "so the update can be undone on its own");
   if (refused) {
     io.err(refused);
     return 1;
   }
+  const news = newFixes(dir);
+  if (!stillAsked(news, asked, io)) return 1;
   return withProjectWrites(dir, io, async (writes) => {
     io.out("Checking the app as it is, to compare with:\n");
     const before = await scans(dir, saying(io));
@@ -984,13 +990,13 @@ async function updateSecurityLocked(dir: string, io: Io): Promise<number> {
       return 0;
     }
     const commit = writes.commit(
-      "smithable: Apply security updates\n\nSmithable-Update: security\n",
+      `smithable: Apply security updates\n\n${news.fixes.length ? `${fixesSaid(news)}\n` : ""}Smithable-Update: security\n`,
     );
     if (!commit.ok) {
       io.err(`Could not checkpoint the update: ${commit.out}\n`);
       return 1;
     }
-    io.out("Applied the security updates. Undo with: smithable undo\n");
+    io.out(`Applied the security updates. Undo with: smithable undo\n${fixesShown(news)}`);
     return 0;
   });
 }

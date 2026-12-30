@@ -7,8 +7,11 @@ import {
 import {
   type AuthIR,
   type ContentIR,
+  DEFAULT_FIELD_STRENGTH,
+  DEFAULT_FIELD_VARIANT,
   defaultColumns,
   emptyUx,
+  fieldEnvelope,
   type LookOrigin,
   lookAuthorship,
   type PageIR,
@@ -17,7 +20,7 @@ import {
   type SpecIR,
   type ThemeIR,
   type UxIR,
-  type YamlEditor,
+  YamlEditor,
 } from "@smithable/core";
 
 export interface DefaultSources {
@@ -105,6 +108,41 @@ export function explainThemes(ux: UxIR | undefined, source: DefaultSources, say:
       [`motion ${settings.motion} (${from("motion")})`, followsRule("motion")],
       [`modes ${theme.modes} (${selected})`, followsRule("preset")],
     ]);
+  }
+}
+
+export function explainFields(ux: UxIR | undefined, source: DefaultSources, say: Say) {
+  if (!ux) return;
+  const authored = source.uxText === undefined ? undefined : new YamlEditor(source.uxText);
+  const show = (name: string, field: string, from: string) => {
+    const envelope = fieldEnvelope(field);
+    const limits = envelope ? `; tint envelope light ${envelope.light}, dark ${envelope.dark}` : "";
+    const settings =
+      field === "none"
+        ? ""
+        : `, strength ${DEFAULT_FIELD_STRENGTH}, variant ${DEFAULT_FIELD_VARIANT}${limits}`;
+    say(`${name} field: ${field}${settings} (${from})`, false);
+  };
+  if (ux.field !== undefined) show("app", ux.field, "field in smithable.ux.yml");
+  for (const [page, look] of Object.entries(ux.pages)) {
+    const pagePath = ["pages", page, "field"];
+    if (look.field !== undefined)
+      show(page, look.field, `${pagePath.join(".")} in smithable.ux.yml`);
+    for (const [section, sectionLook] of Object.entries(look.looks ?? {})) {
+      if (sectionLook.field === undefined) continue;
+      const path = ["pages", page, "sections", section, "field"];
+      const theme = ux.inherited?.used.find((fact) => fact.path.join(".") === path.join("."));
+      const from = theme
+        ? `theme ${theme.theme} default`
+        : authored?.has(path)
+          ? `${path.join(".")} in smithable.ux.yml`
+          : look.field !== undefined
+            ? `${pagePath.join(".")} in smithable.ux.yml`
+            : ux.field !== undefined
+              ? "field in smithable.ux.yml"
+              : "effective UX";
+      show(`${page}.${section}`, sectionLook.field, from);
+    }
   }
 }
 

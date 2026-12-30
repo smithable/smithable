@@ -392,6 +392,24 @@ test("Explain names explicit record emphasis instead of reporting automatic fiel
   );
 });
 
+test("validate --explain names a field's settings, envelope and source", async () => {
+  const dir = tempDir("smithable-field-explain-");
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Notes }\nmodels: { Note: { fields: { name: string! } } }\npages: { home: { route: /, landing: { hero: {} } } }\n",
+  );
+  writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+  writeFileSync(
+    join(dir, "smithable.ux.yml"),
+    "smithableUx: 0.1\nfield: { look: aurora }\npages: { home: { sections: { hero: { layout: plain } } } }\n",
+  );
+  const io = captureIo();
+  expect(await run(["validate", dir, "--explain"], io)).toBe(0);
+  expect(io.stdout).toContain(
+    "home.hero field: aurora, strength 0.6, variant 0; tint envelope light 0.15, dark 0.5 (field in smithable.ux.yml)",
+  );
+});
+
 test("Explain uses the Ink wash cutoff with the effective light primary", async () => {
   const dir = tempDir("smithable-ink-wash-explain-");
   writeFileSync(

@@ -59,6 +59,7 @@ export function smithableLock(ir: SpecIR, options: GenerateOptions): string {
     adapter: "tanstack",
     stackProfile: STACK_PROFILE.id,
     stackPinsHash: STACK_PINS_HASH,
+    ...(options.fixes ? { fixes: options.fixes } : {}),
   };
   return `${JSON.stringify(lock, null, 2)}\n`;
 }

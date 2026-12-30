@@ -64,6 +64,7 @@ import {
 import { customDiagnostics } from "./custom-code.js";
 import {
   type DefaultSources,
+  explainFields,
   explainPageDefaults,
   explainSignUp,
   explainThemes,
@@ -639,6 +640,7 @@ function specExplanation(
     say(`${key}: ${chosen.value} (${chosen.reason || key})`, Boolean(chosen.reason));
   explainSignUp(auth, source.auth, say);
   explainThemes(ux, source, say);
+  explainFields(ux, source, say);
   // The letters on the app's tile, its favicon (app-logo.md §0).
   say(
     initials
