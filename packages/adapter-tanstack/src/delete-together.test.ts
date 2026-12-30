@@ -320,3 +320,121 @@ test("without such a reference nothing of it is written", () => {
     'Customer: { table: "customers", ...customerUi },',
   );
 });
+
+// Only optional references: a title may name its shelf, and the title it follows; a lending its copy.
+const loosely = (trash: string) => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Books }
+models:
+  Shelf:
+    ${trash}
+    fields:
+      name: string!
+  Title:
+    trash: true
+    fields:
+      name: string!
+      shelf: Shelf
+      firstOf: Shelf
+      follows: Title
+  Copy:
+    trash: true
+    fields:
+      code: string!
+      title: Title!
+  Lending:
+    fields:
+      who: string!
+      copy: Copy
+pages:
+  shelves: { crud: Shelf }
+  titles: { crud: Title }
+  copies: { crud: Copy }
+  lendings: { crud: Lending }
+  team: { users: manage }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  return (path: string) => files.find((f) => f.path === path)?.content ?? "";
+};
+const part = (code: string, from: string) => {
+  const at = code.indexOf(from);
+  expect(at, from).toBeGreaterThan(-1);
+  return code.slice(at, code.indexOf("\n  },\n", at));
+};
+
+test("a model with optional references to it only counts them, and refuses nothing", () => {
+  const file = loosely("description: No trash.");
+  const shelf = file("src/generated/shelf.server.ts");
+  expect(shelf).not.toContain("function usedBy(");
+  expect(shelf).not.toContain("in-use:${JSON");
+  const cleared = part(shelf, "  cleared(viewer: Viewer | null, chosen: number[]): Cleared[] {");
+  // The chosen ones the viewer may read and delete.
+  expect(cleared).toContain("inArray(schema.shelfs.id, chosen), shelfData.readable(viewer)");
+  expect(cleared).toContain("allows(shelfAccess.delete, viewer, row.ownerId)");
+  // A title that names it twice is one; gone for good, it is emptied in the trash too.
+  expect(cleared).toContain(
+    '{ model: "Shelf", label: shelfUi.label, loose: [\n        { model: "Title", label: titleUi.label, plural: titleUi.pluralLabel, count: db.select({ n: count() }).from(schema.titles).where(or(inArray(schema.titles.shelfId, ids), inArray(schema.titles.firstOfId, ids))).get()?.n ?? 0 },',
+  );
+  expect(file("src/generated/shelf.ts")).toContain("shelfData.cleared(await currentViewer(), ids)");
+});
+
+test("into a trash the live ones are counted, without those chosen themselves", () => {
+  const file = loosely("trash: true");
+  expect(part(file("src/generated/shelf.server.ts"), "  cleared(")).toContain(
+    "and(or(inArray(schema.titles.shelfId, ids), inArray(schema.titles.firstOfId, ids)), isNull(schema.titles.deletedAt))",
+  );
+  const title = part(file("src/generated/title.server.ts"), "  cleared(");
+  expect(title).toContain(
+    "and(inArray(schema.titles.followsId, ids), notInArray(schema.titles.id, ids), isNull(schema.titles.deletedAt))",
+  );
+  // One that others need says all of it in the dialog that offers to take them along.
+  expect(title).toContain(
+    'if (one !== undefined && ids.length === 1 && db.transaction((tx) => usedBy(tx, one, ""))) return [];',
+  );
+});
+
+test("emptying the trash counts all that is emptied, by what goes along too", () => {
+  const file = loosely("trash: true");
+  const shelf = part(file("src/generated/shelf.server.ts"), "  clearedForGood(");
+  expect(shelf).toContain(
+    "const ids = freeOf(rows.map((row) => row.id), shelfData.holding(), shelfData.goesWith);",
+  );
+  expect(shelf).toContain(
+    ".where(or(inArray(schema.titles.shelfId, ids), inArray(schema.titles.firstOfId, ids)))",
+  );
+  // A title takes its trashed copies with it, and those the lendings they are named in.
+  const title = part(file("src/generated/title.server.ts"), "  clearedForGood(");
+  expect(title).toContain(
+    "and(inArray(schema.titles.followsId, ids), notInArray(schema.titles.id, ids))",
+  );
+  expect(title).toContain(
+    '{ model: "Copy", label: copyUi.label, loose: [\n        { model: "Lending", label: lendingUi.label, plural: lendingUi.pluralLabel, count: db.select({ n: count() }).from(schema.lendings).where(inArray(schema.lendings.copyId, db.select({ id: schema.copies.id }).from(schema.copies).where(and(isNotNull(schema.copies.deletedAt), inArray(schema.copies.titleId, ids))))).get()?.n ?? 0 },',
+  );
+});
+
+test("each page that deletes asks for the count, and one that empties nothing does not", () => {
+  const file = loosely("trash: true");
+  expect(file("src/routes/shelves/$id.tsx")).toContain(
+    "clears={() => clearedWithShelfs({ data: [row.id] })}",
+  );
+  expect(file("src/routes/shelves/index.tsx")).toContain(
+    "clears={() => clearedWithShelfs({ data: chosen.map((row) => row.id) })}",
+  );
+  const trash = "clears={(ids) => clearedWithTrashedShelfs({ data: ids })}";
+  expect(file("src/routes/shelves/trash.tsx")).toContain(trash);
+  expect(file("src/routes/team/trash.tsx")).toContain(trash);
+  for (const path of ["src/generated/lending.server.ts", "src/routes/lendings/$id.tsx"]) {
+    expect(file(path)).not.toBe("");
+    expect(file(path)).not.toMatch(/clear(s=|ed|ing)/);
+  }
+});

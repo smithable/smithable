@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "#/components/ui/table";
 import { cn } from "#/lib/utils";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { FieldInput } from "./FieldInput";
 import { focusField } from "./focus";
 import { displayValue, formatValue, fromInput, toInput } from "./format";
@@ -21,6 +22,7 @@ import type { RowsBeside } from "./ModelForm";
 import type { AppUi, FieldUi, Options, RecordUi, Row } from "./model";
 import { newOnce, type Once } from "./once";
 import { refusalText, wrongFields } from "./refusal";
+import { type Cleared, useCleared, WillShowNone } from "./Together";
 import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
@@ -39,6 +41,7 @@ export function InlineRows({
   create,
   update,
   remove,
+  clears,
   closed = {},
   options,
   sum,
@@ -56,6 +59,8 @@ export function InlineRows({
   create?: (values: Values, once: Once) => Promise<void>;
   update?: (id: number, values: Values) => Promise<void>;
   remove?: (id: number) => Promise<void>;
+  /** What removing a row would clear: the removal asks first when it clears anything. */
+  clears?: (id: number) => Promise<Cleared[]>;
   /** The rows that can only be read now, by id, each with why (closed-lines.md §5). */
   closed?: Record<number, string>;
   /** The choices for the rows' references. */
@@ -115,6 +120,7 @@ export function InlineRows({
                   : undefined
               }
               remove={editable && remove && !closed[row.id] ? () => remove(row.id) : undefined}
+              clears={clears && (() => clears(row.id))}
               hasRemove={editable && Boolean(remove)}
               closed={editable ? closed[row.id] : undefined}
             />
@@ -159,6 +165,7 @@ function InlineRow({
   label,
   save,
   remove,
+  clears,
   hasRemove,
   closed,
   options,
@@ -171,6 +178,7 @@ function InlineRow({
   label: string;
   save?: (values: Values, once: Once) => Promise<void>;
   remove?: () => Promise<void>;
+  clears?: () => Promise<Cleared[]>;
   /** The empty row and a closed one keep the remove column's place. */
   hasRemove?: boolean;
   /** Why the row can only be read, under it. */
@@ -278,6 +286,20 @@ function InlineRow({
       beside.delete(held);
     };
   }, [beside, id]);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const { cleared, ask } = useCleared();
+  /** Removes the row, or says why it stays. */
+  const removing = async (remove: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await remove();
+    } catch (e) {
+      notRemoved(e);
+      setBusy(false);
+    }
+  };
+  const notRemoved = (e: unknown) =>
+    setError(refusalText(e, w.tryAgain, { label, fields, timeZone: app.timeZone }));
   const name = row ? String(row[fields[0]?.name ?? "id"] ?? row.id) : w.newOne(label);
   return (
     <>
@@ -364,25 +386,28 @@ function InlineRow({
                 size="sm"
                 className="pointer-coarse:min-w-11"
                 disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await remove();
-                  } catch (e) {
-                    setError(
-                      refusalText(e, w.tryAgain, {
-                        label,
-                        fields,
-                        timeZone: app.timeZone,
-                      }),
-                    );
-                    setBusy(false);
-                  }
-                }}
+                onClick={() =>
+                  ask(clears, (now) =>
+                    now.length ? confirm.current?.showModal() : removing(remove),
+                  ).catch(notRemoved)
+                }
               >
                 <span className="sr-only">{w.removeIt(name)}</span>
                 <span aria-hidden>×</span>
               </Button>
+            )}
+            {remove && clears && (
+              <ConfirmDialog
+                dialog={confirm}
+                title={`${w.removeIt(name)}?`}
+                action={w.remove}
+                onConfirm={() => {
+                  confirm.current?.close();
+                  return removing(remove);
+                }}
+              >
+                <WillShowNone cleared={cleared} />
+              </ConfirmDialog>
             )}
           </TableCell>
         )}

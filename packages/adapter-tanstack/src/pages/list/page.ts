@@ -23,7 +23,7 @@ import {
 } from "@smithable/core";
 import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
-import { savedToggle, trashNames } from "../../data.js";
+import { clearsOf, savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
 import { closing } from "../../occupies.js";
 import {
@@ -300,13 +300,14 @@ export function listParts(
     view
       .add("#/kit/ImportDialog", "ImportDialog")
       .add(importNames(model).module, importNames(model).run, importNames(model).undo);
+  const clears = clearsOf(ir, model).deleted;
   if (selecting) {
     view
       .add("react", "useState")
       .add("@tanstack/react-router", "useRouter")
       .add("#/kit/SelectionBar", "SelectionBar")
       .add("#/kit/access", ...(addressOwned(model) ? ["addressOwner"] : []), "allows")
-      .add(n.module, n.removeMany, n.deleteRule);
+      .add(n.module, n.removeMany, ...(clears ? [n.cleared] : []), n.deleteRule);
     if (longTitle(model)) view.add("#/kit/format", "titleOf");
     for (const a of many) view.add(actionNames(a).module, actionNames(a).many);
     for (const a of merges)
@@ -592,7 +593,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
   .join(
     "",
   )}${merges.length ? "            </>\n          }\n" : ""}          deletable={chosen.filter(${owner || late ? "(row)" : "()"} => allows(${n.deleteRule}, viewer${owner})${late}).length}
-          onDelete={(together) => ${n.removeMany}({ data: { ids: chosen.map((row) => row.id), together } })}${trash ? "\n          trash" : ""}
+          onDelete={(together) => ${n.removeMany}({ data: { ids: chosen.map((row) => row.id), together } })}${clears ? `\n          clears={() => ${n.cleared}({ data: chosen.map((row) => row.id) })}` : ""}${trash ? "\n          trash" : ""}
           onDone={async () => {
             setSelected(new Set());
             await router.invalidate();

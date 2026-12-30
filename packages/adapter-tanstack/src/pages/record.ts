@@ -23,6 +23,7 @@ import { hasSignIn } from "../auth.js";
 import { costFields } from "../data/paid.js";
 import {
   cancelNames,
+  clearsOf,
   closedBy,
   closingLists,
   isMessageModel,
@@ -296,7 +297,17 @@ export function detailRoute(
     ...(longTitle(model) && !composedName(model) && title !== "id"
       ? ([["#/kit/format", ["titleOf"]]] as [string, string[]][])
       : []),
-    [n.module, [n.remove, n.get, n.ui, n.update, ...(trash ? [trashNames(model).restore] : [])]],
+    [
+      n.module,
+      [
+        n.remove,
+        ...(clearsOf(ir, model).deleted ? [n.cleared] : []),
+        n.get,
+        n.ui,
+        n.update,
+        ...(trash ? [trashNames(model).restore] : []),
+      ],
+    ],
     [`${n.module}.schema`, [n.schema]],
     ...(composedName(model)
       ? ([[`${n.module}.name`, [nameFunction(model)]]] as [string, string[]][])
@@ -598,6 +609,8 @@ export function detailRoute(
                   await router.invalidate();
                 }
               : undefined`;
+      const clears = clearsOf(ir, target).deleted;
+      if (clears) imports.set(tn.module, [...(imports.get(tn.module) ?? []), tn.cleared]);
       return `      <section className="mt-10">
         ${
           closedNote
@@ -617,7 +630,7 @@ export function detailRoute(
           label=${attr(tn.label.toLowerCase())}
           create={${changes("values")}}
           update={${changes("id, values")}}
-          remove={${changes("id")}}${
+          remove={${changes("id")}}${clears ? `\n          clears={(id) => ${tn.cleared}({ data: [id] })}` : ""}${
             // A row another record of its own closes can only be read, in an open list too.
             closedBy(ir, target).some((c) => c.list !== field)
               ? `\n          closed={closedRows.${field.name}}`
@@ -1011,7 +1024,7 @@ ${options ? "        options={options}\n" : ""}        submitLabel={w.saveChange
                 await back();
               }
             : undefined
-        }
+        }${clearsOf(ir, model).deleted ? `\n        clears={() => ${n.cleared}({ data: [row.id] })}` : ""}
       />${
         asideShown
           ? `
