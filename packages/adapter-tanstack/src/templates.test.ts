@@ -22,6 +22,8 @@ test("templates.gen.ts is in sync with packages/adapter-tanstack/templates/", ()
   const expectedTemplates: Record<string, string> = {};
   for (const [fullPath, content] of Object.entries(files)) {
     const relPath = fullPath.replace("../templates/", "");
+    // Finder leaves it; .gitignore names it, so scripts/embed.mjs embeds none.
+    if (relPath === ".DS_Store") continue;
     const key = relPath === "gitignore" ? ".gitignore" : relPath;
     expectedTemplates[key] = content;
   }
