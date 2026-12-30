@@ -78,7 +78,8 @@ function followValueKeys(
 /**
  * A field that is no longer a picture field (removed, or its type changed): a card cover naming it
  * goes, so the rule picks the next picture field, and with no picture field left the cards'
- * pictures no longer open (open: picture needs one).
+ * pictures no longer open and the list's picture marks go (open: picture and mark: picture
+ * need one).
  */
 function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): void {
   const isPicture = (f: SpecIR["models"][number]["fields"][number]) =>
@@ -90,9 +91,11 @@ function losePicture(editor: YamlEditor, ir: SpecIR, m: string, gone: string): v
   for (const page of ir.pages.filter((p) => pageModel(p) === m)) {
     const cover = ["pages", page.id, "table", "cover"];
     if (editor.has(cover) && editor.get(cover) === gone) editor.removeAndPrune(cover, 0);
-    const opens = ["pages", page.id, "table", "open"];
-    if (!left && editor.has(opens) && editor.get(opens) === "picture")
-      editor.removeAndPrune(opens, 0);
+    if (left) continue;
+    for (const key of [["open"], ["mark"], ["phone", "mark"]]) {
+      const at = ["pages", page.id, "table", ...key];
+      if (editor.has(at) && editor.get(at) === "picture") editor.removeAndPrune(at, 0);
+    }
   }
 }
 
