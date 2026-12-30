@@ -989,8 +989,7 @@ try {
           .filter({ hasText: "Your published app starts empty" });
         await note.waitFor();
         await note.getByRole("button", { name: "Dismiss", exact: true }).click();
-        // Out of sight, its room kept: the preview is not resized (T6888).
-        await note.waitFor({ state: "hidden" });
+        await note.waitFor({ state: "detached" });
         await noticePage.reload();
         // After a reload the preview may still be starting, on a busy machine for over half a minute (T2534).
         await noticePage.locator('iframe[title="App preview"]').waitFor({ timeout: 90000 * P });

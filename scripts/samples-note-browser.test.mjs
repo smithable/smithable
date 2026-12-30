@@ -1,5 +1,6 @@
-// The note that the preview's records are samples closes without moving or resizing the preview,
-// by its button and by time (T6888). Studio's own preview panel alone, with Studio's styles.
+// The note that the preview's records are samples lies over the preview and takes no room from it:
+// shown, closed by its button or by time, and after a reload (T6888). Studio's own preview panel
+// alone, with Studio's styles.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -26,11 +27,12 @@ createRoot(document.getElementById("root")).render(
 );
 `;
 
-const page = `<!doctype html><title>app</title><script>
+const page = `<!doctype html><title>app</title><body style="margin:0;height:100vh"><script>
+addEventListener("click", (e) => { document.title = "clicked " + Math.round(e.clientY); });
 parent.postMessage({ source: "smithable-preview", type: "ready" }, "*");
 </script>`;
 
-test("closing the samples note leaves the preview where it was, at its size", {
+test("the samples note takes no room from the preview", {
   timeout: 120_000,
 }, async () => {
   const id = join(studio, "samples-note-entry.tsx");
@@ -69,6 +71,7 @@ test("closing the samples note leaves the preview where it was, at its size", {
     browser = await chromium.launch();
     for (const viewport of [
       { width: 1440, height: 900 },
+      { width: 1024, height: 768 },
       { width: 390, height: 844 },
     ]) {
       for (const by of ["button", "time"]) {
@@ -80,22 +83,41 @@ test("closing the samples note leaves the preview where it was, at its size", {
         await frame.waitFor();
         const note = shown.getByRole("note");
         await note.waitFor();
-        const before = await frame.boundingBox();
+        const during = await frame.boundingBox();
+        const over = await note.boundingBox();
+        assert.equal(over.y, during.y, "over the preview's top edge");
+        if (viewport.width < 640) {
+          const text = note.locator("p:visible");
+          const lines = await text.evaluate(
+            (p) =>
+              p.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(p).lineHeight),
+          );
+          assert.ok(lines <= 2, `${lines} lines on a phone`);
+        }
+        // A click in the preview just under the note reaches the app.
+        const under = Math.round(over.height) + 10;
+        await shown.mouse.click(during.x + 40, during.y + under);
+        await shown.frameLocator('iframe[title="App preview"]').locator("body").waitFor();
+        await shown.waitForFunction(
+          (title) =>
+            document.querySelector('iframe[title="App preview"]').contentDocument.title === title,
+          `clicked ${under}`,
+        );
         if (by === "button")
           await note.getByRole("button", { name: "Dismiss", exact: true }).click();
         else await shown.clock.fastForward(16_000);
-        // Gone to the eye, to the keyboard and to a screen reader.
-        await note.waitFor({ state: "hidden" });
+        // Nothing is left for the eye, the keyboard or a screen reader.
+        await note.waitFor({ state: "detached" });
         assert.equal(await shown.getByRole("button", { name: "Dismiss" }).count(), 0);
-        assert.deepEqual(
-          await frame.boundingBox(),
-          before,
-          `${viewport.width} wide, closed by ${by}`,
-        );
-        // Closed before, it keeps no room: the preview has the whole pane from the start.
+        const after = await frame.boundingBox();
+        assert.deepEqual(after, during, `${viewport.width} wide, closed by ${by}`);
         await shown.reload();
         await frame.waitFor();
-        assert.ok((await frame.boundingBox()).height > before.height);
+        assert.deepEqual(
+          await frame.boundingBox(),
+          during,
+          `${viewport.width} wide, after a reload`,
+        );
         assert.equal(await shown.locator('[role="note"]').count(), 0);
         await context.close();
       }
