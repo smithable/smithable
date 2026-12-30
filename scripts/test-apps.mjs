@@ -2138,6 +2138,27 @@ async function kioskFlow(dir, base) {
       await open(page, `${base}/`);
       return page.getByRole("button", { name: "Add Fish soup" }).isEnabled();
     });
+    // From a record's link (?from=<id>): that dish is chosen and the id leaves the address; an id
+    // that is no dish's chooses nothing. Each in a page of its own, so the order below starts empty.
+    const soup = spawnSync(
+      "node",
+      [
+        "-e",
+        `const D=require("better-sqlite3");console.log(new D("data/db/app.db").prepare("select id from dishes where name = 'Fish soup'").get().id)`,
+      ],
+      { cwd: dir, encoding: "utf8" },
+    ).stdout.trim();
+    for (const [from, bar] of [
+      [soup, /^1 item · /],
+      ["999999", "Nothing chosen yet"],
+    ]) {
+      const linked = await browser.newPage();
+      await open(linked, `${base}/?from=${from}`);
+      await hydrated(linked);
+      await linked.getByText(bar).waitFor();
+      if (from === soup) await linked.waitForURL(`${base}/`);
+      await linked.close();
+    }
     // The staff who hear of orders: one signs in once (which makes them) and turns the push on in
     // a browser a push service on this machine stands in for.
     const staffPage = await browser.newPage();

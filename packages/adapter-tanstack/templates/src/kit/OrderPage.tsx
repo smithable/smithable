@@ -106,14 +106,32 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   const [read, setRead] = useState(false);
   const router = useRouter();
   // The details are a step in the browser's history, so Back leads to what was chosen.
-  const search: { step?: string } = useSearch({ strict: false });
+  // `from` is the record a link came from, chosen as the page opens.
+  const search: { step?: string; from?: number } = useSearch({ strict: false });
   const navigate = useNavigate();
   // Only the step changes: what stands beside the order keeps its own place in the address.
   const goTo = (step?: "details") =>
     navigate({ to: ".", search: ((now: object) => ({ ...now, step })) as never, replace: !step });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the page opens
   useEffect(() => {
-    setChosen(basket.read());
+    const kept = basket.read();
+    // Only what the page offers now; anything else is passed over without a word.
+    const asked = menu.open
+      ? menu.choices.find((c) => c.id === search.from && c.available)
+      : undefined;
+    if (asked && !kept[asked.id]) {
+      kept[asked.id] = least;
+      basket.keep(kept);
+    }
+    setChosen(kept);
     setRead(true);
+    // Taken once: taken away again, a reload must not bring it back.
+    if (search.from !== undefined)
+      void navigate({
+        to: ".",
+        search: ((now: object) => ({ ...now, from: undefined })) as never,
+        replace: true,
+      });
   }, []);
   const choose = (next: Record<number, number>) => {
     basket.keep(next);
