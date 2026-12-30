@@ -57,8 +57,10 @@ test("the record's page hands the rows it has read to the view, each key as said
   expect(file(files, "src/kit/Reading.tsx")).toBeDefined();
   expect(file(files, "src/kit/turning.ts")).toBeDefined();
   expect(file(files, "src/kit/sounding.ts")).toBeDefined();
-  // The parts are shown on the page too, as before, and are read by the rule they had.
-  expect(file(files, page)).toContain("rows={row.steps}\n          hide=");
+  // The parts are shown on the page too, and are read by the rule they had; with none for a
+  // visitor, who reads only those that are ready, the page does not say so.
+  expect(file(files, page)).toMatch(/rows=\{row\.steps\}\n +hide=/);
+  expect(file(files, page)).toContain("{(row.steps.length > 0 || saysEmpty.steps) && (");
   expect(file(files, "src/generated/recipe.server.ts")).toContain(
     "steps: { where: stepData.readable(viewer)",
   );
