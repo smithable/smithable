@@ -15,6 +15,7 @@ import {
   hasSnapshot,
   type ImportedRows,
   importedThere,
+  migrationsWait,
   replayedMigrations,
   restoreDatabase,
   type SnapshotRows,
@@ -22,7 +23,7 @@ import {
   snapshotDatabase,
   snapshotRows,
 } from "./database.js";
-import { applyPending, type MigrationPlan, runTools } from "./generate.js";
+import { applyPending, type MigrationPlan, migrationHashes, runTools } from "./generate.js";
 import {
   detachedNote,
   discardChanges,
@@ -57,7 +58,7 @@ import {
   runtimeDependencyBackup,
   stillCutOff,
 } from "./op-recovery.js";
-import { pendingStops } from "./pending-first.js";
+import { otherData, pendingStops } from "./pending-first.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
@@ -65,7 +66,7 @@ import { mayBeAnother, undoneNames } from "./recorded-steps.js";
 import { reopenScratchForCleanup, scratchDir, sealScratch, treeText } from "./secrets.js";
 import { specOf } from "./spec-of.js";
 import { scratchPrefix } from "./stale-work.js";
-import { migrationsOf, projectMigrations, startOf } from "./taken-back.js";
+import { migrationsOf, takenBack as pairs, projectMigrations, startOf } from "./taken-back.js";
 import { changeTree, copyCoderPackages, removeTree } from "./tree-files.js";
 import { nothingBack, revertedPictures } from "./undo-files.js";
 import {
@@ -729,11 +730,14 @@ async function undoLocked(
     io.err(refused);
     return 1;
   }
-  const target = undoableChanges(dir)[0];
-  if (!target) {
+  const newest = undoableChanges(dir)[0];
+  if (!newest) {
     io.err("There is no operation to undo.\n");
     return 1;
   }
+  // The database never had this change: what is in it now is what stays, not the copy from before.
+  const waits = waitsAlone(dir, newest);
+  const target = waits ? { ...newest, snapshot: undefined } : newest;
   if (expectedChange !== undefined && target.sha !== expectedChange) {
     io.err(ANOTHER_CAME);
     return 1;
@@ -881,7 +885,11 @@ async function undoLocked(
     );
     return 1;
   }
-  const stops = pendingStops(dir);
+  if (waits !== waitsAlone(dir, newest)) {
+    io.err("The development database changed meanwhile. Nothing was undone. Try Undo again.\n");
+    return 1;
+  }
+  const stops = waits ? undefined : pendingStops(dir, true);
   if (stops) {
     if (flags.outcome) flags.outcome.summary = stops;
     io.err(`${stops}\n`);
@@ -904,7 +912,7 @@ async function undoLocked(
       forward,
       had,
       flags.studio,
-      older !== undefined,
+      { waits, older: older !== undefined },
     );
     if (!reverted) return 1;
     if (reverted === "older start") {
@@ -935,13 +943,26 @@ async function undoLocked(
       summary: `Undid: ${target.subject}.${again}`,
       ...(ended ? { signInsGone: ended } : {}),
     });
-  const records = gone ? ` ${gone}` : restored ? " The dev database is back as it was before." : "";
+  const records = waits
+    ? " Your development database never had its change, so your records are as they were."
+    : gone
+      ? ` ${gone}`
+      : restored
+        ? " The dev database is back as it was before."
+        : "";
   io.out(
     `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${keeps ? ` ${KEEPS}` : ""}${again}\n`,
   );
   const left = detachedNote(dir);
   if (left) io.out(left);
   return 0;
+}
+
+/** Whether all the development database has yet to run is what this change wrote, and all of that. */
+function waitsAlone(dir: string, change: Change): boolean {
+  if (change.runtime || otherData(dir)) return false;
+  const own = migrationsOf(dir, change.sha);
+  return own.length > 0 && migrationsWait(dir)?.join() === own.join();
 }
 
 /** What follows the undo of an update to another Smithable: it can be taken back, not declined. */
@@ -975,7 +996,8 @@ const notReverted = (dir: string, said: string) =>
  * that would run both is not brought back (undone-start.ts), unless its owner said so (`older`); when
  * the newer one does not fit, all of it goes back and the answer says that. All of it
  * or nothing: a marker is there from the first write to the commit, and stays while the way back is
- * not whole.
+ * not whole. A change that `waits` never ran here: the copy is then today's, so nothing entered since
+ * goes, and its migration and the undo's have to be a pair that is listed and not run.
  */
 async function revertNewest(
   dir: string,
@@ -985,12 +1007,13 @@ async function revertNewest(
   forward: boolean,
   before: number,
   studio?: StudioUndoWords,
-  older = false,
+  { waits = false, older = false } = {},
 ): Promise<{ signInsGone: number; keeps: boolean } | "older start" | undefined> {
   const id = randomUUID();
   const database = existsSync(databasePath(dir));
-  const copy = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
-  const snapshot = database && (forward || copy !== undefined) && snapshotDatabase(dir, id);
+  const was = target.snapshot && hasSnapshot(dir, target.snapshot) ? target.snapshot : undefined;
+  const snapshot = database && (forward || was !== undefined) && snapshotDatabase(dir, id);
+  const copy = waits && snapshot ? id : was;
   const today = { ...(snapshot ? { snapshot: id } : {}), signIn: SIGN_IN_ROWS };
   let reopenWarning: string | undefined;
   const warn = (line: string) => {
@@ -1034,13 +1057,22 @@ async function revertNewest(
     );
     return undefined;
   };
+  if (waits && !snapshot) {
+    io.err("A copy of your records could not be made first. Nothing was undone. Try again.\n");
+    return undefined;
+  }
   if (!beginOp(dir, { id, snapshot, importing: false })) {
     io.err("The undo could not start: the project changed. Nothing was undone.\n");
     return undefined;
   }
   try {
-    const replay =
-      forward && copy && database && snapshot ? replayedMigrations(dir, copy, id) : undefined;
+    const own = migrationsOf(dir, target.sha);
+    const from = before - own.length;
+    const replay = waits
+      ? { from, hashes: migrationHashes(dir).slice(from) }
+      : forward && copy && database && snapshot
+        ? replayedMigrations(dir, copy, id)
+        : undefined;
     if (forward && copy && database && !replay)
       return fail(
         "The undo could not verify the migrations it would replay from the saved copy.",
@@ -1091,6 +1123,13 @@ async function revertNewest(
         existsSync(join(dir, "node_modules")) && touched.some((p) => PACKAGE_INPUTS.includes(p));
       if ((await runTools(dir, io, plan, [...touched, "src/db/schema.ts"])) !== 0)
         return fail("The migration that takes the change back failed.", true);
+      const files = projectMigrations(dir);
+      const { skipped } = pairs(files, from);
+      if (waits && !files.every((_, i) => i < from || skipped.has(i)))
+        return fail(
+          `"${target.subject}" cannot be taken back without running what it does to your records first.`,
+          true,
+        );
       if (keeps && !startFits(dir, first, copy)) return unfit();
       if (
         copy &&
