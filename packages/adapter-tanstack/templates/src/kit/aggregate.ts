@@ -2,20 +2,27 @@
 import { now } from "./now";
 import { wallTime } from "./zoned";
 
-/** A value as a number to add; an empty one, or a stored number that is none, is 0. */
-const counted = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+/**
+ * A value as a number to add: an empty one, or a stored one that is no number (Infinity), is 0. NaN
+ * is a worked-out one without a value: it stays, and leaves what it is added to without one.
+ */
+function counted(value: unknown): number {
+  const number = Number(value ?? 0);
+  return Math.abs(number) === Number.POSITIVE_INFINITY ? 0 : number;
+}
 
-/** The sum of a number over records; empty values count as nothing. */
-export function sum<R>(rows: R[], value: (row: R) => unknown): number {
-  return rows.reduce((total, row) => total + counted(value(row)), 0);
+const orNone = (number: number) => (Number.isNaN(number) ? null : number);
+
+/** The sum of a number over records; empty values count as nothing, and one without a value gives none. */
+export function sum<R>(rows: R[], value: (row: R) => unknown): number | null {
+  return orNone(rows.reduce((total, row) => total + counted(value(row)), 0));
 }
 
 /** The average of a number over records that have one, or null when none do. */
 export function average<R>(rows: R[], value: (row: R) => unknown): number | null {
-  const numbers = rows
-    .map(value)
-    .filter((v) => v !== null && Number.isFinite(Number(v))) as number[];
-  return numbers.length ? sum(numbers, Number) / numbers.length : null;
+  const numbers = rows.map(value).filter((v) => v !== null && v !== undefined);
+  const total = sum(numbers, Number);
+  return numbers.length && total !== null ? total / numbers.length : null;
 }
 
 /** The span of a chart's bars (docs/design/intents.md §5). */
@@ -161,7 +168,7 @@ export function aggregate<R>(
         key: keyOf(row),
         part: series?.of(row),
         records: 1,
-        total: none ? 0 : measure === "average" ? Number(raw) : Number(raw) || 0,
+        total: none ? 0 : counted(raw),
         count: none ? 0 : 1,
       };
     }),
@@ -204,7 +211,13 @@ export function chart(
     }
   }
   const figureOf = (tally: Tally | undefined): number | null =>
-    measure === "average" ? (tally?.count ? tally.total / tally.count : null) : (tally?.total ?? 0);
+    orNone(
+      measure === "average"
+        ? tally?.count
+          ? tally.total / tally.count
+          : Number.NaN
+        : (tally?.total ?? 0),
+    );
   const figure = (key: string) => figureOf(tallies.get(key));
   const keys = keysOf([...tallies.keys()]);
   // The series some record in a shown bucket has: one seen only outside the window is not named.

@@ -41,6 +41,7 @@ import {
   addsComputed,
   allOf,
   chartParts,
+  numberOf,
   queryImports,
   tallyCall,
   tileKind,
@@ -181,7 +182,7 @@ function writeDashboard(
       while (args.length && args.at(-1) === undefined) args.pop();
       return `await ${n.data}.list(${["viewer", ...args.map(String)].join(", ")})`;
     };
-    const value = `(row) => row.${item.field}`;
+    const value = numberOf(item, ir);
     const kind = tileKind(item, ir);
     const label = t.section(page.id, item.name).label ?? humanize(item.name);
     if (item.kind === "list" && item.when) {

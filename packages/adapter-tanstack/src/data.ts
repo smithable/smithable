@@ -1945,7 +1945,7 @@ function apiFunctions(c: ApiBlock): string {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(${n.table}).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(${n.table}).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -1972,7 +1972,7 @@ function apiFunctions(c: ApiBlock): string {
     const row = db
       .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
       .from(${n.table})
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(${n.table}.id))
       .limit(1)
       .get();
@@ -2018,7 +2018,7 @@ function apiFunctions(c: ApiBlock): string {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -4441,7 +4441,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   .join(
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
-${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? 'import { askPayment } from "#/kit/payments.server";\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
