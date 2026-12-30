@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
@@ -32,6 +32,7 @@ async function app(): Promise<string> {
   writeFileSync(join(dir, "smithable.yml"), SPEC);
   writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
   expect(await generate(dir, quiet, { tools: false, force: false })).toBe(0);
+  git(dir, ["init", "-q"]);
   return dir;
 }
 
@@ -96,8 +97,9 @@ test("outside the surface by choice, a file changed by hand, and links that lead
 test("src/custom itself as a link is named and not walked", async () => {
   const dir = await app();
   rmSync(join(dir, "src/custom"), { recursive: true });
-  put(dir, "elsewhere/secret.ts", "// not listed\n");
-  symlinkSync("../elsewhere", join(dir, "src/custom"));
+  const outside = tempDir("smithable-own-outside-");
+  put(outside, "secret.ts", "// not listed\n");
+  symlinkSync(outside, join(dir, "src/custom"));
   expect(kinds(dir)).toEqual({ "src/custom": "link" });
 });
 
@@ -118,7 +120,7 @@ test("own --list writes the list and changes nothing", async () => {
   appendFileSync(join(dir, PLAN), "\n");
   const io = captureIo();
   expect(await run(["own", "--list", "--dir", dir], io)).toBe(0);
-  expect(io.stdout).toContain(`Written by you:\n  ${PLAN}\n`);
+  expect(io.stdout).toContain(`Your code, written by you or by Smith for you:\n  ${PLAN}\n`);
 });
 
 test("code added outside src/custom/ is listed, tracked or not, and not what Git ignores", async () => {
@@ -141,12 +143,19 @@ test("code added outside src/custom/ is listed, tracked or not, and not what Git
   expect(list.none).toBeUndefined();
 });
 
-test("without Git, src/ is what is read", async () => {
+test("without a Git history of its own only src/ is read, and that is said", async () => {
   const dir = await app();
+  rmSync(join(dir, ".git"), { recursive: true });
+  rmSync(join(dir, "src/custom"), { recursive: true });
+  put(dir, "seed.mjs", "// at the root\n");
+  const list = ownCode(dir);
+  expect(list.unknown).toEqual([
+    "This project has no Git history of its own, so only src/ was read.",
+  ]);
+  expect(list.none).toBeUndefined();
   put(dir, "src/lib/mine.ts", "export const mine = 1;\n");
-  put(dir, "scripts/seed.mjs", "// seed\n");
   expect(kinds(dir)["src/lib/mine.ts"]).toBe("added");
-  expect(kinds(dir)["scripts/seed.mjs"]).toBeUndefined();
+  expect(kinds(dir)["seed.mjs"]).toBeUndefined();
 });
 
 test("an added package and plugin are named, and the app is not said to have none", async () => {
@@ -161,7 +170,6 @@ test("an added package and plugin are named, and the app is not said to have non
     "smithable/plugins/news/plugin.mjs",
     'export default { key: "news", schema: { type: "string" } };\n',
   );
-  git(dir, ["init", "-q"]);
   const list = ownCode(dir);
   expect(list.packages).toEqual(["nanoid", "news"]);
   expect(list.groups.find((g) => g.kind === "added")?.files.map((f) => f.path)).toEqual([
@@ -172,7 +180,6 @@ test("an added package and plugin are named, and the app is not said to have non
 
 test("a page taken over is as Smithable started it until it is changed", async () => {
   const dir = await app();
-  git(dir, ["init", "-q"]);
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-qm", "start"]);
   const io = captureIo();
@@ -187,4 +194,29 @@ test("own --list in a folder with no project says so", async () => {
   const io = captureIo();
   expect(await run(["own", "--list", "--dir", tempDir("smithable-own-none-")], io)).not.toBe(0);
   expect(io.stdout).toBe("");
+});
+
+test("a linked src is named and nothing behind it is read", async () => {
+  const dir = await app();
+  appendFileSync(join(dir, "src/db/schema.ts"), "// by hand\n");
+  const outside = join(tempDir("smithable-own-outside-"), "src");
+  renameSync(join(dir, "src"), outside);
+  symlinkSync(outside, join(dir, "src"));
+  expect(kinds(dir)).toEqual({ src: "link" });
+});
+
+test("an ownership list that is JSON but no list is said to be unreadable", async () => {
+  const dir = await app();
+  for (const text of ["null", "[]", '{"own":"src/custom/merge.ts"}']) {
+    put(dir, CUSTOM_CODE, text);
+    expect(ownCode(dir).unknown, text).toHaveLength(1);
+  }
+});
+
+test("a test of a test is listed on its own line", async () => {
+  const dir = await app();
+  put(dir, "src/custom/a.ts", "");
+  put(dir, "src/custom/a.test.ts", "");
+  put(dir, "src/custom/a.test.test.ts", "");
+  expect(Object.keys(kinds(dir))).toContain("src/custom/a.test.test.ts");
 });

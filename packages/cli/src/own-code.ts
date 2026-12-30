@@ -1,10 +1,10 @@
-// The owner's own code in an app (already-tested.md §7): each file under src/custom/ with one
+// The owner's own code in an app: each file under src/custom/ with one
 // kind, the files of code added elsewhere, Smithable's files changed by hand and the packages
 // added. Told from where a file is, what the generator makes and what the files say, never from a
 // list of names. No file's content is given, and nothing here speaks of testing.
 import { lstatSync } from "node:fs";
 import { join, posix } from "node:path";
-import { CUSTOM_CODE, customTree, ownFiles } from "./custom-code.js";
+import { CUSTOM_CODE, customTree, linkIn, ownFiles } from "./custom-code.js";
 import {
   appFiles,
   declaredPackages,
@@ -39,7 +39,7 @@ export interface OwnCode {
 }
 
 const KINDS: { kind: OwnKind; title: string; note?: string }[] = [
-  { kind: "yours", title: "Written by you" },
+  { kind: "yours", title: "Your code, written by you or by Smith for you" },
   { kind: "starter", title: "As Smithable started it" },
   { kind: "added", title: "Added by you, outside src/custom/" },
   { kind: "outside", title: "Outside the approved surface, by your choice" },
@@ -72,8 +72,9 @@ function listReadable(dir: string): boolean {
   const text = readTreeOrNone(join(dir, CUSTOM_CODE));
   if (text === undefined) return true;
   try {
-    JSON.parse(text.toString("utf8"));
-    return true;
+    const list = JSON.parse(text.toString("utf8"));
+    if (typeof list !== "object" || list === null || Array.isArray(list)) return false;
+    return list.own === undefined || Array.isArray(list.own);
   } catch {
     return false;
   }
@@ -99,6 +100,8 @@ function addAdded(
   kinds: Map<string, OwnKind>,
   unknown: string[],
 ): void {
+  if (!ownRepository(dir))
+    unknown.push("This project has no Git history of its own, so only src/ was read.");
   const paths = elsewhere(dir);
   if (!paths) {
     unknown.push(
@@ -106,7 +109,9 @@ function addAdded(
     );
     return;
   }
-  for (const path of paths) {
+  for (const listed of paths) {
+    // What lies behind a link is not read: the link is what is named.
+    const path = linkIn(dir, listed) ?? listed;
     if (path === "src/custom" || path.startsWith("src/custom/")) continue;
     if (made.has(path) || path === ROUTE_TREE) continue;
     const stat = lstatSync(join(dir, path), { throwIfNoEntry: false });
@@ -187,13 +192,21 @@ export function ownCode(dir: string): OwnCode {
   const packages = addedPackages(dir);
   if (!packages) unknown.push("The packages you added cannot be read from smithable.context.yml.");
   const writing = new Map((files ?? []).map((f) => [f.path, f.content]));
-  for (const path of editedByHand(dir, record, writing)) kinds.set(posix.normalize(path), "edited");
+  const unlinked: Record<string, string> = {};
+  for (const [path, hash] of Object.entries(record)) {
+    const link = linkIn(dir, path);
+    if (link) kinds.set(link, "link");
+    else unlinked[path] = hash;
+  }
+  for (const path of editedByHand(dir, unlinked, writing))
+    kinds.set(posix.normalize(path), "edited");
 
   const all = new Set(kinds.keys());
   const under = new Map<string, string[]>();
   for (const path of [...all].sort()) {
     const owner = ownerOf(path, all);
-    if (owner && kinds.get(owner) === kinds.get(path))
+    // One level only: a test of a test stands alone, or it would be shown nowhere.
+    if (owner && !ownerOf(owner, all) && kinds.get(owner) === kinds.get(path))
       under.set(owner, [...(under.get(owner) ?? []), path]);
   }
   const nested = new Set([...under.values()].flat());

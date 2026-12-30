@@ -118,9 +118,17 @@ export interface Loaded {
 /** Its sign-in has a contract of its own (§2). */
 const OWN_CONTRACT = "src/custom/auth.ts";
 
+/** The first part of a path that is a link, the path itself too: nothing is read through one. */
+export function linkIn(dir: string, path: string): string | undefined {
+  const parts = path.split("/");
+  return parts
+    .map((_, i) => parts.slice(0, i + 1).join("/"))
+    .find((at) => lstatSync(join(dir, at), { throwIfNoEntry: false })?.isSymbolicLink());
+}
+
 /**
  * Every file under a folder, src/custom/ unless said, sorted, with its size: the one walk that
- * lists them. A link is named and never followed, the folder itself too.
+ * lists them. A link is named and never followed, the folder itself and those above it too.
  */
 export function customTree(
   dir: string,
@@ -133,6 +141,8 @@ export function customTree(
     if (!stat.isDirectory()) found.push({ path, bytes: stat.size, link: stat.isSymbolicLink() });
     else for (const name of readdirSync(join(dir, path)).sort()) visit(`${path}/${name}`);
   };
+  const link = linkIn(dir, root);
+  if (link) return [{ path: link, bytes: lstatSync(join(dir, link)).size, link: true }];
   visit(root);
   return found;
 }
