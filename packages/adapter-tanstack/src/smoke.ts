@@ -30,7 +30,7 @@ test("the app starts", async ({ request }) => {
   const publicRecords = ir.pages.find(
     (p, index) => p.pattern.kind === "crud" && pages[index]?.public,
   );
-  const invalidRecord = publicRecords && join(publicRecords.route, "not-a-number");
+  const invalidRecord = publicRecords && join(publicRecords.route, "1.5");
   const roles = signIn ? auth.roles.map((r) => r.name) : [];
   // The warm-up: public pages as a visitor, then each other page as the first role that may open it.
   const warmed = new Set(pages.filter((p) => p.public).map((p) => p.route));
