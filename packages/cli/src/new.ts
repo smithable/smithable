@@ -331,7 +331,7 @@ export async function create(
     const kept = !made && !run.saved?.failure() && run.saved?.kept();
     if (kept)
       io.err(
-        `The model's answers are kept for 24 hours in ${kept}. Run the same command with --retry-saved to build from them without a model call, or remove the folder to delete them.\n`,
+        `The model's answers are kept for 24 hours in ${kept}; the first smithable command after that deletes them. Run the same command with --retry-saved to build from them without a model call, or remove the folder to delete them now.\n`,
       );
   }
 }
