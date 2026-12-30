@@ -145,6 +145,8 @@ export const w = {
     removed: "tog bort för gott",
     restored: "återställde",
     "role changed": "ändrade rollen",
+    "refused incoming calls": "avvisade inkommande anrop",
+    "failed to handle incoming calls": "kunde inte hantera inkommande anrop",
     "sign-in refused": "inloggning nekad",
     "signed in": "loggade in",
     "signed out": "loggade ut",
@@ -185,6 +187,7 @@ export const w = {
     file: "fil",
     from: "från",
     import: "import",
+    incoming: "inkommande anrop",
     into: "till",
     kept: "behållna",
     late: "missade",
@@ -288,6 +291,19 @@ export const w = {
   detailSaid: {
     because: { "the list of administrators": "listan över administratörer" },
     error: {
+      "the body is not JSON": "innehållet är inte JSON",
+      "wrong secret or signature": "fel hemlighet eller signatur",
+      "the role is not allowed": "rollen saknar behörighet",
+      "the body or its attachments could not be accepted":
+        "innehållet eller bilagorna kunde inte tas emot",
+      "the app refused the values": "appen avvisade värdena",
+      "the app could not handle the call": "appen kunde inte hantera anropet",
+      "the secret is not set": "hemligheten är inte angiven",
+      "missing or invalid timestamp": "tidsstämpeln saknas eller är ogiltig",
+      "the timestamp is over five minutes off the app's clock":
+        "tidsstämpeln skiljer sig mer än fem minuter från appens klocka",
+      "a reply was kept but what followed it failed": "svaret sparades men nästa steg misslyckades",
+      "the mail thread changed": "mejltråden ändrades",
       "left running by a process that stopped": "avbröts när appen stannade",
       "started, but the app stopped: it may not have finished":
         "startade, men appen stannade: den blev kanske inte klar",
