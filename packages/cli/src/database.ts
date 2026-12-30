@@ -272,9 +272,14 @@ function standBefore(dir: string, target: string, first: number, older?: string)
     .map((f) => ({ ...f, hash: createHash("sha256").update(f.sql).digest("hex") }));
   if (older && hasSnapshot(dir, older)) {
     const from = snapshotPath(dir, older);
-    const has = appliedIn(from);
+    let has: ReturnType<typeof appliedIn> | undefined;
+    try {
+      has = appliedIn(from);
+    } catch {
+      // Without a list that can be read it does not say where it stands.
+    }
     if (
-      has.length === first &&
+      has?.length === first &&
       files.every((f, i) => has[i]?.hash === f.hash && Number(has[i]?.created_at) === f.when)
     ) {
       stopIfAlone(dir);
