@@ -207,6 +207,7 @@ export const w = {
     entry: "utskick",
     error: "fel",
     expired: "påminnelser som inte längre var aktuella",
+    field: "fält",
     file: "fil",
     from: "från",
     import: "import",

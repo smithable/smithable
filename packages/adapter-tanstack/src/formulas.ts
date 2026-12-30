@@ -274,13 +274,15 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     // A computed field is read through its formula; another model's formulas are imported.
     if (field.formula && owner !== home) imports.add(owner);
     const worked = `${formulasName(owner)}.${name}(${row})`;
-    const read = lacksValue(field, owner, ir) ? `F.of(${worked})` : worked;
-    // A listed record as a page shows it carries its total without the list it was worked out from.
-    const raw = !field.formula
-      ? `${row}.${name}`
-      : listed && totalsOf(owner).includes(field)
-        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${read})`
-        : read;
+    const lacks = lacksValue(field, owner, ir);
+    // A listed record as a page shows it carries its total without the list it was worked out from:
+    // one carried without a value has none, and is not worked out again from the missing list.
+    const carried = `${row}.${name} as ${tsType(field)}`;
+    const total = lacks
+      ? `(${row}.${name} === undefined ? ${worked} : (${carried} | null))`
+      : `((${carried} | undefined) ?? ${worked})`;
+    const own = listed && totalsOf(owner).includes(field) ? total : worked;
+    const raw = !field.formula ? `${row}.${name}` : lacks ? `F.of(${own})` : own;
     if (field.type.kind === "choice") return `F.t(${raw})`;
     if (field.type.kind !== "scalar") return raw;
     switch (field.type.name) {

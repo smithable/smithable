@@ -145,7 +145,7 @@ test("a payment leaves what it cannot work out, and says so; its condition fits 
   // By four the payment's own formula has no value.
   const four = await add(1_000, 4, { fixed: 7 });
   const note = "a value could not be worked out";
-  expect(paid(four.id)).toEqual({ note });
+  expect(paid(four.id)).toBe(false);
   expect(paymentNote(note)).toBe(w.paymentNotes[note]);
   expect(stored(four.id)).toMatchObject({ fixed: 7 });
   // Without a value "dear" is neither yes nor no: it is not asked for.

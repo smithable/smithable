@@ -63,9 +63,9 @@ export interface PaymentEntry {
   /**
    * The successful payment's work on the record, in the event's transaction: true, or why it was
    * not done (the record is gone, it no longer asks, or its amount is no longer the one paid);
-   * done but for a value it could not work out, with a note.
+   * false when done but for a field it could not work out a value for.
    */
-  paid: (tx: Tx, record: number, amount: number) => true | string | { note: string };
+  paid: (tx: Tx, record: number, amount: number) => boolean | string;
   /** Removes a held record nobody paid for, its place freed. */
   release: (tx: Tx, record: number) => void;
   /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
@@ -526,7 +526,8 @@ function recordEvent(
     if (event.kind === "disputed") {
       // The payer's bank reverses it (§4.4): noted on the Payment and in Activity; the record is
       // not changed, and acting on it is the owner's, at the provider.
-      if (!payment.note)
+      // A dispute weighs more than a field left as it was.
+      if (!payment.note || payment.note === UNSET)
         tx.update(payments).set({ note: "disputed" }).where(eq(payments.id, payment.id)).run();
       audit(tx, APP, {
         action: "payment disputed",
@@ -564,7 +565,7 @@ function recordEvent(
     const done = note || !entry ? true : entry.paid(tx, payment.record, payment.amount);
     if (done !== true)
       tx.update(payments)
-        .set({ note: typeof done === "string" ? done : done.note })
+        .set({ note: done || UNSET })
         .where(eq(payments.id, payment.id))
         .run();
     if (typeof done !== "string" && entry?.created && entry.after) {
@@ -660,6 +661,9 @@ const refundedOf = (tx: Tx | typeof db, payment: number) =>
     .where(and(eq(paymentRefunds.paymentId, payment), eq(paymentRefunds.status, "done")))
     .all()
     .reduce((sum, r) => sum + r.amount, 0);
+
+/** The note of a payment that did all it does but set a field its formula has no value for. */
+const UNSET = "a value could not be worked out";
 
 /** The notes of money that should not have come: refunded to its payer whatever the entry says. */
 export const UNASKED = [

@@ -1,3 +1,4 @@
 {
-  "limit": 200
+  "limit": 229,
+  "reason": "A formula that divides by nothing has no value: said once here, for every formula that reads it."
 }

@@ -249,3 +249,46 @@ pages:
     }
   },
 );
+
+test("a total carried without a value leaves the total over it without one, never 0 from the missing list", () => {
+  const trips = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Trips }
+models:
+  Tour:
+    fields:
+      name: string!
+      trips: Trip[]
+      total: { type: decimal, formula: SUM(trips.total) }
+  Trip:
+    fields:
+      tour: Tour!
+      shares: Share[]
+      total: { type: decimal, formula: SUM(shares.each) }
+  Share:
+    fields:
+      trip: Trip!
+      price: decimal
+      people: decimal
+      each: { type: decimal, formula: price / people }
+pages:
+  tours: { crud: Tour }
+`,
+  }).ir as SpecIR;
+  const made = generateApp(trips, { smithableVersion: "0.0.0", auth, content: emptyContent() });
+  const plain = (name: string) =>
+    objectOf(name, (path) => made.find((f) => f.path === path)?.content ?? "")
+      .replace(/\(r\) \| null/g, "(r)")
+      .replace(/ as number \| null/g, "");
+  const tour = new Function(
+    "F",
+    `${["share", "trip", "tour"].map(plain).join("\n")}\nreturn tourFormulas;`,
+  )(F) as { total(row: Row): number | null };
+  const by = (people: number) => ({ shares: [{ price: 10, people }] });
+  expect(tour.total({ trips: [by(4), by(5)] })).toBe(4.5);
+  expect(tour.total({ trips: [by(4), by(0)] })).toBeNull();
+  // As a page has them: each trip's total worked out before, its shares not there.
+  expect(tour.total({ trips: [{ total: 2.5 }, { total: 2 }] })).toBe(4.5);
+  expect(tour.total({ trips: [{ total: 2.5 }, { total: null }] })).toBeNull();
+});

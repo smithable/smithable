@@ -158,7 +158,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
       outgoing(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
           : ""
       }
-      return ${unsure.length ? '!Object.values(sets).includes(null) || { note: "a value could not be worked out" }' : "true"};
+      return ${unsure.length ? "!Object.values(sets).includes(null)" : "true"};
     },
     release(${created ? "tx, record" : "_tx, _record"}) {${
       created && model.heldByPayment

@@ -202,6 +202,7 @@ export const w = {
     entry: "entry",
     error: "error",
     expired: "reminders past their time",
+    field: "field",
     file: "file",
     from: "from",
     import: "import",
