@@ -96,6 +96,8 @@ export interface ReleaseReview {
   /** Local evidence only: absence is not proof that a hosted app was never published. */
   baselineState?: "none" | "available" | "unavailable";
   accessUnchanged?: boolean;
+  /** What visitors may read more of after this publish, the app's own rules changed or not. */
+  opens?: string;
   currentAccess?: string[];
   /** What an owner may not expect: powerful roles, data shown more widely than usual (T879). */
   warnings?: string[];
