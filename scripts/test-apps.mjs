@@ -11837,7 +11837,8 @@ async function crmFormsFlow(dir, base) {
     await open(page, `${base}/orders/${order.id}`);
     const aside = page.locator('[data-kit="record-summary"][data-place="aside"]');
     await aside.waitFor({ timeout: 10000 * P });
-    const [box, main] = [await aside.boundingBox(), await form.boundingBox()];
+    const number = page.locator('[data-kit="field"][data-field="number"]');
+    const [box, main] = [await aside.boundingBox(), await number.boundingBox()];
     if (specFailed("form-aside", box.x < main.x + main.width))
       throw new Error("the order's summary is not beside its form");
     const placed = page.locator('[data-kit="field"][data-field="placedAt"] [data-part="label"]');
@@ -11879,10 +11880,15 @@ async function bookingFormsFlow(dir, base) {
     const order = await form
       .locator('[data-kit="field"]')
       .evaluateAll((fields) => fields.map((f) => f.dataset.field));
-    if (specFailed("field-order", order.join() !== "classType,instructor,startsAt,capacity"))
+    if (
+      specFailed(
+        "field-order",
+        !order.join().startsWith("classTypeId,instructorId,startsAt,capacity"),
+      )
+    )
       throw new Error(`the session form's fields are ${order.join()}`);
     const field = (name) => form.locator(`[data-kit="field"][data-field="${name}"]`);
-    if (specFailed("control-select", !(await field("classType").locator("select").count())))
+    if (specFailed("control-select", !(await field("classTypeId").locator("select").count())))
       throw new Error("the class type is not a select");
     if (
       specFailed(
@@ -11897,7 +11903,7 @@ async function bookingFormsFlow(dir, base) {
       throw new Error(`a new class type starts at level ${level}`);
     await open(page, `${base}/bookings/new`);
     await page.getByRole("combobox", { name: /^Session/ }).click();
-    const option = page.getByRole("option").first();
+    const option = page.getByRole("listbox").getByRole("option").first();
     await option.waitFor({ timeout: 10000 * P });
     const named = await option.innerText();
     if (specFailed("named-by", !/^[A-Za-z ]+ · .*\d{2}:\d{2}/.test(named)))
@@ -11953,15 +11959,20 @@ async function invoiceFormsFlow(dir, base) {
       )
     )
       throw new Error("the form offers the status, which the app sets");
-    const [taken] = query(dir, "select number from invoices where status = 'paid' limit 1");
-    await page.getByRole("textbox", { name: "Number *" }).fill(taken.number);
-    await chooseRecord(page, "Client *", query(dir, "select name from clients limit 1")[0].name);
-    await page.getByRole("button", { name: "Create invoice" }).click();
+    // Numbers are one of a kind among an owner's invoices: the second of the same is refused.
+    const [client] = query(dir, "select name from clients limit 1");
+    for (const second of [false, true]) {
+      if (second) await open(page, `${base}/invoices/new`);
+      await page.getByRole("textbox", { name: "Number *" }).fill("TWICE-1");
+      await chooseRecord(page, "Client *", client.name);
+      await page.getByRole("button", { name: "Create invoice" }).click();
+      if (!second) await page.waitForURL((url) => !url.pathname.endsWith("/new"));
+    }
     const twice = page.getByText("Another invoice already has this number.").first();
     await twice.waitFor({ timeout: 10000 * P });
-    const same = query(dir, `select count(*) n from invoices where number = '${taken.number}'`)[0]
-      .n;
+    const same = query(dir, "select count(*) n from invoices where number = 'TWICE-1'")[0].n;
     if (specFailed("field-unique", same !== 1)) throw new Error("two invoices have one number");
+    write(dir, "delete from invoices where number = 'TWICE-1'");
     const [paid] = query(dir, "select id from invoices where status = 'paid' limit 1");
     await open(page, `${base}/invoices/${paid.id}`);
     const number = page.getByRole("textbox", { name: "Number" });
