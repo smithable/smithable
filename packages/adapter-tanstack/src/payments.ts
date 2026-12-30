@@ -486,12 +486,16 @@ function PaymentsRoute() {
     },
     {
       path: "src/routes/payments/$id.back.tsx",
-      content: `${HEADER}import { createFileRoute } from "@tanstack/react-router";
+      content: `${HEADER}import { createFileRoute, notFound } from "@tanstack/react-router";
 import { paymentBack, payAgain } from "#/generated/payments";
 import { PaymentBack } from "#/kit/PaymentBack";
 
 export const Route = createFileRoute("/payments/$id/back")({
-  loader: ({ params }) => paymentBack({ data: Number(params.id) }),
+  loader: ({ params }) => {
+    const id = Number(params.id);
+    if (!Number.isSafeInteger(id)) throw notFound();
+    return paymentBack({ data: id });
+  },
   component: BackRoute,
 });
 
@@ -509,13 +513,17 @@ function BackRoute() {
     },
     {
       path: "src/routes/payments/fake.$id.tsx",
-      content: `${HEADER}import { createFileRoute } from "@tanstack/react-router";
+      content: `${HEADER}import { createFileRoute, notFound } from "@tanstack/react-router";
 import { fakeCheckout, fakeEvent } from "#/generated/payments";
 import { FakeCheckout } from "#/kit/FakeCheckout";
 
 export const Route = createFileRoute("/payments/fake/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex" }] }),
-  loader: ({ params }) => fakeCheckout({ data: Number(params.id) }),
+  loader: ({ params }) => {
+    const id = Number(params.id);
+    if (!Number.isSafeInteger(id)) throw notFound();
+    return fakeCheckout({ data: id });
+  },
   component: FakeRoute,
 });
 

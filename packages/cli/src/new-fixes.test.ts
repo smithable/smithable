@@ -3,6 +3,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { BETA } from "./beta.js";
 import { run } from "./cli.js";
 import { affects, allFixes, type Fix, readFix } from "./fixes.js";
 import { generate, hashFile, readRecord } from "./generate.js";
@@ -11,6 +12,7 @@ import { engineRecord, runtimeDrift } from "./maintenance.js";
 import { fixesShown, newFixes } from "./new-fixes.js";
 import { runOperation } from "./op.js";
 import type { Outcome } from "./op-flags.js";
+import { recordDeployment, releaseReview } from "./release-review.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { updateRoute } from "./studio-routes-update.js";
 import { tempDir } from "./test-dir.js";
@@ -291,6 +293,77 @@ test("an app that its yes would not help is asked nothing on the hosted service"
     expect(answer.confirmation).toBeUndefined();
     expect(standing(at)).toEqual(before);
   }
+});
+
+/** The app as an update leaves it: its lock lists every fix. */
+const updated = (dir: string) => {
+  const lock = JSON.parse(text(dir, "smithable.lock"));
+  put(dir, "smithable.lock", JSON.stringify({ ...lock, fixes: allFixes().map((fix) => fix.id) }));
+  git(dir, ["commit", "-qam", "Updated"]);
+};
+const UNTOLD = "The published app does not tell whether it has this already.";
+
+test("the release review tells whoever publishes that visitors will read more, the rules unchanged", async () => {
+  const dir = await app(allBut(FIX), SHOWN);
+  expect(releaseReview(dir).opens).toBeUndefined();
+  recordDeployment(dir);
+  expect(releaseReview(dir).opens).toBeUndefined();
+  updated(dir);
+  const review = releaseReview(dir);
+  expect(review.opens).toContain(
+    "visitors may read more records than in the published app (Ticket)",
+  );
+  expect(review.opens).toContain(ACTION);
+  expect(review.opens).not.toContain(UNTOLD);
+  expect(review.accessUnchanged).toBe(true);
+  // Published with it: said no more.
+  recordDeployment(dir);
+  expect(releaseReview(dir).opens).toBeUndefined();
+
+  // Published from before the lock listed the fixes: it may be so.
+  const older = await app(undefined, SHOWN);
+  recordDeployment(older);
+  updated(older);
+  expect(releaseReview(older).opens).toContain(UNTOLD);
+
+  // No rule that the fix reads in another way.
+  const none = await app(allBut(FIX), "Ticket");
+  recordDeployment(none);
+  updated(none);
+  expect(releaseReview(none).opens).toBeUndefined();
+});
+
+test("a hosted app's review goes by the version the service says is live, whatever is under review", async () => {
+  const dir = await app(allBut(FIX), SHOWN);
+  const before = head(dir);
+  updated(dir);
+  const opens = (release: object) => {
+    put(
+      dir,
+      BETA,
+      JSON.stringify({
+        release: {
+          url: "https://smithable.test/projects/p1/release",
+          reviewed: null,
+          staging: "locked",
+          production: "locked",
+          ...release,
+        },
+      }),
+    );
+    return releaseReview(dir, { hosted: true }).opens;
+  };
+  expect(opens({ live: before })).toContain("(Ticket)");
+  expect(opens({ live: before, reviewed: head(dir), staging: "todo" })).toContain("(Ticket)");
+  expect(opens({ live: head(dir) })).toBeUndefined();
+  // Never published: nobody reads anything yet.
+  expect(opens({})).toBeUndefined();
+  // A service that does not say which is live says it of the reviewed version.
+  expect(opens({ reviewed: before, staging: "confirmed", production: "live" })).toContain(
+    "(Ticket)",
+  );
+  // A version that is not in the project's history tells nothing.
+  expect(opens({ live: "0".repeat(40) })).toContain(UNTOLD);
 });
 
 test("only a condition that an empty field newly fits lets visitors read more", async () => {

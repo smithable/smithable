@@ -411,8 +411,13 @@ test("Studio binds Apply to the revision and plan it showed and never agrees to 
     }),
   ).toBe(1);
   expect(reviews.at(-1)).toEqual({
-    output: expect.stringContaining("This version has no place for: Customer · level (1 value)."),
+    output: expect.stringContaining(
+      "This version was not applied because it would delete saved values.",
+    ),
   });
+  expect(reviews.at(-1)?.output).toContain(
+    "This version has no place for: Customer · level (1 value).",
+  );
   expect(state(dir)).toEqual(was);
 
   database(dir, "UPDATE customers SET level = NULL;");

@@ -321,7 +321,13 @@ interface StudioRestoreReview {
 function studioReview(plan: RestorePlan): StudioRestoreReview {
   if (!Object.keys(plan.files).length) return { output: NOTHING_TO_APPLY };
   const output = planText(plan).trimEnd();
-  return lossRefusal(plan) ? { output } : { output, plan: planDigest(plan) };
+  if (lossRefusal(plan)) {
+    const reason = plan.lost.length
+      ? "This version was not applied because it would delete saved values."
+      : "This version was not applied because it would remove a role someone has.";
+    return { output: `${reason}\n\n${output}` };
+  }
+  return { output, plan: planDigest(plan) };
 }
 
 /** What a version does to the rules the owner keeps. */
