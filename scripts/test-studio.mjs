@@ -2034,12 +2034,14 @@ try {
       await list.getByText(action, { exact: true }).waitFor();
       const wide = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
       if (wide > 1) throw new Error(`the list is ${wide} px wider than a phone`);
-      if (process.env.OWN_CODE_SHOTS) {
-        await page.screenshot({ path: `${process.env.OWN_CODE_SHOTS}/phone.png` });
-        await page.emulateMedia({ colorScheme: "dark" });
-        await page.screenshot({ path: `${process.env.OWN_CODE_SHOTS}/phone-dark.png` });
-        await page.emulateMedia({ colorScheme: null });
-      }
+      const clipped = await reviewDialog
+        .getByRole("tab")
+        .evaluateAll((tabs) =>
+          tabs
+            .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
+            .map((e) => e.textContent),
+        );
+      if (clipped.length) throw new Error(`cut tab labels on a phone: ${clipped.join(", ")}`);
       await page.setViewportSize(before);
       await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
     },

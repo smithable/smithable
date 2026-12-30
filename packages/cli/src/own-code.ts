@@ -5,7 +5,14 @@
 import { lstatSync } from "node:fs";
 import { join, posix } from "node:path";
 import { CUSTOM_CODE, customTree, ownFiles } from "./custom-code.js";
-import { appFiles, declaredPackages, editedByHand, lostRecord, readRecord } from "./generate.js";
+import {
+  appFiles,
+  declaredPackages,
+  editedByHand,
+  hashFile,
+  lostRecord,
+  readRecord,
+} from "./generate.js";
 import { git, ownRepository, ROUTE_TREE } from "./git.js";
 import type { Io } from "./io.js";
 import { declaredPlugins } from "./plugins.js";
@@ -151,6 +158,8 @@ export function ownCode(dir: string): OwnCode {
     (files ?? []).filter((f) => f.zone === "custom").map((f) => [f.path, f.content]),
   );
   const outside = new Set(ownFiles(dir));
+  // A page taken over is not in the generator's files: the record holds what it would be now.
+  const { files: record, copies = {} } = readRecord(dir);
   const kinds = new Map<string, OwnKind>();
   for (const { path, link } of customTree(dir)) {
     const start = starters.get(path);
@@ -160,13 +169,13 @@ export function ownCode(dir: string): OwnCode {
         ? "link"
         : outside.has(path)
           ? "outside"
-          : start !== undefined && readTreeOrNone(join(dir, path))?.equals(Buffer.from(start))
+          : (start !== undefined && readTreeOrNone(join(dir, path))?.equals(Buffer.from(start))) ||
+              (Object.hasOwn(copies, path) && copies[path] === hashFile(join(dir, path)))
             ? "starter"
             : "yours",
     );
   }
   // Without both nobody can tell the generator's files from added ones.
-  const record = readRecord(dir).files;
   if (files || !lost)
     addAdded(
       dir,

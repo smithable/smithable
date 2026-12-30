@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { CUSTOM_CODE } from "./custom-code.js";
+import { customize } from "./customize.js";
 import { generate } from "./generate.js";
 import { git } from "./git.js";
 import { ownCode } from "./own-code.js";
@@ -150,8 +151,40 @@ test("without Git, src/ is what is read", async () => {
 
 test("an added package and plugin are named, and the app is not said to have none", async () => {
   const dir = await app();
-  put(dir, "smithable.context.yml", 'smithableContext: 0.1\npackages:\n  nanoid: "5.1.0"\n');
+  put(
+    dir,
+    "smithable.context.yml",
+    'smithableContext: 0.1\npackages:\n  nanoid: "5.1.0"\nplugins: [news]\n',
+  );
+  put(
+    dir,
+    "smithable/plugins/news/plugin.mjs",
+    'export default { key: "news", schema: { type: "string" } };\n',
+  );
+  git(dir, ["init", "-q"]);
   const list = ownCode(dir);
-  expect(list.packages).toEqual(["nanoid"]);
+  expect(list.packages).toEqual(["nanoid", "news"]);
+  expect(list.groups.find((g) => g.kind === "added")?.files.map((f) => f.path)).toEqual([
+    "smithable/plugins/news/plugin.mjs",
+  ]);
   expect(list.none).toBeUndefined();
+});
+
+test("a page taken over is as Smithable started it until it is changed", async () => {
+  const dir = await app();
+  git(dir, ["init", "-q"]);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "start"]);
+  const io = captureIo();
+  expect(await customize(dir, io, "page:orders"), io.stderr).toBe(0);
+  const page = "src/custom/pages/orders.tsx";
+  expect(kinds(dir)[page]).toBe("starter");
+  appendFileSync(join(dir, page), "\n");
+  expect(kinds(dir)[page]).toBe("yours");
+});
+
+test("own --list in a folder with no project says so", async () => {
+  const io = captureIo();
+  expect(await run(["own", "--list", "--dir", tempDir("smithable-own-none-")], io)).not.toBe(0);
+  expect(io.stdout).toBe("");
 });

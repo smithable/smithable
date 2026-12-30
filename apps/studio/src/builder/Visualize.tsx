@@ -29,7 +29,8 @@ export function Visualize({
   const [view, setView] = useState<View>("data");
   return (
     <section aria-label="Map" className="flex h-full min-h-0 flex-col bg-panel">
-      <div className="border-b border-line px-3 pt-1">
+      {/* The tabs go on a second line on a phone, never cut. */}
+      <div className="border-b border-line px-3 pt-1 [&_[role=tab]]:whitespace-nowrap [&_[role=tablist]]:flex-wrap">
         <Tabs
           tabs={[
             ["data", "Data map"],
