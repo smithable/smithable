@@ -20,9 +20,8 @@ import { fileURLToPath } from "node:url";
 
 const gate = fileURLToPath(new URL("./gate.sh", import.meta.url));
 
-// A test of the scripts never waits on the machine's own work (T3050). gate.sh sweeps old folders
-// from TMPDIR on every call, and when one is old it reads every process's open files (27 s on a
-// loaded machine): these tests' gates sweep an empty folder of their own.
+// A test of the scripts never waits on the machine's own work (T3050). An actual gate
+// run sweeps old folders from TMPDIR, so give these tests' gates their own folder.
 const ownTmp = mkdtempSync(join(tmpdir(), "smithable-gate-idle-tmp-"));
 process.env.TMPDIR = ownTmp;
 process.on("exit", () => rmSync(ownTmp, { recursive: true, force: true }));

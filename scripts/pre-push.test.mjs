@@ -101,7 +101,15 @@ esac
 `,
   );
   chmodSync(join(work, ".githooks", "commit-msg"), 0o755);
-  for (const script of ["mark-verified.sh", "walk-record.mjs", "commit-model.sh", "push-branch.sh"])
+  for (const script of [
+    "mark-verified.sh",
+    "walk-record.mjs",
+    "commit-model.sh",
+    "push-branch.sh",
+    "lane-scope.mjs",
+    "sensitive-read.mjs",
+    "sensitive-paths.txt",
+  ])
     cpSync(join(repoRoot, "scripts", script), join(work, "scripts", script));
   writeFileSync(join(work, "code.ts"), "export const a = 1;\n");
   const publishBase = noPush
@@ -185,6 +193,29 @@ test("a code change is refused until lint is marked on its tree; the units are n
   assert.equal(r.status, 0, r.stderr);
   // Whether the branch has a pull request is not looked up.
   assert.ok(!existsSync(ghLog), "gh was called");
+});
+
+test("Rule A accepts an eligible branch without a lint marker and still scans for secrets", () => {
+  const { run } = scratch();
+  const added = run(
+    "mkdir -p apps/studio/src && touch apps/studio/src/widget.ts && git add . && git commit -qm change",
+  );
+  assert.equal(added.status, 0, added.stderr);
+  const option = { SMITHABLE_RULE_A: "1" };
+  assert.match(run("git push -q origin c/x", { ...option, FAKE_LEAK: "1" }).stderr, /secret scan/);
+  const pushed = run("git push -q origin c/x", option);
+  assert.equal(pushed.status, 0, pushed.stderr);
+  assert.match(pushed.stderr, /hosted CI must lint and build this head/);
+  assert.match(run("git push -q origin HEAD:refs/tags/v1", option).stderr, /lint has not passed/);
+  for (const path of ["apps/studio/src/session.ts", "packages/core/src/item.ts", "docs/ai.md"]) {
+    const changed = run(
+      `git switch -q -C restricted origin/c/x && mkdir -p "$(dirname ${path})" && touch ${path} && git add . && git commit -qm restricted`,
+    );
+    assert.equal(changed.status, 0, changed.stderr);
+    const rejected = run("git push -q origin restricted", option);
+    assert.notEqual(rejected.status, 0, path);
+    assert.match(rejected.stderr, /lint has not passed/, path);
+  }
 });
 
 test("a run before an amend does not stand for the amended tree", () => {
@@ -457,6 +488,75 @@ test("a pass is noted for the file and the walk that ran, not for its content el
     "printf 'crm\\t2026-01-01T00:00:00.000Z\\n' > .git/verified/walk/$(git hash-object scripts/one.mjs)",
   );
   assert.deepEqual(ran(), []);
+});
+
+test("the pair apps are asked for when their file or pairFlow changes, and only then (T6084)", () => {
+  const { run } = scratch();
+  const dir = run("pwd").stdout.trim();
+  const write = (file, text) => writeFileSync(join(dir, "scripts", file), text);
+  const apps = (flow, rest) =>
+    write(
+      "test-apps.mjs",
+      `import "./feature-pairs.mjs";\nasync function pairFlow(name) {\n  return ${flow};\n}\n${rest}\n`,
+    );
+  const pairsFile = (more) =>
+    write("feature-pairs.mjs", `export const variants = ["pair-a", "pair-b"];\n${more}\n`);
+  const asked = (change) => {
+    change();
+    run("git add -A && git commit -qm change");
+    const needs = checkWalks("HEAD~1", "HEAD", dir).flatMap((f) => f.pairs ?? []);
+    return [...new Set(needs)];
+  };
+  apps(1, "");
+  pairsFile("");
+  run("git add -A && git commit -qm base");
+  assert.deepEqual(
+    asked(() => apps(1, "// another step")),
+    [],
+  );
+  assert.deepEqual(
+    asked(() => apps(2, "// another step")),
+    ["pair-a", "pair-b"],
+  );
+  assert.deepEqual(
+    asked(() => pairsFile("// a check")),
+    ["pair-a", "pair-b"],
+  );
+  // The pre-push says so, also for content that passed here.
+  run("scripts/mark-verified.sh");
+  assert.match(run("git push -q origin c/x").stderr, /scripts\/ci-one\.sh pair-a --ref/);
+  // A change after a line that starts with a brace inside a text is still pairFlow's.
+  const braced = (last) => apps(`\`\n}\n\` + ${last}`, "");
+  asked(() => braced(1));
+  assert.deepEqual(
+    asked(() => braced(2)),
+    ["pair-a", "pair-b"],
+  );
+  // A copy in a comment is read for neither: the runs are asked for.
+  asked(() => apps(1, ""));
+  asked(() => apps(1, "/*\nasync function pairFlow(name) {\n}\n*/"));
+  assert.deepEqual(
+    asked(() => apps(2, "/*\nasync function pairFlow(name) {\n}\n*/")),
+    ["pair-a", "pair-b"],
+  );
+  assert.match(
+    asked(() => pairsFile('/*\nexport const variants = ["pair-a"];\n*/'))[0],
+    /not read/,
+  );
+  // A list not read whole, and a pair file taken away, ask for one no job has.
+  for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
+    assert.match(
+      asked(() => write("feature-pairs.mjs", `export const variants = ${list};\n`))[0],
+      /not read/,
+      list,
+    );
+  assert.match(
+    asked(() => {
+      rmSync(join(dir, "scripts/feature-pairs.mjs"));
+      write("test-apps.mjs", "// no pairs\n");
+    })[0],
+    /not read/,
+  );
 });
 
 test("a walk outside a Git clone passes without a note", () => {
