@@ -28,6 +28,7 @@ import { buttonVariants } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { pictureSet, versioned } from "./file-address";
+import { focusTarget } from "./focus";
 import type { FieldUi, ModelUi, Row } from "./model";
 import {
   inOrder,
@@ -212,7 +213,7 @@ export function Reading({
             left.current = true;
             setAsked(undefined);
             // Also when the page opened in the view, and the focus had nowhere to go back to.
-            requestAnimationFrame(() => button.current?.focus());
+            requestAnimationFrame(() => focusTarget(button.current));
           }}
         />
       )}
@@ -405,7 +406,7 @@ export function ListReading<R extends Row>({
             left.current = true;
             asks.drop();
             setOpen(undefined);
-            requestAnimationFrame(() => button.current?.focus());
+            requestAnimationFrame(() => focusTarget(button.current));
           }}
         />
       )}
@@ -552,7 +553,7 @@ function View({
   useLayoutEffect(() => {
     const view = dialog.current;
     view?.showModal();
-    first.current?.focus();
+    focusTarget(first.current);
     return () => view?.close();
   }, []);
 
