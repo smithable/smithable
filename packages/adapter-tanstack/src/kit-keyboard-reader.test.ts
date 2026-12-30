@@ -260,6 +260,7 @@ test("with several bookings the question names the one asked about, that one is 
   ];
   const load = vi.fn().mockResolvedValue({ left: 3, max: 8, own: [ada, bo], signedIn: true });
   const cancel = vi.fn().mockResolvedValue(undefined);
+  page();
   const draw = () => render(Reserve as Component, { id: 1, load, cancel });
   draw();
   await vi.waitFor(() => expect(buttons(draw())).toHaveLength(2));
@@ -275,20 +276,42 @@ test("with several bookings the question names the one asked about, that one is 
   expect(buttons(draw()).map(text)).toEqual(["Cancel booking"]);
 });
 
-/** A page whose focus is nowhere, and what takes it: each thing drawn with a ref, by what it says. */
+/** A page whose focus is nowhere, and what takes it: each thing drawn with a ref or an id, by what
+ * it says. As React has it, a ref is emptied when its element is no longer drawn. */
 function page() {
   const body = {};
-  vi.stubGlobal("document", { activeElement: body, body, cookie: "", hasFocus: () => true });
+  type Ref = { current: unknown } | ((at: unknown) => void);
+  const byId = new Map<string, unknown>();
+  let held: Ref[] = [];
+  const set = (ref: Ref, at: unknown) => {
+    if (typeof ref === "function") ref(at);
+    else ref.current = at;
+  };
+  const doc = {
+    activeElement: body as object,
+    body,
+    cookie: "",
+    hasFocus: () => true,
+    getElementById: (id: string) => byId.get(id) ?? null,
+  };
+  vi.stubGlobal("document", doc);
   const seen: { focused?: string } = {};
   const attach = (node: unknown) => {
+    for (const ref of held) set(ref, null);
+    held = [];
+    byId.clear();
     for (const e of all(node)) {
-      const ref = e.props?.ref as { current: unknown } | ((at: unknown) => void) | undefined;
+      const ref = e.props?.ref as Ref | undefined;
+      const id = e.props?.id as string | undefined;
       const at = { tabIndex: 0, focus: () => (seen.focused = text(e) || String(e.type)) };
-      if (typeof ref === "function") ref(at);
-      else if (ref) ref.current = at;
+      if (id) byId.set(id, at);
+      if (ref) {
+        set(ref, at);
+        held.push(ref);
+      }
     }
   };
-  return { seen, attach };
+  return { doc, seen, attach };
 }
 
 /** The frames the browser runs before React has drawn what was just set. */
@@ -329,8 +352,93 @@ test("a refused booking puts the focus on why", async () => {
   await vi.waitFor(() => expect(buttons(draw())).toHaveLength(1));
   press(draw(), "Book a place");
   await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalled());
+  early();
   draw();
   expect(seen.focused).toBe("Booking for this has closed.");
+});
+
+const ada = { id: 5, name: "Ada" };
+const bo = { id: 9, name: "Bo" };
+const places = { left: 3, max: 8, own: [ada], canBook: true, signedIn: true };
+
+/** Cancels the first booking; `after` is what the page reads once that is done or refused. */
+async function cancelled({
+  before = places,
+  after,
+  cancel = vi.fn().mockResolvedValue(undefined),
+  form,
+}: {
+  before?: object;
+  after: object | Error;
+  cancel?: () => Promise<unknown>;
+  form?: string;
+}) {
+  const { Reserve } = await kit("Reserve");
+  const load = vi.fn().mockResolvedValue(before);
+  const { doc, seen, attach } = page();
+  const book = form ? undefined : vi.fn();
+  const draw = () => render(Reserve as Component, { id: 1, load, book, form, cancel }, attach);
+  draw();
+  await vi.waitFor(() => expect(buttons(draw())).not.toHaveLength(0));
+  (buttons(draw())[0] as Element & { props: { onClick: () => void } }).props.onClick();
+  draw();
+  seen.focused = undefined;
+  if (after instanceof Error) load.mockRejectedValue(after);
+  else load.mockResolvedValue(after);
+  hooks.invalidate.mockClear();
+  press(draw(), "Yes, cancel it");
+  await vi.waitFor(() => expect(hooks.invalidate).toHaveBeenCalled());
+  return { doc, seen, draw };
+}
+
+/** The move, run once what it goes to is drawn and not by an earlier frame. */
+const moved = (seen: { focused?: string }, draw: () => unknown) => {
+  early();
+  expect(seen.focused).toBeUndefined();
+  draw();
+  return seen.focused;
+};
+
+test("a refused cancelling puts the focus on why", async () => {
+  const cancel = vi.fn().mockRejectedValue(new Error("Not now"));
+  const { seen, draw } = await cancelled({ after: places, cancel });
+  expect(moved(seen, draw)).toBe("Not now");
+});
+
+test("a cancelled booking with others left puts the focus on being booked", async () => {
+  const before = { ...places, own: [ada, bo] };
+  const { seen, draw } = await cancelled({ before, after: { ...places, own: [bo] } });
+  expect(moved(seen, draw)).toBe("You're booked");
+});
+
+test.each([
+  { to: "the Book button", after: {}, form: undefined, focused: "Book a place" },
+  { to: "the link to the booking's form", after: {}, form: "/book", focused: "Book a place" },
+  {
+    to: "the places left",
+    after: { canBook: false },
+    form: undefined,
+    focused: "4 of 8 places left",
+  },
+])("the last booking cancelled puts the focus on $to", async ({ after, form, focused }) => {
+  const none = { ...places, left: 4, own: [], ...after };
+  const { seen, draw } = await cancelled({ after: none, form });
+  expect(moved(seen, draw)).toBe(focused);
+});
+
+test("someone who has moved on while the cancelling ran keeps their place", async () => {
+  const { doc, seen, draw } = await cancelled({ after: { ...places, own: [] } });
+  doc.activeElement = { matches: () => false, closest: () => null };
+  expect(moved(seen, draw)).toBeUndefined();
+});
+
+test.each([
+  { what: "done", cancel: vi.fn().mockResolvedValue(undefined) },
+  { what: "refused", cancel: vi.fn().mockRejectedValue(new Error("Not now")) },
+])("a cancelling $what on a page that cannot be read anew moves nothing", async ({ cancel }) => {
+  const { seen, draw } = await cancelled({ after: new Error("gone"), cancel });
+  expect(moved(seen, draw)).toBeUndefined();
+  expect(draw()).toBeNull();
 });
 
 /** The one file waiting on the review page, drawn by itself. */
