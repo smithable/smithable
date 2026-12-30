@@ -861,6 +861,20 @@ test("from Studio, an update put back for the question brings the app's own pack
   expect(second.packages).toBe(false);
 });
 
+test("the route tree that a running preview wrote first is in the upgrade's commit", async () => {
+  const dir = app();
+  const tree = join(dir, "src/routeTree.gen.ts");
+  writeFileSync(tree, "// before\n");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A route tree"]);
+  writes = ADDS;
+  written = () => writeFileSync(tree, "// with the new routes\n");
+  const { code, said } = await fromStudio(dir);
+  expect(code, said).toBe(0);
+  expect(git(dir, ["show", "HEAD:src/routeTree.gen.ts"]).out.trim()).toBe("// with the new routes");
+  tidy(dir);
+});
+
 test("a yes given for other records is asked again, and nothing goes", async () => {
   const dir = app();
   writes = DROPS;

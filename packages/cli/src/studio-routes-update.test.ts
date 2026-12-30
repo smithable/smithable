@@ -54,7 +54,11 @@ test("what goes is asked with the digest to agree to, which the next call hands 
   const first = await post({});
   expect(first.answer).toMatchObject({ ok: false, confirmation: { digest: "d1" } });
   expect(first.answer.failed).toBeUndefined();
-  expect(JSON.stringify(first.answer)).toContain("deletes dishes.allergens (1 record)");
+  const { impact } = first.answer.confirmation as { impact: string };
+  expect(impact).toContain("deletes dishes.allergens (1 record). It was tried on a copy");
+  // It does come back, by Undo: the start's own words, for one without it, are not said here.
+  expect(impact).not.toContain("not come back");
+  expect(impact).toContain("Undo brings back");
   expect(first.checking).toEqual([true, false]);
   // Its own packages were out for a while: the preview starts again.
   expect(first.restored).toHaveBeenCalledWith("");

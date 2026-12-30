@@ -33,9 +33,11 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
             swapped = true;
           },
           offer: (digest, says) => {
+            // The app's start says this for one that has no Undo.
+            const goes = says.replace(/, and (?:they do|what they were does) not come back/g, "");
             confirmation = {
               digest,
-              impact: `Updating the app ${says}. It was tried on a copy: your records are as they were, and the app is not updated yet. Undo brings them back until you make another change.`,
+              impact: `Updating the app ${goes}. It was tried on a copy: your records are as they were, and the app is not updated yet. If you update it, Undo brings back what goes, until you make another change.`,
             };
           },
         },

@@ -192,7 +192,8 @@ export class ProjectWrites {
     }
   }
 
-  commit(message: string): { ok: boolean; out: string } {
+  /** Commits what was written, refused when a file of it changed since; `asNow` as they are now. */
+  commit(message: string, asNow: string[] = []): { ok: boolean; out: string } {
     if (this.currentRevision() !== this.revision)
       return {
         ok: false,
@@ -202,15 +203,16 @@ export class ProjectWrites {
     const added: string[] = [];
     const tracked = new Set(git(this.dir, ["ls-files", "-z"]).out.split("\0"));
     for (const [path, { before, after }] of this.files) {
-      if (same(before, after)) continue;
+      const name = this.relativePath(path);
+      if (same(before, after) || asNow.includes(name)) continue;
       if (!same(read(path), after))
         return { ok: false, out: `${path} changed while the command was running.` };
-      const name = this.relativePath(path);
       const literal = `:(top,literal)${name}`;
       names.push(literal);
       if (after && !tracked.has(name)) added.push(literal);
     }
     if (names.length === 0) return { ok: true, out: "" };
+    names.push(...asNow.filter((name) => tracked.has(name)).map((name) => `:(top,literal)${name}`));
     const staged = added.length
       ? git(this.dir, ["add", "-N", "--", ...added])
       : { ok: true, out: "" };

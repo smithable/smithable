@@ -9,7 +9,7 @@ import { copiesBehind } from "./copies.js";
 import { databasePath, reopenDatabase } from "./database.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile, readRecord } from "./generate.js";
-import { changeRefusal, historyReady } from "./git.js";
+import { changeRefusal, historyReady, ROUTE_TREE } from "./git.js";
 import { exec, type Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
@@ -208,8 +208,10 @@ async function upgradeFiles(
     }
   }
   records.named = migration !== "none";
+  // The route tree as it is now: a preview that runs may have written it first, as in any change.
   const commit = writes.commit(
     `smithable: Upgrade to stack profile ${STACK_PROFILE.id}\n\n${said ? `${said}\n` : ""}Smithable-Upgrade: ${JSON.stringify({ from, to: STACK_PROFILE.id, smithable: VERSION, spec: migrated.applied, titles: rules.titles, cards: rules.cards, unique: rules.scopes, grants: rules.grants, migration, ...namesRecord({ names, unsure }), ...(consequences ? { consequences } : {}) })}\n${migration !== "none" && records.snapshot ? `Smithable-Snapshot: ${records.id}\n` : ""}`,
+    [ROUTE_TREE],
   );
   if (!commit.ok) {
     io.err(`Could not checkpoint the upgrade: ${commit.out}\n`);
