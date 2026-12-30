@@ -363,7 +363,10 @@ export async function applyAndCheckpoint(
     if (flags.outcome) {
       flags.outcome.runtimeFailed = true;
       if (runtime.updateNeeded) flags.outcome.updateNeeded = true;
+      if (runtime.asks) flags.outcome.updateAsks = runtime.asks;
     }
+    // A question is no failure.
+    if (runtime.asks) return 1;
     // The runtime update stopped on our side (its dependencies, routes or checks), and nothing of
     // the person's was wrong: a failure worth a report (T4140).
     return FAILED;

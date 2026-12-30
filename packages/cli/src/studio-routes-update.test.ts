@@ -1,4 +1,5 @@
-// Studio's "Update the app": what it hands to the upgrade, and that a hosted Studio starts none.
+// Studio's "Update the app": what it hands to the upgrade, and that a hosted Studio never starts one
+// (what it does instead: new-fixes.test.ts).
 import { afterEach, expect, test, vi } from "vitest";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { updateRoute } from "./studio-routes-update.js";
@@ -7,9 +8,16 @@ import type { AskFirst } from "./upgrade.js";
 
 const upgrade = vi.hoisted(() => vi.fn());
 vi.mock("./upgrade.js", () => ({ upgrade }));
+const updateFirst = vi.hoisted(() => vi.fn());
+vi.mock("./runtime-preflight.js", () => ({ updateFirst }));
+vi.mock("./ask.js", () => ({ goBackFirst: async () => true }));
+vi.mock("./project-command.js", () => ({
+  projectCommand: (dir: string, _io: object, work: (root: string) => unknown) => work(dir),
+}));
 
 afterEach(() => {
   upgrade.mockReset();
+  updateFirst.mockReset();
   vi.unstubAllEnvs();
 });
 
@@ -95,10 +103,17 @@ test("one that stops without a question is a failure, and the checking mark goes
   await expect(post({})).rejects.toThrow("x");
 });
 
-test("a hosted Studio starts no update", async () => {
+test("a hosted Studio starts no upgrade, only the update an edit makes first", async () => {
   expect(await post({}, "https://example.com")).toMatchObject({ status: 403 });
+  expect(updateFirst).not.toHaveBeenCalled();
   vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
-  expect(await post({})).toMatchObject({ status: 403 });
+  updateFirst.mockResolvedValue(true);
+  expect((await post({ confirmationDigest: "d1" }, "https://example.com")).answer).toMatchObject({
+    ok: true,
+  });
+  expect(updateFirst.mock.calls[0]?.[2]).toMatchObject({ agreed: "d1" });
+  updateFirst.mockResolvedValue(false);
+  expect((await post({})).answer).toMatchObject({ ok: false, failed: true });
   expect(upgrade).not.toHaveBeenCalled();
   expect((await post({}, undefined, "/api/undo")).answered).toBe(false);
 });
