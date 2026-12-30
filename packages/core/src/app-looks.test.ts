@@ -1,7 +1,9 @@
 // The app's looks for every landing page (docs/design/look-plugins.md §5): app, then page, then
 // section, the nearest winning; none stops it.
 import { expect, test } from "vitest";
-import { applyOperation } from "./apply.js";
+import { applyOperation, parseOperationArgs } from "./apply.js";
+import { YamlEditor } from "./edit.js";
+import { setAppLook, setSectionLook } from "./sections/ux-operations/landing.js";
 import { validateSpec } from "./spec.js";
 import { builtInThemes, type ThemeIR } from "./theme.js";
 import { validateUx } from "./ux.js";
@@ -119,6 +121,87 @@ test("setAppLook writes the app's looks and takes them away with default", () =>
   expect(back.files.ux).not.toContain("field:");
   const wrong = applyOperation({ spec }, "setAppLook", { slot: "cards", look: "rays-soft" });
   expect(wrong.ok).toBe(false);
+});
+
+test("field maps take the same precedence as names and keep an explicit none across a theme change", () => {
+  const text = `theme: { preset: minimal }
+field: { look: rays-soft }
+pages:
+  home:
+    field: { look: aurora }
+    sections:
+      hero: { layout: plain, field: { look: none } }
+`;
+  const initial = read(text);
+  expect(errors(initial)).toEqual([]);
+  expect(initial.ux?.pages.home?.looks?.hero?.field).toBe("none");
+  expect(initial.ux?.pages.home?.looks?.callToAction?.field).toBe("aurora");
+  expect(initial.ux?.pages.about?.looks?.callToAction?.field).toBe("rays-soft");
+
+  const themed = applyOperation({ spec, ux: `smithableUx: 0.1\n${text}` }, "setTheme", {
+    preset: "modern",
+  });
+  if (!themed.ok) throw new Error(themed.message);
+  expect(themed.files.ux).toContain("field: { look: none }");
+  expect(themed.files.ux).toContain("field: { look: aurora }");
+  expect(themed.files.ux).toContain("field: { look: rays-soft }");
+});
+
+test("field maps refuse unknown looks and options their looks do not use", () => {
+  expect(errors(read("field: { look: paper }\n"))[0]?.message).toContain("is one of");
+  expect(errors(read("field: { strength: 0.6 }\n"))[0]?.message).toContain('"look"');
+  for (const [text, message] of [
+    ["field: { look: aurora, strength: 0.6 }\n", 'does not use "strength"'],
+    ["pages: { home: { field: { look: rays-soft, variant: 0 } } }\n", 'does not use "variant"'],
+    [
+      "pages: { home: { sections: { hero: { layout: plain, field: { look: none, strength: 0 } } } } }\n",
+      'does not use "strength"',
+    ],
+    ["field: { look: aurora, strength: 1.1 }\n", "between 0 and 1"],
+    ["field: { look: aurora, variant: 1.5 }\n", "a whole number between 0 and 999"],
+  ] as const) {
+    expect(errors(read(text))[0]?.message).toContain(message);
+  }
+});
+
+test("look operations write the long form at app, page and section scope", () => {
+  const app = applyOperation(
+    { spec },
+    "setAppLook",
+    parseOperationArgs(setAppLook, ["field", "--look", '{"look":"rays-soft"}']),
+  );
+  if (!app.ok) throw new Error(app.message);
+  expect(new YamlEditor(app.files.ux ?? "").get(["field"])).toEqual({ look: "rays-soft" });
+  const page = applyOperation(
+    app.files,
+    "setSectionLook",
+    parseOperationArgs(setSectionLook, ["home", "page", "field", "--value", '{"look":"aurora"}']),
+  );
+  if (!page.ok) throw new Error(page.message);
+  expect(new YamlEditor(page.files.ux ?? "").get(["pages", "home", "field"])).toEqual({
+    look: "aurora",
+  });
+  const sectionArgs = { page: "home", section: "callToAction", key: "field" };
+  const section = applyOperation(page.files, "setSectionLook", {
+    ...sectionArgs,
+    value: { look: "none" },
+  });
+  if (!section.ok) throw new Error(section.message);
+  expect(
+    new YamlEditor(section.files.ux ?? "").get([
+      "pages",
+      "home",
+      "sections",
+      "callToAction",
+      "field",
+    ]),
+  ).toEqual({ look: "none" });
+  const refused = applyOperation(section.files, "setSectionLook", {
+    ...sectionArgs,
+    value: { look: "aurora", strength: 0.4 },
+  });
+  expect(refused.ok).toBe(false);
+  if (!refused.ok) expect(refused.diagnostics[0]?.message).toContain('does not use "strength"');
 });
 
 test("the app's floating header is refused at the page's compact, also beside a scrolling position", () => {

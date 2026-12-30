@@ -13,6 +13,7 @@ import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
+import { readFieldLook } from "./field-look.js";
 import { cardLine, datesBy, weekBy } from "./fields.js";
 
 /**
@@ -191,6 +192,11 @@ export function readSectionLooks(
     for (const option of checkKeys(ctx, options, at, {
       allowed: Object.keys(allowed),
     })) {
+      if (option.key === "field") {
+        const field = readFieldLook(ctx, option.value, `"field" of ${at}`);
+        if (field !== undefined) look.field = field;
+        continue;
+      }
       const values = allowed[option.key];
       if (values === "page") {
         // A list page of the app, for a stage hero; read with the layout below.
