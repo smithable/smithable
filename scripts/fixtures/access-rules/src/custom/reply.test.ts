@@ -64,18 +64,22 @@ test("a change that is refused leaves the reply, and Activity says so on the req
   expect(lines[0]).toMatchObject({ model: "Request", details: { error: expect.any(String) } });
 });
 
-test("a stop before the end leaves nothing, and the mail sent again makes it all, once (T5599)", async () => {
-  const id = request();
-  db.run(
-    sql`create trigger stops before insert on mail_threads begin select raise(abort, 'stopped'); end`,
-  );
-  expect((await answers(id, {}, "<again@example.test>")).status).toBe(422);
-  expect([replies(id), stateOf(id), kept(id)]).toEqual([0, "closed", 0]);
-  db.run(sql`drop trigger stops`);
-  expect((await answers(id, {}, "<again@example.test>")).status).toBe(201);
-  expect((await answers(id, {}, "<again@example.test>")).status).toBe(200);
-  expect([replies(id), stateOf(id), kept(id)]).toEqual([1, "open", 1]);
-});
+test.each(["insert on mail_threads", "update on requests"])(
+  "a fault during %s rolls back the reply and a retry applies it once",
+  async (step) => {
+    const id = request();
+    db.run(
+      sql`create trigger stops before ${sql.raw(step)} begin select raise(abort, 'stopped'); end`,
+    );
+    const key = `<retry-${id}@example.test>`;
+    expect((await answers(id, {}, key)).status).toBe(500);
+    expect([replies(id), stateOf(id), kept(id)]).toEqual([0, "closed", 0]);
+    db.run(sql`drop trigger stops`);
+    expect((await answers(id, {}, key)).status).toBe(201);
+    expect((await answers(id, {}, key)).status).toBe(200);
+    expect([replies(id), stateOf(id), kept(id)]).toEqual([1, "open", 1]);
+  },
+);
 
 test("an automatic answer joins and changes nothing, and nothing is said of it (T5599)", async () => {
   const id = request();

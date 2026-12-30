@@ -73,7 +73,7 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   // One statement, not a read and then a write: a second delivery at the same moment finds the
   // row and changes nothing (a row older than a day is taken over).
   expect(route).toContain(
-    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();",
+    "const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - DAY)), and(eq(incomingSeen.done, false), lt(incomingSeen.at, stale))) }).run();",
   );
   expect(route).toContain("return answer(200, { received: true, repeat: true });");
   expect(route).not.toContain(".select().from(incomingSeen)");
@@ -91,12 +91,13 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   );
   // The mark's name is no local of the route's: a form call reads the body with its own `at`.
   const chat = file("src/routes/incoming/chatCommand.ts")?.content ?? "";
-  expect(chat).toContain("const claimedAt = new Date();");
   expect(chat).toContain("const at = (body: unknown, path: string): string => {");
-  expect(chat).not.toContain("const at = new Date()");
+  const handler = chat.slice(chat.indexOf("export const Route"));
+  expect(handler).toContain("const claimedAt = new Date();");
+  expect(handler).not.toContain("const at = new Date()");
   // A custom call too.
   const custom = file("src/routes/incoming/paymentReceived.ts")?.content ?? "";
-  expect(custom).toContain("acted = true;\n            return answer(200, { received: true });");
+  expect(custom).toContain("acted = true;\n          return answer(200, { received: true });");
   expect(custom).toContain("} finally {");
   const schema = file("src/db/schema.ts")?.content ?? "";
   expect(schema).toContain('uniqueIndex("incoming_seen_key").on(t.name, t.key)');
@@ -676,4 +677,201 @@ incoming:
   expect(route).toContain("const whole = (text: string)");
   expect(route).toContain("const moment = (text: string)");
   expect(route).not.toMatch(/const (number|cents) = /);
+});
+
+// Run the generated handler with one delivery id. The two tables survive reloading the route.
+class BadInput extends Error {}
+function deliveries() {
+  type Row = Record<string, unknown>;
+  type Test = (row: Row) => boolean;
+  const seen: Row[] = [];
+  const activity: Row[] = [];
+  const logs: unknown[] = [];
+  const table = (rows: Row[]) => ({
+    rows,
+    name: "name",
+    key: "key",
+    done: "done",
+    at: "at",
+    who: "who",
+    action: "action",
+    details: "details",
+  });
+  const incomingSeen = table(seen);
+  const auditLog = table(activity);
+  const db = {
+    transaction: (run: (tx: unknown) => void) => run(db),
+    select: () => ({
+      from: ({ rows }: typeof auditLog) => ({
+        where: (matches: Test) => ({ get: () => rows.find(matches) }),
+      }),
+    }),
+    insert: ({ rows }: typeof auditLog) => ({
+      values: (row: Row) => ({
+        run: () => rows.push(row),
+        onConflictDoUpdate: ({ setWhere }: { setWhere: Test }) => ({
+          run: () => {
+            if (rows[0] && !setWhere(rows[0])) return { changes: 0 };
+            rows[0] = row;
+            return { changes: 1 };
+          },
+        }),
+      }),
+    }),
+    delete: () => ({
+      where: (matches: Test) => ({
+        run: () => {
+          if (seen[0] && matches(seen[0])) seen.pop();
+        },
+      }),
+    }),
+    update: () => ({
+      set: (values: Row) => ({
+        where: (matches: Test) => ({
+          run: () => {
+            const row = seen.find(matches);
+            if (row) Object.assign(row, values);
+            return { changes: Number(!!row) };
+          },
+        }),
+      }),
+    }),
+  };
+  const log = (...args: unknown[]) => logs.push(args);
+  const { createHash, timingSafeEqual } = process.getBuiltinModule("node:crypto");
+  const { stripTypeScriptTypes } = process.getBuiltinModule("node:module");
+  const load = (name = "monitorDown", create = () => {}) => {
+    const source = file(`src/routes/incoming/${name}.ts`)?.content ?? "";
+    const imports = {
+      db,
+      incomingSeen,
+      auditLog,
+      createHash,
+      timingSafeEqual,
+      BadInput,
+      ZodError: class extends Error {},
+      Gone: class extends Error {},
+      NotFound: class extends Error {},
+      Conflict: class extends Error {},
+      AccessDenied: class extends Error {},
+      process: { env: { [`INCOMING_${name.toUpperCase()}_SECRET`]: "fixture" } },
+      log: { error: log, warn: log },
+      console: { error: log },
+      performance: { timeOrigin: Date.now() - 10_000 },
+      app: { timeZone: "UTC" },
+      wallTime: (date: Date) => date.toISOString().slice(0, 16),
+      instantOf: (text: string) => new Date(`${text}Z`),
+      createFileRoute: () => (route: unknown) => route,
+      eq: (key: string, value: unknown) => (row: Row) =>
+        JSON.stringify(row[key]) === JSON.stringify(value),
+      lt: (key: string, value: Date) => (row: Row) => (row[key] as Date) < value,
+      gte: (key: string, value: Date) => (row: Row) => (row[key] as Date) >= value,
+      and:
+        (...tests: Test[]) =>
+        (row: Row) =>
+          tests.every((test) => test(row)),
+      or:
+        (...tests: Test[]) =>
+        (row: Row) =>
+          tests.some((test) => test(row)),
+      F: { NOW: Date.now },
+      boundedBody: (request: Request) => request.arrayBuffer(),
+      committed: () => undefined,
+      incidentSchema: { safeParse: () => ({ success: true, data: {} }) },
+      incidentData: {
+        createGuarded: (_caller: unknown, _data: unknown, claim: (tx: unknown) => void) => {
+          create();
+          claim(db);
+          return { id: 1 };
+        },
+      },
+    };
+    const code = stripTypeScriptTypes(
+      source.replace(/^import .*;$/gm, "").replace("export const Route", "const Route"),
+    );
+    const post = new Function(
+      ...Object.keys(imports),
+      `${code}\nreturn Route.server.handlers.POST;`,
+    )(...Object.values(imports));
+    return (authorization = "Bearer fixture"): Promise<Response> =>
+      post({
+        request: new Request("https://example.test/", {
+          method: "POST",
+          headers: {
+            authorization,
+            "idempotency-key": "private-id",
+            "x-signature": "private-signature",
+            "x-request-timestamp": "1000000000",
+          },
+          body: '{"payload":"private-body"}',
+        }),
+      });
+  };
+  return { seen, activity, logs, load, db };
+}
+
+test("ten refusals leave one Activity line even across reloads, with only the entry and reason", async () => {
+  const { activity, logs, load } = deliveries();
+  const post = load();
+  for (let i = 0; i < 10; i++) expect((await post("private-header")).status).toBe(401);
+  expect(activity).toHaveLength(1);
+  expect(logs).toHaveLength(10);
+  expect(JSON.stringify(activity)).toMatch(/monitorDown.*secret/);
+  await load()("private-header");
+  expect(activity).toHaveLength(1);
+  expect((await load("chatCommand")()).status).toBe(401);
+  expect(JSON.stringify(logs.at(-1))).toMatch(/time|clock/);
+  expect(activity).toHaveLength(2);
+  expect(JSON.stringify({ logs, activity })).not.toContain("private-");
+  for (const line of activity) line.at = new Date(0);
+  await load()("private-header");
+  expect(activity).toHaveLength(3);
+});
+
+test("a failed create answers 500 and gives the id back, a known refusal stays 422", async () => {
+  const { load, logs, activity, seen } = deliveries();
+  const fail = load("monitorDown", () => {
+    throw new Error("SQLITE_BUSY private-query");
+  });
+  const failed = await fail();
+  expect(failed.status).toBe(500);
+  expect(seen).toHaveLength(0);
+  expect(await failed.json()).toEqual({ error: "The call was refused." });
+  const refused = await load("monitorDown", () => {
+    throw new BadInput("private-value");
+  })();
+  expect(refused.status).toBe(422);
+  expect(activity).toHaveLength(2);
+  expect(JSON.stringify({ logs, activity })).not.toContain("private-");
+  expect((await load()()).status).toBe(201);
+  expect((await load()()).status).toBe(200);
+});
+
+test("only an unfinished claim from before startup can be taken immediately", async () => {
+  const { load, seen } = deliveries();
+  const post = load();
+  const row = { name: "monitorDown", key: "private-id", at: new Date(), done: false };
+  seen.push(row);
+  expect((await post()).status).toBe(409);
+  row.at = new Date(Date.now() - 60_000);
+  row.done = true;
+  expect((await post()).status).toBe(200);
+  row.done = false;
+  expect((await post()).status).toBe(201);
+  expect((await post()).status).toBe(200);
+});
+
+test("failure to write Activity neither changes the answer nor suppresses the next attempt", async () => {
+  const { db, activity, load, logs } = deliveries();
+  const post = load();
+  const write = db.transaction;
+  db.transaction = () => {
+    throw new Error("private-query");
+  };
+  expect((await post("private-header")).status).toBe(401);
+  expect(activity).toHaveLength(0);
+  db.transaction = write;
+  expect((await post("private-header")).status).toBe(401);
+  expect(activity).toHaveLength(1);
+  expect(JSON.stringify(logs)).not.toContain("private-");
 });

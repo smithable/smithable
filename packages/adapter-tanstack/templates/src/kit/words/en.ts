@@ -156,6 +156,8 @@ export const w = {
     "reply changed nothing": "reply kept, but it changed nothing",
     restored: "restored",
     "role changed": "role changed",
+    "refused incoming calls": "refused incoming calls",
+    "failed to handle incoming calls": "failed to handle incoming calls",
     "sign-in refused": "sign-in refused",
     "signed in": "signed in",
     "signed out": "signed out",
@@ -197,6 +199,7 @@ export const w = {
     file: "file",
     from: "from",
     import: "import",
+    incoming: "incoming call",
     into: "into",
     kept: "kept",
     late: "late",
@@ -298,6 +301,20 @@ export const w = {
   detailSaid: {
     because: { "the list of administrators": "the list of administrators" },
     error: {
+      "the body is not JSON": "the body is not JSON",
+      "wrong secret or signature": "wrong secret or signature",
+      "the role is not allowed": "the role is not allowed",
+      "the body or its attachments could not be accepted":
+        "the body or its attachments could not be accepted",
+      "the app refused the values": "the app refused the values",
+      "the app could not handle the call": "the app could not handle the call",
+      "the secret is not set": "the secret is not set",
+      "missing or invalid timestamp": "missing or invalid timestamp",
+      "the timestamp is over five minutes off the app's clock":
+        "the timestamp is over five minutes off the app's clock",
+      "a reply was kept but what followed it failed":
+        "a reply was kept but what followed it failed",
+      "the mail thread changed": "the mail thread changed",
       "left running by a process that stopped": "left running by a process that stopped",
       "started, but the app stopped: it may not have finished":
         "started, but the app stopped: it may not have finished",

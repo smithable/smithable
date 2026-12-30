@@ -3689,6 +3689,7 @@ async function customIncomingFlow(dir, base) {
 import { incidentData } from "#/generated/incident.server";
 import { db } from "#/db";
 import type { Viewer } from "#/kit/access";
+import { BadInput } from "#/kit/refusal";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -3697,7 +3698,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   if ((body as { fail?: unknown }).fail === true)
     db.transaction((tx) => {
       claim?.(tx);
-      throw new Error("refused after its claim");
+      throw new BadInput("refused after its claim");
     });
   // Says it holds the call, then writes only when the test lets it: no timing decides the order.
   writeFileSync(${JSON.stringify(entered)}, "");
