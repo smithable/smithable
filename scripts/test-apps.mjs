@@ -1827,7 +1827,8 @@ async function outgoingFlow(dir, base) {
       throw new Error(`the move's mail lists a field show leaves out: ${moved.slice(0, 900)}`);
     // Only a new time counts: more places in the class is saved without asking or mailing.
     await open(page, `${base}/sessions/${session}`);
-    const capacity = page.getByLabel(/^Capacity/);
+    // A stepper: its two buttons carry the field's name too.
+    const capacity = page.getByLabel(/^Capacity/).and(page.locator("input"));
     const places = Number(await capacity.inputValue()) + 1;
     await capacity.fill(String(places));
     count = mails().length;
