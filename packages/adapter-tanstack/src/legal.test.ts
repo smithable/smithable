@@ -566,7 +566,8 @@ test("who reads what belongs to a record is named: whoever reads the record (T54
 });
 
 test("the privacy page and card agree on both retention settings in both languages", async () => {
-  const enPath = "../templates/src/kit/words/en.ts", svPath = "../templates/src/kit/words/sv.ts";
+  const enPath = "../templates/src/kit/words/en.ts",
+    svPath = "../templates/src/kit/words/sv.ts";
   const { w: en } = await import(enPath);
   const { w: sv } = await import(svPath);
   for (const w of [en, sv]) {
