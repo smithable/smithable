@@ -21,6 +21,8 @@ export interface RecordPaymentsShown {
     reference?: string | null;
     note?: string | null;
     refundable: boolean;
+    /** A refund the provider never answered: asked again, never made twice. */
+    again?: boolean;
   }[];
   pay: { entry: string; amount: number } | null;
   /** Asked for, but its amount cannot be worked out: the field, for those who look after it. */
@@ -111,7 +113,7 @@ export function RecordPayments({
                     })
                   }
                 >
-                  <Undo2 aria-hidden className="size-4" /> {w.refund}
+                  <Undo2 aria-hidden className="size-4" /> {p.again ? w.refundAgain : w.refund}
                 </Button>
               )}
             </li>
