@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 /**
  * Each walk by its entry, and what scripts/ci-one.sh runs it as on GitHub. Its files are the entry
@@ -171,10 +172,58 @@ export function walksAt(commit, cwd = process.cwd(), read = readerAt(commit, cwd
   return walks;
 }
 
+const PAIRS = "scripts/feature-pairs.mjs";
+const APPS = "scripts/test-apps.mjs";
+
+/**
+ * pairFlow's whole text: up to the first closing brace at a line's start where it compiles, since
+ * a text inside it may have such a line too. Compiled only, never run. None when it is declared more
+ * than once by the look of its lines: a copy in a comment must not be read for the real one.
+ */
+function pairFlowOf(source = "") {
+  const declared = [...source.matchAll(/^async function pairFlow\(/gm)];
+  if (declared.length !== 1) return;
+  const from = declared[0].index;
+  for (const brace of source.slice(from).matchAll(/^}/gm)) {
+    const text = source.slice(from, from + brace.index + 1);
+    try {
+      new Script(text);
+      return text;
+    } catch {
+      // Not its end yet.
+    }
+  }
+}
+
+/**
+ * The pair apps a change of `file` must be run with (T6084): all of them, since they share the
+ * fixture, the checks and pairFlow. Any other example says nothing of them. A list that cannot be
+ * read whole, or a pair file that is gone, stays as a name no job has, so the merge refuses.
+ */
+function pairsNeeded(file, read, before) {
+  if (file !== PAIRS && file !== APPS) return;
+  const source = read(PAIRS);
+  const unread = [`<a pair app, not read from ${PAIRS}>`];
+  if (source === undefined) return before(PAIRS) === undefined ? undefined : unread;
+  if (file === APPS) {
+    const now = pairFlowOf(read(APPS));
+    if (now !== undefined && now === pairFlowOf(before(APPS))) return;
+  }
+  // Once only, as for pairFlow: a copy in a comment is not the list.
+  const once = source.match(/^export const variants\b/gm)?.length === 1;
+  const list = once ? /^export const variants = \[([^\]]*)\];/m.exec(source)?.[1] : undefined;
+  const names = (list ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!names.length || !names.every((name) => /^"[a-z0-9-]+"$/.test(name))) return unread;
+  return names.map((name) => name.slice(1, -1));
+}
+
 /**
  * Each walk file the commits from `base` to `head` add or change, with what is known of its content:
  * the runs that passed with it here (`ran`, the last at `at`) and a commit's trailer that excuses it
- * (`reason`). `walks` are the walks it is part of. It sees a walk's own files only: a change to the
+ * (`reason`). `walks` are the walks it is part of, and `pairs` the pair apps it must also have run. It sees a walk's own files only: a change to the
  * product that breaks an unchanged step is CI's to find.
  */
 export function checkWalks(base, head, cwd = process.cwd()) {
@@ -193,6 +242,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
     .split("\0")
     .filter(Boolean);
   const read = readerAt(head, cwd);
+  const before = readerAt(base, cwd);
   const excused = git(
     cwd,
     "log",
@@ -225,7 +275,7 @@ export function checkWalks(base, head, cwd = process.cwd()) {
       const ran = [...new Set(passes.map(([name]) => name))].join(", ") || undefined;
       const at = ran && passes.at(-1)[1];
       const reason = excused.find(([c]) => blobAt(c, file) === blob)?.[1];
-      return { file, blob, walks, ran, at, reason };
+      return { file, blob, walks, ran, at, reason, pairs: pairsNeeded(file, read, before) };
     });
 }
 
@@ -243,6 +293,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const missing = found.filter((f) => !f.ran && !f.reason);
   for (const { file } of missing)
     console.error(`pre-push: ${file} has changes no run has passed with yet; the merge needs one.`);
+  for (const name of new Set(found.filter((f) => !f.reason).flatMap((f) => f.pairs ?? [])))
+    console.error(
+      `pre-push: the pair apps changed; the merge needs a run of ${name} on the head: scripts/ci-one.sh ${name} --ref <this branch>`,
+    );
   for (const walk of new Set(missing.map((f) => f.walks[0])))
     console.error(`Once pushed: scripts/ci-one.sh "${walk}" --ref <this branch>`);
   if (missing.length)
