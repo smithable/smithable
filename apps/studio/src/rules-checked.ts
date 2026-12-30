@@ -89,7 +89,12 @@ export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): Che
           path.verdict === "blocked"
             ? path.steps.map((step, i) => {
                 const page = content?.pages?.[step.page]?.title ?? humanize(step.page);
-                const done = i === 0 ? "a new record" : say.action(step.action);
+                const done =
+                  i === 0
+                    ? "a new record"
+                    : step.clears
+                      ? `clear ${name} in the form`
+                      : say.action(step.action);
                 return `as ${humanize(step.role)}, on ${page}: ${done}`;
               })
             : [];

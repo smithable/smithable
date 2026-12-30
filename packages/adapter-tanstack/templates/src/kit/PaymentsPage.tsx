@@ -21,6 +21,8 @@ export interface PaymentListed {
   note: string | null;
   description: string;
   refundable: boolean;
+  /** A refund the provider never answered: asked again, never made twice. */
+  again?: boolean;
 }
 
 const STATES = ["pending", "paid", "failed", "refunding", "refunded"];
@@ -100,7 +102,7 @@ export function PaymentsPage({
                       }
                     }}
                   >
-                    {w.refund}
+                    {p.again ? w.refundAgain : w.refund}
                   </Button>
                 )}
               </li>

@@ -60,7 +60,7 @@ test("a rule that holds is said with what it covers", () => {
   );
 });
 
-test("an unsure rule says why, without the spec's names", () => {
+test("a value emptied in the form is a step of the way, and an unsure rule says why", () => {
   const cleared = spec
     .replace("draft | sent | done", "draft | sent | held | done")
     .replace("locked: { stage: sent }", "locked: { stage: held }")
@@ -72,12 +72,19 @@ test("an unsure rule says why, without the spec's names", () => {
     )
     .replace("[finishIt]", "[holdIt, finishIt]")
     .replace("actions: [finishIt] }\ndefaultRole", "actions: [holdIt, finishIt] }\ndefaultRole");
-  const project = readProject({
-    spec: cleared,
-    auth: auth.replace("actions: [finishIt]", "actions: [holdIt, finishIt]"),
-  });
-  if (!project.ir || !project.auth) throw new Error("Missing project");
-  const [rule] = checkedRules(project.ir, project.auth) ?? [];
+  const access = auth.replace("actions: [finishIt]", "actions: [holdIt, finishIt]");
+  const check = (text: string) => {
+    const project = readProject({ spec: text, auth: access });
+    if (!project.ir || !project.auth) throw new Error("Missing project");
+    return checkedRules(project.ir, project.auth)?.[0];
+  };
+  expect(check(cleared)?.steps).toContain("as Admin, on Desk: clear Close reason in the form");
+  // A lock that reads another field too is not followed.
+  const rule = check(
+    cleared
+      .replace("closeReason:", "urgent: bool\n      closeReason:")
+      .replace("locked: { stage: held }", "locked: { stage: held, urgent: true }"),
+  );
   expect(rule?.verdict).toBe("unknown");
   expect(rule?.text).toBe(
     "Ticket: it cannot be told whether Close reason can always be filled in before “Done”. A person may clear Close reason in the form before the next action.",

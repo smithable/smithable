@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fold } from "#/kit/people-match";
+import { fold, sortKey } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import {
   type Column,
@@ -40,6 +40,9 @@ function connect(file: string): Database.Database {
   handle.pragma("foreign_keys = ON");
   handle.function("fold", { deterministic: true }, (value) =>
     value === null ? null : fold(String(value)),
+  );
+  handle.function("sort_key", { deterministic: true }, (value, language) =>
+    value === null ? null : sortKey(String(value), String(language)),
   );
   return handle;
 }
