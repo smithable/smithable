@@ -1074,6 +1074,13 @@ function serializeRecord(record: FileRecord): string {
   return `${JSON.stringify(saved, null, 2)}\n`;
 }
 
+/** Files of another version, kept as Smithable wrote them there: the record says so, and they are no edits. */
+export function keepRecorded(dir: string, files: Record<string, string>): void {
+  const record = readRecord(dir);
+  const data = serializeRecord({ ...record, files: { ...record.files, ...files } });
+  changeTree([{ path: join(dir, RECORD), data }]);
+}
+
 export function hash(text: string | Buffer): string {
   return createHash("sha256").update(text).digest("hex");
 }

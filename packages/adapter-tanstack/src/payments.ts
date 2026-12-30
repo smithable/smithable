@@ -18,8 +18,10 @@ import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
 import {
   dataKey,
+  guard,
   HEADER,
   inert,
+  literal,
   modelNamed,
   names,
   SCHEMA_IMPORT,
@@ -301,8 +303,9 @@ export const listPayments = createServerFn()
   .validator(z.enum(["pending", "paid", "failed", "refunding", "refunded"]).optional())
   .handler(async ({ data: status }) => {
     const { allPayments } = await import("#/kit/payments.server");
-    const rows = allPayments(await currentViewer(), status);
-    if (!rows) throw new AccessDenied(false);
+    const viewer = await currentViewer();
+    const rows = allPayments(viewer, status);
+    if (!rows) throw new AccessDenied(viewer !== null);
     return rows;
   });
 
@@ -418,13 +421,24 @@ function PayLinkRoute() {
 }
 
 /** The routes: the return page, the fake provider's page, and the provider's address. */
-export function paymentRoutes(provider: string): { path: string; content: string }[] {
+export function paymentRoutes(
+  provider: string,
+  ir: SpecIR,
+  signedIn: boolean,
+): { path: string; content: string }[] {
+  // Who opens the Payments page, as seesPayments (kit/payments.server.ts) says it.
+  const staff = {
+    public: false,
+    roles: [...new Set(["admin", ...ir.payments.flatMap((p) => p.refund?.by ?? [])])],
+    owner: false,
+  };
   const pages = [
     {
       path: "src/routes/payments/index.tsx",
       content: `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { app } from "#/generated/app";
 import { listPayments, refundPayment } from "#/generated/payments";
+import { guardPage } from "#/kit/page-guard";
 import { PaymentsPage } from "#/kit/PaymentsPage";
 
 type Status = "pending" | "paid" | "failed" | "refunding" | "refunded";
@@ -433,7 +447,7 @@ const STATES: string[] = ["pending", "paid", "failed", "refunding", "refunded"];
 export const Route = createFileRoute("/payments/")({
   validateSearch: (search: Record<string, unknown>): { status?: Status } =>
     STATES.includes(String(search.status)) ? { status: search.status as Status } : {},
-  loaderDeps: ({ search }) => search,
+${guard(literal(staff), !signedIn)}  loaderDeps: ({ search }) => search,
   loader: ({ deps }) => listPayments({ data: deps.status }),
   head: () => ({ meta: [{ name: "robots", content: "noindex" }] }),
   component: PaymentsRoute,
