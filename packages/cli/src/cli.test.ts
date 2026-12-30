@@ -460,6 +460,28 @@ test("local full-content command refuses the existing hosted environment marker"
   }
 });
 
+test("saved answers are retried only for a sample import on this machine (T3985)", async () => {
+  const from = ["--from", "https://example.test"];
+  for (const args of [
+    ["--retry-saved"],
+    ["--no-saved-answers"],
+    [...from, "--retry-saved", "--no-saved-answers"],
+    [...from, "--retry-saved", "--content=full"],
+  ]) {
+    const io = captureIo();
+    expect(await run(["new", "unused", ...args], io), args.join(" ")).toBe(2);
+    expect(io.stderr).toContain("go with --from <website> and sample content");
+  }
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  try {
+    const io = captureIo();
+    expect(await run(["new", "unused", ...from, "--retry-saved"], io)).toBe(2);
+    expect(io.stderr).toContain("on your own machine only");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("website model limits are positive integers and require a source URL", async () => {
   for (const args of [
     ["--max-calls=1"],
