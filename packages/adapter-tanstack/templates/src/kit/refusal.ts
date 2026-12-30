@@ -49,6 +49,15 @@ export interface InUse {
   missing: string[];
 }
 
+/** What would show no such record (`label`) once others are gone, by model: said before a delete. */
+export type Cleared = Pick<InUse, "model" | "label" | "loose">;
+
+/** The counts without those of none. */
+export const clearing = (all: Cleared[]): Cleared[] =>
+  all
+    .map((x) => ({ ...x, loose: x.loose.filter((e) => e.count > 0) }))
+    .filter((x) => x.loose.length);
+
 /** The facts behind a refused delete ("in-use:{…}" from the server); nothing for any other error. */
 export function inUseFacts(error: unknown): InUse | undefined {
   const message = error instanceof Error ? error.message : "";

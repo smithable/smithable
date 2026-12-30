@@ -29,7 +29,14 @@ import { newOnce, type Once } from "./once";
 import { PictureDialog } from "./PictureDialog";
 import { problemText, refusalText, wrongFields } from "./refusal";
 import { WINDOW_FIELDS, windowLine } from "./show-window";
-import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import {
+  type Cleared,
+  type InUse,
+  inUseFacts,
+  TogetherDialog,
+  useCleared,
+  WillShowNone,
+} from "./Together";
 import { InTextZone } from "./text-zone";
 import { w } from "./words";
 
@@ -62,7 +69,12 @@ interface ModelFormProps<S extends z.ZodType> {
   cancelLabel?: string;
   /** Deletes the record; `together` takes what points to it along (docs/design/delete-together.md). */
   onDelete?: (together?: boolean) => Promise<unknown>;
-  /** Deleting moves the record to the trash (docs/design/trash.md): no confirmation, it can be restored. */
+  /** What deleting the record would clear, read when Delete is pressed and said before it is done. */
+  clears?: () => Promise<Cleared[]>;
+  /**
+   * Deleting moves the record to the trash (docs/design/trash.md): it can be restored, so it asks
+   * only when others would show no such record.
+   */
   trash?: boolean;
   /** Shows the record without letting it be changed. */
   readOnly?: boolean;
@@ -104,6 +116,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     onCancel,
     cancelLabel,
     onDelete,
+    clears,
     trash,
     readOnly,
     bare,
@@ -177,6 +190,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const [refused, setRefused] = useState<{ error: unknown; sent: typeof inputs }>();
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
+  const { cleared, ask } = useCleared();
   const [busy, setBusy] = useState(false);
   // Fields still working on their value (a picture on its way): saving now would leave it out.
   const [working, setWorking] = useState(0);
@@ -406,6 +420,15 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     leaving.current = true;
     if (!(await run(() => onDelete(together)))) leaving.current = false;
   };
+  /** Delete pressed: asks first, or moves the record to the trash when nothing else changes by it. */
+  const askDelete = () => {
+    setFailure(undefined);
+    return ask(clears, (now) =>
+      trash && !now.length ? remove() : confirmDelete.current?.showModal(),
+    ).catch((error) => setFailure(failureMessage(ui, error, app.timeZone)));
+  };
+  const quoted =
+    typeof recordName === "string" && recordName ? `“${recordName}”` : w.thisOne(ui.label);
 
   // A long text, a picture or a list takes the full width when the form has two columns.
   const wide = (field: FieldUi) =>
@@ -790,7 +813,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               variant="outline"
               className="border-destructive text-destructive"
               disabled={busy || hold}
-              onClick={() => (trash ? remove() : confirmDelete.current?.showModal())}
+              onClick={askDelete}
             >
               {trash ? w.moveToTrash : w.delete}
             </Button>
@@ -800,11 +823,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           {onDelete && inUse && (
             <TogetherDialog
               facts={inUse}
-              what={
-                typeof recordName === "string" && recordName
-                  ? `“${recordName}”`
-                  : w.thisOne(ui.label)
-              }
+              what={quoted}
               rootLabel={ui.label}
               busy={busy}
               onTogether={() => {
@@ -861,25 +880,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               </div>
             </dialog>
           )}
-          {onDelete && !trash && (
+          {onDelete && (!trash || clears) && (
             <ConfirmDialog
               dialog={confirmDelete}
-              title={
-                <>
-                  {w.delete}{" "}
-                  {typeof recordName === "string" && recordName
-                    ? `“${recordName}”`
-                    : w.thisOne(ui.label)}
-                  ?
-                </>
-              }
-              action={w.deleteIt(ui.label.toLowerCase())}
+              title={trash ? w.moveToTrashAsk(quoted) : `${w.delete} ${quoted}?`}
+              action={trash ? w.moveToTrash : w.deleteIt(ui.label.toLowerCase())}
               onConfirm={() => {
                 confirmDelete.current?.close();
                 remove();
               }}
             >
-              <p className="mt-2 text-muted-foreground">{w.cannotBeUndone}</p>
+              <WillShowNone cleared={cleared} />
+              <p className="mt-2 text-muted-foreground">
+                {trash ? w.trashKeepsIt : w.cannotBeUndone}
+              </p>
             </ConfirmDialog>
           )}
           {blocker.status === "blocked" && (
