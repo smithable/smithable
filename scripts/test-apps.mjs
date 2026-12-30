@@ -1058,6 +1058,253 @@ async function followsToPart(page, link, id) {
     throw new Error(`after the link to ${id}, Tab does not go on inside it`);
 }
 
+/** A timer run as if its time had come (docs/design/timed-actions.md §5). */
+function runTimerAt(dir, name, at) {
+  const r = smithable(dir, "timers", "run", name, "--at", at);
+  if (r.code !== 0) throw new Error(r.out);
+}
+
+/** Runs `body` as a test of the app's own, in its test database, and gives what it returned. */
+function appFacts(dir, body) {
+  const file = join(dir, "src/walk-facts.test.ts");
+  writeFileSync(
+    file,
+    `import { writeFileSync } from "node:fs";
+import { test } from "vitest";
+import { db } from "#/db";
+import * as schema from "#/db/schema";
+import { runTimer, tick } from "./generated/timers.server";
+
+test("facts", async () => {
+  const facts = await (async () => {${body}})();
+  writeFileSync("data/test/facts.json", JSON.stringify(facts));
+});
+`,
+  );
+  try {
+    run("pnpm", ["exec", "vitest", "run", "src/walk-facts.test.ts"], dir);
+    return JSON.parse(readFileSync(join(dir, "data/test/facts.json"), "utf8"));
+  } finally {
+    rmSync(file);
+  }
+}
+
+/** The clock timers' runs, "name due", that ticks at these instants made: their schedules. */
+const tickedRuns = (dir, times) =>
+  appFacts(
+    dir,
+    `for (const at of ${JSON.stringify(times)}) await tick(new Date(at));
+  return db.select().from(schema.timerRuns).all().filter((r) => r.timer && r.due !== "seen").map((r) => r.timer + " " + r.due).sort();`,
+  );
+
+async function invoiceTimerFlow(dir) {
+  step("timers run: a sent invoice a week past its due date is overdue, by the timer", () => {
+    const [invoice] = query(dir, "select id from invoices order by id limit 1");
+    write(
+      dir,
+      `update invoices set status = 'sent', due_on = '2030-01-01' where id = ${invoice.id}`,
+    );
+    runTimerAt(dir, "markOverdue", "2030-01-08T12:00:00Z");
+    const [after] = query(dir, `select status from invoices where id = ${invoice.id}`);
+    if (after.status !== "overdue") throw new Error(`the invoice is ${after.status}, not overdue`);
+    const by = query(
+      dir,
+      `select who from audit_log where model = 'Invoice' and record_id = ${invoice.id} order by id desc limit 1`,
+    );
+    if (by[0]?.who !== "timer:markOverdue") throw new Error(`the change is ${by[0]?.who}'s`);
+  });
+}
+
+async function crmTimersFlow(dir) {
+  step(
+    "timers run: Monday's list of the week's follow-ups not yet done, to the administrators",
+    () => {
+      const due = tickedRuns(dir, [
+        "2030-01-05T12:00:00Z",
+        "2030-01-08T12:00:00Z",
+        "2030-01-12T12:00:00Z",
+        "2030-01-15T12:00:00Z",
+      ]).filter((r) => r.startsWith("mondaySummary "));
+      if (
+        specFailed(
+          "every-monday",
+          due.join() !== "mondaySummary 2030-01-07T08:00,mondaySummary 2030-01-14T08:00",
+        )
+      )
+        throw new Error(`the weekly timer ran at ${due}`);
+      const mails = appFacts(
+        dir,
+        `db.insert(schema.user).values({ id: "walk-admin", name: "Walk Admin", email: "walk-admin@example.com", role: "admin" }).run();
+  const customer = db.insert(schema.customers).values({ name: "Walk Customer" }).returning().get().id;
+  for (const [note, dueOn, done] of [["Call this week", "2030-01-09", false], ["Already done", "2030-01-09", true], ["Much later", "2030-01-28", false]] as const)
+    db.insert(schema.followUps).values({ customerId: customer, note, dueOn, done }).run();
+  await runTimer("mondaySummary", new Date("2030-01-07T06:00:00Z"));
+  return db.select().from(schema.outgoingMail).all();`,
+      );
+      const text = mails[0]?.text ?? "";
+      if (specFailed("follow-up-list", mails.length !== 1 || !text.includes("Call this week")))
+        throw new Error(`the week's list: ${JSON.stringify(mails).slice(0, 400)}`);
+      if (specFailed("list-where", text.includes("Already done")))
+        throw new Error(`a done follow-up is listed: ${text}`);
+      if (specFailed("list-within", text.includes("Much later")))
+        throw new Error(`a follow-up three weeks off is listed: ${text}`);
+      // The listed columns are the customer, the day and the note: not whether it is done.
+      if (specFailed("list-columns", !text.includes("Note: ") || /Done: /.test(text)))
+        throw new Error(`the list's columns: ${text}`);
+    },
+  );
+}
+
+async function statusTimersFlow(dir) {
+  step(
+    "timers run: the open incidents' mail morning and afternoon, and none when nothing is open",
+    () => {
+      const due = tickedRuns(dir, [
+        "2030-01-07T00:00:00Z",
+        "2030-01-07T07:00:00Z",
+        "2030-01-07T15:00:00Z",
+      ]).filter((r) => r.startsWith("openIncidents "));
+      if (
+        specFailed(
+          "timer-cron",
+          due.join() !== "openIncidents 2030-01-07T08:00,openIncidents 2030-01-07T16:00",
+        )
+      )
+        throw new Error(`the cron timer ran at ${due}`);
+      const { quiet, mails } = appFacts(
+        dir,
+        `db.insert(schema.user).values({ id: "walk-admin", name: "Walk Admin", email: "walk-admin@example.com", role: "admin" }).run();
+  await runTimer("openIncidents", new Date("2030-01-07T06:00:00Z"));
+  const quiet = db.select().from(schema.outgoingMail).all().length;
+  db.insert(schema.incidents).values({ title: "Open today", status: "investigating", detectedAt: new Date("2030-01-07T05:00:00Z") }).run();
+  await runTimer("openIncidents", new Date("2030-01-07T14:00:00Z"));
+  return { quiet, mails: db.select().from(schema.outgoingMail).all() };`,
+      );
+      if (specFailed("empty-skip", quiet !== 0 || mails.length !== 1))
+        throw new Error(`${quiet} mails with nothing open, then ${mails.length}`);
+    },
+  );
+}
+
+async function bookingTimersFlow(dir) {
+  step(
+    "timers run: a reminder for each booking a day before its class, once; the morning's list to the administrators, once, none on a quiet day; a draft post goes out on its date",
+    () => {
+      const timer = (name, at) => runTimerAt(dir, name, at);
+      // A member's booking of the first session (the sample data's are Maja's, in later ones).
+      const now = Date.now();
+      write(
+        dir,
+        `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-member', 'Timer Member', 'timer-member@example.com', 'member', ${now}, ${now});
+            insert into bookings (session_id, attendee_id, created_at, updated_at) select min(id), 'timer-member', ${now}, ${now} from sessions`,
+      );
+      const [booking] = query(
+        dir,
+        "select session_id as session from bookings where attendee_id = 'timer-member' limit 1",
+      );
+      if (!booking) throw new Error("no booking to remind of");
+      const [{ n: booked }] = query(
+        dir,
+        `select count(*) as n from bookings where session_id = ${booking.session}`,
+      );
+      const [{ at: startsAt }] = query(
+        dir,
+        `select starts_at as at from sessions where id = ${booking.session}`,
+      );
+      write(
+        dir,
+        `update sessions set starts_at = ${Date.parse("2030-01-02T10:00:00Z")} where id = ${booking.session}`,
+      );
+      const reminders = () =>
+        query(dir, "select count(*) as n from outgoing_mail where entry = 'reminder'")[0].n;
+      const before = reminders();
+      // Due a day before the class: an hour earlier there is nothing to say yet.
+      timer("remind", "2030-01-01T09:00:00Z");
+      if (specFailed("remind-at", reminders() !== before))
+        throw new Error("reminded before the day before");
+      timer("remind", "2030-01-01T10:30:00Z");
+      if (specFailed("remind-on", reminders() !== before + booked))
+        throw new Error(`${reminders() - before} reminders for ${booked} bookings`);
+      timer("remind", "2030-01-01T10:45:00Z");
+      if (reminders() !== before + booked) throw new Error("a booking was reminded twice");
+      // The morning's list (reports.md §2.2): the day's bookings to the administrators, once;
+      // a day with none sends nothing.
+      write(
+        dir,
+        `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-admin', 'Timer Admin', 'timer-admin@example.com', 'admin', ${now}, ${now})`,
+      );
+      const lists = () =>
+        query(dir, "select subject, text from outgoing_mail where entry = 'todaysBookings'");
+      // Someone booked for another day is not on this morning's list.
+      write(
+        dir,
+        `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-other', 'Other Day', 'timer-other@example.com', 'member', ${now}, ${now});
+            insert into bookings (session_id, attendee_id, created_at, updated_at) select max(id), 'timer-other', ${now}, ${now} from sessions;
+            update sessions set starts_at = ${Date.parse("2030-01-09T10:00:00Z")} where id = (select max(id) from sessions)`,
+      );
+      timer("morning", "2030-01-02T05:00:00Z");
+      timer("morning", "2030-01-02T05:00:00Z");
+      const sent = lists();
+      if (!sent.length) throw new Error("no list mail for the day's bookings");
+      const people = query(
+        dir,
+        "select count(*) as n from user where role = 'admin' and email is not null",
+      )[0].n;
+      if (sent.length !== people)
+        throw new Error(`${sent.length} list mails for ${people} administrators`);
+      if (!new RegExp(`^Today's bookings: ${booked} on `).test(sent[0].subject))
+        throw new Error(`the list mail's subject: ${sent[0].subject}`);
+      if (sent[0].text.includes("Other Day"))
+        throw new Error("another day's booking is on the morning's list");
+      if (!sent[0].text.includes("Timer Member"))
+        throw new Error(`the list mail's table: ${sent[0].text.slice(0, 200)}`);
+      timer("morning", "2030-01-05T05:00:00Z");
+      if (lists().length !== people) throw new Error("a morning with no bookings sent a mail");
+      const daily = tickedRuns(dir, [
+        "2030-01-07T12:00:00Z",
+        "2030-01-08T12:00:00Z",
+        "2030-01-09T12:00:00Z",
+      ]).filter((r) => r.startsWith("morning "));
+      if (
+        specFailed(
+          "every-day",
+          daily.join() !== "morning 2030-01-08T06:30,morning 2030-01-09T06:30",
+        )
+      )
+        throw new Error(`the daily timer ran at ${daily}`);
+      const [post] = query(dir, "select id from posts order by id limit 1");
+      write(
+        dir,
+        `update posts set status = 'draft', published_on = '2030-01-01' where id = ${post.id}`,
+      );
+      // A post already out, on the same date, is none of the timer's.
+      const [published] = query(dir, `select id from posts where id != ${post.id} limit 1`);
+      write(
+        dir,
+        `update posts set status = 'published', published_on = '2030-01-01' where id = ${published.id}`,
+      );
+      timer("publish", "2030-01-01T12:00:00Z");
+      const [{ n: claimed }] = query(
+        dir,
+        `select count(*) as n from timer_runs where timer = 'publish' and record = ${published.id}`,
+      );
+      if (specFailed("publish-where", claimed !== 0))
+        throw new Error("the publish timer took a post already published");
+      const [out] = query(dir, `select status from posts where id = ${post.id}`);
+      if (specFailed("publish-run", out.status !== "published"))
+        throw new Error(`the post is ${out.status}, not published`);
+      // As it was, for the checks after this one: the session, no booking, no reminder.
+      write(
+        dir,
+        `update sessions set starts_at = ${startsAt} where id = ${booking.session};
+            delete from outgoing_mail where entry in ('reminder', 'todaysBookings');
+            delete from bookings where attendee_id in ('timer-member', 'timer-other');
+            delete from user where id in ('timer-member', 'timer-admin', 'timer-other')`,
+      );
+    },
+  );
+}
+
 async function bookingFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -1505,11 +1752,17 @@ async function outgoingFlow(dir, base) {
       .getByText("You're booked")
       .waitFor({ timeout: 10000 * P });
     const made = await next(count, "the booking");
+    // The subject names the session through a placeholder (outgoing-templates.md §3).
+    if (
+      specFailed(
+        "booking-mail",
+        !/^To: dev-member@/m.test(made) || !/^Subject: Your booking: \S.* · /m.test(made),
+      )
+    )
+      throw new Error(`the confirmation: ${made.slice(0, 600)}`);
+    if (specFailed("booking-words", !made.includes("Thank you for booking")))
+      throw new Error(`the confirmation lacks its text: ${made.slice(0, 600)}`);
     for (const part of [
-      /^To: dev-member@/m,
-      // The subject names the session through a placeholder (outgoing-templates.md §3).
-      /^Subject: Your booking: \S.* · /m,
-      /Thank you for booking/,
       // A session is named by its class and its start (record-names.md).
       /Session: \S.* · /,
       /\/my-bookings\/\d+/,
@@ -1553,9 +1806,10 @@ async function outgoingFlow(dir, base) {
       throw new Error(`the move's mail: ${moved.slice(0, 600)}`);
     // The text's placeholders: who moved it, the class, the time before and after; the listed
     // fields (show) with what the time was (previous), and not the capacity.
+    if (specFailed("mail-previous", !/^Starts at: .+ \(was .+\)$/m.test(moved)))
+      throw new Error(`the move's mail lacks the time before: ${moved.slice(0, 900)}`);
     for (const part of [
       /Dev admin moved \S.* a class you booked, from \S.+ to \S.+\. Your mat/,
-      /^Starts at: .+ \(was .+\)$/m,
       /^Class type: /m,
     ])
       if (!part.test(moved))
@@ -1564,8 +1818,22 @@ async function outgoingFlow(dir, base) {
     const times = /from (\S.+?) to (\S.+?)\. Your mat/.exec(moved);
     if (!times || times[1] === times[2])
       throw new Error(`the move's mail says the same time twice: ${times?.[0]}`);
-    if (/^Capacity: /m.test(moved))
+    if (specFailed("mail-show", /^Capacity: /m.test(moved)))
       throw new Error(`the move's mail lists a field show leaves out: ${moved.slice(0, 900)}`);
+    // Only a new time counts: more places in the class is saved without asking or mailing.
+    await open(page, `${base}/sessions/${session}`);
+    const capacity = page.getByLabel(/^Capacity/);
+    const places = Number(await capacity.inputValue()) + 1;
+    await capacity.fill(String(places));
+    count = mails().length;
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    const saved = () =>
+      query(dir, `select capacity from sessions where id = ${session}`)[0].capacity;
+    for (let i = 0; i < 100 * P && saved() !== places; i++) await page.waitForTimeout(100);
+    await page.waitForTimeout(1000);
+    if (specFailed("mail-fields", saved() !== places || mails().length !== count))
+      throw new Error(`capacity ${saved()} of ${places}, ${mails().length - count} mails`);
+
     await open(page, `${base}/my-bookings/${id}`);
     count = mails().length;
     const field = page.getByLabel(/^Session/);
@@ -1688,7 +1956,12 @@ async function visitorMailFlow(dir, base) {
     if (sent.some((m) => /^(To|Cc|Bcc):.*victim@example\.com/im.test(m.split("\n\n")[0])))
       throw new Error("a visitor's message mailed the address typed into it");
     // The starter's own notice: a reply to it answers the visitor.
-    if (!sent.some((m) => /^Reply-To: .*victim@example\.com/im.test(m.split("\n\n")[0])))
+    if (
+      specFailed(
+        "reply-to",
+        !sent.some((m) => /^Reply-To: .*victim@example\.com/im.test(m.split("\n\n")[0])),
+      )
+    )
       throw new Error("no notice whose reply answers the visitor");
     console.log(
       "  ✓ outgoing mail: a visitor's contact message mails the admin, never the address typed into it",
@@ -6001,8 +6274,13 @@ async function marketplaceFlow(dir, base) {
       .sort();
     if (mails.length !== before + 1) throw new Error("no mail was sent");
     const mail = readFileSync(join(outbox, mails.at(-1)), "utf8").replace(/=\r?\n/g, "");
-    for (const part of [/^To: dev-member@/m, /^Reply-To: .*dev-admin@/m, /Test lamp/])
-      if (!part.test(mail)) throw new Error(`the mail lacks ${part}:\n${mail.slice(0, 600)}`);
+    if (
+      specFailed(
+        "contact-seller",
+        [/^To: dev-member@/m, /^Reply-To: .*dev-admin@/m, /Test lamp/].some((p) => !p.test(mail)),
+      )
+    )
+      throw new Error(`the mail to the seller:\n${mail.slice(0, 600)}`);
     console.log(
       "  ✓ browser: an admin writes to an item's seller, and the mail reaches the seller",
     );
@@ -6870,6 +7148,8 @@ async function statusFlow(base) {
     if (await more.count()) await more.click();
     await card.getByRole("button", { name: "Resolve" }).click();
     await card.getByText("Resolved").waitFor({ timeout: 10000 * P });
+    const state = await card.getByText("Resolved").count();
+    if (specFailed("action-set", state === 0)) throw new Error("the incident is not resolved");
     // Signed out again, the public page shows it.
     await page.context().clearCookies();
     await open(page, `${base}/`);
@@ -6904,7 +7184,8 @@ async function statusFlow(base) {
       .locator("tr", { hasText: "Website unreachable" })
       .getByRole("button", { name: "Reopen" })
       .count();
-    if (fits !== 1) throw new Error("the resolved incident has no Reopen button");
+    if (specFailed("action-when", fits !== 1))
+      throw new Error("the resolved incident has no Reopen button");
     // The update it added, with the message typed, is in the incident's updates.
     await row.getByRole("button", { name: "Card payments slow at checkout" }).click();
     // The newest update, last in the incident's list, carries it (its own page shows the message).
@@ -6914,6 +7195,8 @@ async function statusFlow(base) {
       .getByText("The errors are back; we are looking again.")
       .first()
       .waitFor({ timeout: 10000 * P });
+    const updates = await page.getByText("The errors are back; we are looking again.").count();
+    if (specFailed("action-add", updates === 0)) throw new Error("the action added no update");
     console.log(
       "  ✓ browser: a standard action's button is on the rows it fits; it asks for a message, reopens the incident and adds the update",
     );
@@ -7390,6 +7673,9 @@ async function apiFlow(base) {
     ).json();
     if (renamed.title !== "Send it" || renamed.status !== "doing" || renamed.project !== project.id)
       throw new Error(`changing the title gave ${JSON.stringify(renamed)}`);
+    const own = await (await api("/openapi.json")).json();
+    if (specFailed("action-intent", !JSON.stringify(own.paths).includes("Mark a task as done.")))
+      throw new Error("the description does not say what completing a task means");
     const done = await (await api(`/tasks/${task.id}/actions/complete`, { method: "POST" })).json();
     if (specFailed("complete-task", done.status !== "done"))
       throw new Error(`completing gave ${JSON.stringify(done)}`);
@@ -10214,6 +10500,15 @@ async function invoiceMailFlow(dir, base) {
     }
     await open(page, `${base}/invoices/${sent.id}`);
     await sendInvoice.click();
+    const ask = page.getByRole("dialog", { name: "Send invoice" });
+    await ask.waitFor({ timeout: 10000 * P });
+    const [asked] = query(dir, `select status from invoices where id = ${sent.id}`);
+    if (specFailed("send-asks", asked.status !== "draft"))
+      throw new Error(`the invoice is ${asked.status} before the yes`);
+    const question = await ask.innerText();
+    const words = new RegExp(`Send invoice ${sent.number} of .+ to .+ at \\S+@\\S+\\?`);
+    if (specFailed("send-question", !words.test(question)))
+      throw new Error(`the question before sending: ${question}`);
     await confirmed();
     marked = sent;
     const [saved] = query(dir, `select status, sent_at from invoices where id = ${sent.id}`);
@@ -10402,6 +10697,38 @@ async function sentLinkFlow(dir, base) {
 }
 
 /** A copy: Duplicate asks for the new invoice's number and opens the copy, with the lines. */
+async function actionWordsFlow(dir, base) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const label = (text) => {
+    const r = smithable(dir, "op", "setText", text, "actions", "sendInvoice", "label");
+    if (r.code !== 0) throw new Error(r.out);
+  };
+  let changed = false;
+  try {
+    await signInAs(page, base, "admin");
+    label("Email the client");
+    changed = true;
+    const button = page.locator("tbody button", { hasText: "Email the client" });
+    for (let i = 0; i < 40 * P && !(await button.count()); i++) {
+      // The app reloads itself after the change: a load it interrupts is one more try.
+      await open(page, `${base}/invoices`).catch(() => {});
+      await page.waitForTimeout(500);
+    }
+    if (specFailed("action-label", !(await button.count())))
+      throw new Error("the action keeps its old label");
+    console.log("  ✓ browser: an action's button carries the label the content file gives it");
+  } catch (error) {
+    console.log(
+      `  ✗ browser: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
+    );
+    failures.push("action words flow");
+  } finally {
+    await browser.close();
+    if (changed) label("Send invoice");
+  }
+}
+
 async function copyFlow(dir, base) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -10409,6 +10736,17 @@ async function copyFlow(dir, base) {
     await signInAs(page, base, "admin");
     await open(page, `${base}/invoices`);
     const first = page.locator("tbody tr").first();
+    await first.waitFor({ timeout: 10000 * P });
+    // The list page offers the actions it names: not Mark overdue, though an invoice is sent.
+    const [{ n: waiting }] = query(dir, "select count(*) as n from invoices where status = 'sent'");
+    const offered = async (name) => page.locator("tbody button", { hasText: name }).count();
+    if (
+      specFailed(
+        "page-actions",
+        !waiting || (await offered("Mark overdue")) !== 0 || !(await offered("Duplicate")),
+      )
+    )
+      throw new Error(`with ${waiting} sent invoices the list offers the wrong actions`);
     // Drafts have three actions. Duplicate is in the overflow.
     await first.locator('summary[aria-label="More"]').click();
     await first.getByRole("button", { name: "Duplicate", exact: true }).click();
@@ -10429,6 +10767,14 @@ async function copyFlow(dir, base) {
       .catch(() => {
         throw new Error("the copy has no lines");
       });
+    const [copy] = query(
+      dir,
+      "select status, issued_on as issued, (select count(*) from invoice_lines l where l.invoice_id = invoices.id) as lines from invoices where number = 'COPY-900'",
+    );
+    const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Mariehamn" }).format();
+    if (specFailed("copy-values", copy.status !== "draft" || copy.issued !== today))
+      throw new Error(`the copy is ${JSON.stringify(copy)}, not a draft of ${today}`);
+    if (specFailed("copy-with", copy.lines === 0)) throw new Error("the copy has no lines");
     console.log("  ✓ browser: Duplicate asks for a number and opens the copy, with its lines");
 
     // An action on a record's own page: the form shows the record as the action left it, so
@@ -14008,7 +14354,7 @@ async function browserFlow(dir, base) {
       dir,
       "select count(*) n from orders o join customers c on c.id = o.customer_id where c.name = 'Arctic Outdoor Co' and o.number = 'ORD-1018'",
     )[0]?.n;
-    if (!notes?.includes("Kiruna trade fair") || mergedOrder !== 1)
+    if (specFailed("action-merge", !notes?.includes("Kiruna trade fair") || mergedOrder !== 1))
       throw new Error(`after the merge: ${JSON.stringify({ notes, mergedOrder })}`);
     await page.getByRole("button", { name: "Undo" }).click();
     await page
@@ -14028,19 +14374,26 @@ async function browserFlow(dir, base) {
 
     // The starter's custom action: follow-ups planned for a customer, one a week.
     await page.getByRole("link", { name: "Schedule follow ups" }).click();
+    await page.getByRole("textbox", { name: "Count *" }).waitFor();
+    const inputs = await page.getByRole("textbox", { name: /^(Count|Every days) \*$/ }).count();
+    if (specFailed("action-input", inputs !== 2))
+      throw new Error(`the action asks for ${inputs} of its two numbers`);
     await chooseRecord(page, "Customer *", "Skerry Software");
     await page.getByRole("textbox", { name: "Count *" }).fill("3");
     await page.getByRole("textbox", { name: "Every days *" }).fill("7");
     await page.getByRole("button", { name: "Schedule follow ups" }).click();
     const result = page.locator("dl").filter({ has: page.getByText("Created", { exact: true }) });
     await result.getByText("3", { exact: true }).waitFor();
+    const shown = await result.getByText("3", { exact: true }).count();
+    if (specFailed("action-output", shown !== 1)) throw new Error("the action shows no result");
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.waitForURL(`${base}/customers`);
     const planned = query(
       dir,
       "select count(*) n from follow_ups f join customers c on c.id = f.customer_id where c.name = 'Skerry Software'",
     )[0]?.n;
-    if (planned !== 3) throw new Error(`${planned} follow-ups planned`);
+    if (specFailed("action-custom", planned !== 3))
+      throw new Error(`${planned} follow-ups planned`);
     console.log("  ✓ browser: the custom action shows how many follow-ups it planned");
 
     await page.getByRole("button", { name: "Sign out" }).click();
@@ -14883,110 +15236,11 @@ test("many that are held are known before, not tried one by one", () => {
           run("pnpm", ["typecheck"], dir);
         },
       );
-    // Timers (docs/design/timed-actions.md §5): each run as if its time had come, once.
-    if (example === "booking" || example === "invoicing")
-      step(
-        example === "booking"
-          ? "timers run: a reminder for each booking a day before its class, once; the morning's list to the administrators, once, none on a quiet day; a draft post goes out on its date"
-          : "timers run: a sent invoice a week past its due date is overdue, by the timer",
-        () => {
-          const timer = (name, at) => {
-            const r = smithable(dir, "timers", "run", name, "--at", at);
-            if (r.code !== 0) throw new Error(r.out);
-          };
-          if (example === "invoicing") {
-            const [invoice] = query(dir, "select id from invoices order by id limit 1");
-            write(
-              dir,
-              `update invoices set status = 'sent', due_on = '2030-01-01' where id = ${invoice.id}`,
-            );
-            timer("markOverdue", "2030-01-08T12:00:00Z");
-            const [after] = query(dir, `select status from invoices where id = ${invoice.id}`);
-            if (after.status !== "overdue")
-              throw new Error(`the invoice is ${after.status}, not overdue`);
-            const by = query(
-              dir,
-              `select who from audit_log where model = 'Invoice' and record_id = ${invoice.id} order by id desc limit 1`,
-            );
-            if (by[0]?.who !== "timer:markOverdue")
-              throw new Error(`the change is ${by[0]?.who}'s`);
-            return;
-          }
-          // A member's booking of the first session (the sample data's are Maja's, in later ones).
-          const now = Date.now();
-          write(
-            dir,
-            `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-member', 'Timer Member', 'timer-member@example.com', 'member', ${now}, ${now});
-            insert into bookings (session_id, attendee_id, created_at, updated_at) select min(id), 'timer-member', ${now}, ${now} from sessions`,
-          );
-          const [booking] = query(
-            dir,
-            "select session_id as session from bookings where attendee_id = 'timer-member' limit 1",
-          );
-          if (!booking) throw new Error("no booking to remind of");
-          const [{ n: booked }] = query(
-            dir,
-            `select count(*) as n from bookings where session_id = ${booking.session}`,
-          );
-          const [{ at: startsAt }] = query(
-            dir,
-            `select starts_at as at from sessions where id = ${booking.session}`,
-          );
-          write(
-            dir,
-            `update sessions set starts_at = ${Date.parse("2030-01-02T10:00:00Z")} where id = ${booking.session}`,
-          );
-          const reminders = () =>
-            query(dir, "select count(*) as n from outgoing_mail where entry = 'reminder'")[0].n;
-          const before = reminders();
-          timer("remind", "2030-01-01T10:30:00Z");
-          if (reminders() !== before + booked)
-            throw new Error(`${reminders() - before} reminders for ${booked} bookings`);
-          timer("remind", "2030-01-01T10:45:00Z");
-          if (reminders() !== before + booked) throw new Error("a booking was reminded twice");
-          // The morning's list (reports.md §2.2): the day's bookings to the administrators, once;
-          // a day with none sends nothing.
-          write(
-            dir,
-            `insert or ignore into user (id, name, email, role, created_at, updated_at) values ('timer-admin', 'Timer Admin', 'timer-admin@example.com', 'admin', ${now}, ${now})`,
-          );
-          const lists = () =>
-            query(dir, "select subject, text from outgoing_mail where entry = 'todaysBookings'");
-          timer("morning", "2030-01-02T05:00:00Z");
-          timer("morning", "2030-01-02T05:00:00Z");
-          const sent = lists();
-          if (!sent.length) throw new Error("no list mail for the day's bookings");
-          const people = query(
-            dir,
-            "select count(*) as n from user where role = 'admin' and email is not null",
-          )[0].n;
-          if (sent.length !== people)
-            throw new Error(`${sent.length} list mails for ${people} administrators`);
-          if (!new RegExp(`^Today's bookings: ${booked} on `).test(sent[0].subject))
-            throw new Error(`the list mail's subject: ${sent[0].subject}`);
-          if (!sent[0].text.includes("Timer Member"))
-            throw new Error(`the list mail's table: ${sent[0].text.slice(0, 200)}`);
-          timer("morning", "2030-01-05T05:00:00Z");
-          if (lists().length !== people) throw new Error("a morning with no bookings sent a mail");
-          const [post] = query(dir, "select id from posts order by id limit 1");
-          write(
-            dir,
-            `update posts set status = 'draft', published_on = '2030-01-01' where id = ${post.id}`,
-          );
-          timer("publish", "2030-01-01T12:00:00Z");
-          const [out] = query(dir, `select status from posts where id = ${post.id}`);
-          if (out.status !== "published")
-            throw new Error(`the post is ${out.status}, not published`);
-          // As it was, for the checks after this one: the session, no booking, no reminder.
-          write(
-            dir,
-            `update sessions set starts_at = ${startsAt} where id = ${booking.session};
-            delete from outgoing_mail where entry in ('reminder', 'todaysBookings');
-            delete from bookings where attendee_id = 'timer-member';
-            delete from user where id in ('timer-member', 'timer-admin')`,
-          );
-        },
-      );
+    // Timers (docs/design/timed-actions.md §5).
+    if (example === "booking") await bookingTimersFlow(dir);
+    if (example === "invoicing") await invoiceTimerFlow(dir);
+    if (example === "crm") await crmTimersFlow(dir);
+    if (example === "status") await statusTimersFlow(dir);
     // A copy (actions.md §8) beside the example's own Duplicate, which copyFlow uses.
     if (example === "invoicing")
       step(
@@ -15811,6 +16065,7 @@ test("the session cookie's name and attributes", async () => {
         await invoiceMailFlow(dir, base);
         await sentLinkFlow(dir, base);
         await copyFlow(dir, base);
+        await actionWordsFlow(dir, base);
         await documentFlow(dir, base);
         await formulaFlow(base);
         await periodFlow(dir, base);
