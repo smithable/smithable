@@ -24,7 +24,14 @@ export interface ReadSiteResult {
 }
 
 /** Read up to three breadth-first layers, never giving a model source prose or image pixels. */
-export async function readSite(start: string, options: FetchOptions = {}): Promise<ReadSiteResult> {
+export async function readSite(
+  start: string,
+  options: FetchOptions & {
+    /** The key of the private map, pinned for a retry; without it, a new one. */
+    personalKey?: string;
+  } = {},
+): Promise<ReadSiteResult> {
+  const mapped = options.personalKey ? { personalKey: options.personalKey } : {};
   const session = createSiteFetch(start, {
     userAgent: `Smithable/${VERSION} (+https://smithable.ai)`,
     ...options,
@@ -96,12 +103,12 @@ export async function readSite(start: string, options: FetchOptions = {}): Promi
     }
     update();
     options.signal?.throwIfAborted();
-    const reading = siteBundleResult(bundle);
+    const reading = siteBundleResult(bundle, mapped);
     frontier = reading.links.filter((link) => link.depth <= limits.depth && !visited.has(link.url));
   }
   update();
   options.signal?.throwIfAborted();
-  let reading = siteBundleResult(bundle);
+  let reading = siteBundleResult(bundle, mapped);
   const originals: SiteOriginal[] = [];
   if (options.allowAssets) {
     for (const image of reading.images) {
@@ -133,7 +140,7 @@ export async function readSite(start: string, options: FetchOptions = {}): Promi
     }
     update();
     options.signal?.throwIfAborted();
-    reading = siteBundleResult(bundle);
+    reading = siteBundleResult(bundle, mapped);
   }
   if (options.signal?.aborted) throw options.signal.reason;
   return { bundle, reading, originals };
