@@ -1,4 +1,4 @@
 {
-  "limit": 244,
-  "reason": "A formula that divides by nothing has no value: said once here, for every formula that reads it."
+  "limit": 249,
+  "reason": "The kit handles formulas without values and provides ISBLANK for testing them."
 }

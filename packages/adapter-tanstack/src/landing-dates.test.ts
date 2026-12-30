@@ -56,10 +56,12 @@ ${calendar}`,
 test("dates ask for the records to come, soonest first, when the page is read", () => {
   const route = home("{ layout: dates }");
   expect(route).toContain(
-    'inRange(schema.classes.begins, "upcoming", "instant", 1, app.timeZone), 4, asc(schema.classes.begins))',
+    'inRange(schema.classes.begins, "upcoming", "instant", 1, app.timeZone), 4, dateOrder(schema.classes.begins, false))',
   );
   // A date alone is to come from today, in the app's time zone.
-  expect(route).toContain('inRange(schema.fairs.on, "upcoming", "date", 1, app.timeZone), 6');
+  expect(route).toContain(
+    'inRange(schema.fairs.on, "upcoming", "date", 1, app.timeZone), 6, dateOrder(schema.fairs.on, false))',
+  );
   expect(route).toContain('layout="dates"');
 });
 
