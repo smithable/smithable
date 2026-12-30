@@ -3,11 +3,12 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { db } from "#/db";
-import { auditLog, outgoingMail, payments, shares, trips } from "#/db/schema";
+import { auditLog, outgoingMail, passes, payments, shares, trips } from "#/db/schema";
 import { runFixShare } from "#/generated/actions/fix-share.server";
 import { runSettleShare } from "#/generated/actions/settle-share.server";
 import { runTellShare } from "#/generated/actions/tell-share.server";
 import { app } from "#/generated/app";
+import { passData } from "#/generated/pass.server";
 import { PAYMENT_ENTRIES } from "#/generated/payments.server";
 import { shareData } from "#/generated/share.server";
 import { tripData } from "#/generated/trip.server";
@@ -243,4 +244,31 @@ test("a call that leaves a yes/no without a value sends no message that asks for
   expect(unsent(made?.id ?? 0, "Trip")).toEqual([{ outgoing: "tripShort", field: "Long" }]);
   const short = await tripData.create(admin, { name: "Short", long: false });
   expect(mails("tripShort", short.id)).not.toHaveLength(0);
+  // Made by hand with the yes/no left out, no formula failed: that is a no, as everywhere.
+  const plain = await tripData.create(admin, { name: "Plain" });
+  expect(mails("tripShort", plain.id)).not.toHaveLength(0);
+  expect(unsent(plain.id, "Trip")).toHaveLength(0);
+});
+
+test("a record held for its payment is told of by what it was, not by what the payment set", async () => {
+  // Held, and paid at once as the provider's word has it: the payment sets four seats.
+  const bought = async (seats: number | null) => {
+    const { id } = await passData.create(
+      admin,
+      { name: "Pass", price: 2_000, months: 4, seats },
+      true,
+    );
+    expect(mails("passMade", id)).toHaveLength(0);
+    db.transaction((tx) => PAYMENT_ENTRIES.passPayment?.paid(tx, id, 500));
+    expect(mails("passMade", id)).not.toHaveLength(0);
+    return db.select().from(passes).where(eq(passes.id, id)).get();
+  };
+  // By no seats "steep" had no value; by the four it now has it would be a no.
+  const none = await bought(null);
+  expect(none).toMatchObject({ steep: null, seats: 4 });
+  expect(mails("passCheap", none?.id ?? 0)).toHaveLength(0);
+  expect(unsent(none?.id ?? 0, "Pass")).toEqual([{ outgoing: "passCheap", field: "Steep" }]);
+  const cheap = await bought(4);
+  expect(cheap).toMatchObject({ steep: false });
+  expect(mails("passCheap", cheap?.id ?? 0)).not.toHaveLength(0);
 });

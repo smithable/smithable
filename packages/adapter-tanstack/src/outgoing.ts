@@ -536,46 +536,59 @@ ${sendable(model)
     const cases = model.fields.flatMap((f) => {
       if (o.where?.[f.name] !== false) return [];
       const empty = `r.${f.name} === null`;
-      const sets = ir.actions.flatMap((a) =>
-        !a.custom &&
-        a.on === model.name &&
-        a.set.some((v) => v.field === f.name && "formula" in v && mayLack(v.formula, model, ir))
-          ? [a.name]
-          : [],
-      );
-      const byDefault = f.defaultFormula && mayLack(f.defaultFormula, model, ir);
-      // Made by an incoming call or by another record's action, whose formula may have no value: the
-      // record does not say why it is empty, so an empty one is no answer however it was made.
       const lacks = (values: (ActionValueIR | IncomingValueIR)[] = [], on: ModelIR) =>
         values.some((v) => v.field === f.name && "formula" in v && mayLack(v.formula, on, ir));
-      const made =
-        ir.incoming.some(
-          (i) =>
-            (i.create === model.name && lacks(i.set, model)) ||
-            (i.reply?.create === model.name && lacks(i.reply.set, model)),
-        ) ||
-        ir.actions.some((a) => {
-          if (a.custom) return false;
+      const actions = ir.actions.flatMap((a) =>
+        !a.custom && a.on === model.name && lacks(a.set, model) ? [a.name] : [],
+      );
+      const paid = ir.payments.filter((p) => p.on === model.name && lacks(p.paid?.set, model));
+      const sets = [
+        ...actions,
+        ...ir.timers.flatMap((x) => (x.run && actions.includes(x.run) ? [`timer:${x.name}`] : [])),
+        ...paid.map((p) => `payment:${p.name}`),
+      ];
+      // Made by an incoming call or by an action, whose formula may have no value: the record's
+      // history says who made it, as one made by hand without an answer is no.
+      const makers = [
+        ...ir.incoming.flatMap((i) =>
+          (i.create === model.name && lacks(i.set, model)) ||
+          (i.reply?.create === model.name && lacks(i.reply.set, model))
+            ? [`key:incoming-${i.name}`]
+            : [],
+        ),
+        ...ir.actions.flatMap((a) => {
+          if (a.custom) return [];
           const on = modelNamed(ir, a.on);
-          return (
-            (a.on === model.name && lacks(a.copy, on)) ||
+          return (a.on === model.name && lacks(a.copy, on)) ||
             (a.add ?? []).some((x) => x.model === model.name && lacks(x.values, on))
-          );
-        });
-      if (byDefault && !made) defaultsRead.add(model);
+            ? [a.name]
+            : [];
+        }),
+      ];
+      const created = `what === "created" && ${empty}`;
+      // One held for its payment is told of when that came (`before` is given then): its default can
+      // no longer be worked out as it was, so an empty one is no answer.
+      const held = model.heldByPayment;
+      const byDefault = f.defaultFormula && mayLack(f.defaultFormula, model, ir);
+      if (byDefault) defaultsRead.add(model);
+      const again = `${defaultsName(model)}.${f.name}(r as never) === null`;
       const missing = [
-        ...(made ? [`(what === "created" && ${empty})`] : []),
-        ...(byDefault && !made
+        ...(makers.length
           ? [
-              `(what === "created" && ${empty} && ${defaultsName(model)}.${f.name}(r as never) === null)`,
+              `(${created} && madeBy(tx, ${JSON.stringify(model.name)}, r.id as number, ${JSON.stringify(makers)}))`,
             ]
           : []),
+        ...(byDefault ? [`(${created} && ${held ? `(before || ${again})` : again})`] : []),
+        ...(held && !byDefault && paid.length ? [`(${created} && before)`] : []),
         ...(sets.length ? [`(${JSON.stringify(sets)}.includes(what) && ${empty})`] : []),
       ];
       const label = t.field(model, f).label ?? humanize(f.name);
       return missing.length ? [`${missing.join(" || ")} ? ${JSON.stringify(label)} : `] : [];
     });
-    return cases.length ? `(what, r) => ${cases.join("")}undefined` : undefined;
+    if (!cases.length) return undefined;
+    const code = cases.join("");
+    const [tx, before] = [code.includes("madeBy(tx"), /\bbefore( \|\||\))/.test(code)];
+    return `(what, r${tx || before ? `, ${before ? "before" : "_before"}` : ""}${tx ? ", tx" : ""}) => ${code}undefined`;
   };
   // Whom to mail, naming only what it reads (a role's people need no record).
   const toCode = (code: string) =>
@@ -701,7 +714,7 @@ ${each.join("\n")}
   const telling = `    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
     unsured
       ? `
-    const missing = entry.unsure?.(what, record);
+    const missing = entry.unsure?.(what, record, before, tx);
     if (missing) {
       audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, field: missing } });
       continue;
@@ -912,7 +925,7 @@ const ENTRIES: {
   name: string;
   model: string;
   when: string;
-  fits?: (r: Row) => boolean;${unsured ? "\n  /** The field its condition wants as no and whose formula has no value in this very save: nothing is sent. */\n  unsure?: (what: string, r: Row) => string | undefined;" : ""}
+  fits?: (r: Row) => boolean;${unsured ? "\n  /** The field its condition wants as no and whose formula has no value in this very save: nothing is sent. */\n  unsure?: (what: string, r: Row, before: Row | undefined, tx: Tx) => string | undefined;" : ""}
   /** For a change: only one of these fields changing counts. */
   fields?: string[];
   subject?: string;
@@ -980,6 +993,19 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
     },
     to,
   );
+}
+
+`
+    : ""
+}${
+  body.includes("madeBy(tx")
+    ? `/** Whether one of these made the record, an incoming call or an action: its history says so. */
+function madeBy(tx: Tx, model: string, id: number, makers: string[]): boolean {
+  const line = tx.query.auditLog.findFirst({
+    where: (t, { and, eq, inArray }) => and(eq(t.model, model), eq(t.recordId, id), inArray(t.action, ["created", "copied"])),
+    orderBy: (t, { desc }) => desc(t.id),
+  }).sync();
+  return !!line && (makers.includes(line.who) || makers.includes(String((line.details as Record<string, unknown> | null)?.by)));
 }
 
 `

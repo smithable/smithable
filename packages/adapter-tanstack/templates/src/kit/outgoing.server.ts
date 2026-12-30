@@ -178,9 +178,8 @@ export function workedOut(
     try {
       v = value();
     } catch (error) {
-      // A refusal already made stands; a formula that fails has no value.
-      if (error instanceof Conflict) throw error;
-      v = undefined;
+      // A formula without a value gives null; one that fails is a fault, and nothing goes out on it.
+      throw error instanceof Conflict ? error : new Conflict(`no-value:${label}`);
     }
     const text =
       v == null ||

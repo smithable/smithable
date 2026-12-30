@@ -47,6 +47,10 @@ describe("no value", () => {
   test("a payment over more periods than a number holds is none, in a comparison too", () => {
     expect(F.value(() => F.PMT(0.01, 1e6, 1_000) > 5)).toBeNull();
     expect(F.value(() => F.PMT(0, 4, 1_000))).toBe(250);
+    // Over no periods too: a payment of 0 would read as nothing to pay.
+    for (const rate of [0, 0.01])
+      for (const none of [0, -1, F.n(null)])
+        expect(F.value(() => F.PMT(rate, none, 1_000))).toBeNull();
   });
 
   test("a failure of another kind is not taken for a missing value", () => {
