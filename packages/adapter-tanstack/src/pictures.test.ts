@@ -162,7 +162,7 @@ pages:
   expect(route).toContain(
     'data.f?.owner === "mine" && viewer ? eq(schema.items.ownerId, viewer.id)',
   );
-  expect(route).toContain("const order = orderOf({ price: schema.items.price }, data.sort);");
+  expect(route).toContain('const order = orderOf({ price: schema.items.price }, data.sort, "en");');
   expect(route).toContain("signedIn={Boolean(viewer)}");
   expect(gen.find((f) => f.path === "src/generated/item.server.ts")?.content).toContain(
     "order?: SQL",

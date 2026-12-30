@@ -59,7 +59,7 @@ export function inRange(
 export function orderOf(
   columns: Record<string, Column>,
   sort: string | undefined,
-  language = "en",
+  language?: string,
 ): SQL | undefined {
   const column =
     sort && Object.hasOwn(columns, sort.replace(/^-/, ""))
@@ -67,6 +67,7 @@ export function orderOf(
       : undefined;
   if (!column || !sort) return undefined;
   const by = sort.startsWith("-") ? desc : asc;
+  if (!language) return by(column);
   if (column.dataType === "string")
     return sql`nullif(${column}, '') is null, ${by(sql`sort_key(${column}, ${language})`)}`;
   return sql`${column} is null, ${by(column)}`;

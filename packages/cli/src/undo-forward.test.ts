@@ -187,7 +187,8 @@ async function project(start = START): Promise<string> {
     ),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = process.env.DEMO_VISITORS === "1", visitor = () => undefined;\n',
-    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
+    "src/kit/people-match.ts":
+      "export const fold = (text) => text;\nexport const sortKey = fold;\n",
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
     )

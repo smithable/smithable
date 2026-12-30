@@ -6,24 +6,22 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { formatValue } from "./format";
+import { mergeLabels } from "./merge-labels";
 import type { AppUi, ModelUi } from "./model";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
-/** One of the records, as the form names it. */
 export interface MergeSide {
   id: number;
   title: string;
 }
 
-/** What merging them would do, from the server, as the viewer may see it. */
 export interface MergePreview {
   /** The records in their order, the kept one (a combine's first) first; and their titles. */
   records: Record<string, unknown>[];
   titles: string[];
   /** The fields the person decides, and what else each offers (the sum, the texts joined). */
   asked: { key: string; kind: "number" | "text" | "other" }[];
-  /** A reference's value as its title, for each record. */
   refs: Record<string, string[]>;
   /** The fields that take another record's value by the spec's rule (or since the first has none). */
   taken: string[];
@@ -164,27 +162,10 @@ export function MergeDialog({
     return f ? formatValue(f, value, app) : String(value ?? "—");
   };
   const titles = facts?.titles ?? ordered.map((s) => s.title);
-  const displayTitle = (side: MergeSide) => {
-    const at = ordered.findIndex((other) => other.id === side.id);
-    const title = titles[at]?.trim();
-    if (!title) return `#${side.id}`;
-    const sameName = titles.flatMap((other, index) => (other.trim() === title ? [index] : []));
-    if (sameName.length < 2) return title;
-    // Use only the already visible values in the preview, formatted as on the record.
-    if (facts && facts.records[at]?.id === side.id) {
-      for (const f of ui.fields) {
-        const name = f.relation?.key ?? f.name;
-        const values = sameName.map((index) => shown(name, index));
-        if (
-          values.every((value) => value && value !== "—") &&
-          new Set(values).size === sameName.length
-        )
-          return `${title} · ${shown(name, at)}`;
-      }
-    }
-    return `${title} (#${side.id})`;
-  };
-  const displayTitles = ordered.map(displayTitle);
+  const fields =
+    facts && ordered.every((side, at) => facts.records[at]?.id === side.id) ? ui.fields : [];
+  const displayTitles = mergeLabels(ordered, titles, fields, shown);
+  const displayTitle = (side: MergeSide) => displayTitles[ordered.indexOf(side)] ?? side.title;
   const moves = (facts?.moves ?? []).map(
     (m) => `${m.count} ${(m.count === 1 ? m.label : m.plural).toLowerCase()}`,
   );
