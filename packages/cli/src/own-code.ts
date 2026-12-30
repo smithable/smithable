@@ -2,7 +2,7 @@
 // kind, the files of code added elsewhere, Smithable's files changed by hand and the packages
 // added. Told from where a file is, what the generator makes and what the files say, never from a
 // list of names. No file's content is given, and nothing here speaks of testing.
-import { lstatSync } from "node:fs";
+import { lstatSync, type Stats } from "node:fs";
 import { join, posix } from "node:path";
 import { CUSTOM_CODE, customTree, linkIn, ownFiles } from "./custom-code.js";
 import {
@@ -68,14 +68,28 @@ function written(dir: string): ReturnType<typeof appFiles> | undefined {
   }
 }
 
+/** What is at a path, a link not followed; nothing when there is nothing, or a file above it. */
+function at(path: string): Stats | undefined {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+}
+
+/** Only a plain file is ever read: a directory fails the read, and a pipe never ends it. */
+const isFile = (path: string): boolean => at(path)?.isFile() === true;
+
 function listReadable(dir: string): boolean {
-  const text = readTreeOrNone(join(dir, CUSTOM_CODE));
-  if (text === undefined) return true;
+  const path = join(dir, CUSTOM_CODE);
+  if (!at(path)) return true;
+  const text = isFile(path) ? readTreeOrNone(path) : undefined;
+  if (text === undefined) return false;
   try {
     const list = JSON.parse(text.toString("utf8"));
     if (typeof list !== "object" || list === null || Array.isArray(list)) return false;
     const { own = [] } = list;
-    return Array.isArray(own) && own.every((file) => typeof file === "string");
+    return Array.isArray(own) && own.every((file) => typeof file === "string" && file !== "");
   } catch {
     return false;
   }
@@ -155,7 +169,8 @@ export function ownCode(dir: string): OwnCode {
     unknown.push(
       ".smithable/files.json is missing or cannot be read, so which of Smithable's files were changed by hand cannot be told.",
     );
-  if (!listReadable(dir))
+  const readable = listReadable(dir);
+  if (!readable)
     unknown.push(
       `${CUSTOM_CODE} cannot be read, so which files you chose to take outside the approved surface cannot be told.`,
     );
@@ -163,7 +178,7 @@ export function ownCode(dir: string): OwnCode {
   const starters = new Map(
     (files ?? []).filter((f) => f.zone === "custom").map((f) => [f.path, f.content]),
   );
-  const outside = new Set(ownFiles(dir));
+  const outside = new Set(readable ? ownFiles(dir) : []);
   // A page taken over is not in the generator's files: the record holds what it would be now.
   const { files: record, copies = {} } = readRecord(dir);
   const kinds = new Map<string, OwnKind>();
@@ -175,8 +190,10 @@ export function ownCode(dir: string): OwnCode {
         ? "link"
         : outside.has(path)
           ? "outside"
-          : (start !== undefined && readTreeOrNone(join(dir, path))?.equals(Buffer.from(start))) ||
-              (Object.hasOwn(copies, path) && copies[path] === hashFile(join(dir, path)))
+          : isFile(join(dir, path)) &&
+              ((start !== undefined &&
+                readTreeOrNone(join(dir, path))?.equals(Buffer.from(start))) ||
+                (Object.hasOwn(copies, path) && copies[path] === hashFile(join(dir, path))))
             ? "starter"
             : "yours",
     );
@@ -196,8 +213,11 @@ export function ownCode(dir: string): OwnCode {
   const unlinked: Record<string, string> = {};
   for (const [path, hash] of Object.entries(record)) {
     const link = linkIn(dir, path);
+    const there = at(join(dir, path));
     if (link) kinds.set(link, "link");
-    else unlinked[path] = hash;
+    // What is no plain file was put in the file's place by hand: named, never read.
+    else if (there && !there.isFile()) kinds.set(posix.normalize(path), "edited");
+    else if (there) unlinked[path] = hash;
   }
   for (const path of editedByHand(dir, unlinked, writing))
     kinds.set(posix.normalize(path), "edited");
