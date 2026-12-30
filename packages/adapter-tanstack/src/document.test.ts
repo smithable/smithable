@@ -62,8 +62,8 @@ test("the document sends only its named fields, also after a column is added to 
   expect(before).toContain("if (!row) return null;\n    const owner = row.ownerId ?? viewer?.id;");
   expect(before).not.toContain("record.ownerId");
   // A total without a value refuses the document instead of printing a blank.
-  expect(before).toMatch(
-    /missing\(record, \[\["netTotal", "[^"]+"\], \["vatTotal", "[^"]+"\], \["total", "[^"]+"\]\]\)/,
+  expect(before.replace(/\s/g, "")).toMatch(
+    /missing\(record,\[\["netTotal","[^"]+"\],\["vatTotal","[^"]+"\],\["total","[^"]+"\],?\]\)/,
   );
   expect(before).not.toContain("missing(line,");
   const added = spec
