@@ -74,7 +74,8 @@ function listReadable(dir: string): boolean {
   try {
     const list = JSON.parse(text.toString("utf8"));
     if (typeof list !== "object" || list === null || Array.isArray(list)) return false;
-    return list.own === undefined || Array.isArray(list.own);
+    const { own = [] } = list;
+    return Array.isArray(own) && own.every((file) => typeof file === "string");
   } catch {
     return false;
   }

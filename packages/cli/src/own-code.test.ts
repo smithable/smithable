@@ -207,7 +207,7 @@ test("a linked src is named and nothing behind it is read", async () => {
 
 test("an ownership list that is JSON but no list is said to be unreadable", async () => {
   const dir = await app();
-  for (const text of ["null", "[]", '{"own":"src/custom/merge.ts"}']) {
+  for (const text of ["null", "[]", '{"own":"src/custom/merge.ts"}', '{"own":[null]}']) {
     put(dir, CUSTOM_CODE, text);
     expect(ownCode(dir).unknown, text).toHaveLength(1);
   }
