@@ -117,7 +117,7 @@ export function Verified({
               onClick={() => setOpen(!open)}
               className="block text-accent hover:underline"
             >
-              Show each check
+              {open ? "Hide the checks" : "Show each check"}
             </button>
           )}
         </>

@@ -13,9 +13,12 @@ function Rule({ rule }: { rule: CheckedRule }) {
       <p>{rule.text}</p>
       {rule.steps.length > 0 && (
         <ol className="list-decimal pl-5 text-muted">
-          {rule.steps.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
+          {rule.steps
+            // By its place on the way: two steps may read the same.
+            .map((step, at) => ({ step, at }))
+            .map(({ step, at }) => (
+              <li key={at}>{step}</li>
+            ))}
         </ol>
       )}
     </>

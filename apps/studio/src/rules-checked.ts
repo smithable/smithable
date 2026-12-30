@@ -39,6 +39,9 @@ function words(content: ContentIR | undefined) {
     if (v === false) return `not “${field(m, f)}”`;
     return v === null ? "empty" : `“${value(m, f, v)}”`;
   };
+  /** One condition with its field named: “Stage” is what a reader must know beside the status. */
+  const condition = (m: string, f: string, v: unknown) =>
+    `${field(m, f)} is ${typeof v === "boolean" ? (v ? "yes" : "no") : state(m, f, v)}`;
   /** The checker's reason, with its names of the spec said as the app says them. */
   const reason = (m: string, text: string) =>
     text
@@ -50,7 +53,7 @@ function words(content: ContentIR | undefined) {
       .replace(/The result of (\w+) depends/, (_, a) => `The result of “${action(a)}” depends`)
       .replace(/may clear (\w+) in the form/, (_, f) => `may clear ${field(m, f)} in the form`)
       .replace(/The lock of (\w+) depends/, (_, f) => `The lock of ${field(m, f)} depends`);
-  return { model, field, state, action, reason };
+  return { model, field, state, condition, action, reason };
 }
 
 export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): CheckedRules {
@@ -63,9 +66,16 @@ export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): Che
         const required = model?.fields.find((f) => f.name === path.field)?.requiredWhen ?? {};
         const name = say.field(path.model, path.field);
         const record = say.model(path.model);
-        const when = Object.entries(required)
+        const conditions = Object.entries(required);
+        const when = conditions
+          .filter(([field]) => conditions.length === 1 || field === path.status)
           .map(([field, wanted]) => say.state(path.model, field, wanted))
-          .join(" and ");
+          .join();
+        // With more than the status to meet, all of it is said after the sentence.
+        const all =
+          conditions.length > 1
+            ? ` ${name} is required when ${conditions.map(([field, wanted]) => say.condition(path.model, field, wanted)).join(" and ")}.`
+            : "";
         // Where the way ends: the status it cannot be made.
         const end = path.steps.at(-1)?.value;
         const reached = end === undefined ? when : say.state(path.model, path.status, end);
@@ -83,7 +93,12 @@ export function checkedRules(ir: SpecIR, auth: AuthIR, content?: ContentIR): Che
                 return `as ${humanize(step.role)}, on ${page}: ${done}`;
               })
             : [];
-        return { key: `${path.model}.${path.field}`, verdict: path.verdict, text, steps };
+        return {
+          key: `${path.model}.${path.field}`,
+          verdict: path.verdict,
+          text: text + all,
+          steps,
+        };
       })
       .sort((a, b) => ORDER[a.verdict] - ORDER[b.verdict]);
   } catch {
