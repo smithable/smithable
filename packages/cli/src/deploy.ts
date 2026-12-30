@@ -23,12 +23,15 @@ import {
   beginDeployment,
   deletedByPublish,
   deploymentSnapshot,
+  NOT_ASKED,
+  publishWord,
   recordDeployment,
   releaseRevision,
 } from "./release-review.js";
 import { childOptions } from "./secrets.js";
 import { security } from "./security.js";
 import { specOf } from "./spec-of.js";
+import { startOf } from "./taken-back.js";
 
 /** Settings of every app, passed to it from the environment when set; never stored. */
 const APP_KEYS = [
@@ -101,9 +104,14 @@ export async function deploy(
   const deleted = deletedByPublish(dir);
   if (deleted?.deletes.length) {
     const what = listed([...new Set(deleted.deletes.map((d) => d.says))]);
-    io.out(
-      `This deletes ${what} in the published app; they do not come back. The new version asks first where there are any.\n`,
-    );
+    const goes = `This deletes ${what} in the published app; they do not come back.`;
+    if (startOf(dir).asks) io.out(`${goes} The new version asks first where there are any.\n`);
+    else if (process.env.MIGRATION_DELETES !== publishWord(dir)) {
+      io.err(
+        `${goes} ${NOT_ASKED}\nNot deployed: nothing in the app was changed. To deploy this version as it is, run the command again with MIGRATION_DELETES=${publishWord(dir)} before it.\n`,
+      );
+      return 1;
+    } else io.out(`${goes} You agreed to that.\n`);
   }
   io.out("Release checks first:\n");
   if ((await security(dir, io, "release")) !== 0) {
