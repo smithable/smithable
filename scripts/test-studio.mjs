@@ -2021,6 +2021,141 @@ try {
     },
   );
   await step(
+    "Your own code: each file under src/custom/ with what it is, on a phone's width too",
+    async () => {
+      await openReview("Map");
+      await sub("Your code");
+      const list = reviewDialog.locator('[data-part="your-code"]');
+      const action = "src/custom/actions/schedule-follow-ups.ts";
+      await list.getByText(action, { exact: true }).waitFor({ timeout: 30000 * P });
+      await list.getByRole("heading").first().waitFor();
+      const before = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await list.getByText(action, { exact: true }).waitFor();
+      const wide = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
+      if (wide > 1) throw new Error(`the list is ${wide} px wider than a phone`);
+      const clipped = await reviewDialog
+        .getByRole("tab")
+        .evaluateAll((tabs) =>
+          tabs
+            .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
+            .map((e) => e.textContent),
+        );
+      if (clipped.length) throw new Error(`cut tab labels on a phone: ${clipped.join(", ")}`);
+      await page.setViewportSize(before);
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
+    "Review says where a record can get stuck: an item that holds up nothing, and Mend puts words in Smith's box without sending them",
+    async () => {
+      const specFile = join(dir, "smithable.yml");
+      const before = readFileSync(specFile, "utf8");
+      // A field the app alone fills in, required in a status a new record may be given.
+      const stuck = before.replace(
+        /^( +)status: draft \| placed \| shipped \| cancelled.*$/m,
+        "$&\n$1packingCode: { type: string, by: app, required: { status: shipped } }",
+      );
+      if (stuck === before) throw new Error("the walk's app has no order status to add a rule to");
+      const sentence =
+        "Order: a record can get stuck on the way to “Shipped”. Packing code must be filled in by then, and on this way nobody can fill it in.";
+      const item = reviewDialog.locator('[data-review-part="rules"]');
+      // Studio reads a change made outside it once it is committed; the commit is taken back after.
+      const git = (...args) => {
+        const done = spawnSync(
+          "git",
+          ["-c", "user.name=Test", "-c", "user.email=test@smithable.invalid", ...args],
+          { cwd: dir, encoding: "utf8" },
+        );
+        if (done.status !== 0) throw new Error(`git ${args[0]}: ${done.stderr}`);
+        return done.stdout.trim();
+      };
+      const head = git("rev-parse", "HEAD");
+      // Words left in the box by an earlier step would keep the offered ones out.
+      const box = page.getByLabel("Describe a change, or ask a question").first();
+      await box.fill("");
+      try {
+        writeFileSync(specFile, stuck);
+        git("commit", "-q", "-m", "test: a rule no one can meet", "smithable.yml");
+        await openReview();
+        await reviewDialog
+          .getByRole("heading", { name: "What was checked", exact: true })
+          .waitFor();
+        await item.getByText(sentence, { exact: true }).waitFor({ timeout: 60000 * P });
+        await reviewDialog
+          .getByRole("heading", { name: "Can a record get stuck?", exact: true })
+          .waitFor();
+        const each = reviewDialog.getByRole("button", { name: "Show each check", exact: true });
+        if (await each.count()) {
+          await each.click();
+          await reviewDialog
+            .getByRole("button", { name: "Hide the checks", exact: true })
+            .waitFor();
+        }
+        // With words of the person's own in the box, Review says so and stays.
+        const mend = item.getByRole("button", { name: "Mend it with Smith", exact: true });
+        await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+        await box.fill("words of my own");
+        await openReview();
+        await mend.click();
+        await item
+          .getByText("Smith's box has words of yours. Send or clear them first.", { exact: true })
+          .waitFor();
+        await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+        await box.fill("");
+        await openReview();
+        await mend.click();
+        await reviewDialog.waitFor({ state: "detached" });
+        // With the tour open, Mend it ends it, so the words can be sent at once.
+        const touring = await lookSeen.newPage({ viewport: { width: 1440, height: 900 } });
+        try {
+          await touring.goto(base);
+          // A new browser gets Smith's presentation first, over the whole of Studio.
+          await touring
+            .getByRole("button", { name: "Skip", exact: true })
+            .click({ timeout: 60000 * P });
+          await touring
+            .getByRole("button", { name: "Close presentation" })
+            .waitFor({ state: "detached" });
+          await touring.getByRole("button", { name: "Help", exact: true }).click();
+          await touring
+            .getByRole("dialog", { name: "Help", exact: true })
+            .getByRole("button", { name: /^Tour Studio/ })
+            .click();
+          const waits = touring.getByText("Finish the guide to write to Smith.").first();
+          await waits.waitFor({ timeout: 60000 * P });
+          await touring.locator("[data-review-launch]:not([title*='reading'])").click();
+          await touring
+            .getByRole("dialog", { name: "Review", exact: true })
+            .getByRole("button", { name: "Mend it with Smith", exact: true })
+            .click();
+          await waits.waitFor({ state: "detached" });
+          const send = touring.getByRole("button", { name: "Send", exact: true }).first();
+          for (let i = 0; i < 50 * P && !(await send.isEnabled()); i++)
+            await touring.waitForTimeout(200);
+          if (!(await send.isEnabled()))
+            throw new Error("Send stays grey after Mend it with Smith");
+        } finally {
+          await touring.close();
+        }
+        await box.waitFor();
+        for (let i = 0; i < 50 * P && !(await box.inputValue()).startsWith(sentence); i++)
+          await page.waitForTimeout(200);
+        const words = await box.inputValue();
+        if (!words.startsWith(sentence))
+          throw new Error(`Smith's box does not hold the request: ${words}`);
+        await box.fill("");
+      } finally {
+        writeFileSync(specFile, before);
+        git("reset", "-q", "--soft", head);
+        git("reset", "-q", head, "--", "smithable.yml");
+      }
+      await openReview();
+      await item.waitFor({ state: "detached", timeout: 60000 * P });
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
     "Who can: each tick one grant, the all headers, the record rule's warning, anyone, a new role",
     async () => {
       const authFile = join(dir, "smithable.auth.yml");

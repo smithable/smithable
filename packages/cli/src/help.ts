@@ -526,14 +526,15 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "own",
-    usage: "own <file> [--back] [--yes]",
+    usage: "own <file> [--back] [--yes]  |  own --list",
     text: [
       "Take one file in src/custom/ as your own, outside what custom code may use: it may use the",
       "database directly, its access rules are yours to keep, and Smith no longer writes in it",
       "--back holds it to the list again; either is one change that undo takes back.",
       "--yes does it without asking first",
+      "--list takes no file: it lists the app's own code, each file with what it is",
     ],
-    options: ["back", "yes", "dir"],
+    options: ["back", "yes", "list", "dir"],
   },
   {
     name: "detach",
@@ -636,6 +637,7 @@ export const OPTIONS = {
   plugins: { type: "boolean" },
   own: { type: "boolean" },
   back: { type: "boolean" },
+  list: { type: "boolean" },
   "from-draft": { type: "boolean" },
   restyle: { type: "string" },
   style: { type: "string" },

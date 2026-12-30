@@ -845,9 +845,16 @@ export function seedModule(
     const starts = new Set([...(inCalendar ? [inCalendar] : []), ...dates.map((d) => d.starts)]);
     // An end and the start it moves with, also where another section is led by that end.
     const startOf = new Map<FieldIR, FieldIR>();
-    for (const d of dates) if (d.ends && !startOf.has(d.starts)) startOf.set(d.ends, d.starts);
+    // Ends chain (depart, arrive, return); two sections naming the same two dates pair them once.
+    const leadsTo = (from: FieldIR | undefined, to: FieldIR): boolean =>
+      from !== undefined && (from === to || leadsTo(startOf.get(from), to));
+    for (const d of dates) if (d.ends && !leadsTo(d.starts, d.ends)) startOf.set(d.ends, d.starts);
+    const firstOf = (field: FieldIR): FieldIR => {
+      const start = startOf.get(field);
+      return start ? firstOf(start) : field;
+    };
     // What a calendar shows is in its weeks, this one first: its own date, or the start that moves it.
-    const thisWeek = inCalendar && (startOf.get(inCalendar) ?? inCalendar);
+    const thisWeek = inCalendar && firstOf(inCalendar);
     const seeded = seedRows(model, options);
     // Where such a date may not be the same twice, the samples keep their distance: all of them
     // move by the same number of weeks, counted here from the first one's.
@@ -916,8 +923,11 @@ export function seedModule(
         // Several pictures: one to three of the starter's, in turn.
         if (isPictures(field))
           return `${dataKey(field)}: [${Array.from({ length: 1 + (i % 3) }, (_, k) => sample((i + k) % 3, alt)).join(", ")}].filter((p) => p !== null)`;
-        // An end moves with its start, as long after it as the sample says.
-        const start = startOf.get(field);
+        // An end moves with its chain's first date that the row has, as long after it as the
+        // sample says: one shift for the whole row.
+        let start: FieldIR | undefined;
+        for (let from = startOf.get(field); from; from = startOf.get(from))
+          if (Number.isFinite(Date.parse(String(row[from.name])))) start = from;
         const length = start
           ? Date.parse(String(row[field.name])) - Date.parse(String(row[start.name]))
           : Number.NaN;

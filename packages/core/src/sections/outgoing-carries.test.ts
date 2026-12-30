@@ -54,10 +54,10 @@ const irOf = (spec: string) => {
 };
 
 /** The change's words on what leaves the app, and the spec after it. */
-function after(op: string, args: Record<string, unknown>) {
-  const result = applyOperation(files, op, args as never);
+function after(op: string, args: Record<string, unknown>, of: ProjectFiles = files) {
+  const result = applyOperation(of, op, args as never);
   if (!result.ok) throw new Error(result.message);
-  const v = verificationBefore(files, result, {
+  const v = verificationBefore(of, result, {
     base: "b",
     environment: { where: "local", engine: "test" },
     depth: "change",
@@ -140,4 +140,60 @@ test("the app card names the fields that go when the entry names none", () => {
   expect(card).toContain("Fields that go: ID, Day, Phone, Seats, Created at and Updated at.");
   expect(card).toContain("Fields that go: ID and Day.");
   expect(card).toContain("Fields that go: ID.");
+});
+
+test("a field the mail's text pulls in by a placeholder is named too", () => {
+  const content = `smithableContent: 0.1
+outgoing:
+  named: { subject: "Booked {day}", text: "We call {phone}." }
+  pushed: { subject: "{seats} seats" }
+`;
+  const written = { ...files, content };
+  // `named` shows the day alone: its phone is in the text. A push's subject is no mail.
+  expect(
+    after("renameField", { model: "Booking", from: "phone", to: "mobile" }, written).says,
+  ).toContain("The mail named to the record's owner will list Phone as Mobile.");
+  const changed = after(
+    "changeField",
+    { model: "Booking", field: "seats", type: "money" },
+    written,
+  );
+  expect(changed.says.filter((s) => s.includes("pushed"))).toEqual([]);
+});
+
+test("a referenced record named by another field is named too", () => {
+  const spec = `smithable: 0.1
+app: { name: Salon }
+models:
+  Customer:
+    fields: { name: string, company: string, note: string }
+  Booking:
+    fields: { day: date!, customer: Customer }
+pages:
+  bookings: { crud: Booking }
+timers:
+  morning: { every: day, at: "06:30" }
+outgoing:
+  listed: { when: Booking created, to: mail, recipient: owner, show: [customer] }
+  worded: { when: Booking deleted, to: mail, recipient: admin, show: none }
+  today: { when: morning, to: mail, recipient: admin, list: { model: Booking, columns: [customer] } }
+  quiet: { when: Booking created, to: mail, recipient: owner, show: [day] }
+  ledger: { when: Booking created, to: ledgerHook }
+`;
+  const written = {
+    spec,
+    auth: AUTH,
+    content: 'smithableContent: 0.1\noutgoing:\n  worded: { text: "{customer}" }\n',
+  };
+  const other = "will list Customer's company and will no longer list Customer's name.";
+  expect(after("removeField", { model: "Customer", field: "name" }, written).says).toEqual([
+    `The mail listed to the record's owner ${other}`,
+    `The mail worded to every admin ${other}`,
+    `The mail today to every admin ${other}`,
+  ]);
+  // The same field by a new name, and a field that names nothing: the mail says what it said.
+  expect(
+    after("renameField", { model: "Customer", from: "name", to: "title" }, written).says,
+  ).toEqual([]);
+  expect(after("removeField", { model: "Customer", field: "note" }, written).says).toEqual([]);
 });

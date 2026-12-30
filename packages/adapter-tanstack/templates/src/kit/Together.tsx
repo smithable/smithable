@@ -1,13 +1,49 @@
 // Smithable app kit: deleting a record that other records point to (docs/design/delete-together.md).
 // The server refuses with the facts; the dialog here says what would go with it to the trash
 // and offers to move them all, or says why it cannot be deleted.
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
-import { type InUse, inUseFacts } from "./refusal";
+import { type Cleared, type InUse, inUseFacts } from "./refusal";
 import { w } from "./words";
 
-export { type InUse, inUseFacts };
+export { type Cleared, type InUse, inUseFacts };
+
+/** "3 titles will show no series.", before the button of a delete that nothing refuses. */
+export function WillShowNone({ cleared }: { cleared: Cleared[] }) {
+  return cleared.map(({ model, label, loose }) => (
+    <p key={model} className="mt-2 text-muted-foreground">
+      {w.willShowNone(w.listed(loose.map((e) => w.nOf(e.count, e.label, e.plural))), label)}
+    </p>
+  ));
+}
+
+/**
+ * What a delete is about to clear, read when it is asked for: `ask` reads it, shows it in the
+ * question and goes on with `then`. One press at a time; a read that fails goes no further.
+ */
+export function useCleared() {
+  const [cleared, setCleared] = useState<Cleared[]>([]);
+  const asking = useRef(false);
+  const ask = async (
+    read: (() => Promise<Cleared[]>) | undefined,
+    then: (cleared: Cleared[]) => unknown,
+  ) => {
+    if (asking.current) return;
+    if (!read) return then([]);
+    asking.current = true;
+    try {
+      const now = await read();
+      // In the question before it opens, so a screen reader reads it there.
+      flushSync(() => setCleared(now));
+      then(now);
+    } finally {
+      asking.current = false;
+    }
+  };
+  return { cleared, ask };
+}
 
 /** "3 orders and 12 order lines", with "what belongs to them" when deeper records go too. */
 function listOf(facts: InUse): string {
@@ -65,14 +101,7 @@ export function TogetherDialog({
               <p>{w.turnTrashOn(w.listed(facts.missing.map((m) => m.toLowerCase())))}</p>
             )
           )}
-          {facts.loose.length > 0 && (
-            <p>
-              {w.willShowNone(
-                w.listed(facts.loose.map((e) => w.nOf(e.count, e.label, e.plural))),
-                rootLabel,
-              )}
-            </p>
-          )}
+          {facts.loose.length > 0 && <WillShowNone cleared={[{ ...facts, label: rootLabel }]} />}
         </div>
         <div className="flex flex-wrap justify-end gap-3">
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>

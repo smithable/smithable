@@ -10,7 +10,7 @@ Status: decided 2026-10-21 (Phase 1 of the spec plan); built in core and the ada
 
 - A field's `unique` is `true | false | owner | app`. `true` keeps today's meaning, read from the access; `owner` and `app` say it outright. The short form `email unique` stays.
 - A model's `unique` lists fields unique together: `[[customer, number]]`, or `{ fields: [customer, number], scope: app }` to say where. Two or more stored fields (no computed fields, pictures, files or lists), none unique by itself.
-- A number counting up (`sequence: true`) is unique by its nature, in its `unique` scope or the access's; its counter has the same scope (orders.md §4).
+- A number counting up (`sequence: true`) is unique by its nature, in its `unique` scope or the access's; its counter has the same scope (orders.md §4). Per owner by the access alone, while a role besides admin reads them all, is a warning (`sequence-per-owner`), where a typed value has a note (`unique-per-owner`, advice.md §2): the app gives the numbers, so the second person's first record repeats one without anybody typing it.
 - `owner` without sign-in is an error (`unique-owner-no-sign-in`): there is no owner to be unique per.
 - The IR keeps the word as written (`FieldIR.unique`, `ModelIR.unique[].scope`); one function, `uniqueScope(unique, model, auth)`, resolves it for the adapter's indexes and the sequence counters. The adapter writes a column constraint for an app-wide value, an index over the owner and the field(s) for a per-owner one, and with a trash an index over the live records (trash.md §2).
 

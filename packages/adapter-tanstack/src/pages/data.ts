@@ -486,6 +486,9 @@ const FIELDS: Record<string, { name: string; label: string }[]> = ${literal(Obje
 /** What was done, as people read it: an action by its button's label, an event in the app's words. */
 export const did = (action: string) => didText(action${labels.length ? `, { ${labels.join(", ")} }` : ""});
 
+/** What took a record away: the line that says so offers to forget it, once it is gone for good. */
+const GONE = ["deleted", "removed", "merged", "split undone"];
+
 /** The rows of the activity log, described; the people, for the filter. */
 export function describeActivity(rows: (typeof auditLog.$inferSelect)[]) {
   const people = db.select({ id: user.id, name: user.name }).from(user).orderBy(user.name).all();
@@ -583,7 +586,7 @@ ${
       // An import less than a day old (A 238): its importer may take it back from here.
       undo: r.action === "imported" && r.model && Date.now() - r.at.getTime() < 24 * 60 * 60 * 1000 ? { model: r.model, id: r.id, who: r.who } : undefined,
       forget:
-        gone && r.action === "deleted" && r.model
+        gone && GONE.includes(r.action) && r.model
           ? { model: r.model, record: r.recordId as number }
           : removed && !named.has(removed)
             ? { user: removed }

@@ -262,8 +262,9 @@ async function sendOne(row: typeof outgoingSms.$inferSelect, now: number): Promi
     return void line("text not sent", { error: w.smsOverLimit });
   }
   // Marked unknown before the provider is asked: a stop between its taking the text and this
-  // record would otherwise send it again at the next start. A clear answer takes it back.
-  set({ failedAt: new Date(now), unknown: true, error: w.smsUnknown });
+  // record would otherwise send it again at the next start. A clear answer takes it back. One no
+  // longer in the outbox was forgotten in the log since the batch was read: it is not sent.
+  if (!set({ failedAt: new Date(now), unknown: true, error: w.smsUnknown }).changes) return;
   const result = await deliver(row.to, row.text, row.id);
   // A code's text is not kept once it has gone: only its hash is.
   const text = row.entry === CODE_ENTRY ? { text: w.smsCode("······") } : {};

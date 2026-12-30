@@ -12,6 +12,7 @@ import type { AppUi, ModelUi, RecordUi, Row } from "./model";
 import { RowName } from "./Overflow";
 import { refusalText } from "./refusal";
 import { SelectionBar } from "./SelectionBar";
+import { type Cleared, useCleared, WillShowNone } from "./Together";
 import { w } from "./words";
 
 const NOTICE = "movedToTrash";
@@ -202,6 +203,7 @@ export function TrashTable<R extends Trashed>({
   rows,
   restore,
   erase,
+  clears,
   onDone,
   onOpen,
 }: {
@@ -210,6 +212,8 @@ export function TrashTable<R extends Trashed>({
   rows: R[];
   restore: (ids: number[]) => Promise<{ restored: number; skipped: number }>;
   erase: (ids: number[]) => Promise<{ deleted: number; skipped: number }>;
+  /** What removing these for good would clear, said before it is done. */
+  clears?: (ids: number[]) => Promise<Cleared[]>;
   onDone: () => Promise<unknown>;
   onOpen: (row: R) => void;
 }) {
@@ -217,6 +221,7 @@ export function TrashTable<R extends Trashed>({
   // A restore refused because a live record has taken a unique value since, or what Empty trash left.
   const [refused, setRefused] = useState<string>();
   const confirm = useRef<HTMLDialogElement>(null);
+  const { cleared, ask } = useCleared();
   const chosen = rows.filter((row) => selected.has(row.id));
   // A record that went with another is restored with it; one that others went with says how many.
   const grouped = rows.some((row) => row.withTitle || row.withCount || row.mergedInto);
@@ -277,7 +282,15 @@ export function TrashTable<R extends Trashed>({
     <div data-kit="trash" className="space-y-4">
       {rows.length > 0 && (
         <div className="flex justify-end">
-          <Button variant="outline" onClick={() => confirm.current?.showModal()}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setRefused(undefined);
+              return ask(clears && (() => clears(rows.map((row) => row.id))), () =>
+                confirm.current?.showModal(),
+              ).catch((error) => setRefused(refusalText(error, w.tryAgain, ui)));
+            }}
+          >
             {w.emptyTrash}
           </Button>
         </div>
@@ -301,6 +314,7 @@ export function TrashTable<R extends Trashed>({
         ]}
         deletable={chosen.length}
         onDelete={() => erase(chosen.map((row) => row.id))}
+        clears={clears && (() => clears(chosen.map((row) => row.id)))}
         onDone={done}
       />
       {refused && (
@@ -364,7 +378,9 @@ export function TrashTable<R extends Trashed>({
           }
           confirm.current?.close();
         }}
-      />
+      >
+        <WillShowNone cleared={cleared} />
+      </ConfirmDialog>
     </div>
   );
 }

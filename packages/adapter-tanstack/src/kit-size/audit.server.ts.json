@@ -1,3 +1,4 @@
 {
-  "limit": 200
+  "limit": 307,
+  "reason": "Forgetting and cleaning reach stored addresses and sent items; expired calls are recorded before removal."
 }

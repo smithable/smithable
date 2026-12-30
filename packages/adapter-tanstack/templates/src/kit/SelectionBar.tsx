@@ -13,7 +13,14 @@ import type { AppUi, ModelUi, Options } from "./model";
 import { Overflow } from "./Overflow";
 import type { Once } from "./once";
 import { refusalText } from "./refusal";
-import { type InUse, inUseFacts, TogetherDialog } from "./Together";
+import {
+  type Cleared,
+  type InUse,
+  inUseFacts,
+  TogetherDialog,
+  useCleared,
+  WillShowNone,
+} from "./Together";
 import { tx, w } from "./words";
 
 export interface SelectionAction {
@@ -39,6 +46,7 @@ export function SelectionBar({
   actions,
   deletable,
   onDelete,
+  clears,
   titleOf,
   app,
   onDone,
@@ -54,6 +62,8 @@ export function SelectionBar({
   deletable: number;
   /** Deletes them; `together` takes what points to them along (docs/design/delete-together.md). */
   onDelete?: (together?: boolean) => Promise<{ deleted: number; skipped: number }>;
+  /** What deleting them would clear, read when Delete is pressed and said in its question. */
+  clears?: () => Promise<Cleared[]>;
   /** A record's title, to name one that stopped a run. */
   titleOf: (id: number) => string;
   app: AppUi;
@@ -72,6 +82,7 @@ export function SelectionBar({
   const [busy, setBusy] = useState(false);
   // A delete refused because other records point to one of them: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
+  const { cleared, ask } = useCleared();
   const confirm = useRef<HTMLDialogElement>(null);
   const result = useRef<HTMLParagraphElement>(null);
   const finished = !count && !busy && !!message;
@@ -140,7 +151,12 @@ export function SelectionBar({
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => confirm.current?.showModal()}
+                onClick={() => {
+                  setFailure(undefined);
+                  return ask(clears, () => confirm.current?.showModal()).catch((error) =>
+                    setFailure(words(error, false)),
+                  );
+                }}
               >
                 {trash ? w.trashN(deletable) : w.deleteN(deletable)}
               </Button>
@@ -173,7 +189,9 @@ export function SelectionBar({
         action={trash ? w.moveToTrash : w.delete}
         disabled={busy}
         onConfirm={() => remove()}
-      />
+      >
+        <WillShowNone cleared={cleared} />
+      </ConfirmDialog>
       {inUse && (
         <TogetherDialog
           facts={inUse}

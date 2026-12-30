@@ -1,0 +1,10 @@
+# The same bytes in every checkout: templates are embedded as they stand.
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.mp4 binary
+# Committed with CRLF line ends, as CSV has them; left as it is.
+docs/design/delivery/02-tokens/contrast-audit.csv -text

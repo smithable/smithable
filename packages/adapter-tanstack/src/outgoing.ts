@@ -64,6 +64,11 @@ export function hasOutbox(ir: SpecIR): boolean {
   return ir.outgoing.length > 0 || keepsContact(ir);
 }
 
+/** Whether mail goes by the outbox: an entry's, or a contact form's whose message is kept. */
+export function mailsByOutbox(ir: SpecIR): boolean {
+  return keepsContact(ir) || ir.outgoing.some((o) => channelsOf(o)?.includes("mail"));
+}
+
 /** Whether a record page's contact form keeps what it mails (with `keep` alone it mails nobody). */
 export function keepsContact(ir: SpecIR): boolean {
   return ir.pages.some((p) => {

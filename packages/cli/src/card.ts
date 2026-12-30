@@ -1,7 +1,7 @@
 // `smithable card` (docs/design/app-card.md): the app card, from the spec files by core's appCard,
 // with what only the project's folder knows (the commit, the custom files by path and size, files
 // edited by hand, the migrations) gathered here and kept apart. Custom code is never read.
-import { existsSync, lstatSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   appCard,
@@ -11,6 +11,7 @@ import {
   renderCard,
   translationPath,
 } from "@smithable/core";
+import { customTree } from "./custom-code.js";
 import { hashFile, readRecord } from "./generate.js";
 import { git, ownRepository } from "./git.js";
 import type { Io } from "./io.js";
@@ -119,17 +120,7 @@ export function cardFiles(
 
 /** What the project's folder knows: Git, src/custom/ by path and size, drift, migrations. */
 export function projectFacts(root: string, specFiles: string[]): CardProject {
-  const custom: CardProject["customFiles"] = [];
-  const walk = (folder: string) => {
-    for (const name of readdirSync(join(root, folder)).sort()) {
-      const path = `${folder}/${name}`;
-      // Never followed out of src/custom/ or round in a loop: a link is listed, not walked.
-      const stat = lstatSync(join(root, path));
-      if (stat.isDirectory()) walk(path);
-      else custom.push({ path, bytes: stat.size });
-    }
-  };
-  if (existsSync(join(root, "src", "custom"))) walk("src/custom");
+  const custom = customTree(root).map(({ path, bytes }) => ({ path, bytes }));
   const edited = Object.entries(readRecord(root).files)
     .filter(([path, hash]) => existsSync(join(root, path)) && hashFile(join(root, path)) !== hash)
     .map(([path]) => path)

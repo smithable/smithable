@@ -127,9 +127,13 @@ const readingView = (one: string, stays: string, button: string) => ({
     anyOf: [{ type: "string" }, { enum: [false] }],
     description: `The ${one}s' picture field, or false for no picture; unsaid, their one picture field.`,
   },
+  sound: {
+    anyOf: [{ type: "string" }, { enum: [false] }],
+    description: `The ${one}s' sound field, or false for no sound; unsaid, their one sound field.`,
+  },
   turn: {
     enum: [...READ_TURNS],
-    description: `hand (the default), or timed: the view also offers Play, and the ${one}s then turn by themselves.`,
+    description: `hand (the default); timed: the view also offers Play, and the ${one}s then turn by themselves; or sound: after Play a ${one} turns when its sound has ended.`,
   },
   seconds: {
     type: "integer",

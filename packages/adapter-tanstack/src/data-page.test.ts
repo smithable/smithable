@@ -73,3 +73,12 @@ test("only the models a data page shows get a count; every list takes a limit, f
   expect(server).toContain("limit?: number");
   expect(server).not.toContain("count(viewer");
 });
+
+test("forgetting is offered on the line that took a record away: deleted, or emptied from the trash", () => {
+  const described = file("src/generated/activity.server.ts");
+  const gone = /const GONE = (\[.*\]);/.exec(described)?.[1] ?? "[]";
+  expect(JSON.parse(gone)).toEqual(["deleted", "removed", "merged", "split undone"]);
+  expect(described).toContain("gone && GONE.includes(r.action) && r.model");
+  // A record still in the trash is not gone, and its line says "trashed".
+  expect(JSON.parse(gone)).not.toContain("trashed");
+});
