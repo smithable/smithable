@@ -48,7 +48,6 @@ export const app: SectionGenerator = {
   kit: [
     {
       files: ["src/kit/origin.ts"],
-      used: ({ auth }) => auth.public.pages.length > 0,
     },
     ...Object.entries(LOOK_FILES).map(([name, file]) => ({
       files: [file],
