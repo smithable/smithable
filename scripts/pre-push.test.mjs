@@ -494,9 +494,25 @@ test("the pair apps are asked for when their file or pairFlow changes, and only 
   // The pre-push says so, also for content that passed here.
   run("scripts/mark-verified.sh");
   assert.match(run("git push -q origin c/x").stderr, /scripts\/ci-one\.sh pair-a --ref/);
-  // Names that cannot be read are asked for as one no job has.
+  // A change after a line that starts with a brace inside a text is still pairFlow's.
+  const braced = (last) => apps(`\`\n}\n\` + ${last}`, "");
+  asked(() => braced(1));
+  assert.deepEqual(
+    asked(() => braced(2)),
+    ["pair-a", "pair-b"],
+  );
+  // A list not read whole, and a pair file taken away, ask for one no job has.
+  for (const list of ["make()", `["pair-a", 'pair-b']`, `["pair-a", ...more]`])
+    assert.match(
+      asked(() => write("feature-pairs.mjs", `export const variants = ${list};\n`))[0],
+      /not read/,
+      list,
+    );
   assert.match(
-    asked(() => write("feature-pairs.mjs", "export const variants = make();\n"))[0],
+    asked(() => {
+      rmSync(join(dir, "scripts/feature-pairs.mjs"));
+      write("test-apps.mjs", "// no pairs\n");
+    })[0],
     /not read/,
   );
 });

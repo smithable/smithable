@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 /**
  * Each walk by its entry, and what scripts/ci-one.sh runs it as on GitHub. Its files are the entry
@@ -175,21 +176,44 @@ const PAIRS = "scripts/feature-pairs.mjs";
 const APPS = "scripts/test-apps.mjs";
 
 /**
+ * pairFlow's whole text: up to the first closing brace at a line's start where it compiles, since
+ * a text inside it may have such a line too. Compiled only, never run.
+ */
+function pairFlowOf(source = "") {
+  const from = source.search(/^async function pairFlow\(/m);
+  if (from < 0) return;
+  for (const brace of source.slice(from).matchAll(/^}/gm)) {
+    const text = source.slice(from, from + brace.index + 1);
+    try {
+      new Script(text);
+      return text;
+    } catch {
+      // Not its end yet.
+    }
+  }
+}
+
+/**
  * The pair apps a change of `file` must be run with (T6084): all of them, since they share the
- * fixture, the checks and pairFlow. Any other example says nothing of them. A name that cannot be
- * read stays as one no job has, so the merge refuses.
+ * fixture, the checks and pairFlow. Any other example says nothing of them. A list that cannot be
+ * read whole, or a pair file that is gone, stays as a name no job has, so the merge refuses.
  */
 function pairsNeeded(file, read, before) {
+  if (file !== PAIRS && file !== APPS) return;
   const source = read(PAIRS);
-  if (source === undefined) return;
-  const flow = (text) => text?.match(/^async function pairFlow\([\s\S]*?\n}$/m)?.[0];
+  const unread = [`<a pair app, not read from ${PAIRS}>`];
+  if (source === undefined) return before(PAIRS) === undefined ? undefined : unread;
   if (file === APPS) {
-    const now = flow(read(APPS));
-    if (now !== undefined && now === flow(before(APPS))) return;
-  } else if (file !== PAIRS) return;
-  const list = /^export const variants = \[([^\]]*)\]/m.exec(source)?.[1];
-  const names = list?.match(/(?<=")[a-z0-9-]+(?=")/g);
-  return names ?? [`<a pair app, not read from ${PAIRS}>`];
+    const now = pairFlowOf(read(APPS));
+    if (now !== undefined && now === pairFlowOf(before(APPS))) return;
+  }
+  const list = /^export const variants = \[([^\]]*)\];/m.exec(source)?.[1];
+  const names = (list ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!names.length || !names.every((name) => /^"[a-z0-9-]+"$/.test(name))) return unread;
+  return names.map((name) => name.slice(1, -1));
 }
 
 /**
