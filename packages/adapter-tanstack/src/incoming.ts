@@ -670,8 +670,8 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
                 if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
                 const added = ${rn.data}.createNow(caller, joining.data);
                 const after = [added.after];${
-                update.length
-                  ? `
+                  update.length
+                    ? `
                 // What a reply changes on its record (then), unless it is an automatic one or from an
                 // address the record does not know: a matching Message-ID may have been passed on, so it
                 // joins the thread but changes nothing. A change that is refused leaves the reply, and
@@ -686,8 +686,8 @@ ${update.map((l) => `                      ${l}`).join("\n")}
                     console.error("A reply was kept, but its change was refused:", error);
                     audit(tx, caller, { action: "reply changed nothing", model: ${JSON.stringify(owner.name)}, record: to, details: { error: ${said} } });
                   }`
-                  : ""
-              }
+                    : ""
+                }
                 keep(to, fromKnown ? address(mail.from) : "");
                 return { reply: added.row, after };
               });

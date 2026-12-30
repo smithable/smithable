@@ -90,3 +90,19 @@ test("the same for an action that adds a record (T5601)", async () => {
   await runTimer("endTrip");
   expect([added(), mails("tripEnded", id)]).toEqual([1, 1]);
 });
+
+test("the same for an action that copies its record (T5601)", async () => {
+  caller("admin");
+  const { id } = db
+    .insert(trips)
+    .values({ name: "Every week", long: true, leaves: new Date(Date.now() - 60 * HOUR) })
+    .returning()
+    .get();
+  const copies = () => db.select().from(trips).where(eq(trips.name, "Every week")).all().length - 1;
+  noMail();
+  await runTimer("repeatTrip");
+  expect([copies(), outcome("repeatTrip", id)]).toEqual([0, "failed"]);
+  db.run(sql`drop trigger no_mail`);
+  await runTimer("repeatTrip");
+  expect([copies(), mails("tripRepeated", id)]).toEqual([1, 1]);
+});

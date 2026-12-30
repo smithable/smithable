@@ -1127,10 +1127,14 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned${told && !run.custom ? `, (tx) => {
+  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned${
+    told && !run.custom
+      ? `, (tx) => {
     // What it tells is queued in that same write: with the change, or neither.
     ${tells}
-  }` : ""});`);
+  }`
+      : ""
+  });`);
   }
   if (apart)
     steps.push(`  db.transaction((tx) => {

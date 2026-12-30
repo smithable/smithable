@@ -107,8 +107,9 @@ actions:
   fixShare: { on: Share, set: { fixed: (price / people), over: (price / people > 10) } }
   settleShare: { on: Share, set: { settled: (price / people) } }
   tellShare: { on: Share, set: { told: true } }
-  # Run by timers that tell of it, one that changes its record and one that adds to it (T5601).
+  # Run by timers that tell of it: one changes its record, one adds to it, one copies it (T5601).
   closeLate: { on: Order, when: { status: open }, set: { status: closed } }
+  tripAgain: { on: Trip, when: { long: true }, copy: { long: false } }
   tripOver: { on: Trip, set: { long: true }, add: { Share: { name: "Tips" } } }
   # Asks for a person of a visit; it writes a call too, which names one of its own.
   handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
@@ -188,10 +189,12 @@ outgoing:
   billSent: { when: Bill changed, where: { state: sent }, to: mail, recipient: payer }
   orderLate: { when: lateOrder, to: mail, recipient: admin }
   tripEnded: { when: endTrip, to: mail, recipient: admin }
+  tripRepeated: { when: repeatTrip, to: mail, recipient: admin }
 timers:
   morning: { every: day, at: "06:30", run: countOrders }
   lateOrder: { on: Order, at: 1 day after dueOn, where: { status: open }, run: closeLate }
   endTrip: { on: Trip, at: 1 hour after leaves, run: tripOver }
+  repeatTrip: { on: Trip, at: 2 days after leaves, where: { long: true }, run: tripAgain }
 pages:
   data: { data: all }
   overview:
