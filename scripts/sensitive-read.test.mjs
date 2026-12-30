@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -312,11 +313,30 @@ test("the list on disk covers where actions and the page guard write access chec
     "packages/adapter-tanstack/templates/src/kit/consent.ts",
     "packages/adapter-tanstack/src/generate/privacy.ts",
     "packages/adapter-tanstack/src/pages/legal.ts",
+    // What an update does to an app's access file, its migrations and its records (T5556).
+    "packages/cli/src/generate.ts",
+    "packages/cli/src/older-rules.ts",
+    "packages/cli/src/runtime-preflight.ts",
+    "packages/cli/src/upgrade.ts",
+    "packages/cli/src/upgrade-records.ts",
   ])
     assert.ok(
       globs.some((g) => g.test(path)),
       path,
     );
+});
+
+test("every file the list names is there: one that moves takes its place on the list along (T5556)", () => {
+  const list = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8");
+  const files = list
+    .split("\n")
+    .map((l) => l.replace(/#.*/, "").trim())
+    .filter((l) => l && !l.includes("*"));
+  assert.ok(files.length > 20);
+  assert.deepEqual(
+    files.filter((path) => !existsSync(new URL(`../${path}`, import.meta.url))),
+    [],
+  );
 });
 
 test("shared.ts, off the list, writes no access check: those are in owners.ts, on it (T5035)", () => {

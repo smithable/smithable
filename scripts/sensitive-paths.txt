@@ -70,6 +70,13 @@ packages/adapter-tanstack/templates/drizzle.config.ts
 packages/core/src/migrate.ts
 packages/cli/src/backup*.ts
 packages/cli/src/restore.ts
+# an update of an app that is there already: rewrites its access file, writes its migrations or decides
+# whether they run, and tries them on the app's records (T5556)
+packages/cli/src/generate.ts
+packages/cli/src/older-rules.ts
+packages/cli/src/runtime-preflight.ts
+packages/cli/src/upgrade.ts
+packages/cli/src/upgrade-records.ts
 # secrets handling
 packages/cli/src/secrets.ts
 # generated apps' containers
