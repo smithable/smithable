@@ -197,3 +197,58 @@ test("a refused refund is said in Activity, by the answer or by the later call, 
   expect(lines(id).map((l) => [l.status, l.note])).toEqual([["refused", "failed"]]);
   expect(said().filter((action) => action === "refund refused")).toHaveLength(2);
 });
+
+/** The provider's word about a refund made in its own dashboard, not asked for by the app. */
+const elsewhere = (payment: number, amount: number, kind: "refunded" | "refund-refused") => {
+  const from = provider();
+  if (!from) throw new Error("no provider");
+  const id = `dash:${payment}:${kind}`;
+  applyEvent({ id, payment, kind, amount, refund: "re_dash", mode: "test" }, from);
+};
+const amounts = (id: number) => lines(id).map((l) => [l.amount, l.status, l.reference]);
+
+test("a part refunded at the provider while the app's own refund waits is that part only (T7028)", async () => {
+  const { id } = paid();
+  provides = "nothing";
+  await expect(refund(id, admin)).rejects.toThrow();
+  elsewhere(id, 1_000, "refunded");
+  expect(row(id).status).toBe("refunding");
+  expect(amounts(id)).toEqual([
+    [4_500, "asked", null],
+    [1_000, "done", "re_dash"],
+  ]);
+  // The whole can no longer go back, so the provider refuses it; the rest can be asked for.
+  provides = "refuses";
+  await releaseExpired(Date.now() + 2 * MINUTE);
+  expect(row(id).status).toBe("paid");
+  provides = "answers";
+  await refund(id, admin);
+  expect(row(id).status).toBe("refunded");
+  expect(amounts(id).map(([amount, status]) => [amount, status])).toEqual([
+    [4_500, "refused"],
+    [1_000, "done"],
+    [3_500, "done"],
+  ]);
+});
+
+test("a refund refused at the provider that the app did not ask for leaves the app's own waiting (T7028)", async () => {
+  const { id } = paid();
+  provides = "nothing";
+  await expect(refund(id, admin)).rejects.toThrow();
+  elsewhere(id, 1_000, "refund-refused");
+  expect([row(id).status, ...amounts(id)]).toEqual(["refunding", [4_500, "asked", null]]);
+  provides = "answers";
+  await releaseExpired(Date.now() + 2 * MINUTE);
+  expect(row(id).status).toBe("refunded");
+});
+
+test("the whole refunded at the provider while the app's own refund waits is one refund (T7028)", async () => {
+  const { id } = paid();
+  provides = "nothing";
+  await expect(refund(id, admin)).rejects.toThrow();
+  elsewhere(id, 4_500, "refunded");
+  expect([row(id).status, ...amounts(id)]).toEqual(["refunded", [4_500, "done", "re_dash"]]);
+  const before = calls;
+  await releaseExpired(Date.now() + 2 * MINUTE);
+  expect(calls).toBe(before);
+});
