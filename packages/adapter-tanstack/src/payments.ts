@@ -11,7 +11,14 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
-import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
+import {
+  formulaCompiler,
+  formulasName,
+  lacksValue,
+  listTree,
+  mayLack,
+  withFormulasName,
+} from "./formulas.js";
 import { momentImports } from "./moments.js";
 import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
@@ -30,13 +37,15 @@ import {
 
 /**
  * A payment's or its refund's condition as the kit's fits reads it on a record: a reference by its
- * stored key, which holds something (any) or nothing (none).
+ * stored key, which holds something (any) or nothing (none). A worked-out yes/no without a value is
+ * neither: a wanted false is asked for by name, which an empty one does not have.
  */
-const onRow = (condition: Condition, model: ModelIR): Condition =>
+const onRow = (condition: Condition, model: ModelIR, ir: SpecIR): Condition =>
   Object.fromEntries(
     Object.entries(condition).map(([name, wanted]) => {
       const field = model.fields.find((f) => f.name === name);
-      return field?.type.kind === "relation" ? [dataKey(field), wanted === "any"] : [name, wanted];
+      if (field?.type.kind === "relation") return [dataKey(field), wanted === "any"];
+      return [name, wanted === false && field && lacksValue(field, model, ir) ? ["false"] : wanted];
     }),
   );
 
@@ -59,13 +68,18 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     const table = tableRef(model);
     const created = p.when === "created";
     const { given, imports } = formulaCompiler(model, ir);
+    // What a formula may have no value for is worked out first: such a field is left as it was.
+    const unsure: string[] = [];
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
       if (!("formula" in v))
         return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
-      return [`${dataKey(field)}: ${given(field, v.formula, "before")}`];
+      const value = given(field, v.formula, "before");
+      if (!mayLack(v.formula, model, ir)) return [`${dataKey(field)}: ${value}`];
+      unsure.push(`${dataKey(field)}: ${value}`);
+      return [`${dataKey(field)}: sets.${dataKey(field)} ?? before.${dataKey(field)}`];
     });
     for (const m of imports) formulas.add(m);
     // The lists the set's formulas add up, themselves or through a computed field: the record is
@@ -87,10 +101,10 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     );
     const changes = [...(model.heldByPayment ? ["payHeldAt: null"] : []), ...set];
     const amount = model.fields.find((f) => f.name === p.amount) as FieldIR;
-    const when = p.when === "created" ? undefined : onRow(p.when, model);
+    const when = p.when === "created" ? undefined : onRow(p.when, model, ir);
     const refund = p.refund && {
       ...p.refund,
-      ...(p.refund.when ? { when: onRow(p.refund.when, model) } : {}),
+      ...(p.refund.when ? { when: onRow(p.refund.when, model, ir) } : {}),
     };
     // A condition on a worked-out field is checked on the record with its formulas, as it was
     // offered; the stored row does not have it (T5079).
@@ -119,7 +133,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
     amount: ${JSON.stringify(dataKey(amount))},${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
     paid(tx, record${when ? ", amount" : ""}) {
       const before = ${adds ? whole : `tx.select().from(${table}).where(eq(${table}.id, record)).get()`};
-      if (!before) return "the record is gone";${asks}
+      if (!before) return "the record is gone";${asks}${unsure.length ? `\n      const sets = { ${unsure.join(", ")} };` : ""}
       ${
         changes.length
           ? `${tells ? "const row = " : ""}tx
@@ -136,7 +150,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string): string {
       outgoing(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
           : ""
       }
-      return true;
+      return ${unsure.length ? '!Object.values(sets).includes(null) || { note: "a value could not be worked out" }' : "true"};
     },
     release(${created ? "tx, record" : "_tx, _record"}) {${
       created && model.heldByPayment

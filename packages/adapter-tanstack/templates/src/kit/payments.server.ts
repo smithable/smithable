@@ -60,9 +60,10 @@ export interface PaymentEntry {
   refund?: { by: readonly string[]; when?: Condition };
   /**
    * The successful payment's work on the record, in the event's transaction: true, or why it was
-   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid).
+   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid);
+   * done but for a value it could not work out, with a note.
    */
-  paid: (tx: Tx, record: number, amount: number) => true | string;
+  paid: (tx: Tx, record: number, amount: number) => true | string | { note: string };
   /** Removes a held record nobody paid for, its place freed. */
   release: (tx: Tx, record: number) => void;
   /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
@@ -544,8 +545,11 @@ function recordEvent(
     if (note && entry?.created) entry.release(tx, payment.record);
     const done = note || !entry ? true : entry.paid(tx, payment.record, payment.amount);
     if (done !== true)
-      tx.update(payments).set({ note: done }).where(eq(payments.id, payment.id)).run();
-    else if (entry?.created && entry.after) {
+      tx.update(payments)
+        .set({ note: typeof done === "string" ? done : done.note })
+        .where(eq(payments.id, payment.id))
+        .run();
+    if (typeof done !== "string" && entry?.created && entry.after) {
       const after = entry.after;
       afterwards.push(() => after(payment.record));
     }

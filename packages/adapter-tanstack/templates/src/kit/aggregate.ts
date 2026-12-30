@@ -2,14 +2,19 @@
 import { now } from "./now";
 import { wallTime } from "./zoned";
 
+/** A value as a number to add; an empty one, or a stored number that is none, is 0. */
+const counted = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+
 /** The sum of a number over records; empty values count as nothing. */
 export function sum<R>(rows: R[], value: (row: R) => unknown): number {
-  return rows.reduce((total, row) => total + (Number(value(row)) || 0), 0);
+  return rows.reduce((total, row) => total + counted(value(row)), 0);
 }
 
 /** The average of a number over records that have one, or null when none do. */
 export function average<R>(rows: R[], value: (row: R) => unknown): number | null {
-  const numbers = rows.map(value).filter((v) => v !== null && v !== undefined) as number[];
+  const numbers = rows
+    .map(value)
+    .filter((v) => v !== null && Number.isFinite(Number(v))) as number[];
   return numbers.length ? sum(numbers, Number) / numbers.length : null;
 }
 

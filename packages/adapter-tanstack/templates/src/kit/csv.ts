@@ -2,6 +2,7 @@
 // values as a spreadsheet reads them (amounts as decimals, dates and times as ISO in the app's time zone, a reference
 // by its record's title, a choice by its label), nothing a picture or document field holds.
 import { guarded } from "./csv-read";
+import { isEmpty } from "./format";
 import type { RecordUi, Row } from "./model";
 import { w } from "./words";
 import { isoIn, wallTime } from "./zoned";
@@ -22,7 +23,7 @@ function fieldValue<R extends Row>(
   timeZone?: string,
 ): unknown {
   const value = field.get(row);
-  if (value === null || value === undefined || value === "") return "";
+  if (isEmpty(value)) return "";
   switch (field.kind) {
     case "money":
       return (Number(value) / 100).toFixed(2);

@@ -2921,7 +2921,7 @@ function pageFunction(c: PageBlock): string {
       totals.length
         ? `
     // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
+    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(case when abs(\${${n.table}.${k}}) < 9e999 then \${${n.table}.${k}} end), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
         : ""
     }
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
@@ -4473,9 +4473,11 @@ function tallyFunction(c: NamesBlock): string {
   async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    // A stored number that is none (Infinity, from a division by zero before it had no value) counts as empty.
+    const number = sql\`case when abs(\${value}) < 9e999 then \${value} end\`;
     const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
     return db
-      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
+      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${number}), 0)\`, count: sql<number>\`count(\${number})\` })
       .from(${n.table})
       .where(and(${self}.readable(viewer), where))
       .groupBy(...groups)

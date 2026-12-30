@@ -1,0 +1,8 @@
+id: formula-without-value
+title: A formula that divided by zero or by an empty field showed or stored Infinity or NaN, and a date worked out from one stopped its whole list from opening.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/formula.ts]
+migration: none

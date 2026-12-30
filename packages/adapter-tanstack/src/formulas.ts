@@ -429,7 +429,10 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     return emptyAsNone(field, text) ?? code;
   };
 
-  return { compile, stored, whole, valued, given, imports };
+  /** Whether what a formula gives this field may be none where the field needs a value. */
+  const mayMiss = (field: FieldIR, formula: Expr) => field.required && mayLack(formula, model, ir);
+
+  return { compile, stored, whole, valued, given, mayMiss, imports };
 }
 
 /**

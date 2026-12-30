@@ -535,18 +535,20 @@ ${sendable(model)
       const ui = fieldUi(model, f, t, ir, ux);
       return `      ${JSON.stringify(f.name)}: [${JSON.stringify(f.name)}, ${JSON.stringify(ui.label)}, () => row && ${formulasName(model)}.${f.name}(row), (v) => formatValue(${uiLiteral(ui)}, v, app)],`;
     });
-    return `  ${JSON.stringify(model.name)}: (tx, id, named) => {
+    return `  ${JSON.stringify(model.name)}: (tx, id, named, said) => {
     const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync();
     const all: Record<string, Worked> = {
 ${each.join("\n")}
     };
-    return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])));
+    return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])), said);
   },`;
   });
   const list = entries.map((o) => {
     const model = modelNamed(ir, o.when.model);
     const worked = workedOf(o).map((f) => f.name);
     const words = content?.outgoing?.[o.name];
+    const inWords = placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`);
+    const said = worked.filter((name) => inWords.includes(name));
     const when =
       "event" in o.when
         ? o.when.event
@@ -566,7 +568,7 @@ ${each.join("\n")}
     return `  {
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
-    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
+    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
     ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
@@ -721,7 +723,7 @@ ${
   workers.length
     ? `
 /** The worked-out values a mail names, worked out when it is written (record-documents.md §3). */
-const WORKED: Record<string, (tx: Tx, id: number, named: string[]) => ReturnType<typeof workedOut>> = {
+const WORKED: Record<string, (tx: Tx, id: number, named: string[], said?: string[]) => ReturnType<typeof workedOut>> = {
 ${workers.join("\n")}
 };
 `
@@ -769,7 +771,7 @@ const ENTRIES: {
   /** The texts use {before.<field>}: the record before the change is read too. */
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
-  more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
+  more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];\n  /** Those its texts name: one without a value refuses the change. */\n  said?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
   to?: (tx: Tx, r: Row) => Recipient[];${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
     pushes.length || texts.length
       ? `
@@ -860,8 +862,8 @@ ${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: e
     ${
       workers.length
         ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
-    // The worked-out values it names, worked out now: one without a value refuses the change.
-    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked) : undefined;
+    // The worked-out values it names, worked out now: one its texts name and that has no value refuses the change.
+    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;
     // A worked-out field joins the listed fields only where show names it; a placeholder fills its value.
     const labels = worked && Array.isArray(entry.show) ? [...pageLabels, ...worked.labels] : pageLabels;
     const values = worked ? { ...pageValues, ...worked.values } : pageValues;`

@@ -246,6 +246,8 @@ export const w = {
       "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
     "the record no longer asks":
       "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "a value could not be worked out":
+      "Ett värde som betalningen sätter gick inte att räkna ut, så det fältet lämnades som det var.",
     "the record is gone":
       "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
     "left unfinished":
