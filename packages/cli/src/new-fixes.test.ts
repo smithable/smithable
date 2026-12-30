@@ -3,6 +3,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
+import { BETA } from "./beta.js";
 import { run } from "./cli.js";
 import { affects, allFixes, type Fix, readFix } from "./fixes.js";
 import { generate, hashFile, readRecord } from "./generate.js";
@@ -11,6 +12,9 @@ import { engineRecord, runtimeDrift } from "./maintenance.js";
 import { fixesShown, newFixes } from "./new-fixes.js";
 import { runOperation } from "./op.js";
 import type { Outcome } from "./op-flags.js";
+import { recordDeployment, releaseReview } from "./release-review.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { updateRoute } from "./studio-routes-update.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoLatest } from "./undo.js";
@@ -84,7 +88,9 @@ test("an upgrade that lets visitors read more says so and waits for a yes, with 
   const before = head(dir);
   const io = captureIo();
   expect(await upgrade(dir, io)).toBe(1);
-  expect(io.stdout).toContain("With this update visitors may read more records than before.");
+  expect(io.stdout).toContain(
+    "With this update visitors may read more records than before (Ticket).",
+  );
   expect(io.stdout).toContain(ACTION);
   expect(io.stdout).toContain("The app does not tell whether it has this already.");
   expect(io.stderr).toContain("--yes");
@@ -169,6 +175,195 @@ test("Studio is asked with what visitors may read, and its yes is to exactly tha
     0,
   );
   expect(offers).toHaveLength(2);
+});
+
+/** "Update the app" of a Studio on the hosted service. */
+async function pressed(dir: string, confirmationDigest?: string) {
+  let answer: Record<string, unknown> = {};
+  const restored = vi.fn(async () => {});
+  await updateRoute(
+    {
+      dir,
+      installed: () => "",
+      restored,
+      capture: async (work: (io: object) => Promise<number>) => {
+        const io = captureIo();
+        const code = await work(io);
+        return { ok: code === 0, output: io.stdout + io.stderr };
+      },
+    } as unknown as StudioContext,
+    {
+      req: { method: "POST" },
+      url: new URL("http://studio/api/update"),
+      json: (value: Record<string, unknown>) => {
+        answer = value;
+        return true;
+      },
+      body: async () => ({ confirmationDigest }),
+    } as unknown as Exchange,
+  );
+  return { answer, restored };
+}
+const standing = (dir: string) => [head(dir), git(dir, ["status", "--porcelain"]).out];
+
+test("on the hosted service an edit asks what visitors may read, and Studio's yes brings the update", async () => {
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  const dir = await app(allBut(FIX), SHOWN);
+  const before = standing(dir);
+  const io = captureIo();
+  const outcome: Outcome = {};
+  expect(await edit(dir, io, outcome)).toBe(1);
+  expect(outcome.updateNeeded).toBeUndefined();
+  // A question, not a failure to report.
+  expect(outcome.failed).toBeUndefined();
+  const { digest, question } = outcome.updateAsks ?? { digest: "", question: "" };
+  expect(question).toContain("visitors may read more records than before (Ticket)");
+  expect(question).toContain(ACTION);
+  expect(question).toContain("A published app changes only when you publish it again.");
+  expect(`${io.stdout}${io.stderr}`).not.toContain("smithable upgrade");
+
+  // Without the yes, or with another, it is asked, and nothing is written.
+  for (const other of [undefined, "other"]) {
+    const { answer, restored } = await pressed(dir, other);
+    expect(answer).toMatchObject({ ok: false, confirmation: { digest, impact: question } });
+    expect(answer.failed).toBeUndefined();
+    expect(restored).not.toHaveBeenCalled();
+  }
+  expect(standing(dir)).toEqual(before);
+
+  const { answer, restored } = await pressed(dir, digest);
+  expect(answer).toMatchObject({ ok: true, runtime: { commit: head(dir) } });
+  expect(restored).toHaveBeenCalledOnce();
+  expect(git(dir, ["rev-parse", "HEAD^"]).out).toBe(before[0]);
+  expect(message(dir)).toContain(TITLE);
+  expect(message(dir)).toContain("Smithable-Runtime: ");
+  const later: Outcome = {};
+  expect(await edit(dir, io, later), io.stderr).toBe(0);
+  expect(later.runtime).toBeUndefined();
+});
+
+test("a yes from before another change is asked again", async () => {
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  const dir = await app(allBut(FIX), SHOWN);
+  const outcome: Outcome = {};
+  await edit(dir, captureIo(), outcome);
+  put(dir, "smithable.yml", spec().replace("name: Desk", "name: Help desk"));
+  git(dir, ["commit", "-qam", "Another change"]);
+  const before = standing(dir);
+  const { answer } = await pressed(dir, outcome.updateAsks?.digest);
+  expect(answer).toMatchObject({
+    ok: false,
+    confirmation: { impact: outcome.updateAsks?.question },
+  });
+  expect((answer.confirmation as { digest: string }).digest).not.toBe(outcome.updateAsks?.digest);
+  expect(standing(dir)).toEqual(before);
+});
+
+test("an app that its yes would not help is asked nothing on the hosted service", async () => {
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  // Its database changes with the update too.
+  const dir = await app(allBut(FIX), SHOWN);
+  put(
+    dir,
+    "src/db/schema.ts",
+    `${text(dir, "src/db/schema.ts")}// as an earlier engine wrote it\n`,
+  );
+  const record = readRecord(dir);
+  record.files["src/db/schema.ts"] = hashFile(join(dir, "src/db/schema.ts"));
+  put(dir, ".smithable/files.json", JSON.stringify(record));
+  git(dir, ["commit", "-qam", "An older app"]);
+  // Its own code no longer passes the checks.
+  const own = await app(allBut(FIX), SHOWN);
+  put(
+    dirname(own),
+    "bin/pnpm",
+    `#!${process.execPath}\nif (process.argv.includes("typecheck")) process.exit(1);\n`,
+  );
+  for (const [at, needed] of [
+    [own, undefined],
+    [dir, true],
+  ] as const) {
+    if (at === dir) put(dirname(own), "bin/pnpm", `#!${process.execPath}\n`);
+    const before = standing(at);
+    const outcome: Outcome = {};
+    expect(await edit(at, captureIo(), outcome)).not.toBe(0);
+    expect([outcome.updateAsks, outcome.updateNeeded]).toEqual([undefined, needed]);
+    const { answer } = await pressed(at);
+    expect(answer).toMatchObject({ ok: false, failed: true });
+    expect(answer.confirmation).toBeUndefined();
+    expect(standing(at)).toEqual(before);
+  }
+});
+
+/** The app as an update leaves it: its lock lists every fix. */
+const updated = (dir: string) => {
+  const lock = JSON.parse(text(dir, "smithable.lock"));
+  put(dir, "smithable.lock", JSON.stringify({ ...lock, fixes: allFixes().map((fix) => fix.id) }));
+  git(dir, ["commit", "-qam", "Updated"]);
+};
+const UNTOLD = "The published app does not tell whether it has this already.";
+
+test("the release review tells whoever publishes that visitors will read more, the rules unchanged", async () => {
+  const dir = await app(allBut(FIX), SHOWN);
+  expect(releaseReview(dir).opens).toBeUndefined();
+  recordDeployment(dir);
+  expect(releaseReview(dir).opens).toBeUndefined();
+  updated(dir);
+  const review = releaseReview(dir);
+  expect(review.opens).toContain(
+    "visitors may read more records than in the published app (Ticket)",
+  );
+  expect(review.opens).toContain(ACTION);
+  expect(review.opens).not.toContain(UNTOLD);
+  expect(review.accessUnchanged).toBe(true);
+  // Published with it: said no more.
+  recordDeployment(dir);
+  expect(releaseReview(dir).opens).toBeUndefined();
+
+  // Published from before the lock listed the fixes: it may be so.
+  const older = await app(undefined, SHOWN);
+  recordDeployment(older);
+  updated(older);
+  expect(releaseReview(older).opens).toContain(UNTOLD);
+
+  // No rule that the fix reads in another way.
+  const none = await app(allBut(FIX), "Ticket");
+  recordDeployment(none);
+  updated(none);
+  expect(releaseReview(none).opens).toBeUndefined();
+});
+
+test("a hosted app's review goes by the version the service says is live, whatever is under review", async () => {
+  const dir = await app(allBut(FIX), SHOWN);
+  const before = head(dir);
+  updated(dir);
+  const opens = (release: object) => {
+    put(
+      dir,
+      BETA,
+      JSON.stringify({
+        release: {
+          url: "https://smithable.test/projects/p1/release",
+          reviewed: null,
+          staging: "locked",
+          production: "locked",
+          ...release,
+        },
+      }),
+    );
+    return releaseReview(dir, { hosted: true }).opens;
+  };
+  expect(opens({ live: before })).toContain("(Ticket)");
+  expect(opens({ live: before, reviewed: head(dir), staging: "todo" })).toContain("(Ticket)");
+  expect(opens({ live: head(dir) })).toBeUndefined();
+  // Never published: nobody reads anything yet.
+  expect(opens({})).toBeUndefined();
+  // A service that does not say which is live says it of the reviewed version.
+  expect(opens({ reviewed: before, staging: "confirmed", production: "live" })).toContain(
+    "(Ticket)",
+  );
+  // A version that is not in the project's history tells nothing.
+  expect(opens({ live: "0".repeat(40) })).toContain(UNTOLD);
 });
 
 test("only a condition that an empty field newly fits lets visitors read more", async () => {

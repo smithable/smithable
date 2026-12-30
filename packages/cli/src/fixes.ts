@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { siteFrameMeetsGuest } from "@smithable/adapter-tanstack";
-import { closedLists, SCALAR_TYPES, YamlEditor } from "@smithable/core";
+import { type AuthIR, closedLists, SCALAR_TYPES, type SpecIR, YamlEditor } from "@smithable/core";
 import { FIXES } from "./fixes.gen.js";
 import { recordedFixes } from "./generation-lock.js";
 import type { Io } from "./io.js";
@@ -153,6 +153,21 @@ export function specOnce(dir: string): () => ReturnType<typeof loadSpec> {
 export const opensReading = (fix: Fix, spec: ReturnType<typeof loadSpec>): boolean =>
   fix.opens?.some((feature) => holds(feature, spec)) === true;
 
+/** The models visitors read only where a yes/no field that may be empty is no. */
+const readWhereNo = (ir: SpecIR, auth: AuthIR): string[] =>
+  Object.entries(auth.public.readWhere).flatMap(([name, where]) => {
+    const fields = ir.models.find((m) => m.name === name)?.fields;
+    return Object.entries(where).some(
+      ([key, wanted]) => wanted === false && !fields?.find((f) => f.name === key)?.required,
+    )
+      ? [name]
+      : [];
+  });
+
+/** The models of which visitors may read more records with the fix, where it can tell. */
+export const opensModels = (fix: Fix, { ir, auth }: ReturnType<typeof loadSpec>): string[] =>
+  fix.opens?.includes("read:empty-no") && ir && auth ? readWhereNo(ir, auth) : [];
+
 /** Whether a fix affects the project in `dir`, from its spec files and package.json alone. */
 export function affects(dir: string, fix: Fix, read = specOnce(dir)): Answer {
   const { kit = [], features = [], stack = [] } = fix.affects;
@@ -271,13 +286,7 @@ function holds(feature: string, spec: ReturnType<typeof loadSpec>): boolean {
         : plugin !== undefined;
   }
   if (kind === "list") return closedLists(ir).length > 0;
-  if (kind === "read")
-    return Object.entries(auth.public.readWhere).some(([name, where]) => {
-      const fields = ir.models.find((m) => m.name === name)?.fields;
-      return Object.entries(where).some(
-        ([key, wanted]) => wanted === false && !fields?.find((f) => f.name === key)?.required,
-      );
-    });
+  if (kind === "read") return readWhereNo(ir, auth).length > 0;
   if (kind === "frame") return ux !== undefined && siteFrameMeetsGuest(ir, ux, auth);
   if (kind === "action") return ir.actions.some((a) => a.custom && a.touches);
   if (kind === "theme")

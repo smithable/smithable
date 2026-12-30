@@ -5,8 +5,9 @@ import { join, sep } from "node:path";
 import { RELEASE_EXCLUSIONS, RELEASE_POLICY } from "@smithable/adapter-tanstack";
 import { YamlEditor } from "@smithable/core";
 import { copiesBehind } from "./copies.js";
-import { generate, readRecord } from "./generate.js";
+import { generate, hash, readRecord } from "./generate.js";
 import { git, gitRead, indexRefusal, ownRepository, trailer, uncommittedRefusal } from "./git.js";
+import { hostedLevel } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
 import { fixesSaid, fixesShown, newFixes, opensSaid } from "./new-fixes.js";
@@ -18,7 +19,7 @@ import {
   ruleTexts,
   writeRules,
 } from "./older-rules.js";
-import type { OpFlags, RuntimeStage } from "./op-flags.js";
+import type { OpFlags, RuntimeStage, UpdateQuestion } from "./op-flags.js";
 import {
   beginOp,
   endOp,
@@ -103,8 +104,10 @@ interface Candidate {
 }
 
 /** How a command that is no operation updates first, and what its host is told of it. */
-export type UpdateFirst = Candidate &
-  Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress">;
+export type UpdateFirst = Candidate & { agreed?: string } & Pick<
+    OpFlags,
+    "outcome" | "runtimeChecking" | "runtimeProgress"
+  >;
 
 /**
  * The silent update an edit makes first, for the other commands that regenerate the app: in a commit
@@ -117,7 +120,7 @@ export async function updateFirst(
   { outcome, runtimeChecking, runtimeProgress, ...candidate }: UpdateFirst = {},
 ): Promise<boolean> {
   try {
-    const { ok, update, updateNeeded } = await runtimePreflight(
+    const { ok, update, updateNeeded, asks } = await runtimePreflight(
       dir,
       io,
       false,
@@ -135,6 +138,7 @@ export async function updateFirst(
       if (outcome) {
         outcome.runtimeFailed = true;
         if (updateNeeded) outcome.updateNeeded = true;
+        if (asks) outcome.updateAsks = asks;
       }
       return false;
     }
@@ -151,19 +155,31 @@ type Preflight = {
   update?: { commit: string; base: string };
   /** It stopped at what only `smithable upgrade` may change. */
   updateNeeded?: true;
+  /** It is ready, and waits for a yes to this. */
+  asks?: UpdateQuestion;
 };
 
 /** What the silent update leaves to `smithable upgrade`. */
 class UpgradeFirst extends Error {}
 
-/** The operation owns the project mutation lock for both commits. */
+/** What the silent update brings only after a yes. */
+class YesFirst extends Error {
+  constructor(readonly asks: UpdateQuestion) {
+    super(asks.question);
+  }
+}
+
+/**
+ * The operation owns the project mutation lock for both commits. `agreed` is the digest of the
+ * question a person said yes to in a hosted Studio.
+ */
 export async function runtimePreflight(
   dir: string,
   io: Io,
   setup?: boolean,
   onChecking?: (checking: boolean) => void,
   onStage?: (stage: RuntimeStage) => void,
-  { prepare, keep }: Candidate = {},
+  { prepare, keep, agreed }: Candidate & { agreed?: string } = {},
 ): Promise<Preflight> {
   const { compatible, differences } = runtimeDrift(dir);
   if (!differences.length) return { ok: true };
@@ -195,7 +211,10 @@ export async function runtimePreflight(
     onStage?.("preparing");
     if (!head.ok) throw new Error(head.out);
     const news = newFixes(dir);
-    if (news.opens.length)
+    // A hosted project has no terminal to say yes in, and its Studio's update is this one: there it
+    // is asked once all the rest has passed. A command's own copy is not what that update makes.
+    const asksHere = hostedLevel() !== undefined && !prepare && !keep;
+    if (news.opens.length && !asksHere)
       throw new UpgradeFirst(
         `${opensSaid(news)} Run "smithable upgrade" to look at it and say yes.`,
       );
@@ -315,6 +334,13 @@ export async function runtimePreflight(
         "the project changed during the checks. Review the current project before retrying.",
       );
 
+    if (news.opens.length) {
+      const question = `${opensSaid(news)} What else the update brings is named in Changes afterwards. A published app changes only when you publish it again.`;
+      // To these words about the project as it is: after any other change it is asked again.
+      const digest = hash(`${base}\n${question}`);
+      if (agreed !== digest) throw new YesFirst({ digest, question });
+    }
+
     const behind = copiesBehind(dir, record, readRecord(app));
     const said = `${rules ? rulesSaid(rules) : ""}${behind.map((line) => `${line}\n`).join("")}`;
     const dependencies: RuntimeDependencies = lstatSync(modules, { throwIfNoEntry: false })
@@ -370,6 +396,10 @@ export async function runtimePreflight(
     }
     return { ok: true, update: { commit, base } };
   } catch (error) {
+    if (error instanceof YesFirst) {
+      io.err(`${error.message} Nothing was changed yet.\n`);
+      return { ok: false, asks: error.asks };
+    }
     io.err(
       `Runtime update stopped: ${error instanceof Error ? error.message : String(error)} Your app edit was not applied.\n`,
     );

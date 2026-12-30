@@ -127,3 +127,48 @@ test("a dashboard page can be customized from the generated source or a hand-edi
     expect(moved.source).toContain('<div className="banner" />');
   }
 });
+
+test("a custom action displays its declared result on the action page", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Workshop }
+models:
+  Job: { fields: { name: string! } }
+actions:
+  checkStatus:
+    custom: true
+    input: { job: Job! }
+    output: { nextStep: string!, ready: bool }
+  resetStatus:
+    custom: true
+    input: { job: Job! }
+pages:
+  jobs: { crud: Job, actions: [checkStatus, resetStatus] }
+`,
+  });
+  expect(diagnostics).toEqual([]);
+  const spec = ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [jobs], read: [Job] }\n",
+    },
+    spec,
+  ).auth as AuthIR;
+  const files = generateApp(spec, { smithableVersion: "0.0.0", auth });
+  const result = files.find((f) => f.path === "src/routes/jobs/actions/check-status.tsx")?.content;
+  expect(result).toContain("setResult(await checkStatus_action({ data: values }));");
+  expect(result).toContain("{result ? (");
+  expect(result).toContain('{"Next step"}');
+  expect(result).toContain("result.nextStep");
+  expect(result).toContain("result.ready");
+  expect(result).toContain("onClick={back}>{w.back}");
+  expect(result).not.toContain("await back();");
+
+  const noResult = files.find(
+    (f) => f.path === "src/routes/jobs/actions/reset-status.tsx",
+  )?.content;
+  expect(noResult).toContain("await back();");
+  expect(noResult).not.toContain("useState");
+});
