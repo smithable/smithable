@@ -423,10 +423,12 @@ export async function checkFirstLook(browser, base, shot) {
       await fontSelect.evaluate((select) => getComputedStyle(select).appearance),
       "base-select",
     );
-    // Escape closes the open list, not Look.
+    // Escape closes the open list and no more: closing Look would apply the density tried above,
+    // which the check below that nothing is written would see.
+    const listOpen = () => fontSelect.evaluate((select) => select.matches(":open"));
+    assert.equal(await listOpen(), true, "a click did not open the font list");
     await page.keyboard.press("Escape");
-    await fontSelect.waitFor();
-    assert.equal(await look.getAttribute("aria-pressed"), "true", "Escape on the list closed Look");
+    assert.equal(await listOpen(), false, "Escape left the font list open");
     await fontSelect.selectOption(fontChoice);
     await tried.waitFor({ state: "attached" });
     await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();

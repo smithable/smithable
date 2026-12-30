@@ -32,6 +32,15 @@ export function linkFonts(page: Document = document): void {
   }
 }
 
+/** Whether a select's list is open; false in a browser that cannot say, whose native list keeps its keys. */
+function listOpen(select: HTMLSelectElement): boolean {
+  try {
+    return select.matches(":open");
+  } catch {
+    return false;
+  }
+}
+
 /** The app's font: each name in its own font, in browsers that style a select's list. */
 export function FontSelect({
   id,
@@ -57,6 +66,10 @@ export function FontSelect({
       // A keyboard opens a focused list with no event of its own; not every browser focuses on a press.
       onFocus={() => linkFonts()}
       onPointerDown={() => linkFonts()}
+      // Escape closes the open list and goes no further: Look would close and apply what is tried on.
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && listOpen(event.currentTarget)) event.stopPropagation();
+      }}
       onChange={(event) => onChange(event.target.value)}
     />
   );
