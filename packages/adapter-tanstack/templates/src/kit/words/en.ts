@@ -1379,6 +1379,8 @@ export const w = {
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "booking" : "bookings"} would lie over time that is already taken there. Move ${n === 1 ? "it" : "them"} first.`,
   /** "Arctic Outdoor Co keeps its values; 3 orders move to it, and Arctic Outdoor goes to the trash." */
+  mergeOwnerAddress: (record: string) =>
+    `The owner address on ${record} does not move to the kept record.`,
   mergeSentence: (
     kept: string,
     moves: string[],
