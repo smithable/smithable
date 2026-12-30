@@ -143,8 +143,9 @@ export function websitePrivateProviders(
     const wrapped: Provider = {
       ...provider,
       async complete(request) {
+        let asked: typeof request | undefined;
         try {
-          const asked = safe(request, () => "code") as typeof request;
+          asked = safe(request, () => "code") as typeof request;
           let answer: Completion;
           if (saved?.retry) answer = saved.take(provider, asked);
           else {
@@ -161,11 +162,14 @@ export function websitePrivateProviders(
           }
           const text = json ? JSON.stringify(safeAnswer(parsed)) : answerText(answer.text, "text");
           // Kept only where a second replacement leaves it as it is, so a retry reads the same.
-          if (saved && !saved.retry && json && stable(text))
-            saved.keep(provider, asked, { ...answer, text }, map);
+          if (saved && !saved.retry) {
+            if (json && stable(text)) saved.keep(provider, asked, { ...answer, text }, map);
+            else saved.lost();
+          }
           return { ...answer, text };
         } catch (error) {
           if (error instanceof SavedAnswerMiss) throw error;
+          if (asked && !saved?.retry) saved?.failed(provider, asked);
           const known = knownFailure(error);
           if (known) throw known;
           const clean = new Error(UNFINISHED);
