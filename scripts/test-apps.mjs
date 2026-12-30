@@ -8885,26 +8885,41 @@ async function askPanelFlow(dir, base) {
       // A control that is not in the Save row, lying where the hint stands (the footer's
       // appearance button on a long page): the hint folds away and the corner's own box, which
       // keeps the hint's place, takes no click from it either (T4177).
+      // At 700 px the hint is shown with nothing under it, so it is also seen to come back.
+      const wide = size.width === 700;
+      if (wide && (!reached.shown || reached.folded))
+        throw new Error(`the fresh Ask hint is not in view (700 px): ${JSON.stringify(reached)}`);
       if (reached.shown) {
-        const hit = await page.evaluate(async () => {
+        const { hit, under, after } = await page.evaluate(async () => {
+          const seen = () =>
+            getComputedStyle(document.querySelector('[data-chat="hint"]')).visibility;
+          const wait = () => new Promise((done) => setTimeout(done, 400));
           const at = document.querySelector('[data-chat="hint"]').getBoundingClientRect();
           const probe = document.createElement("button");
           probe.id = "t-under-hint";
           probe.type = "button";
           probe.style.cssText = `position:fixed;z-index:29;left:${at.left + at.width / 2 - 16}px;top:${at.top + at.height / 2 - 16}px;width:32px;height:32px`;
           document.body.appendChild(probe);
-          await new Promise((done) => setTimeout(done, 500));
+          await wait();
+          const under = seen();
           const r = probe.getBoundingClientRect();
           const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
           probe.remove();
           const corner = document.querySelector('[data-chat="corner"]');
-          return top === probe
-            ? null
-            : `${top?.tagName}:${top?.getAttribute("data-chat")} (corner ${[...corner.attributes].map((a) => a.name).join(" ")}; hint ${JSON.stringify(at)}; probe ${JSON.stringify(r)})`;
+          const hit =
+            top === probe
+              ? null
+              : `${top?.tagName}:${top?.getAttribute("data-chat")} (corner ${[...corner.attributes].map((a) => a.name).join(" ")}; hint ${JSON.stringify(at)}; probe ${JSON.stringify(r)})`;
+          await wait();
+          return { hit, under, after: seen() };
         });
         if (hit)
           throw new Error(
             `a control under the Ask hint gets no click (${size.width} px): ${hit} is on top`,
+          );
+        if (wide && (under !== "hidden" || after !== "visible"))
+          throw new Error(
+            `the Ask hint is ${under} with a button under it and ${after} once it is gone (700 px)`,
           );
       }
     }
