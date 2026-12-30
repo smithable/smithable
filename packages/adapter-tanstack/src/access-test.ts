@@ -32,7 +32,7 @@ import {
 } from "@smithable/core";
 import { actionNames, askedKeys } from "./actions.js";
 import { closedBy, isMessageModel, lockOf, looks, oursRoles, systemKeys } from "./data.js";
-import { aggregatedLists, totalsOf } from "./formulas.js";
+import { aggregatedLists, fieldsRead, totalsOf } from "./formulas.js";
 import {
   type Closing,
   closing,
@@ -45,6 +45,7 @@ import {
 } from "./occupies.js";
 import { hasOutbox } from "./outgoing.js";
 import { settingsModel } from "./pages/document.js";
+import { payToCreate } from "./payments.js";
 import {
   addressOwned,
   creatorOwned,
@@ -357,6 +358,17 @@ function readForRequired(action: StandardActionIR, model: ModelIR, ir: SpecIR): 
   );
 }
 
+/**
+ * What a payment's amount is worked out from, where a record is paid for to be made, and what a
+ * message on the model says in its own words (`said`): with none of it that has no value, and the
+ * app rightly refuses the record or its change.
+ */
+function readForValues(model: ModelIR, ir: SpecIR, said: FieldIR[] = []): Set<string> {
+  const amount = model.fields.find((f) => f.name === payToCreate(ir, model)?.amount);
+  const read = fieldsRead(model, [...said, ...(amount?.formula ? [amount] : [])]);
+  return amount?.defaultFormula ? read.add(amount.name) : read;
+}
+
 /** Whether two test records may differ in this field: a user is the same one both times. */
 function differs(field: FieldIR): boolean {
   if (field.type.kind === "relation") return field.type.model !== USER_MODEL;
@@ -399,6 +411,8 @@ export function accessTestSource(
   ux: UxIR = emptyUx(),
   /** Other tests on the same records, in place of the access tests (kept-test.ts). */
   other?: { imports: string; tests: string[] },
+  /** Each model's worked-out fields a message says and that may have no value (outgoing.ts, saidWorked). */
+  said: Map<ModelIR, FieldIR[]> = new Map(),
 ): string {
   const signedIn = auth.signIn !== "none";
   // A send stores the document, whose `from` reads the settings record: refused while there is
@@ -424,6 +438,7 @@ export function accessTestSource(
       ]),
     ]);
     const groupedFields = new Set(groups.flat());
+    const priced = readForValues(model, ir, said.get(model));
     const entries = fields.map((f) => {
       const key = f.type.kind === "relation" ? `${f.name}Id` : f.name;
       // A required owner (on a condition too) still needs a user when the test acts as a visitor
@@ -442,7 +457,10 @@ export function accessTestSource(
             f.unique && f.type.kind === "relation" && f.type.model === USER_MODEL && signedIn
             ? // Someone no other record names.
               `signedIn(${JSON.stringify(auth.defaultRole)}).id`
-            : f.required || f.unique || requiredOnTest(model, f)
+            : f.required ||
+                f.unique ||
+                requiredOnTest(model, f) ||
+                (priced.has(f.name) && f.type.kind === "scalar")
               ? testValue(f, model, ir, "owner", groupedFields.has(key))
               : "null";
       return `${key}: ${value}`;
@@ -2313,7 +2331,14 @@ async function lookingAt<T>(at: Date, read: () => Promise<T>): Promise<T> {
     : ""
 }
 
-let counter = 0;
+${
+  ir.models.some((m) => m.heldByPayment)
+    ? `// A record that is paid for to be made asks for its payment: of the fake provider, which takes no money.
+process.env.PAYMENTS_FAKE = "on";
+
+`
+    : ""
+}let counter = 0;
 const next = () => ++counter;
 ${
   hasCompound

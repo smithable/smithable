@@ -23,6 +23,8 @@ export interface RecordPaymentsShown {
     refundable: boolean;
   }[];
   pay: { entry: string; amount: number } | null;
+  /** Asked for, but its amount cannot be worked out: the field, for those who look after it. */
+  unknown?: string;
 }
 
 export function RecordPayments({
@@ -45,8 +47,8 @@ export function RecordPayments({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const zone = useTextZone(timeZone);
-  const { lines, pay: offer } = payments;
-  if (!lines.length && !offer) return null;
+  const { lines, pay: offer, unknown } = payments;
+  if (!lines.length && !offer && !unknown) return null;
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setProblem(undefined);
@@ -82,6 +84,7 @@ export function RecordPayments({
           </Button>
         )}
       </div>
+      {unknown && <p className="text-sm text-muted-foreground">{w.amountMissing(unknown)}</p>}
       {lines.length > 0 && (
         <ul className="divide-y divide-divider">
           {lines.map((p) => (

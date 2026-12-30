@@ -27,7 +27,7 @@ import { PAYMENT_ENTRIES, PAYMENTS_PROVIDER } from "#/generated/payments.server"
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { log } from "./log.server";
-import { type Condition, fits } from "./model";
+import { amountAsked, type Condition, fits } from "./model";
 import {
   appAddress,
   mollieProvider,
@@ -56,6 +56,8 @@ export interface PaymentEntry {
   when?: Condition;
   /** The record's amount field (its key in a row), read on the server. */
   amount: string;
+  /** The amount's label, where a formula works it out: one that gives no number is never nothing to pay. */
+  worked?: string;
   /** Who may refund in the app besides admins, and on which records (§4.4); none without `refund`. */
   refund?: { by: readonly string[]; when?: Condition };
   /**
@@ -68,8 +70,8 @@ export interface PaymentEntry {
   release: (tx: Tx, record: number) => void;
   /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
   read: (tx: Tx, record: number) => Record<string, unknown> | undefined;
-  /** Pay for an existing record: the amount it asks for now, or undefined when it no longer fits `when`. */
-  due?: (tx: Tx, record: number) => number | undefined;
+  /** Pay for an existing record: the amount it asks for now, undefined when it no longer fits `when`, null when it cannot be worked out. */
+  due?: (tx: Tx, record: number) => number | null | undefined;
   /** After a held record's payment is recorded: the app's own afterCreate, which waited for it. */
   after?: (record: number) => Promise<void>;
 }
@@ -283,6 +285,22 @@ export function provider(): Provider | undefined {
   // A copy that reaches no provider (a hosted staging copy, PAYMENTS_FAKE=on) previews the whole
   // flow with the fake, which takes no money; a release with its provider's keys never comes here.
   return process.env.PAYMENTS_FAKE === "on" ? fake : undefined;
+}
+
+/**
+ * What a record is to be paid with through an entry. An amount that cannot be worked out refuses it,
+ * and is never nothing to pay: the person is told so, and the app's log says which field.
+ */
+export function amountToPay(name: string, row: Record<string, unknown>): number {
+  const entry = PAYMENT_ENTRIES[name];
+  const amount = entry ? amountAsked(row[entry.amount], entry.worked !== undefined) : null;
+  if (amount !== null) return amount;
+  log.warn("A payment was refused: its amount could not be worked out", {
+    entry: name,
+    model: entry?.model,
+    field: entry?.amount,
+  });
+  throw new BadInput(w.amountUnknown);
 }
 
 /**
@@ -820,6 +838,8 @@ export function paymentsOf(
     const entry = PAYMENT_ENTRIES[e];
     return entry?.when && fits(entry.when, row) && !all.some((p) => p.entry === e && sold(p));
   });
+  const asks = offer && PAYMENT_ENTRIES[offer];
+  const amount = asks ? amountAsked(row[asks.amount], asks.worked !== undefined) : null;
   return {
     lines: all.map((p) => ({
       id: p.id,
@@ -832,13 +852,9 @@ export function paymentsOf(
         : {}),
       refundable: mayRefund(viewer, p, row),
     })),
-    pay:
-      offer && provider()
-        ? {
-            entry: offer,
-            amount: Math.round(Number(row[PAYMENT_ENTRIES[offer]?.amount ?? ""] ?? 0)),
-          }
-        : null,
+    pay: offer && amount !== null && provider() ? { entry: offer, amount } : null,
+    // Not offered, since the amount cannot be worked out: which field, for those who look after it.
+    ...(asks && amount === null && staffOf(viewer, offer) ? { unknown: asks.worked } : {}),
   };
 }
 
@@ -883,7 +899,7 @@ export async function startPayment(
 ): Promise<string> {
   const entry = PAYMENT_ENTRIES[entryName];
   if (!entry?.when || !fits(entry.when, row)) throw new BadInput(w.paymentGone);
-  const amount = bound?.amount ?? Math.round(Number(row[entry.amount] ?? 0));
+  const amount = bound?.amount ?? amountToPay(entryName, row);
   if (!(amount > 0)) throw new BadInput(w.paymentGone);
   const id = db.transaction((tx) => {
     if (bound && (bound.currency !== app.currency || entry.due?.(tx, row.id) !== bound.amount))

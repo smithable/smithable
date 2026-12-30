@@ -1,5 +1,9 @@
 id: formula-without-value
-title: A formula that divided by zero or by an empty field showed or stored Infinity or NaN, and a date worked out from one stopped its whole list from opening.
+title: >-
+  A formula that divided by zero, or by an empty field, showed or stored Infinity or NaN, and a date
+  worked out from one stopped its whole list from opening. A mail or a document that only lists such
+  a value now goes out with it empty, where it was refused, and a whole number from a formula is
+  stored rounded.
 severity: fix
 exposure: none
 introduced: unknown

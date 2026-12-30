@@ -46,7 +46,55 @@ models:
       contact: email!
       status: { type: booked | cancelled, default: booked }
     occupies: { resource: room, starts: startsAt, duration: minutes, while: { status: booked }, cancelUntil: 1h }
+  # Paid for by an amount a formula works out, which has none where it divides by nothing (T6928):
+  # as a default, on reading, and for a record that is there already.
+  Pass:
+    fields:
+      name: string!
+      price: money
+      months: decimal
+      fee: { type: money, default: "(price / months)" }
+  Fare:
+    fields:
+      name: string!
+      price: money
+      people: decimal
+      share: { type: money, formula: price / people }
+  Bill:
+    fields:
+      name: string!
+      state: { type: draft | sent, default: draft }
+      payer: email
+      price: money
+      parts: decimal
+      due: { type: money, formula: price / parts }
+  # Formulas that divide by what may be nothing: without a value, never a number that is none (T6906).
+  Trip:
+    fields:
+      name: string!
+      shares: Share[]
+      total: { type: money, formula: SUM(shares.each) }
+  Share:
+    fields:
+      name: string!
+      trip: Trip
+      price: money
+      people: decimal
+      day: date
+      each: { type: money, formula: price / people }
+      dear: { type: bool, formula: each > 10 }
+      later: { type: date, formula: 'DATEADD(day, 1 / people, "day")' }
+      kept: { type: money, default: "(price / people)" }
+      whole: { type: int, default: "(price / people)" }
+      over: { type: bool, default: "(price / people > 10)" }
+      fixed: money
+      settled: money! = 0
+      told: bool
+
 actions:
+  fixShare: { on: Share, set: { fixed: (price / people), over: (price / people > 10) } }
+  settleShare: { on: Share, set: { settled: (price / people) } }
+  tellShare: { on: Share, set: { told: true } }
   # Asks for a person of a visit; it writes a call too, which names one of its own.
   handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
   sendBack: { on: Visit, set: { helper: ME() } }
@@ -75,6 +123,10 @@ queries:
     returns: 'Order[]'
     intent: The orders not closed yet.
 incoming:
+  shareReceived:
+    create: Share
+    as: sales
+    set: { name: "{name}", settled: (price / people) }
   paymentReceived:
     custom: true
     as: sales
@@ -83,6 +135,22 @@ incoming:
     as: sales
 # Told in the change's own transaction: nothing is queued for one that is undone.
 outgoing:
+  # No answer is not no: nothing goes on a condition whose formula has no value in that save.
+  shareCheap:
+    when: Share created
+    where: { over: false }
+    to: mail
+    recipient: admin
+    show: [name, each]
+  shareFixedCheap:
+    when: fixShare
+    where: { over: false }
+    to: mail
+    recipient: admin
+  shareTold:
+    when: tellShare
+    to: mail
+    recipient: admin
   orderMade:
     when: Order created
     to: mail
@@ -91,6 +159,9 @@ outgoing:
     when: countOrders
     to: mail
     recipient: admin
+  passMade: { when: Pass created, to: mail, recipient: admin }
+  fareMade: { when: Fare created, to: mail, recipient: admin }
+  billSent: { when: Bill changed, where: { state: sent }, to: mail, recipient: payer }
 timers:
   morning: { every: day, at: "06:30", run: countOrders }
 pages:
@@ -98,6 +169,8 @@ pages:
   overview:
     dashboard:
       open: { query: openOrders }
+      kept: { sum: Share.kept }
+      shared: { sum: Share.each }
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
@@ -109,7 +182,15 @@ pages:
   seats: { crud: Seat }
   rooms: { crud: Room }
   stays: { crud: Stay }
+  trips: { crud: Trip }
+  shares:
+    crud: Share
+    actions: [fixShare, settleShare, tellShare]
+    document: { show: [name, each], totals: [each] }
   people: { users: manage }
+  passes: { crud: Pass }
+  fares: { crud: Fare }
+  bills: { crud: Bill }
 ledger: { on: Order }
 payments:
   orderPayment:
@@ -118,3 +199,7 @@ payments:
     when: { status: open }
     paid: { set: { paid: true } }
     description: "Order {number}"
+  passPayment: { on: Pass, amount: fee, when: created }
+  farePayment: { on: Fare, amount: share, when: created }
+  sharePayment: { on: Share, amount: price, when: { dear: false }, paid: { set: { fixed: (price / (people - 4)) } } }
+  billPayment: { on: Bill, amount: due, when: { state: sent }, refund: { by: [admin] } }
