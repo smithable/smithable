@@ -910,20 +910,22 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
     return notes.length ? `${named} (${notes.join(", ")})` : named;
   };
   /** A path of fields, each by its label: "session's starts at"; the last one as `last` says it. */
-  const along = (last: typeof fieldLabel) => (name: string, path: string[]) => {
-    let model = modelNamed(name);
-    const words = path.map((part, i) => {
-      const f = model?.fields.find((x) => x.name === part);
-      const say = i === path.length - 1 ? last : fieldLabel;
-      const word = model && f ? say(model, f) : humanize(part).toLowerCase();
-      model = f?.type.kind === "relation" ? modelNamed(f.type.model) : undefined;
-      return word;
-    });
-    // A quoted label takes no "'s": "“Datum” of the “Pass”".
-    return words.some((w) => w.startsWith("“"))
-      ? words.reverse().join(" of the ")
-      : words.join("'s ");
-  };
+  const along =
+    (last: typeof fieldLabel, takes = (words: string[]) => words) =>
+    (name: string, path: string[]) => {
+      let model = modelNamed(name);
+      const words = path.map((part, i) => {
+        const f = model?.fields.find((x) => x.name === part);
+        const say = i === path.length - 1 ? last : fieldLabel;
+        const word = model && f ? say(model, f) : humanize(part).toLowerCase();
+        model = f?.type.kind === "relation" ? modelNamed(f.type.model) : undefined;
+        return word;
+      });
+      // A quoted label takes no "'s": "“Datum” of the “Pass”".
+      return takes(words).some((w) => w.startsWith("“"))
+        ? words.reverse().join(" of the ")
+        : words.join("'s ");
+    };
   const named = along(thing);
   // The same words for the sentences core makes (when a mail goes, a timer comes, a payment).
   const said: Said = {
@@ -937,6 +939,10 @@ export function wordsFor(ir: SpecIR, content: ContentIR = emptyContent(), auth?:
     },
     field: along(fieldLabel),
     thing: named,
+    name: along(
+      (m, f) => quote(shown(m, f)),
+      (words) => words.slice(0, -1),
+    ),
     value: (name, field, value) => {
       const model = modelNamed(name);
       const f = model?.fields.find((x) => x.name === field);
