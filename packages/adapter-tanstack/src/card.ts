@@ -45,6 +45,7 @@ export const MAIN = ${JSON.stringify(content.language)};
 export function cardServerFnModule(): string {
   return `${HEADER}import { createServerFn } from "@tanstack/react-start";
 import { AccessDenied } from "#/kit/access";
+import { auditKeeping } from "#/kit/audit.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { CARDS, MAIN } from "./app-card.server";
 
@@ -52,7 +53,8 @@ import { CARDS, MAIN } from "./app-card.server";
 export const appCard = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   if (viewer?.role !== "admin") throw new AccessDenied(Boolean(viewer));
-  return { cards: CARDS, main: MAIN };
+  const keeping = auditKeeping();
+  return { cards: CARDS, main: MAIN, keeping: { days: keeping.client, lines: keeping.lines, linesAnnual: keeping.linesAnnual, access: keeping.access } };
 });
 `;
 }
@@ -70,8 +72,8 @@ export const Route = createFileRoute("/app-card")({
     guardPage({ public: false, roles: ["admin"], owner: false }, context.viewer, location.href),
   loader: () => appCard(),
   component: function AppCardPage() {
-    const { cards, main } = Route.useLoaderData();
-    return <AppCard cards={cards} main={main} />;
+    const { cards, main, keeping } = Route.useLoaderData();
+    return <AppCard cards={cards} main={main} keeping={keeping} />;
   },
 });
 `;

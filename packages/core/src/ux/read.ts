@@ -11,7 +11,7 @@ import {
   readNumber,
   readString,
 } from "../context.js";
-import type { FieldIR, ModelIR, ScalarType, SpecIR } from "../ir.js";
+import { type FieldIR, isSound, type ModelIR, type ScalarType, type SpecIR } from "../ir.js";
 import { article } from "../naming.js";
 import { missingIn, plainly, plainMissingIn } from "../plain.js";
 import { didYouMean } from "../suggest.js";
@@ -21,6 +21,7 @@ export const READ_KEYS = [
   "order",
   "text",
   "picture",
+  "sound",
   "turn",
   "seconds",
   "opens",
@@ -32,7 +33,7 @@ export type ReadKey = (typeof READ_KEYS)[number];
 export const LIST_READ_KEYS = READ_KEYS.filter(
   (key): key is Exclude<ReadKey, "parts" | "order"> => key !== "parts" && key !== "order",
 );
-export const READ_TURNS = ["hand", "timed"] as const;
+export const READ_TURNS = ["hand", "timed", "sound"] as const;
 export const READ_OPENS = ["button", "page"] as const;
 /** How long a part may stay, in seconds, and how long it does when nothing is said. */
 export const READ_SECONDS = { min: 5, max: 120, unsaid: 20 } as const;
@@ -41,6 +42,8 @@ export const READ_SECONDS = { min: 5, max: 120, unsaid: 20 } as const;
 export interface ListReadIR {
   text?: string;
   picture?: string;
+  /** The field whose sound is heard with a screen (docs/design/sound.md §6). */
+  sound?: string;
   turn: (typeof READ_TURNS)[number];
   seconds: number;
   opens: (typeof READ_OPENS)[number];
@@ -71,15 +74,17 @@ export const readableParts = (model: ModelIR | undefined): FieldIR[] =>
   );
 
 /**
- * The fields of a model that a screen's `text` and `picture` may name, and the ones taken when
- * they are unsaid (only a single one is); and the fields that may order parts.
+ * The fields of a model that a screen's `text`, `picture` and `sound` may name, and the ones taken
+ * when they are unsaid (only a single one is); and the fields that may order parts.
  */
 export function screenFields(model: ModelIR) {
   const of = (types: ScalarType[]) => model.fields.filter((f) => scalar(f, ...types));
   const pictures = of(["picture"]);
+  const sounds = model.fields.filter(isSound);
   return {
     text: { may: of(TEXTS), unsaid: of(["text", "markdown"]) },
     picture: { may: pictures, unsaid: pictures },
+    sound: { may: sounds, unsaid: sounds },
     order: of(ORDERS).filter((f) => !f.formula),
   };
 }
@@ -120,7 +125,11 @@ function readTurning({ ctx, what, one, has, at }: Said) {
     if (!has(key)) return undefined;
     const value = readString(ctx, at(key) ?? null, `"${key}" of ${what}`);
     if (value === undefined || (values as readonly string[]).includes(value)) return value as T;
-    ctx.error(at(key), "invalid-value", `"${key}" of ${what} is ${values.join(" or ")}.`);
+    ctx.error(
+      at(key),
+      "invalid-value",
+      `"${key}" of ${what} is ${values.length > 2 ? `${values.slice(0, -1).join(", ")} or ${values.at(-1)}` : values.join(" or ")}.`,
+    );
     return undefined;
   };
   read.turn = word("turn", READ_TURNS) ?? read.turn;
@@ -148,14 +157,14 @@ function readTurning({ ctx, what, one, has, at }: Said) {
   return read;
 }
 
-/** What one screen shows of a model's record: the field named, none for false, else the one of the kind. */
+/** What one screen shows and plays of a model's record: the field named, none for false, else the one of the kind. */
 function readShown(
   { ctx, what, one, has, at }: Said,
   target: ModelIR,
   whole: ParsedNode | null,
-): Pick<ListReadIR, "text" | "picture"> {
+): Pick<ListReadIR, "text" | "picture" | "sound"> {
   const fields = screenFields(target);
-  const shown = (key: "text" | "picture", types: string) => {
+  const shown = (key: "text" | "picture" | "sound", types: string) => {
     const node = at(key);
     if (has(key)) {
       if (isScalar(node) && node.value === false) return undefined;
@@ -193,7 +202,22 @@ function readShown(
       "invalid-value",
       `A ${one} of ${what} would have nothing to show: ${target.name} needs a text or a picture field, named with "text" or "picture".`,
     );
-  return { ...(text ? { text } : {}), ...(picture ? { picture } : {}) };
+  const before = ctx.diagnostics.length;
+  const sound = shown("sound", "sound");
+  const turn = at("turn");
+  if (!sound && ctx.diagnostics.length === before && isScalar(turn) && turn.value === "sound")
+    ctx.error(
+      turn,
+      "invalid-value",
+      has("sound")
+        ? `"turn: sound" of ${what} turns a ${one} when its sound has ended, and "sound: false" says there is none.`
+        : `"turn: sound" of ${what} turns a ${one} when its sound has ended: ${target.name} has no sound field.`,
+    );
+  return {
+    ...(text ? { text } : {}),
+    ...(picture ? { picture } : {}),
+    ...(sound ? { sound } : {}),
+  };
 }
 
 /** `table.read`: the list's records, in the list's own order, filters and search. */
@@ -273,13 +297,19 @@ export function readReading(
     said: short ? ["parts"] : READ_KEYS.filter(has),
   };
   if (field.type.kind !== "relation") {
-    for (const key of ["order", "text", "picture"] as const)
+    for (const key of ["order", "text", "picture", "sound"] as const)
       if (has(key))
         ctx.error(
           at(key),
           "invalid-value",
-          `"${key}" of ${what} is for a list of records: "${parts}" holds pictures, which have an order of their own and no text.`,
+          `"${key}" of ${what} is for a list of records: "${parts}" holds pictures, which have an order of their own and no text or sound.`,
         );
+    if (read.turn === "sound")
+      ctx.error(
+        at("turn"),
+        "invalid-value",
+        `"turn: sound" of ${what} is for a list of records: "${parts}" holds pictures, which have no sound.`,
+      );
     return read;
   }
 

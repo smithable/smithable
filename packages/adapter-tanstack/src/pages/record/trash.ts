@@ -1,5 +1,5 @@
 import { camel, type ModelIR, type PageIR, RESERVED_WORDS, type SpecIR } from "@smithable/core";
-import { trashNames } from "../../data.js";
+import { clearsOf, trashNames } from "../../data.js";
 import { guard, HEADER, join, names, type Texts, trashedLists } from "../../shared.js";
 
 /**
@@ -12,13 +12,14 @@ export function allTrashRoute(team: PageIR, ir: SpecIR, t: Texts): string {
     page,
     n: names(model, t),
     fns: trashNames(model),
+    clears: clearsOf(ir, model).forGood,
     // A model named Case has its rows in "case_": no other name ends so, and a key may be any word.
     own: RESERVED_WORDS.has(camel(model.name)) ? `${camel(model.name)}_` : camel(model.name),
   }));
   return `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-${lists.map(({ n, fns }) => `import { ${[fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";`).join("\n")}
+${lists.map(({ n, fns, clears }) => `import { ${[...(clears ? [fns.cleared] : []), fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";`).join("\n")}
 import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { TrashTable } from "#/kit/Trash";
@@ -43,7 +44,7 @@ function TrashPage() {
       {empty && <p className="text-muted-foreground">{w.trashEmpty}</p>}
 ${lists
   .map(
-    ({ model, page, n, fns }) => `      {rows.${camel(model.name)}.length > 0 && (
+    ({ model, page, n, fns, clears }) => `      {rows.${camel(model.name)}.length > 0 && (
         <section data-model=${JSON.stringify(model.name)} className="space-y-3 pb-8">
           <h2 className="text-lg">{${n.ui}.pluralLabel}</h2>
           <TrashTable
@@ -51,7 +52,7 @@ ${lists
             app={app}
             rows={rows.${camel(model.name)}}
             restore={(ids) => ${fns.restore}({ data: ids })}
-            erase={(ids) => ${fns.erase}({ data: ids })}
+            erase={(ids) => ${fns.erase}({ data: ids })}${clears ? `\n            clears={(ids) => ${fns.cleared}({ data: ids })}` : ""}
             onDone={() => router.invalidate()}
             onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
           />
@@ -69,13 +70,14 @@ ${lists
  * A list's Trash page (docs/design/trash.md): what the viewer may delete that is in the trash,
  * with Restore, Delete for good and Empty trash.
  */
-export function trashRoute(page: PageIR, model: ModelIR, t: Texts): string {
+export function trashRoute(page: PageIR, model: ModelIR, ir: SpecIR, t: Texts): string {
   const n = names(model, t);
   const fns = trashNames(model);
+  const clears = clearsOf(ir, model).forGood;
   return `${HEADER}import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { app } from "#/generated/app";
 import { pageAccess } from "#/generated/pages";
-import { ${[fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";
+import { ${[...(clears ? [fns.cleared] : []), fns.erase, fns.restore, fns.list, n.ui].sort().join(", ")} } from "${n.module}";
 import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { TrashTable } from "#/kit/Trash";
@@ -98,7 +100,7 @@ function ${model.name}TrashPage() {
         app={app}
         rows={rows}
         restore={(ids) => ${fns.restore}({ data: ids })}
-        erase={(ids) => ${fns.erase}({ data: ids })}
+        erase={(ids) => ${fns.erase}({ data: ids })}${clears ? `\n        clears={(ids) => ${fns.cleared}({ data: ids })}` : ""}
         onDone={() => router.invalidate()}
         onOpen={(row) => navigate({ to: ${JSON.stringify(join(page.route, "$id"))}, params: { id: String(row.id) } })}
       />

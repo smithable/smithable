@@ -1,0 +1,7 @@
+smithableAuth: 0.1
+signIn: { providers: [google] }
+admins: [owner@acme.dev]
+defaultAccess: private
+defaultRole: member
+roles:
+  member: all

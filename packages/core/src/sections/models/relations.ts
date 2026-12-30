@@ -73,6 +73,18 @@ function checkRelations(
           "ambiguous-inverse",
           `${target.name} refers to ${model.name} more than once (${back.map((f) => f.name).join(", ")}), so it is unclear which records "${model.name}.${field.name}" lists.`,
         );
+      } else if (target === model) {
+        // Two lists of a model's own records by its one reference: the same list twice.
+        const first = model.fields.find(
+          (f) => f.type.kind === "relation" && f.type.many && f.type.model === model.name,
+        );
+        if (first && first !== field)
+          ctx.error(
+            at,
+            "invalid-field",
+            `"${model.name}.${field.name}" lists the same records as "${first.name}": both list each ${model.name} whose ${back[0]?.name} is this one.`,
+            "Keep one of them.",
+          );
       }
     }
   }

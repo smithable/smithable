@@ -373,6 +373,73 @@ test("pie and donut sectors meet at the same endpoints, including at the closing
   ]);
 });
 
+test.each([
+  ["pie", "tiny first", [1, 2_000_000_000]],
+  ["pie", "tiny last", [2_000_000_000, 1]],
+  ["donut", "tiny first", [1, 2_000_000_000]],
+  ["donut", "tiny last", [2_000_000_000, 1]],
+])("a %s with a slice too small to draw, %s, keeps the large one", (view, _, values) => {
+  const chart = kit.Chart({
+    view,
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: values.map((value, i) => ({ key: `m${i}`, value })),
+    labels: { m0: "Drip", m1: "Soak" },
+  });
+  const large = values[0] === 1 ? 1 : 0;
+  // The large share alone is drawn, as a whole ring in its own colour, with no line across it.
+  expect(all(chart, "path")).toEqual([]);
+  expect(all(chart, "line")).toEqual([]);
+  const [circle, ...more] = all(chart, "circle");
+  expect(more).toEqual([]);
+  expect(circle?.props[view === "pie" ? "fill" : "stroke"]).toBe(`var(--chart-${large + 1})`);
+  // The small share's name and number stay in the key, the drawing's label and the table.
+  const small = values.map((v) => (v === 1 ? "1" : "2,000,000,000"));
+  expect(all(chart, "li").map(text)).toEqual([`Drip${small[0]}`, `Soak${small[1]}`]);
+  expect(all(chart, "svg")[0]?.props["aria-label"]).toBe(`Drip: ${small[0]}, Soak: ${small[1]}`);
+  expect(all(chart, "th").map(text)).toEqual(["Drip", "Soak"]);
+  expect(all(chart, "td").map(text)).toEqual(small);
+});
+
+test.each(["pie", "donut"])(
+  "a %s leaves a slice too small to draw out from between two others, which keep their colours",
+  (view) => {
+    const chart = kit.Chart({
+      view,
+      label: "By method",
+      kind: "int",
+      app,
+      buckets: [2_000_000_000, 1, 2_000_000_000].map((value, i) => ({ key: `m${i}`, value })),
+    });
+    expect(all(chart, "path").map((p) => p.props.fill)).toEqual([
+      "var(--chart-1)",
+      "var(--chart-3)",
+    ]);
+    expect(all(chart, "line").map((l) => l.props.strokeWidth)).toEqual([1.5, 1.5]);
+    expect(all(chart, "li")).toHaveLength(3);
+  },
+);
+
+test.each([
+  ["pie", "M 50 50 L 100 50 A", "100 50 Z"],
+  ["donut", "M 74 50 L 98 50 A", "98 50 L 74 50 A 24 24 0 0 0"],
+])("a %s closes its ring at 0 when the first slices are too small to draw", (view, from, to) => {
+  // Three shares of 0.0003 % each, then two halves.
+  const chart = kit.Chart({
+    view,
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: [3, 3, 3, 500_000, 500_000].map((value, i) => ({ key: `m${i}`, value })),
+  });
+  const [first = "", last = "", ...more] = all(chart, "path").map((p) => String(p.props.d));
+  expect(more).toEqual([]);
+  expect(first.startsWith(from), first).toBe(true);
+  expect(last).toContain(to);
+  expect(all(chart, "line")[0]?.props.transform).toBe("rotate(0 50 50)");
+});
+
 test.each(["pie", "donut"])(
   "a %s uses the full table when more than five slices would show",
   (view) => {

@@ -1,0 +1,8 @@
+id: chained-sample-dates
+title: Sample records with three or more dates that follow each other could show a later date before an earlier one.
+severity: fix
+exposure: none
+introduced: 3b50abf8c
+affects:
+  features: [page:landing]
+migration: none

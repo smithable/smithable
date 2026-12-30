@@ -125,8 +125,11 @@ export const COMMANDS: Command[] = [
   {
     name: "run",
     usage: "run [dir]",
-    text: ["Generate if needed, start the app and open it in the browser (--no-open)"],
-    options: ["no-open", "dir"],
+    text: [
+      "Generate if needed, start the app and open it in the browser (--no-open)",
+      "(--yes: an interrupted change goes back first, with records entered since)",
+    ],
+    options: ["no-open", "yes", "dir"],
   },
   {
     name: "preview",
@@ -136,8 +139,9 @@ export const COMMANDS: Command[] = [
       "sample users (samples/people.yml) use it, their moves printed (--fast: without a model;",
       "--everything: every move with the values the rules allow and forbid, to find faults;",
       "--for <minutes>, an hour unless said; --port, 3000 unless said)",
+      "(--yes: an interrupted change goes back first, with records entered since)",
     ],
-    options: ["live", "fast", "everything", "for", "port", "dir"],
+    options: ["live", "fast", "everything", "for", "port", "yes", "dir"],
   },
   {
     name: "op",
@@ -390,8 +394,11 @@ export const COMMANDS: Command[] = [
   {
     name: "generate",
     usage: "generate [dir]",
-    text: ["Regenerate the app from smithable.yml (--force overwrites hand-edited files)"],
-    options: ["force", "dir"],
+    text: [
+      "Regenerate the app from smithable.yml (--force overwrites hand-edited files)",
+      "(--yes: an interrupted change goes back first, with records entered since)",
+    ],
+    options: ["force", "yes", "dir"],
   },
   {
     name: "build",
@@ -519,14 +526,15 @@ export const COMMANDS: Command[] = [
   },
   {
     name: "own",
-    usage: "own <file> [--back] [--yes]",
+    usage: "own <file> [--back] [--yes]  |  own --list",
     text: [
       "Take one file in src/custom/ as your own, outside what custom code may use: it may use the",
       "database directly, its access rules are yours to keep, and Smith no longer writes in it",
       "--back holds it to the list again; either is one change that undo takes back.",
       "--yes does it without asking first",
+      "--list takes no file: it lists the app's own code, each file with what it is",
     ],
-    options: ["back", "yes", "dir"],
+    options: ["back", "yes", "list", "dir"],
   },
   {
     name: "detach",
@@ -629,6 +637,7 @@ export const OPTIONS = {
   plugins: { type: "boolean" },
   own: { type: "boolean" },
   back: { type: "boolean" },
+  list: { type: "boolean" },
   "from-draft": { type: "boolean" },
   restyle: { type: "string" },
   style: { type: "string" },

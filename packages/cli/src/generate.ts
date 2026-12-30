@@ -26,7 +26,7 @@ import {
   trashKinds,
   wholeReferences,
 } from "@smithable/adapter-tanstack";
-import { YamlEditor } from "@smithable/core";
+import { type AuthIR, type SpecIR, YamlEditor } from "@smithable/core";
 import { cardFiles, isOldAppCard } from "./card.js";
 import { installing as installBecause } from "./change-timing.js";
 import { linesLacking, ownFile } from "./copies.js";
@@ -164,6 +164,52 @@ export interface MigrationPlan {
   repeated?: number;
 }
 
+/** The files the generator writes for the app as it is now. */
+export function appFiles(
+  dir: string,
+  loaded: Omit<ReturnType<typeof loadSpec>, "path" | "ir" | "auth"> & { ir: SpecIR; auth: AuthIR },
+  packages: Record<string, string>,
+) {
+  const { ir, auth, content, ux, themes, plugins, samples, people } = loaded;
+  const contextPath = join(dir, "smithable.context.yml");
+  const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
+  return generateApp(ir, {
+    ...engineRecord,
+    // The same reading as the privacy page's review (privacy-review.ts), so they agree.
+    ...contextFacts(contextText),
+    ...(Object.keys(packages).length ? { packages } : {}),
+    auth,
+    ...(plugins?.length ? { plugins } : {}),
+    customPages: customPages(dir),
+    ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
+    sectionLoads: sectionLoads(dir),
+    cardFiles: cardFiles(dir, content ?? {}),
+    ...(content ? { content: taggedContent(dir, content) } : {}),
+    ...(ux ? { ux } : {}),
+    ...(themes ? { themes } : {}),
+    ...(samples ? { samples } : {}),
+    ...(people?.length ? { people } : {}),
+  });
+}
+
+/**
+ * Smithable's files that were edited by hand: not what the record says was written. One that is
+ * already what would be written now loses nothing, nor the app card's exact old file.
+ */
+export function editedByHand(
+  dir: string,
+  recorded: Record<string, string>,
+  writing: ReadonlyMap<string, string>,
+): string[] {
+  return Object.entries(recorded)
+    .filter(([path, hash]) => existsSync(join(dir, path)) && hashFile(join(dir, path)) !== hash)
+    .filter(([path]) => {
+      const text = readFileSync(join(dir, path), "utf8");
+      return text !== writing.get(path) && !isOldAppCard(path, text);
+    })
+    .map(([path]) => path);
+}
+
 /** `smithable generate [dir]`: writes the app for the spec in `dir`. */
 export function generateProject(dir: string, io: Io, flags: GenerateFlags): Promise<number> {
   return projectCommand(dir, io, (root) => generateStandalone(root, io, flags));
@@ -199,25 +245,11 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     io.err(`${packages}\n`);
     return 1;
   }
-  const contextPath = join(dir, "smithable.context.yml");
-  const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
-  const files = generateApp(ir, {
-    ...engineRecord,
-    // The same reading as the privacy page's review (privacy-review.ts), so they agree.
-    ...contextFacts(contextText),
-    ...(Object.keys(packages).length ? { packages } : {}),
-    auth,
-    ...(plugins?.length ? { plugins } : {}),
-    customPages: customPages(dir),
-    ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
-    sectionLoads: sectionLoads(dir),
-    cardFiles: cardFiles(dir, content ?? {}),
-    ...(content ? { content: taggedContent(dir, content) } : {}),
-    ...(ux ? { ux } : {}),
-    ...(themes ? { themes } : {}),
-    ...(samples ? { samples } : {}),
-    ...(people?.length ? { people } : {}),
-  });
+  const files = appFiles(
+    dir,
+    { ir, auth, content, ux, themes, plugins, samples, people },
+    packages,
+  );
   // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
   const lost = flags.force ? undefined : lostRecord(dir);
   if (lost) {
@@ -232,14 +264,9 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   // either). A record naming the old card over the model's file goes on with the next change
   // that leaves Card as it is; a change to Card waits for it, so no edit is lost unseen.
   const writing = new Map(files.map((f) => [f.path, f.content]));
-  const edited = Object.entries(previous.files)
-    .filter(([path, hash]) => existsSync(join(dir, path)) && hashFile(join(dir, path)) !== hash)
-    .filter(([path]) => {
-      const text = readFileSync(join(dir, path), "utf8");
-      return text !== writing.get(path) && !isOldAppCard(path, text);
-    })
-    .map(([path]) => path)
-    .filter((path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path));
+  const edited = editedByHand(dir, previous.files, writing).filter(
+    (path) => !flags.overwrite?.includes(path) && !flags.keep?.includes(path),
+  );
   if (edited.length > 0 && !flags.force) {
     io.err(
       `These files are owned by Smithable but were edited by hand:\n${edited.map((p) => `  ${p}\n`).join("")}` +
@@ -982,7 +1009,7 @@ function journalTags(dir: string): string[] {
  * undefined: it is there but cannot be read (Git's marks of a merge in it), or it is gone from a
  * project that was generated before, as its lock says, readable or not.
  */
-function lostRecord(dir: string): string | undefined {
+export function lostRecord(dir: string): string | undefined {
   const there = existsSync(join(dir, RECORD));
   if (there ? savedRecord(dir) : !existsSync(join(dir, "smithable.lock"))) return undefined;
   return (

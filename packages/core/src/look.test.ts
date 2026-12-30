@@ -304,6 +304,40 @@ test("a picture field changed to another type takes its cover along, and open wi
     ).toEqual([]);
 });
 
+test("the last picture field removed or retyped takes a list's picture marks, and undone", () => {
+  const files = {
+    spec: pictured,
+    ux: "smithableUx: 0.1\npages:\n  projects:\n    table: { mark: picture, phone: { mark: picture } }\n",
+  };
+  const marks = (ux = "") => ux.match(/mark: picture/g)?.length ?? 0;
+  const steps = [
+    ["removeField", {}],
+    ["changeField", { type: "file" }],
+  ] as const;
+  for (const [operation, args] of steps) {
+    const first = applyOperation(files, operation, { model: "Project", field: "photos", ...args });
+    if (!first.ok) throw new Error(first.message);
+    // A picture field is left: the marks stay.
+    expect(marks(first.files.ux), operation).toBe(2);
+    const before = { ...first.files };
+    const last = applyOperation(first.files, operation, {
+      model: "Project",
+      field: "before",
+      ...args,
+    });
+    if (!last.ok) throw new Error(last.message);
+    expect(last.files.ux, operation).not.toMatch(/mark|phone/);
+    expect(
+      validateUx(
+        { path: "smithable.ux.yml", text: last.files.ux ?? "" },
+        validateSpec({ path: "smithable.yml", text: last.files.spec }).ir as SpecIR,
+      ).diagnostics,
+    ).toEqual([]);
+    // What it was given is untouched: an undo goes back to it, marks and all.
+    expect(first.files).toEqual(before);
+  }
+});
+
 test("a number that only sets the order is told by its shape, and shown when columns names it", () => {
   const { ir: list } = validateSpec({
     path: "smithable.yml",

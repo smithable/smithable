@@ -266,6 +266,8 @@ export interface Said {
   field(model: string, path: string[]): string;
   /** The same as a thing inside a sentence: "start time" for a date and time "starts at". */
   thing?(model: string, path: string[]): string;
+  /** The same with the last field as its name, quoted: "session's “Starts at”". */
+  name?(model: string, path: string[]): string;
   value(model: string, field: string, value: string): string;
   /** The records' plural, where the app has one of its own. */
   many?(model: string): string;

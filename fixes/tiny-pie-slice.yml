@@ -1,0 +1,8 @@
+id: tiny-pie-slice
+title: A pie or donut chart could lose its large slice when another slice was vanishingly small beside it.
+severity: fix
+exposure: none
+introduced: f7a7c773e
+affects:
+  kit: [src/kit/Chart.tsx]
+migration: none

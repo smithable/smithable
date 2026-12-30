@@ -212,6 +212,25 @@ pages:
     auth: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\nroles: { admin: all, member: { pages: all, create: all } }\ndefaultRole: member\npublic:\n  pages: [requests]\n  create: [Request]\n",
     ux: "smithableUx: 0.1\npages:\n  tasks:\n    table: { totals: [hours] }\n  requests:\n    table: { totals: [cost] }\n",
   },
+  // Two models that refer to each other, each with its list, and one that refers to itself: the
+  // relations are named, and no module imports itself.
+  "a ring and a self-reference": {
+    spec: `smithable: 0.1
+app: { name: Library }
+models:
+  Copy:
+    fields: { barcode: string!, currentLoan: Loan, loans: 'Loan[]' }
+  Loan:
+    fields: { copy: Copy!, lentOn: date!, copies: 'Copy[]' }
+  Series:
+    fields: { name: string!, continues: Series, continuedBy: 'Series[]' }
+pages:
+  copies: { crud: Copy }
+  loans: { crud: Loan }
+  series: { crud: Series }
+`,
+    auth: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [copies, loans, series], read: [Copy, Loan, Series], create: [Copy, Loan, Series] }\n",
+  },
   // No sign-in at all: references, a trash and a list page.
   "no sign-in": {
     spec: `smithable: 0.1

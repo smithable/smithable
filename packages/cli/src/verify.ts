@@ -34,7 +34,7 @@ import {
 import { findTests } from "@smithable/index";
 import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
 import { countValues, databasePath } from "./database.js";
-import { ensureRepository, git, uncommittedRefusal } from "./git.js";
+import { git, gitUnusable, historyReady, ownRepository, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
 import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
@@ -121,6 +121,7 @@ export interface RulesFile {
   check: Check;
 }
 const CUT_OFF = "The check was cut off before it ended.";
+const NO_RULE = "The app has no rule you asked to keep checked.";
 const rulesPath = (dir: string, revision: string, where: Where) =>
   join(dir, KEPT, `${revision}-${where}.rules.json`);
 export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
@@ -187,7 +188,7 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
   const had = noted
     ? noted.state !== "not-configured"
     : git(dir, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok;
-  if (!had) return check("not-configured", "The app has no rule you asked to keep checked.");
+  if (!had) return check("not-configured", NO_RULE);
   return where === "hosted"
     ? check("not-run", "Rules are not checked on the hosted service yet.")
     : check("not-run", "Not checked since your last change.", again);
@@ -199,6 +200,13 @@ function rulesCheck(dir: string, revision: string, where: Where, noted?: Check):
  */
 export function keptNow(dir: string, hosted = false): Check {
   const where = hosted ? "hosted" : environment("studio").where;
+  // Without its own history Git may answer for one above: no result of its revision is the app's.
+  if (!ownRepository(dir)) {
+    const why = gitUnusable(dir) ? "Git cannot be used here" : "this project has no history yet";
+    return existsSync(join(dir, KEPT_PATH))
+      ? { id: "kept", kind: "unit", state: "not-run", says: `Not checked: ${why}.` }
+      : { id: "kept", kind: "unit", state: "not-configured", says: NO_RULE };
+  }
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const now = rulesCheck(dir, revision, where);
   if (where === "hosted" || now.state === "not-configured") return now;
@@ -792,13 +800,17 @@ export function verify(
     return code;
   };
   // A fresh app starts its history here, as with an operation: its result is that commit's.
-  ensureRepository(dir);
-  const refused = uncommittedRefusal(dir, "since a result belongs to one committed revision");
-  if (refused) {
-    io.err(refused);
+  // Without its own history Git may answer for one above: nothing is read or recorded from it.
+  const usable = historyReady(dir, io);
+  const refused = usable
+    ? uncommittedRefusal(dir, "since a result belongs to one committed revision")
+    : undefined;
+  if (!usable || refused) {
+    if (refused) io.err(refused);
     const v = unverified("", env, depth);
     if (!existsSync(join(dir, KEPT_PATH))) noKeptRule(v);
-    for (const c of v.checks) c.reason = "uncommitted edits: nothing was verified";
+    const why = usable ? "uncommitted edits" : "Git cannot be used here";
+    for (const c of v.checks) c.reason = `${why}: nothing was verified`;
     if (flags.json) return print(v, 1);
     flags.onResult?.(v);
     return 1;

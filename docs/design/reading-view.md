@@ -54,7 +54,8 @@ pages:
 | `order` | a stored number, date or date-time field of the parts, `-` before it for the largest or latest first | the order they were added in |
 | `text` | a `string`, `text` or `markdown` field of the parts, or `false` for no text | the parts' one `text` or `markdown` field |
 | `picture` | a `picture` field of the parts, or `false` for no picture | the parts' one `picture` field |
-| `turn` | `hand`, or `timed`: the view also offers Play, and the parts then turn by themselves | `hand` |
+| `sound` | a `sound` field of the parts, or `false` for no sound ([sound.md](sound.md) §6) | the parts' one `sound` field |
+| `turn` | `hand`; `timed`: the view also offers Play, and the parts then turn by themselves; or `sound`: a part turns when its sound has ended | `hand` |
 | `seconds` | 5 to 120: how long a part stays, until the reader chooses another pace; only with `turn: timed` | 20 |
 | `opens` | `button`: a Read button in the title row; `page`: the page opens in the view (below) | `button` |
 | `fade` | `true` or `false`: whether the view offers Fade (§4) | `false` |
@@ -70,18 +71,18 @@ pages:
   YAML `false` without quotes is a truth value and never a field's name; in an operation it is a flag of
   its own.
 - **`--explain` gives every key** its value and whether it was written or is the default.
-- With `parts` on a `pictures` field, `order`, `text` and `picture` are refused: the pictures have an
-  order of their own and no text.
+- With `parts` on a `pictures` field, `order`, `text`, `picture`, `sound` and `turn: sound` are refused: the
+  pictures have an order of their own, no text and no sound.
 - `record.lists` is untouched. The list is still shown on the record page, as a table or as rows to edit,
   which is where the parts are written.
 - **Short form:** `read: steps` is `read: { parts: steps }`.
 - **`opens: page`** is for everyone who may not change the record. Closing the view shows the record
   page. Whoever may change the record gets the page first, with the button.
 - **Operation.** `setRecordRead <page> <parts>` with any of `--order f`, `--text f` or `--no-text`,
-  `--picture f` or `--no-picture`, `--turn hand|timed`, `--seconds n`, `--opens button|page`, `--fade
-  true|false`, `--awake true|false`. `setRecordRead <page> --off` removes the view. An option left out
-  stays as it is, and an empty one goes back to the default. Renames and removals of a field are
-  followed, as for `record.lists`.
+  `--picture f` or `--no-picture`, `--sound f` or `--no-sound`, `--turn hand|timed|sound`, `--seconds n`,
+  `--opens button|page`, `--fade true|false`, `--awake true|false`. `setRecordRead <page> --off` removes the
+  view. An option left out stays as it is, and an empty one goes back to the default. Renames and removals
+  of a field are followed, as for `record.lists`.
 - The view's words (Read, Next, Previous, Play, Pause, Full screen, Fade, Close, "3 of 12") are the
   kit's, in the app's language.
 
@@ -96,7 +97,7 @@ pages:
       read: { picture: picture, text: caption }     # new; each record is one screen
 ```
 
-- `text`, `picture`, `turn`, `seconds`, `opens`, `fade` and `awake` mean what they do in §3.1, and are
+- `text`, `picture`, `sound`, `turn`, `seconds`, `opens`, `fade` and `awake` mean what they do in §3.1, and are
   read and refused in the same way, here on the page's own model. `read: true` leaves them all unsaid.
 - There is no `parts` and no `order`: the records are the list's, in the order and with the filters and
   the search the reader has on it. The order nobody has changed is `table.sort`, as today.
@@ -129,11 +130,12 @@ pages:
 
 ## 4 What the generated app does
 
-Two kit files, written only into an app that has a `read`, and the same for both keys: `src/kit/Reading.tsx`
-is the view, and `src/kit/turning.ts` decides when a part turns, when the screen is kept on and when it goes
-dark, apart from the screen so that a test can run it by a fake clock. No package is added. An app without a
-`read` gets neither. The view's words stand among the kit's own in the app's language, which every app
-carries, so that file has a few lines more; nothing else of such an app differs.
+Three kit files, written only into an app that has a `read`, and the same for both keys: `src/kit/Reading.tsx`
+is the view, `src/kit/sounding.ts` plays the parts' sounds ([sound.md](sound.md) §6), and `src/kit/turning.ts`
+decides when a part turns, when the screen is kept on and when it goes dark, apart from the screen so that a
+test can run it by a fake clock. No package is added. An app without a `read` gets none of them. The view's
+words stand among the kit's own in the app's language, which every app carries, so that file has a few lines
+more; nothing else of such an app differs.
 
 **The view.** A native `<dialog>`, opened as a modal: what lies behind can be neither seen nor reached,
 and the focus goes back when it closes. Picture above text on a phone, beside it on a wide screen. The
@@ -193,8 +195,9 @@ the browser itself does, and then closes the view. Close leaves both.
 
 - With Fade on, the view goes slowly to black when nobody has touched it for two minutes, over twenty
   seconds. The parts then stop turning, so the reader's place is kept. A turn that comes by itself does
-  not count as a touch: Fade is for whoever may fall asleep, and is pressed for that. Whoever reads with
-  their hands busy leaves it off, and the screen stays lit.
+  not count as a touch. A sound goes on in the dark ([sound.md](sound.md) §6). Fade is for whoever may fall
+  asleep, and is pressed for that. Whoever reads with their hands busy leaves it off, and the screen stays
+  lit.
 - A touch or a key in the dark lights the page and does nothing else: nobody turns a part by finding the
   phone in the dark.
 - Pressing Fade also asks for full screen where there is one, since a browser grants it only at a press.
@@ -256,8 +259,6 @@ there the screen is not kept on.
 - **A text per language.** `table.read` shows one text field. A record that keeps its texts as related
   records, one for each language, shows none of them here. Whether it should is undecided.
 - **A random record**, and other ways through a list than its order.
-- **Sound.** An app's file fields take none today; a voice that reads a part comes with a design of its
-  own.
 - **A page that bends or flips.** It would need a package, or much code, for a look.
 - **Remembering where each reader was.** That is stored state about a person. The address keeps the place
   across a reload.

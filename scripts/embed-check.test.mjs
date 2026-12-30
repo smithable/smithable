@@ -17,8 +17,19 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { STARTER_ASSETS } from "../packages/cli/src/starters.gen.ts";
 import { kitFingerprint } from "./theme-lab-kit-fingerprint.mjs";
 
-function embedFixture(t) {
-  const repo = mkdtempSync(join(tmpdir(), "embed-check-"));
+// A hook's Git variables and the person's own settings stay out of the fixtures.
+const env = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  XDG_CONFIG_HOME: "/dev/null",
+};
+const git = (cwd, ...args) => {
+  const run = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+};
+
+function embedFixture(t, repo = mkdtempSync(join(tmpdir(), "embed-check-"))) {
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   for (const dir of [
     "scripts",
@@ -38,7 +49,10 @@ function embedFixture(t) {
   for (const file of ["Chat.tsx", "chat.css"])
     writeFileSync(join(repo, "apps/studio/src/chat", file), "");
   const embed = (...args) =>
-    spawnSync(process.execPath, [join(repo, "scripts/embed.mjs"), ...args], { encoding: "utf8" });
+    spawnSync(process.execPath, [join(repo, "scripts/embed.mjs"), ...args], {
+      encoding: "utf8",
+      env,
+    });
   return { repo, embed };
 }
 
@@ -151,4 +165,69 @@ test("packaged starters and the docs site exclude retired picture bytes", () => 
     check(`docs/site/${relative(site, path)}`, readFileSync(path));
   }
   assert.deepEqual(matches.sort(), []);
+});
+
+const stray = "packages/adapter-tanstack/templates";
+const index = "packages/adapter-tanstack/src/templates.gen.ts";
+const keys = (repo) =>
+  [...readFileSync(join(repo, index), "utf8").matchAll(/^ {2}"([^"]+)":/gm)].map(([, key]) => key);
+
+test("in a Git checkout an ignored file is not embedded, and a new one is named until added", (t) => {
+  const { repo, embed } = embedFixture(t);
+  git(repo, "init", "-q");
+  writeFileSync(join(repo, ".gitignore"), ".DS_Store\nignored.txt\n");
+  writeFileSync(join(repo, stray, "kept.txt"), "kept\n");
+  git(repo, "add", "-A");
+  for (const file of [".DS_Store", "ignored.txt", "new.txt"])
+    writeFileSync(join(repo, stray, file), "stray\n");
+
+  const written = embed();
+  assert.equal(written.status, 0, written.stderr);
+  assert.doesNotMatch(written.stdout, /No Git/);
+  assert.ok(keys(repo).includes("new.txt"));
+  assert.ok(!keys(repo).includes(".DS_Store") && !keys(repo).includes("ignored.txt"));
+
+  const checked = embed("--check");
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, /_new\.txt\.gen\.ts/);
+  git(repo, "add", "-A");
+  assert.equal(embed("--check").status, 0);
+
+  // Listed by Git but gone from the disk: left out, not read.
+  rmSync(join(repo, stray, "new.txt"));
+  assert.equal(embed().status, 0);
+  assert.ok(!keys(repo).includes("new.txt"));
+
+  // Now a folder where a listed file was: the folder's own files are listed beside it.
+  mkdirSync(join(repo, stray, "new.txt"));
+  writeFileSync(join(repo, stray, "new.txt/inner.txt"), "inner\n");
+  const replaced = embed();
+  assert.equal(replaced.status, 0, replaced.stderr);
+  assert.ok(keys(repo).includes("new.txt/inner.txt"));
+});
+
+test("in a checkout an error from Git ends the run", (t) => {
+  const { repo, embed } = embedFixture(t);
+  git(repo, "init", "-q");
+  writeFileSync(join(repo, ".git/index"), "broken");
+  for (const run of [embed(), embed("--check")]) {
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /index/);
+    assert.doesNotMatch(run.stdout, /No Git/);
+  }
+});
+
+test("outside a checkout of its own every file is embedded, and it says so", (t) => {
+  const outer = mkdtempSync(join(tmpdir(), "embed-packed-"));
+  t.after(() => rmSync(outer, { recursive: true, force: true }));
+  git(outer, "init", "-q");
+  writeFileSync(join(outer, ".gitignore"), "packed/\n");
+  mkdirSync(join(outer, "packed"));
+  const { repo, embed } = embedFixture(t, join(outer, "packed"));
+  writeFileSync(join(repo, stray, "kept.txt"), "kept\n");
+
+  const written = embed();
+  assert.equal(written.status, 0, written.stderr);
+  assert.match(written.stdout, /No Git checkout here/);
+  assert.ok(keys(repo).includes("kept.txt"));
 });

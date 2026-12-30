@@ -12,7 +12,7 @@ import {
   type ThemeArea,
 } from "@smithable/core";
 import { android } from "./android.js";
-import { ask, goBackFirst } from "./ask.js";
+import { ask, goBackAtStart, goBackFirst } from "./ask.js";
 import { backup, restore } from "./backup.js";
 import { backupMisuse, namesIn, restoreMisuse } from "./backup-options.js";
 import { build } from "./build.js";
@@ -27,7 +27,7 @@ import { detach } from "./detach.js";
 import { runDev } from "./dev.js";
 import { affectedCommand, fixesCommand } from "./fixes.js";
 import { generateProject } from "./generate.js";
-import { uncommittedRefusal } from "./git.js";
+import { gitUnusable, uncommittedRefusal } from "./git.js";
 import {
   COMMANDS,
   commandHelp,
@@ -51,6 +51,7 @@ import { mediaInUseCommand } from "./media-cache.js";
 import { noProject } from "./needs-project.js";
 import { op } from "./op.js";
 import { own } from "./own.js";
+import { ownCode, ownCodeText } from "./own-code.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
@@ -308,7 +309,11 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
       if (values.revision || !uncommittedRefusal(dir, ""))
         await checkKept(dir, values.where as Where | undefined, { revision: values.revision });
       // Asked for one revision (after a change): its result is kept, and nothing is printed.
-      if (values.revision) return 0;
+      if (values.revision) {
+        const why = gitUnusable(dir);
+        if (why) io.err(why);
+        return why ? 1 : 0;
+      }
       return verify(dir, io, {
         json: values.json === true,
         ...(values.where ? { where: values.where as Where } : {}),
@@ -387,6 +392,10 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
   if (command === "translate") return translate(dir, io, args[0], { yes: values.yes === true });
   if (command === "timers") return timers(dir, io, args, values.at);
   if (command === "inspect") return inspect(dir, io, args[0], values.json === true);
+  if (command === "own" && values.list === true) {
+    io.out(ownCodeText(ownCode(dir)));
+    return 0;
+  }
   if (command === "own")
     return own(dir, io, args[0], {
       back: values.back === true,
@@ -462,8 +471,11 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         values.explain === true,
         values.write === true,
       );
-    case "generate":
+    case "generate": {
+      const back = await goBackAtStart(dir, io, { yes: values.yes === true });
+      if (back !== true) return back;
       return generateProject(dir, io, { tools: true, force: values.force === true });
+    }
     case "card":
       return card(dir, io, {
         ...(values.format ? { format: values.format } : {}),
@@ -646,7 +658,7 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
       return 0;
     }
     case "run":
-      return runDev(dir, io, values.open !== false);
+      return runDev(dir, io, values.open !== false, values.yes === true);
     case "preview": {
       const minutes = Number(values.for ?? 60);
       if (!(minutes > 0 && minutes <= 24 * 60)) {
@@ -661,6 +673,7 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         everything: values.everything === true,
         minutes,
         port,
+        yes: values.yes === true,
       });
     }
     case "build":

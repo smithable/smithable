@@ -305,7 +305,7 @@ export { readProject } from "./read-project.js";
 export { type SummaryPart, summaryEligible } from "./record-emphasis.js";
 export { recordNames, type StoredRow } from "./record-name.js";
 export { type ImportRefusal, parseCsv, readRecords } from "./records.js";
-export { requiredPaths } from "./required-paths.js";
+export { type RequiredPath, requiredPaths } from "./required-paths.js";
 export {
   fitSamples,
   remapSampleReferences,

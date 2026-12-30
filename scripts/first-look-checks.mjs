@@ -301,9 +301,19 @@ export async function checkFirstLook(browser, base, shot) {
     assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "Pictures", exact: true }).count(), 0);
     const current = await picker.getByRole("button", { pressed: true }).getAttribute("aria-label");
+    const first = picker.getByRole("list", { name: "Themes", exact: true }).getByRole("button");
+    assert.equal(
+      await first.first().getAttribute("aria-label"),
+      current,
+      "the app's theme is not first",
+    );
     // Filter buttons themselves (rather than descendants).
-    const alternative = picker.locator('button[aria-pressed="false"]').first();
-    const alternativeName = await alternative.getAttribute("aria-label");
+    const alternativeName = await picker
+      .locator('button[aria-pressed="false"]')
+      .first()
+      .getAttribute("aria-label");
+    // By its name, as above: the app's own theme is the first unpressed card once another is tried.
+    const alternative = picker.getByRole("button", { name: alternativeName, exact: true });
     // Trying two themes on writes nothing; Keep makes the one change.
     const sent = operations(page);
     await picker.locator('button[aria-pressed="false"]').last().click();

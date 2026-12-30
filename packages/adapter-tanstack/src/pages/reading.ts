@@ -21,8 +21,8 @@ export function sortedByName(model: ModelIR, page: UxIR["pages"][string] | undef
 
 export function readingProps(
   read: ListReadIR,
-  /** The model whose pictures are shown; none when no picture is. */
-  pictures: string | undefined,
+  /** The model whose pictures are shown and sounds are played; none when neither is. */
+  files: string | undefined,
   /** Who the page does not open in the view for (`opens: page`), as code. */
   worker: string,
   indent: number,
@@ -30,9 +30,11 @@ export function readingProps(
   return [
     ...(read.text ? [`text="${read.text}"`] : []),
     ...(read.picture ? [`picture="${read.picture}"`] : []),
-    ...(pictures ? [`files="/files/${kebab(pictures)}"`] : []),
+    ...(read.sound ? [`sound="${read.sound}"`] : []),
+    ...(files ? [`files="/files/${kebab(files)}"`] : []),
     ...(read.opens === "page" ? [`atOnce={!${worker}}`] : []),
     ...(read.turn === "timed" ? ["timed", `seconds={${read.seconds}}`] : []),
+    ...(read.turn === "sound" ? ["bySound"] : []),
     ...(read.fade ? ["fade"] : []),
     ...(read.awake ? [] : ["awake={false}"]),
   ]

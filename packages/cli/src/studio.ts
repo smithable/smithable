@@ -14,7 +14,7 @@ import {
   pluginImports,
   themeThumbnail,
 } from "@smithable/core";
-import { aiState, providersFor } from "./ask.js";
+import { aiState, goBackAtStart, providersFor } from "./ask.js";
 import { betaObserver, readBeta } from "./beta.js";
 import {
   type ChangeTiming,
@@ -34,7 +34,7 @@ import {
   hasGenerationReceipt,
   startGeneration,
 } from "./generation-job.js";
-import { asMade, git, ownRepository, standing } from "./git.js";
+import { asMade, git, noHistory, ownRepository, standing } from "./git.js";
 import { hostedLevel } from "./hosted-level.js";
 import { improvements } from "./improvements.js";
 import { devServer, type Io, lapFrom, listening, portFault } from "./io.js";
@@ -47,7 +47,7 @@ import type { ModelProgress } from "./model-progress.js";
 import { openQuestions } from "./new.js";
 import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
-import type { RuntimeStage } from "./op-flags.js";
+import type { Outcome, RuntimeStage } from "./op-flags.js";
 import { stillCutOff } from "./op-recovery.js";
 import { declaredPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
@@ -257,18 +257,6 @@ export async function studio(
     return 1;
   }
   sweepScratch();
-  const { ir, path } = loadSpec(dir, io);
-  if (!ir) {
-    if (!existsSync(path))
-      io.err(
-        "To create a project, run `smithable new my-app`, then run `smithable studio` inside `my-app`.\n",
-      );
-    return 1;
-  }
-  if (!existsSync(join(STUDIO, "index.html"))) {
-    io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
-    return 1;
-  }
   // Where the project is now, in full: a relative folder follows this process when it is moved.
   const folder = resolve(dir);
   const manifest = join(folder, "smithable.yml");
@@ -283,6 +271,24 @@ export async function studio(
   if (open !== undefined) return refuse(open);
   // What a closed terminal or a crash left running has the port.
   await endLeftovers(folder, io.err);
+  // An interrupted change goes back before anything reads the project. Where records entered since
+  // would go with it, it waits for the person's answer, which the next change asks for.
+  const interrupted: Outcome = {};
+  await goBackAtStart(dir, io, { outcome: interrupted, cutOffApart: true });
+  const { ir, path } = loadSpec(dir, io);
+  if (!ir) {
+    if (!existsSync(path))
+      io.err(
+        "To create a project, run `smithable new my-app`, then run `smithable studio` inside `my-app`.\n",
+      );
+    else if (interrupted.cutOff)
+      io.err("Run `smithable generate` first: it asks about the interrupted change.\n");
+    return 1;
+  }
+  if (!existsSync(join(STUDIO, "index.html"))) {
+    io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
+    return 1;
+  }
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
   const taken =
     (options.host ? undefined : await portFault(port)) ?? (await portFault(previewPort, 5000));
@@ -750,6 +756,17 @@ export async function studio(
       readTreeOrNone(fallbackFile, 64 * 1024)
         ?.toString("utf8")
         .trim() || undefined;
+  // After the maker's message, which stays the reason for a starter: what a change that was cut off
+  // means for the app that is shown.
+  const wentBack =
+    interrupted.recovered ??
+    (interrupted.cutOff &&
+      `${interrupted.cutOff.question} The app is shown as that change left it, and you are asked at your next change.`);
+  if (wentBack) {
+    const inFile = noticeInFile;
+    tell([notice, wentBack].filter(Boolean).join(" "));
+    noticeInFile = inFile;
+  }
   // A leftover server Studio could not stop: if its port still answers, the person is told.
   if (leftover)
     void fetch(`http://${OLD_HOST}:${leftover.port}/`, { signal: AbortSignal.timeout(3000) }).then(
@@ -806,6 +823,8 @@ export async function studio(
       trace: trace(dir, history),
       // A new app opens with the look picker; one changed since it was made does not (T1163).
       ...(asMade(dir, history.own) ? { asMade: true as const } : {}),
+      // Nothing has been recorded yet, which `asMade` alone does not tell from a changed app.
+      ...(noHistory(dir) ? { noHistory: true as const } : {}),
       // Made from a website: what was measured to be better (from-website-looks.md §3).
       ...(better ? { improvements: better } : {}),
       revision: projectRevision(dir, true, history),

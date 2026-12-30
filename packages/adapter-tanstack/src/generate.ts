@@ -13,6 +13,7 @@ import {
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
 import { paidModule } from "./data/paid.js";
+import { outgoingRetentionTest } from "./outgoing-retention.test.source.js";
 import "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
@@ -843,7 +844,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // A record's parts, or a list's records, read one at a time (docs/design/reading-view.md).
-        files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
+        files: ["src/kit/Reading.tsx", "src/kit/turning.ts", "src/kit/sounding.ts"],
         used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead || p.listRead),
       },
       {
@@ -989,6 +990,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         : []),
       ...(closedLists(ir).length
         ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]
+        : []),
+      ...(hasOutbox(ir)
+        ? [generated("src/generated/outgoing-retention.test.ts", outgoingRetentionTest)]
         : []),
       ...(ir.models.length
         ? [

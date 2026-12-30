@@ -388,12 +388,24 @@ export function readSectionLooks(
       look.heading === "aside" &&
       (look.columns ?? 0) > 3 &&
       ["cards", "grid", "dates"].includes(look.layout ?? "cards")
-    )
-      ctx.warning(
-        options.find((option) => option.key === "columns")?.value ?? entry.value,
-        "invalid-value",
-        `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`,
-      );
+    ) {
+      const columns = options.find((option) => option.key === "columns")?.value ?? entry.value;
+      const heading = options.find((option) => option.key === "heading")?.value ?? null;
+      const message = `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`;
+      // On a theme's default this skips it, with the message as its reason.
+      ctx.warning(columns, "invalid-value", message);
+      // The theme's columns beside the owner's heading: said on the heading's line, theirs to
+      // change. Where the theme gives both, there is no line to say it on.
+      const inherited = (node: ParsedNode | null) =>
+        ctx instanceof UxDefaultContext && ctx.inherited(node);
+      if (inherited(columns) && heading && !inherited(heading))
+        ctx.warning(
+          heading,
+          "invalid-value",
+          message,
+          `The theme gives ${look.columns} columns: setSectionLook ${page.id} ${entry.key} columns 3.`,
+        );
+    }
     // A week and dates place each record by a date: the one `by` names, else the model's first.
     if (section.kind === "records") {
       const model = ir.models.find((m) => m.name === section.model);

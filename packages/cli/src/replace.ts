@@ -24,7 +24,7 @@ import { BETA } from "./beta.js";
 import { reopenDatabase } from "./database.js";
 import { generate } from "./generate.js";
 import type { GenerationBound } from "./generation-budget.js";
-import { ensureRepository } from "./git.js";
+import { ensureRepository, gitUnusable } from "./git.js";
 import type { Io } from "./io.js";
 import { MAKING } from "./making-mark.js";
 import { SPEC_FILES } from "./managed.js";
@@ -65,6 +65,8 @@ export interface Replacement {
   /** Drafting was cut off too often (T4956): the closest starter, with no model asked. */
   interrupted?: boolean;
 }
+
+const NO_HISTORY = "The new app is in place, but Git could not start its history.\n";
 
 /** Studio's notice for a starter that came unchanged, with what visitors may save from it (T3559). */
 export function starterNotice(dir: string, text: string): string {
@@ -297,6 +299,13 @@ export async function replaceProject(
     return 2;
   }
   const arrive = (write: Arrival) => (control ? control.arrive(write) : write(new Set()));
+  // Asked before a model is called or a file written: what arrives takes the old history away,
+  // damaged or not. A generation job asks for itself.
+  const unusable = control ? undefined : gitUnusable(dir);
+  if (unusable) {
+    io.err(unusable);
+    return 1;
+  }
   if (to.from) {
     const from = resolve(to.from);
     if (!existsSync(join(from, "smithable.yml")) || !existsSync(join(from, "package.json"))) {
@@ -345,7 +354,8 @@ export async function replaceProject(
         for (const path of writes?.changedPaths() ?? []) paths.add(path);
       }
       // A history of its own from here (the starter's was not the person's): a commit to publish.
-      if (!control) ensureRepository(dir);
+      const lost = control ? undefined : ensureRepository(dir);
+      if (lost) io.err(NO_HISTORY);
       reopenDatabase(dir);
       return 0;
     });
@@ -549,7 +559,8 @@ export async function replaceProject(
       // app's preview never answer there, cause not found (T2548); the old history still goes.
       if (!control) {
         removeTree(join(dir, ".git"));
-        if (!projectUser()) ensureRepository(dir);
+        const lost = projectUser() ? undefined : ensureRepository(dir);
+        if (lost) io.err(NO_HISTORY);
       }
       reopenDatabase(dir);
       return 0;

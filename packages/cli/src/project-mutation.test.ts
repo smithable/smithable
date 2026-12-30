@@ -22,8 +22,10 @@ import {
   ProjectBusyError,
   ProjectLockError,
   sayLongWork,
+  withBuildSetup,
   withProjectMutation,
   withProjectMutationSync,
+  withStartClaim,
 } from "./project-mutation.js";
 import { forgetProjectUserForTests } from "./secrets.js";
 import { tempDir } from "./test-dir.js";
@@ -398,6 +400,48 @@ test.runIf(process.getuid)("with a project user the lock is not in that user's f
     expect(readdirSync(join(root, ".git")).filter((f) => f.startsWith("smithable"))).toEqual([]);
     expect(readdirSync(tmp)).toEqual([`sm-project-mutation-locks-${process.getuid?.()}`]);
   });
+});
+
+test.runIf(process.getuid)("lock files in the private folder are their owner's alone", () => {
+  const root = tempDir("smithable-mutex-modes-");
+  const tmp = tempDir("smithable-modes-tmp-");
+  ensureRepository(root);
+  vi.stubEnv("TMPDIR", tmp);
+  const locks = join(tmp, `sm-project-mutation-locks-${process.getuid?.()}`);
+  const modes = () =>
+    readdirSync(locks).map((f) => [
+      f.replace(/[0-9a-f]{64}/, "*"),
+      (statSync(join(locks, f)).mode & 0o777).toString(8),
+    ]);
+  const before = process.umask(0o022);
+  try {
+    withBuildSetup(root, () => {});
+    withStartClaim(root, () => {});
+    expect(modes()).toEqual([
+      ["build-*.db", "600"],
+      ["start-*.db", "600"],
+    ]);
+    // One an earlier version left is narrowed when it is next used.
+    for (const f of readdirSync(locks)) chmodSync(join(locks, f), 0o644);
+    withStartClaim(root, () => {});
+    expect(modes()).toEqual([
+      ["build-*.db", "644"],
+      ["start-*.db", "600"],
+    ]);
+    // With a project user the project's own lock and its note are there as well.
+    vi.stubEnv("SMITHABLE_PROJECT_UID", String(process.getuid?.()));
+    vi.stubEnv("SMITHABLE_PROJECT_GID", String(process.getgid?.()));
+    forgetProjectUserForTests();
+    withProjectMutationSync(root, () => {
+      expect(modes().filter(([f]) => f?.startsWith("*"))).toEqual([
+        ["*.db", "600"],
+        ["*.db-journal", "600"],
+        ["*.json", "600"],
+      ]);
+    });
+  } finally {
+    process.umask(before);
+  }
 });
 
 test("a project is held from before a writer's commit until it is let go", async () => {

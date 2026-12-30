@@ -5,7 +5,12 @@ import { type ModelIR, pascal, plural } from "@smithable/core";
 /** The trash's server functions of a model: its list, restore and removal for good. */
 export function trashNames(model: ModelIR) {
   const many = pascal(plural(model.name));
-  return { list: `trashed${many}`, restore: `restore${many}`, erase: `erase${many}` };
+  return {
+    list: `trashed${many}`,
+    restore: `restore${many}`,
+    erase: `erase${many}`,
+    cleared: `clearedWithTrashed${many}`,
+  };
 }
 
 /** The server function behind a model's hearts (marketplace.md §2.3). */

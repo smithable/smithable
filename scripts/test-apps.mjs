@@ -15548,8 +15548,15 @@ test("a key adding a posting names its poster, or is told to", async () => {
               join(own, "members-and-merge.app-test.ts"),
               join(more, "src/generated/members-and-merge.test.ts"),
             );
-            run("pnpm", ["typecheck"], more);
-            run("pnpm", ["exec", "vitest", "run", "src/generated/members-and-merge.test.ts"], more);
+            // A pnpm run must never refresh the installation through the link to the original app.
+            const env = { PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false" };
+            run("pnpm", ["typecheck"], more, env);
+            run(
+              "pnpm",
+              ["exec", "vitest", "run", "src/generated/members-and-merge.test.ts"],
+              more,
+              env,
+            );
           } finally {
             rmSync(more, { recursive: true, force: true });
           }
