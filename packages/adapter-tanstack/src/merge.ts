@@ -23,10 +23,12 @@ import { asksGrant, movingKeys, occupying, placeKeys } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
+  composedName,
   dataKey,
   HEADER,
   inert,
   literal,
+  longTitle,
   modelNamed,
   names,
   ownerArg,
@@ -36,6 +38,7 @@ import {
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  shownRowTitle,
   shownTitleKey,
   type Texts,
   withOwner,
@@ -189,7 +192,6 @@ export function mergeActionServer(
       },
     ]),
   );
-  const title = titleField(model);
   // A reference's value shown by its title: the field as the record page's row has it, and the key.
   const refs = Object.fromEntries(
     mergedFields(model)
@@ -319,7 +321,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";${needed.length ? '\nimport { fits } from "#/kit/model";\nimport { BadInput } from "#/kit/refusal";' : ""}
-${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${viewKit.length ? `import { ${viewKit.join(", ")} } from "#/kit/view.server";\n` : ""}import { w } from "#/kit/words";
+${numbered ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${viewKit.length ? `import { ${viewKit.join(", ")} } from "#/kit/view.server";\n` : ""}${!composedName(model) && longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}import { w } from "#/kit/words";
 ${[n, ...(combine ? [] : readers)].map((x) => `import { ${x.access}, ${x.data} } from "${x.module}.server";`).join("\n")}
 ${[...new Set([model, ...(combine ? [] : tables)])].map((m) => `import { ${names(m, t).ui} } from "${names(m, t).module}";`).join("\n")}
 ${closing.size ? `import { ${combine ? "keepListed" : "keepMoves"} } from "#/generated/closed.server";\n` : ""}${paying ? `import { ${combine ? "keepPaid" : "keepPaidMoves"} } from "#/generated/paid.guard.server";\n` : ""}import { ${a.access} } from "./${kebab(action.name)}";
@@ -457,7 +459,6 @@ ${
         n,
         referrers,
         numbered,
-        title,
         signedIn,
         owner,
         t,
@@ -474,7 +475,6 @@ ${
         readers,
         others,
         trashes,
-        title,
         signedIn,
         owner,
         plain,
@@ -514,7 +514,6 @@ function chosenCode(
   readers: ReturnType<typeof names>[],
   others: ModelIR[],
   trashes: string[],
-  title: string,
   signedIn: boolean,
   owner: (m: ModelIR, row: string) => string,
   plain: boolean,
@@ -589,7 +588,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
   const raw = rawOf(db, rows.map((r) => r.id));
   const [kept, ...others] = raw as [Raw, ...Raw[]];
   const free = others.every((o) => goes.has(o.id));
-  const titles = rows.map((r) => String(r.${title} ?? r.id));
+  const titles = rows.map((r) => ${shownRowTitle(model, "r")});
   const fate = (others.every((o) => goes.has(o.id)) ? ${model.trash ? '"trash"' : '"gone"'} : others.some((o) => goes.has(o.id)) ? "some" : "stays") as "trash" | "gone" | "stays" | "some";
   try {
     const plan = planOf(db, viewer, kept, others, goes);
@@ -607,7 +606,16 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
       // The fields that take another record's value by the spec's rule.
       taken: Object.keys(values).filter((key) => !asked(raw, free).includes(key) && !same(values[key], kept[key as keyof Raw])),
       moves: COUNTED.map((c) => ({ ...c, count: readable[c.model]?.(moving(c.model)) ?? 0 })).filter((c) => c.count > 0),
-      goes: fate,
+      goes: fate,${
+        addressOwned(model)
+          ? `
+      // The kept record keeps its owner. Name addresses only when the viewer already sees them.
+      ownerAddressesLeft: rows.slice(1).filter((row) =>
+        goes.has(row.id) && row.${model.ownedBy} &&
+        row.${model.ownedBy}.trim().toLowerCase() !== rows[0]?.${model.ownedBy}?.trim().toLowerCase()
+      ).map((row) => row.id),`
+          : ""
+      }
       emptied: [] as string[],
       removable: false,
       refused: ${overlaps ? "overlaps ? w.mergeOverlaps(overlaps) : null" : "null as string | null"},
@@ -625,6 +633,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
  */
 export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Record<string, number | string> = {}) {
   const rows = await picked(viewer, ids);
+  const titles = new Map(rows.map((r) => [r.id, ${shownRowTitle(model, "r")}]));
   const goes = rights(viewer, rows);
   const when = new Date();
   try {
@@ -673,7 +682,7 @@ ${
         }
         // What moved from it, so its Restore can put it back: tied to this trashing.
         const from = <T extends { from: number }>(list: T[]) => list.filter((x) => x.from === other.id);
-        audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: ${JSON.stringify(model.name)}, record: other.id, title: other.${title}, details: { into: kept.id, by: ${JSON.stringify(action.name)}, trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
+        audit(tx, viewer, { action: goes.has(other.id) ? "merged" : "merged, kept", model: ${JSON.stringify(model.name)}, record: other.id, title: titles.get(other.id) ?? String(other.id), details: { into: kept.id, by: ${JSON.stringify(action.name)}, trashedAt: goes.has(other.id) ? when.getTime() : null, moved: from(plan.moved), trashed: from(plan.trashed), cleared: plan.cleared.filter((c) => c.from === other.id || c.id === other.id), before: Object.fromEntries(changed.map((key) => [key, kept[key as keyof Raw]])), after: values } });
       }
       // After the others have gone, so a unique value one gives the kept record is free. The values
       // pass what an ordinary change of the kept record passes (its files, locks and rules, computed
@@ -725,7 +734,6 @@ function combineCode(
   n: ReturnType<typeof names>,
   referrers: Referrer[],
   numbered: string,
-  title: string,
   signedIn: boolean,
   owner: (m: ModelIR, row: string) => string,
   t: Texts,
@@ -755,7 +763,7 @@ ${refers.length ? "  const ids = records.map((r) => r.id);\n" : ""}  const sameA
 export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
   const rows = await picked(viewer, ids);
   const raw = rawOf(db, rows.map((r) => r.id));
-  const titles = rows.map((r) => String(r.${title} ?? r.id));
+  const titles = rows.map((r) => ${shownRowTitle(model, "r")});
   const values = valuesOf(raw, {}, false);
   return {
     // As get() shows them to the viewer; the stored rows stay here.
@@ -781,6 +789,7 @@ export async function ${a.preview}(viewer: Viewer | null, ids: number[]) {
  */
 export async function ${a.run}(viewer: Viewer | null, ids: number[], given: Record<string, number | string> = {}, remove = false): Promise<number> {
   const rows = await picked(viewer, ids);
+  const titles = new Map(rows.map((r) => [r.id, ${shownRowTitle(model, "r")}]));
 ${model.trash ? "  const when = new Date();\n" : ""}  let made: Raw;
   try {
     made = db.transaction((tx) => {
@@ -796,7 +805,7 @@ ${inList ? `      if (remove) keepListed(tx, ${JSON.stringify(model.name)}, raw.
               ? `tx.update(${n.table}).set({ deletedAt: when${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, record.id)).run();`
               : `tx.delete(${n.table}).where(eq(${n.table}.id, record.id)).run();`
           }
-          audit(tx, viewer, { action: ${model.trash ? '"trashed"' : '"deleted"'}, model: ${JSON.stringify(model.name)}, record: record.id, title: record.${title}, details: { by: ${JSON.stringify(action.name)} } });${links(model, "record.id").replace("\n", "\n          ")}
+          audit(tx, viewer, { action: ${model.trash ? '"trashed"' : '"deleted"'}, model: ${JSON.stringify(model.name)}, record: record.id, title: titles.get(record.id) ?? String(record.id), details: { by: ${JSON.stringify(action.name)} } });${links(model, "record.id").replace("\n", "\n          ")}
         }
       // Made as any new record is (A 153): its rules, its numbers counting up; theirs who ran it.
       const combined = valuesOf(raw, chosen, remove) as Partial<Raw>;

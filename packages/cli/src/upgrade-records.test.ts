@@ -135,7 +135,8 @@ function app(): string {
     "src/db/schema.ts": schema("allergens"),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = false, visitor = () => undefined;\n',
-    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
+    "src/kit/people-match.ts":
+      "export const fold = (text) => text;\nexport const sortKey = fold;\n",
     "drizzle/0000_start.sql":
       "CREATE TABLE `dishes` (`id` integer PRIMARY KEY, `name` text NOT NULL, `allergens` text);",
     "drizzle/meta/_journal.json": JSON.stringify({
@@ -303,18 +304,66 @@ test.each([
   tidy(dir);
   const ran = startApp(dir);
   expect(typeof ran === "object").toBe(asks);
-  if (typeof ran === "object") {
-    // What the start asks about is not run by an undo either.
-    expect(await undoLatest(dir, io, { yes: true })).toBe(1);
-    expect(dishes(dir)).toEqual(BEFORE);
-    expect(startApp(dir, ran.word)).toBe(true);
-  }
+  if (typeof ran === "object") expect(startApp(dir, ran.word)).toBe(true);
   expect(dishes(dir)).toEqual(after);
   // Undone after the start: what it deleted or changed is back from the snapshot.
   const undone = captureIo();
   expect(await undoLatest(dir, undone, { yes: true }), undone.stderr).toBe(0);
   expect(dishes(dir)).toEqual(BEFORE);
   expect(readFileSync(join(dir, "src/db/schema.ts"), "utf8")).toBe(schema("allergens"));
+  tidy(dir);
+});
+
+test.each([
+  ["a terminal", {}],
+  ["Studio", { studio: {} }],
+])("from %s, an upgrade nobody has said yes to is undone without its deletion", async (_, from) => {
+  const dir = app();
+  writes = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  expect(typeof startApp(dir)).toBe("object");
+  // Entered since the upgrade: not in the copy from before it.
+  sql(dir, "INSERT INTO dishes VALUES (3, 'Bread', 'gluten')");
+  const now = [...BEFORE, { id: 3, name: "Bread", allergens: "gluten" }];
+  const undone = captureIo();
+  expect(await undoLatest(dir, undone, { yes: true, ...from }), undone.stderr).toBe(0);
+  expect(undone.stdout).toContain("your records are as they were");
+  expect(dishes(dir)).toEqual(now);
+  expect(readFileSync(join(dir, "src/db/schema.ts"), "utf8")).toBe(schema("allergens"));
+  // Nothing is left to be asked about, or run.
+  expect(startApp(dir)).toBe(true);
+  expect(dishes(dir)).toEqual(now);
+  tidy(dir);
+});
+
+test("an upgrade with another change that waits beside it is not undone, and nobody is told to agree", async () => {
+  const dir = app();
+  writes = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
+  // Somebody else's, which this database has not run either.
+  const journal = join(dir, "drizzle/meta/_journal.json");
+  const { entries, ...rest } = JSON.parse(readFileSync(journal, "utf8"));
+  writeFileSync(join(dir, "drizzle/0001_pulled.sql"), ADDS);
+  writeFileSync(
+    journal,
+    JSON.stringify({
+      ...rest,
+      entries: [...entries, { ...entries[0], idx: 1, when: 150, tag: "0001_pulled" }],
+    }),
+  );
+  writeFileSync(join(dir, "drizzle/meta/0001_snapshot.json"), snapshot("id1", "allergens", "note"));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-qm", "A note for the kitchen"]);
+  const io = captureIo();
+  expect(await upgrade(dir, io), io.stderr).toBe(0);
+  const upgraded = head(dir);
+  const undone = captureIo();
+  expect(await undoLatest(dir, undone, { yes: true })).toBe(1);
+  expect(undone.stderr).toContain('"A note for the kitchen", "Upgrade to stack profile');
+  expect(undone.stderr).not.toContain("MIGRATION_DELETES");
+  expect(undone.stderr).not.toContain("somebody else");
+  expect(head(dir)).toBe(upgraded);
+  expect(dishes(dir)).toEqual(BEFORE);
   tidy(dir);
 });
 

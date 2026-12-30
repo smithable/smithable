@@ -1,0 +1,8 @@
+id: unanswered-refund
+title: A refund the payment provider did not answer for a day stayed as being refunded, and could not be asked for again.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/payments.server.ts]
+migration: none

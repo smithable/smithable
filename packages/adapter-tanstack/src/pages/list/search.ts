@@ -107,7 +107,9 @@ export function searchCode(
     const ordered = filtering.columns.length > 0 || periods.length > 0;
     const orders = [
       ...(filtering.columns.length
-        ? [`orderOf({ ${filtering.columns.join(", ")} }, data.sort)`]
+        ? [
+            `orderOf({ ${filtering.columns.join(", ")} }, data.sort, ${JSON.stringify(t.language ?? "en")})`,
+          ]
         : []),
       ...(periods.length
         ? [
