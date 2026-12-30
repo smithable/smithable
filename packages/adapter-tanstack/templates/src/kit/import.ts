@@ -7,6 +7,7 @@ import { fromInput, readNumber } from "./format";
 import { FORMATS } from "./formats";
 import type { FieldUi, ModelUi } from "./model";
 import { w } from "./words";
+import { cellWords } from "./words/cells";
 
 /** At most this many records in one import. */
 export const IMPORT_MAX = 10_000;
@@ -118,9 +119,17 @@ export function planImport(
 /** A referenced record's id by its title; "several" when two have it. */
 export type Lookup = (field: string, title: string) => number | "several" | undefined;
 
-const YES = ["yes", "true", "1", "x", "ja", "y", "j"];
-const NO = ["no", "false", "0", "nej", "n"];
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const CELL_WORDS = Object.values(cellWords);
+const YES = ["true", "1", "x", "y", "j", ...CELL_WORDS.map(({ yes }) => yes.toLowerCase())];
+const NO = ["false", "0", "n", ...CELL_WORDS.map(({ no }) => no.toLowerCase())];
+const ENGLISH_SHORT_MONTHS = cellWords.en.monthsShort.map((name) => name.toLowerCase());
+const MONTHS = new Map(
+  CELL_WORDS.flatMap(({ months, monthsShort }) =>
+    [months, monthsShort].flatMap((names) =>
+      names.map((name, i) => [name.toLowerCase(), i + 1] as const),
+    ),
+  ),
+);
 
 /**
  * A date written plainly, as "YYYY-MM-DD": 2026-11-09, 9 Nov 2026, Nov 9, 2026, and in numbers
@@ -146,7 +155,9 @@ export function plainDate(text: string, order = FORMATS.date): string | undefine
     /^(?<month>\p{L}+)\.?\s+(?<day>\d{1,2}),?\s+(?<year>\d{4})$/u.exec(text);
   if (words?.groups) {
     const { day, month = "", year } = words.groups;
-    const at = MONTHS.indexOf(month.slice(0, 3).toLowerCase()) + 1;
+    const name = month.toLowerCase();
+    // Keep the older English prefix match for inputs such as "Sept".
+    const at = MONTHS.get(name) ?? ENGLISH_SHORT_MONTHS.indexOf(name.slice(0, 3)) + 1;
     return at ? valid(Number(year), at, Number(day)) : undefined;
   }
   return undefined;
@@ -203,8 +214,9 @@ export function convertCell(
       return id === undefined ? { problem: w.importNoSuch(text) } : { value: id };
     }
     case "bool": {
-      if (YES.includes(text.toLowerCase())) return { value: true };
-      if (NO.includes(text.toLowerCase())) return { value: false };
+      const word = text.toLowerCase();
+      if (YES.includes(word)) return { value: true };
+      if (NO.includes(word)) return { value: false };
       return { problem: w.importNotYesNo };
     }
     case "date": {

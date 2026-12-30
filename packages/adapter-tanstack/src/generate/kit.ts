@@ -7,6 +7,7 @@ import { edit } from "./edit.js";
 /** The kit's words, one file per language (docs/design/language.md). */
 export const WORDS_DIR = "src/kit/words/";
 export const WORDS_FILE = "src/kit/words.ts";
+export const CELL_WORDS_FILE = `${WORDS_DIR}cells.ts`;
 
 export const FORMATS_FILE = "src/kit/formats.ts";
 
