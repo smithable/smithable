@@ -41,6 +41,12 @@ import {
 
 const folded = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** A stop of the website's check whose message is fixed text: the build repeats only these. */
+export class WebsiteStop extends Error {}
+
+/** The words of a name as code spells it: "TorvaldId" is Torvald and Id. */
+const NAME_PART = /\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+/gu;
+
 /**
  * Takes the engine's own words out of a string of the compiler's exact output. The compiler only
  * joins its fixed text with its inputs, so a word none of them holds ("playwright test") is the
@@ -82,13 +88,13 @@ function compilerIdentity(
   const first = ["Q", "Z", "K", "V", "J", "X"].find(
     (letter) => replaceSitePersonalText(letter, context.personalMap) === letter,
   );
-  if (!first) throw new Error("A neutral website identity could not be chosen.");
+  if (!first) throw new WebsiteStop("A neutral website identity could not be chosen.");
   const neutralName = `${first}${digest(context.personalMap.entries.map((entry) => entry.id).join(":"))}`;
   if (replaceSitePersonalText(neutralName, context.personalMap) !== neutralName)
-    throw new Error("A neutral website identity could not be chosen.");
+    throw new WebsiteStop("A neutral website identity could not be chosen.");
   const neutralAdmin = `${neutralName.toLowerCase()}@example.com`;
   if (replaceSitePersonalText(neutralAdmin, context.personalMap) !== neutralAdmin)
-    throw new Error("A neutral administrator identity could not be chosen.");
+    throw new WebsiteStop("A neutral administrator identity could not be chosen.");
   const neutralAuth = {
     ...auth,
     admins: auth.admins.map((address) =>
@@ -111,7 +117,7 @@ function compilerIdentity(
     { ...neutralOptions, auth: neutralAuth },
   ] as const;
   const neutral = new Map(generateApp(...neutralArgs).map((file) => [file.path, file]));
-  if (actual.length > 10000) throw new Error("Too many generated website files to check.");
+  if (actual.length > 10000) throw new WebsiteStop("Too many generated website files to check.");
   const files = new Map(
     actual.flatMap((file) => {
       const other = neutral.get(file.path);
@@ -369,7 +375,7 @@ export function programHasPersonalText(
         value = convert(expression);
       } else value = JSON.parse(source);
     } catch {
-      throw new Error("Generated website data could not be checked.");
+      throw new WebsiteStop("Generated website data could not be checked.");
     }
     // A migration snapshot holds the database's names (tables, columns, indexes), as its SQL does:
     // they are names in code, so one word of a source person's name in them is not that person
@@ -426,7 +432,7 @@ export function programHasPersonalText(
       ],
     });
   } catch {
-    throw new Error("Generated website code could not be checked.");
+    throw new WebsiteStop("Generated website code could not be checked.");
   }
   const spans: { start: number; end: number }[] = [];
   type Frame = { value: unknown; parent?: Record<string, unknown>; context?: "key" | "name" };
@@ -541,8 +547,8 @@ export function draftedIdentityProblem(
   return undefined;
 }
 
-/** Whether a name the draft chose has a word of a held name or detail in it: which place to say. */
-function draftedNamesHold(ir: SpecIR, auth: AuthIR, map: WebsiteContext["personalMap"]): boolean {
+/** The words of the names the draft chose that are also words of a held name or detail. */
+function draftedHeldWords(ir: SpecIR, auth: AuthIR, map: WebsiteContext["personalMap"]) {
   const held = new Set(personalWords(map).map(folded));
   const names = [
     ...ir.models.flatMap((model) => [
@@ -556,17 +562,73 @@ function draftedNamesHold(ir: SpecIR, auth: AuthIR, map: WebsiteContext["persona
     ...ir.actions.map((action) => action.name),
     ...auth.roles.map((role) => role.name),
   ];
-  return names.some((name) =>
-    (name.match(/\p{Lu}?[\p{Ll}\p{M}]+|\p{Lu}+/gu) ?? []).some((word) => held.has(folded(word))),
+  return new Set(
+    names
+      .flatMap((name) => name.match(NAME_PART) ?? [])
+      .map(folded)
+      .filter((word) => held.has(word)),
   );
 }
 
-class WebsiteIdentityError extends Error {
+/**
+ * A file's path where it says nothing of the site: the draft's words make up some of them, so a
+ * path is said only where no word of it is held.
+ */
+function sayablePath(path: string, map: WebsiteContext["personalMap"]): string | undefined {
+  if (!/^[\w$.()[\]/-]{1,120}$/.test(path)) return undefined;
+  const words = path.match(NAME_PART) ?? [];
+  const held = new Set(personalWords(map).map(folded));
+  const joined = folded(path);
+  if (
+    words.some((word) => held.has(folded(word))) ||
+    // A held word run together with another ("torvaldbookings"); short ones are in too much.
+    [...held].some((word) => word.length >= 5 && joined.includes(word))
+  )
+    return undefined;
+  const replace = personalReplacer(map);
+  const spaced = words.join(" ");
+  return replace(spaced, "text") === spaced && replace(path, "code") === path ? path : undefined;
+}
+
+/**
+ * Why the last check stopped: which check, what kind of finding, and the file where its path says
+ * nothing of the site. The message holds no text of any file.
+ */
+class WebsiteIdentityError extends WebsiteStop {
   constructor(
-    message: string,
-    readonly file = "",
+    readonly check: "app-source" | "generated-code",
+    readonly category: "site-value" | "contact-link",
+    readonly file: string | undefined,
+    /** Whether the same judgement still stops with words stood in for: for the draft's blame. */
+    readonly stopsWithout: (mask: (text: string) => string) => boolean,
   ) {
-    super(message);
+    const at = file ? ` (${file})` : " (in a file whose path is not shown)";
+    super(
+      check === "app-source"
+        ? `Generated website content ${category === "site-value" ? "still contains source contact details" : "holds a contact or map link, or source contact details"}${at}: the final check would rewrite an app source file after the app was compiled from it. Generation stopped; rebuild required.`
+        : category === "site-value"
+          ? `Generated website code still contains source contact details${at}; generation stopped. A name or detail read from the site matches in that file.`
+          : `Generated website code holds a contact or map link (mailto:, tel:, a map address) that a sample app must not have${at}; generation stopped.`,
+    );
+  }
+}
+
+/** Whether the draft's own names are what stops: without their held words, the text goes on. */
+function draftCaused(
+  error: WebsiteIdentityError,
+  ir: SpecIR,
+  auth: AuthIR,
+  map: WebsiteContext["personalMap"],
+): boolean {
+  const words = draftedHeldWords(ir, auth, map);
+  if (!words.size) return false;
+  const mask = (text: string) =>
+    text.replace(NAME_PART, (word) => (words.has(folded(word)) ? "q".repeat(word.length) : word));
+  try {
+    return !error.stopsWithout(mask);
+  } catch {
+    // A text that no longer reads proves nothing.
+    return false;
   }
 }
 
@@ -577,14 +639,13 @@ function draftMessage(
   context: WebsiteContext,
 ) {
   const early = "it stopped before example records, pictures and copy were made.";
-  if (draftedNamesHold(ir, auth, context.personalMap))
-    return `The drafted app names a kind of record, a field, a choice, a page, a role or an action after a person or a contact detail of the site, which no later step changes: ${early}`;
-  const { file } = error;
-  // A path is made of the draft's words too: it is said only where nothing in it is held.
-  const words = file.replace(/[^\p{L}\p{N}]+/gu, " ");
-  const clear = file && personalReplacer(context.personalMap)(words, "text") === words;
-  const place = clear ? `a generated file (${file})` : "a generated file";
-  return `Words in ${place} read like a person or a contact detail of the site, though none of the names the draft chose does: ${early}`;
+  const kind = error.check === "app-source" ? "an app source file" : "a generated file";
+  const place = error.file ? `${kind} (${error.file})` : kind;
+  if (error.category === "contact-link")
+    return `The check for contact details found a contact or map link (mailto:, tel:, a map address) in ${place}: ${early}`;
+  if (draftCaused(error, ir, auth, context.personalMap))
+    return `The drafted app names a kind of record, a field, a choice, a page, a role or an action with a word that is also in a name or contact detail held from the site, which no later step changes: ${early}`;
+  return `Words in ${place} match a name or contact detail held from the site, and it is not shown that the names the draft chose cause it: ${early}`;
 }
 
 function diskIdentity(dir: string, context: WebsiteContext, library: LibraryProof | undefined) {
@@ -593,7 +654,7 @@ function diskIdentity(dir: string, context: WebsiteContext, library: LibraryProo
     err: () => {},
   });
   if (!ir || !auth)
-    throw new Error("The website source could not be checked for identity provenance.");
+    throw new WebsiteStop("The website source could not be checked for identity provenance.");
   // create() admits only the four drafting DSL files and optional content translations.
   // There are no context packages/analytics or pre-existing custom pages at this first build.
   const options = {
@@ -657,7 +718,7 @@ export function replaceWebsitePersonalArtifacts(
       const target = join(path, entry.name);
       if (entry.isDirectory()) visit(target, name);
       else if (entry.isFile() && checkedFile(entry.name)) {
-        if (++count > 10_000) throw new Error("Too many generated website files to check.");
+        if (++count > 10_000) throw new WebsiteStop("Too many generated website files to check.");
         const source = treeText(target);
         const checked = check(name, source);
         if (!trustedCompilerOutput && checked) {
@@ -689,26 +750,35 @@ function artifactChecker(
   const replacePersonal = personalReplacer(context.personalMap);
   return (name: string, source: string) => {
     if (Buffer.byteLength(source) > 8 * 1024 * 1024)
-      throw new Error("A generated website file is too large to check.");
+      throw new WebsiteStop("A generated website file is too large to check.");
     const primary =
       ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"].includes(name) ||
       /^smithable\.content(?:\.[a-zA-Z0-9-]+)?\.ya?ml$/.test(name) ||
       /^samples\/.*\.(?:ya?ml|json)$/.test(name);
     if (primary) {
       const metadata = readMetadata();
-      const checked = replaceWebsitePersonalFiles(
-        {
-          [name]: source,
-          ...(metadata !== undefined ? { "smithable.website.json": metadata } : {}),
-        },
-        context,
-        library ?? NO_LIBRARY,
-        spec,
-      );
+      const rewrite = (text: string) =>
+        replaceWebsitePersonalFiles(
+          {
+            [name]: text,
+            ...(metadata !== undefined ? { "smithable.website.json": metadata } : {}),
+          },
+          context,
+          library ?? NO_LIBRARY,
+          spec,
+        );
+      const rewrites = (text: string) => {
+        const next = rewrite(text)[name];
+        return next !== undefined && next !== text;
+      };
+      const checked = rewrite(source);
       const next = checked[name];
       if (compiler && next !== undefined && next !== source)
         throw new WebsiteIdentityError(
-          "Generated website content still contains source contact details or changed after compiling; rebuild required.",
+          "app-source",
+          inertSampleContactText(source) === source ? "site-value" : "contact-link",
+          sayablePath(name, context.personalMap),
+          (mask) => rewrites(mask(source)),
         );
       return checked;
     } else if (
@@ -721,35 +791,33 @@ function artifactChecker(
       starterSources()[name] !== source
     ) {
       const expected = compiler?.files.get(name);
-      const checkedSource =
-        expected?.actual === source
-          ? expected.neutral
-          : besideLibraryRecords(name, source, library);
-      const matchContext = expected?.actual !== source ? fileMatchContext(name) : "code";
-      const personal = /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
-        ? programHasPersonalText(
-            checkedSource,
-            name,
-            replacePersonal,
-            expected?.actual === source ? withoutFixed : undefined,
-          ) &&
-          !(
-            expected?.actual === source &&
-            provenEngineText(name, expected.neutral, compiler?.probe(), replacePersonal)
-          ) &&
-          !(
-            name === ROUTE_TREE &&
-            compiler &&
-            provenRouteTree(source, compiler.probe(), replacePersonal)
-          )
-        : replacePersonal(checkedSource, matchContext) !== checkedSource;
-      if (
-        personal ||
-        (expected?.actual !== source && inertSampleContactText(checkedSource) !== checkedSource)
-      )
+      const exact = expected?.actual === source;
+      const checkedSource = exact ? expected.neutral : besideLibraryRecords(name, source, library);
+      const matchContext = exact ? "code" : fileMatchContext(name);
+      const stops = (replace: ReturnType<typeof personalReplacer>) =>
+        /\.(?:[cm]?[jt]sx?|json)$/i.test(name)
+          ? programHasPersonalText(
+              checkedSource,
+              name,
+              replace,
+              exact ? withoutFixed : undefined,
+            ) &&
+            !(exact && provenEngineText(name, expected.neutral, compiler?.probe(), replace)) &&
+            !(name === ROUTE_TREE && compiler && provenRouteTree(source, compiler.probe(), replace))
+          : replace(checkedSource, matchContext) !== checkedSource;
+      const personal = stops(replacePersonal);
+      const link = !exact && inertSampleContactText(checkedSource) !== checkedSource;
+      if (personal || link)
         throw new WebsiteIdentityError(
-          `Generated website code still contains source contact details (${name}); generation stopped.`,
-          name,
+          "generated-code",
+          link ? "contact-link" : "site-value",
+          sayablePath(name, context.personalMap),
+          // A word stands in only where the check matches, so the text reads as before.
+          (mask) =>
+            stops((value, matching, spare) => {
+              const masked = mask(value);
+              return replacePersonal(masked, matching, spare) === masked ? value : `${value}~`;
+            }),
         );
     }
     return undefined;

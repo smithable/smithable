@@ -338,8 +338,8 @@ held).
   else (a visitor is sent to sign in):
   - *After the hold* (paid after the record was released, the checkout not closed in time): the
     record is not brought back, and the app refunds the payment by itself, the one refund no
-    person asks for. The refund is retried with growing pauses for a day, as the outbox's calls
-    are, then shown as given up, with Refund for an admin.
+    person asks for, also when it was down when the money came, for a month. Where the provider
+    does not answer, §4.4 holds.
   - *Paid twice* (two sessions both completed) and *the record no longer asks* (an invoice
     cancelled while its payer was on the provider's page): the Payment is marked paid, the record
     is not changed and `paid.set` is not applied. Refund is offered to admins and the refund
@@ -354,9 +354,17 @@ held).
   refund, with an idempotency key made from the refund line's own id (below), so a retry of the
   same request is one refund and a later attempt is a new one. The Payment becomes `refunded`
   when the provider's call says so, as payment does. A refusal by the provider (an old payment,
-  a balance too low, to check) returns it to `paid` with the reason noted and shown. Full
+  a balance too low, to check) returns it to `paid` with the reason noted and shown, and a line in
+  Activity. Full
   refunds only, from the app; partial later. The button is the kit's, not an entry in `actions`,
   so it takes no action's name.
+- **No answer.** A refund the provider does not answer is asked again every minute for a day, with
+  the same key. Then it is asked a last time (so also after the app was down), and if there is
+  still no answer Activity says so and the Payment, still `refunding`, says it to those who may
+  refund, with a button to ask again: for admins always, for the refund roles while the record
+  fits. It asks for the same refund line with the same key, and the provider is first asked for a
+  refund with that key, since the first may have gone through. The provider's own later word
+  settles the line as it would have before.
 - **Refund lines.** Each refund, asked in the app or made at the provider, is a line of its own
   under the Payment (amount, the provider's refund id, asked, done or refused, by whom or "the
   app"), so a partial refund made in the provider's dashboard is recorded with its amount: the

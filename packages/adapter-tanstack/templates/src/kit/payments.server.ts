@@ -8,7 +8,6 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { getCookie, setCookie } from "@tanstack/react-start/server";
 import {
   and,
-  count,
   desc,
   eq,
   gt,
@@ -17,6 +16,7 @@ import {
   isNull,
   like,
   lt,
+  notExists,
   notInArray,
   or,
 } from "drizzle-orm";
@@ -62,9 +62,10 @@ export interface PaymentEntry {
   refund?: { by: readonly string[]; when?: Condition };
   /**
    * The successful payment's work on the record, in the event's transaction: true, or why it was
-   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid).
+   * not done (the record is gone, it no longer asks, or its amount is no longer the one paid);
+   * false when done but for a field it could not work out a value for.
    */
-  paid: (tx: Tx, record: number, amount: number) => true | string;
+  paid: (tx: Tx, record: number, amount: number) => boolean | string;
   /** Removes a held record nobody paid for, its place freed. */
   release: (tx: Tx, record: number) => void;
   /** The record as a refund's condition reads it, in a transaction, where it is checked again. */
@@ -525,7 +526,8 @@ function recordEvent(
     if (event.kind === "disputed") {
       // The payer's bank reverses it (§4.4): noted on the Payment and in Activity; the record is
       // not changed, and acting on it is the owner's, at the provider.
-      if (!payment.note)
+      // A dispute weighs more than a field left as it was.
+      if (!payment.note || payment.note === UNSET)
         tx.update(payments).set({ note: "disputed" }).where(eq(payments.id, payment.id)).run();
       audit(tx, APP, {
         action: "payment disputed",
@@ -562,8 +564,11 @@ function recordEvent(
     if (note && entry?.created) entry.release(tx, payment.record);
     const done = note || !entry ? true : entry.paid(tx, payment.record, payment.amount);
     if (done !== true)
-      tx.update(payments).set({ note: done }).where(eq(payments.id, payment.id)).run();
-    else if (entry?.created && entry.after) {
+      tx.update(payments)
+        .set({ note: done || payment.note || UNSET })
+        .where(eq(payments.id, payment.id))
+        .run();
+    if (!note && typeof done !== "string" && entry?.created && entry.after) {
       const after = entry.after;
       afterwards.push(() => after(payment.record));
     }
@@ -601,24 +606,15 @@ function refunded(tx: Tx, payment: Payment, event: PaymentEvent) {
     .get();
   const line = byReference ?? inFlight;
   if (event.kind === "refund-refused") {
-    if (!line || line.status !== "asked") return;
-    tx.update(paymentRefunds)
-      .set({
-        status: "refused",
-        reference: event.refund ?? line.reference,
-        note: event.reason ?? null,
-      })
-      .where(eq(paymentRefunds.id, line.id))
-      .run();
-    if (payment.status === "refunding")
-      tx.update(payments).set({ status: "paid" }).where(eq(payments.id, payment.id)).run();
+    if (line)
+      refusedRefund(tx, payment, line, event.reason ?? null, event.refund ?? line.reference);
     return;
   }
   if (payment.status !== "paid" && payment.status !== "refunding") return;
   if (line?.status === "done") return;
   if (line)
     tx.update(paymentRefunds)
-      .set({ status: "done", reference: event.refund ?? line.reference })
+      .set({ status: "done", reference: event.refund ?? line.reference, note: null })
       .where(eq(paymentRefunds.id, line.id))
       .run();
   else
@@ -648,6 +644,57 @@ function refunded(tx: Tx, payment: Payment, event: PaymentEvent) {
   });
 }
 
+type Refund = typeof paymentRefunds.$inferSelect;
+
+/** A refund line the provider refused: the Payment is paid again, and Activity says so, once. */
+function refusedRefund(
+  tx: Tx,
+  payment: Payment,
+  line: Pick<Refund, "id" | "amount">,
+  note: string | null,
+  reference?: string | null,
+) {
+  const left = tx
+    .update(paymentRefunds)
+    .set({ status: "refused", note, ...(reference ? { reference } : {}) })
+    .where(and(eq(paymentRefunds.id, line.id), eq(paymentRefunds.status, "asked")))
+    .run();
+  if (!left.changes) return;
+  tx.update(payments)
+    .set({ status: "paid" })
+    .where(and(eq(payments.id, payment.id), eq(payments.status, "refunding")))
+    .run();
+  refundSaid(tx, payment, "refund refused", line.amount);
+}
+
+/** A line in Activity about a refund, by the app itself. */
+const refundSaid = (tx: Tx, payment: Payment, action: string, amount: number) =>
+  audit(tx, APP, {
+    action,
+    model: PAYMENT_ENTRIES[payment.entry]?.model,
+    record: payment.record,
+    details: { payment: payment.id, amount },
+  });
+
+/** The note of a refund line the provider gave no answer about for a day: a person may ask again. */
+const NO_ANSWER = "no answer about the refund";
+
+/** A Payment's refund line that is no longer asked about by itself. */
+const unanswered = (tx: Tx | typeof db, payment: Payment): Refund | undefined =>
+  payment.status === "refunding"
+    ? tx
+        .select()
+        .from(paymentRefunds)
+        .where(
+          and(
+            eq(paymentRefunds.paymentId, payment.id),
+            eq(paymentRefunds.status, "asked"),
+            eq(paymentRefunds.note, NO_ANSWER),
+          ),
+        )
+        .get()
+    : undefined;
+
 /** What has come back of a Payment so far. */
 const refundedOf = (tx: Tx | typeof db, payment: number) =>
   tx
@@ -657,6 +704,9 @@ const refundedOf = (tx: Tx | typeof db, payment: number) =>
     .all()
     .reduce((sum, r) => sum + r.amount, 0);
 
+/** The note of a payment that did all it does but set a field its formula has no value for. */
+const UNSET = "a value could not be worked out";
+
 /** The notes of money that should not have come: refunded to its payer whatever the entry says. */
 export const UNASKED = [
   "paid after the hold",
@@ -664,8 +714,7 @@ export const UNASKED = [
   "the record no longer asks",
   "the record is gone",
 ] as const;
-const unasked = (payment: Payment) =>
-  payment.status === "paid" && (UNASKED as readonly string[]).includes(payment.note ?? "");
+const unasked = (payment: Payment) => (UNASKED as readonly string[]).includes(payment.note ?? "");
 
 /** Admins and the entry's refund roles: who sees a payment's reference and may refund it. */
 const staffOf = (viewer: Viewer | null, entry: string) =>
@@ -674,10 +723,15 @@ const staffOf = (viewer: Viewer | null, entry: string) =>
 /**
  * Whether a person may refund a Payment (§4.4): admins and the entry's refund roles, on a record
  * they may read (`row`, as their read gave it) that fits the entry's refund condition; money that
- * came for nothing to them whatever the entry says, also when its record is gone.
+ * came for nothing to them whatever the entry says, also when its record is gone. A refund the
+ * provider never answered may be asked again by them too, and by an administrator in any case.
  */
 export function mayRefund(viewer: Viewer | null, payment: Payment, row?: Record<string, unknown>) {
-  if (!viewer || payment.status !== "paid" || !staffOf(viewer, payment.entry)) return false;
+  if (!viewer || !staffOf(viewer, payment.entry)) return false;
+  if (payment.status !== "paid") {
+    if (!unanswered(db, payment)) return false;
+    if (viewer.role === "admin") return true;
+  }
   if (unasked(payment)) return true;
   const entry = PAYMENT_ENTRIES[payment.entry];
   if (!entry?.refund || row === undefined) return false;
@@ -690,14 +744,29 @@ export function mayRefund(viewer: Viewer | null, payment: Payment, row?: Record<
  * Refunds what is left of a paid Payment (§4.4): marked refunding in one transaction with its
  * refund line, the entry's refund condition checked again there, then the provider asked with the
  * line's own idempotency key. A clear refusal returns it to paid with the reason on the line; an
- * unanswered call leaves the line asked, and the minute timer asks again with the same key.
+ * unanswered call leaves the line asked, and the minute timer asks again with the same key. One it
+ * gave up on (askAgain) is asked again here as the same line, so it is one refund still.
  * `by` is the person, or none for the app's own refund of money after the hold.
  */
 export async function refund(id: number, by: Viewer | null): Promise<void> {
   const asked = db.transaction((tx) => {
     const payment = tx.select().from(payments).where(eq(payments.id, id)).get();
-    if (!payment || payment.status !== "paid" || !payment.reference) return undefined;
+    if (!payment?.reference) return undefined;
     const entry = PAYMENT_ENTRIES[payment.entry];
+    const says = (amount: number) =>
+      audit(tx, by ?? APP, {
+        action: "refund asked",
+        model: entry?.model,
+        record: payment.record,
+        details: { payment: id, amount },
+      });
+    const again = unanswered(tx, payment);
+    if (again) {
+      tx.update(paymentRefunds).set({ note: null }).where(eq(paymentRefunds.id, again.id)).run();
+      says(again.amount);
+      return { payment, line: again.id, amount: again.amount };
+    }
+    if (payment.status !== "paid") return undefined;
     if (by && !unasked(payment) && entry?.refund?.when) {
       const now = entry.read(tx, payment.record);
       if (!now || !fits(entry.refund.when, now)) return undefined;
@@ -710,12 +779,7 @@ export async function refund(id: number, by: Viewer | null): Promise<void> {
       .values({ paymentId: id, amount, by: by?.id ?? null })
       .returning({ id: paymentRefunds.id })
       .get();
-    audit(tx, by ?? APP, {
-      action: "refund asked",
-      model: entry?.model,
-      record: payment.record,
-      details: { payment: id, amount },
-    });
+    says(amount);
     return { payment, line: line.id, amount };
   });
   if (!asked) throw new BadInput(w.paymentGone);
@@ -741,16 +805,7 @@ async function askRefund(payment: Payment, line: number, amount: number): Promis
       throw new BadInput(w.refundPending);
     }
     log.warn("A refund was refused", { payment: payment.id, error: error.message });
-    db.transaction((tx) => {
-      tx.update(paymentRefunds)
-        .set({ status: "refused", note: error.message })
-        .where(and(eq(paymentRefunds.id, line), eq(paymentRefunds.status, "asked")))
-        .run();
-      tx.update(payments)
-        .set({ status: "paid" })
-        .where(and(eq(payments.id, payment.id), eq(payments.status, "refunding")))
-        .run();
-    });
+    db.transaction((tx) => refusedRefund(tx, payment, { id: line, amount }, error.message));
     throw new BadInput(w.refundRefused);
   }
   db.update(paymentRefunds)
@@ -771,25 +826,44 @@ async function askRefund(payment: Payment, line: number, amount: number): Promis
     );
 }
 
-/** Refund lines left asked (no answer from the provider): asked again with the same key, each minute for a day. */
+/**
+ * Refund lines left asked (no answer from the provider): asked again with the same key, each minute
+ * for a day. One older than that is asked a last time, also after the app was down, and then left to
+ * a person, with a line in Activity.
+ */
 async function askAgain(now: number): Promise<void> {
   const waiting = db
-    .select()
+    .select({ line: paymentRefunds, payment: payments })
     .from(paymentRefunds)
+    .innerJoin(payments, eq(payments.id, paymentRefunds.paymentId))
     .where(
       and(
+        eq(payments.status, "refunding"),
         eq(paymentRefunds.status, "asked"),
         isNull(paymentRefunds.reference),
+        isNull(paymentRefunds.note),
         lt(paymentRefunds.createdAt, new Date(now - MINUTE)),
-        gt(paymentRefunds.createdAt, new Date(now - DAY)),
       ),
     )
     .limit(20)
     .all();
-  for (const line of waiting) {
-    const payment = db.select().from(payments).where(eq(payments.id, line.paymentId)).get();
-    if (payment?.status === "refunding")
-      await askRefund(payment, line.id, line.amount).catch(() => undefined);
+  for (const { line, payment } of waiting) {
+    await askRefund(payment, line.id, line.amount).catch(() => undefined);
+    if (line.createdAt.getTime() > now - DAY) continue;
+    db.transaction((tx) => {
+      const left = tx
+        .update(paymentRefunds)
+        .set({ note: NO_ANSWER })
+        .where(
+          and(
+            eq(paymentRefunds.id, line.id),
+            eq(paymentRefunds.status, "asked"),
+            isNull(paymentRefunds.reference),
+          ),
+        )
+        .run();
+      if (left.changes) refundSaid(tx, payment, "refund not answered", line.amount);
+    });
   }
 }
 
@@ -826,6 +900,9 @@ export function paymentsOf(
       .all()
       .map((r) => [r.payment, r.note]),
   );
+  // A field left as it was says less than why the money did not go back.
+  const noteOf = ({ id, note }: Payment) =>
+    note && note !== UNSET ? note : (refusals.get(id) ?? note);
   const sold = (p: Payment) =>
     (p.status === "paid" || p.status === "refunding") &&
     !(UNASKED as readonly string[]).includes(p.note ?? "");
@@ -837,17 +914,24 @@ export function paymentsOf(
   const asks = offer && PAYMENT_ENTRIES[offer];
   const amount = asks ? amountAsked(row[asks.amount], asks.worked !== undefined) : null;
   return {
-    lines: all.map((p) => ({
-      id: p.id,
-      amount: p.amount,
-      currency: p.currency,
-      status: p.status,
-      at: (p.paidAt ?? p.createdAt).toISOString(),
-      ...(staffOf(viewer, p.entry)
-        ? { reference: p.reference, note: p.note ?? refusals.get(p.id) ?? null }
-        : {}),
-      refundable: mayRefund(viewer, p, row),
-    })),
+    lines: all.map((p) => {
+      const again = staffOf(viewer, p.entry) && unanswered(db, p) !== undefined;
+      return {
+        id: p.id,
+        amount: p.amount,
+        currency: p.currency,
+        status: p.status,
+        at: (p.paidAt ?? p.createdAt).toISOString(),
+        ...(staffOf(viewer, p.entry)
+          ? {
+              reference: p.reference,
+              note: again ? NO_ANSWER : noteOf(p),
+            }
+          : {}),
+        refundable: mayRefund(viewer, p, row),
+        again,
+      };
+    }),
     pay: offer && amount !== null && provider() ? { entry: offer, amount } : null,
     // Not offered, since the amount cannot be worked out: which field, for those who look after it.
     ...(asks && amount === null && staffOf(viewer, offer) ? { unknown: asks.worked } : {}),
@@ -922,7 +1006,10 @@ export async function startPayment(
   return checkout(id);
 }
 
-/** Money that came after its record was released is refunded by the app itself, retried each minute for a day (§4.3). */
+/**
+ * Money that came after its record was released is refunded by the app itself (§4.3), also when the
+ * app was down for a while: for a month.
+ */
 async function refundLate(now: number): Promise<void> {
   const late = db
     .select()
@@ -931,22 +1018,20 @@ async function refundLate(now: number): Promise<void> {
       and(
         eq(payments.status, "paid"),
         eq(payments.note, "paid after the hold"),
-        gt(payments.paidAt, new Date(now - DAY)),
+        gt(payments.paidAt, new Date(now - 30 * DAY)),
+        // Asked once by the app: an unanswered ask is asked again by askAgain; a refused one waits
+        // for an admin on the Payments page.
+        notExists(
+          db
+            .select({ id: paymentRefunds.id })
+            .from(paymentRefunds)
+            .where(eq(paymentRefunds.paymentId, payments.id)),
+        ),
       ),
     )
     .limit(20)
     .all();
-  for (const payment of late) {
-    // Asked once by the app: an unanswered ask is asked again by askAgain; a refused one waits for
-    // an admin on the Payments page.
-    const tried = db
-      .select({ n: count() })
-      .from(paymentRefunds)
-      .where(eq(paymentRefunds.paymentId, payment.id))
-      .get();
-    if ((tried?.n ?? 0) > 0) continue;
-    await refund(payment.id, null).catch(() => undefined);
-  }
+  for (const payment of late) await refund(payment.id, null).catch(() => undefined);
 }
 
 /** A Payment as its return page shows it: the state, and the record's id for a reader. */
@@ -1095,6 +1180,7 @@ export function allPayments(viewer: Viewer | null, status?: Payment["status"]) {
     .orderBy(desc(payments.createdAt))
     .limit(200)
     .all()
+    .map((p) => ({ ...p, again: unanswered(db, p) !== undefined }))
     .map((p) => ({
       id: p.id,
       model: PAYMENT_ENTRIES[p.entry]?.model ?? p.entry,
@@ -1104,7 +1190,8 @@ export function allPayments(viewer: Viewer | null, status?: Payment["status"]) {
       status: p.status,
       at: (p.paidAt ?? p.createdAt).toISOString(),
       reference: p.reference,
-      note: p.note,
+      note: p.again ? NO_ANSWER : p.note,
+      again: p.again,
       description: p.description ?? "",
       // The page has no record to read: a refund that depends on one is made on the record's page.
       refundable: mayRefund(viewer, p),

@@ -3,7 +3,11 @@ import { ensureRepository } from "./git.js";
 import { exec, type Io, tool } from "./io.js";
 import { dropMissingPictures } from "./pictures.js";
 import { assetReview } from "./website-assets.js";
-import { replaceWebsitePersonalArtifacts, type WebsiteContext } from "./website-generation.js";
+import {
+  replaceWebsitePersonalArtifacts,
+  type WebsiteContext,
+  WebsiteStop,
+} from "./website-generation.js";
 
 /** Said when a build stops: nothing of the person's was touched. */
 export const STOPPED_UNCHANGED =
@@ -55,7 +59,12 @@ export async function build(
       replaceWebsitePersonalArtifacts(dir, website, true);
     } catch (error) {
       // Stopped on the source's details (T2561): buildAside removes everything it made.
-      io.err(`${error instanceof Error ? error.message : String(error)}\n${STOPPED_UNCHANGED}\n`);
+      // Any other failure may quote a file or a path: only the check's own words are said.
+      const why =
+        error instanceof WebsiteStop
+          ? error.message
+          : "The final check of the website's files could not run; generation stopped.";
+      io.err(`${why}\n${STOPPED_UNCHANGED}\n`);
       return 1;
     }
     const review = assetReview(dir);

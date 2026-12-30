@@ -25,7 +25,15 @@ import {
   uniqueScope,
 } from "@smithable/core";
 import "./auth.js";
-import { dataKey, keyOf, longTitle, modelNamed, references, userFields } from "./ir-queries.js";
+import {
+  composedName,
+  dataKey,
+  keyOf,
+  longTitle,
+  modelNamed,
+  references,
+  userFields,
+} from "./ir-queries.js";
 import { momentCode } from "./moments.js";
 import { addressOwned, addressOwnedForm, closedToVisitors, ownerKey } from "./owners.js";
 import { attr, literal, templateText } from "./text.js";
@@ -390,6 +398,17 @@ export function dataRoute(within: Within, model: string): string {
 /** A record's title as generated code shows it: a long one cut by the kit's titleOf. */
 export function shownTitle(model: ModelIR, expr: string): string {
   return longTitle(model) ? `titleOf(${expr})` : `String(${expr})`;
+}
+
+/** A name from a displayed row, where the data functions have already resolved its parts. */
+export function shownRowTitle(model: ModelIR, row: string): string {
+  const title = titleField(model);
+  const name = composedName(model)
+    ? `("$name" in ${row} && typeof ${row}.$name === "string" ? ${row}.$name.trim() : "")`
+    : longTitle(model)
+      ? `titleOf(${row}.${title})`
+      : `${row}.${title}?.toString().trim()`;
+  return `${name} || String(${row}.id)`;
 }
 
 import { titleField } from "@smithable/core";

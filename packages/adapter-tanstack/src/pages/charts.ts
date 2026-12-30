@@ -1,6 +1,7 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import type { DashboardItem, SpecIR } from "@smithable/core";
 import { fits, wantedCode } from "../data/helpers.js";
+import { lacksValue } from "../formulas.js";
 import {
   attr,
   dataKey,
@@ -52,6 +53,13 @@ export const addsComputed = (item: DashboardItem, ir: SpecIR): boolean =>
   Boolean(
     item.field && modelNamed(ir, item.model).fields.find((f) => f.name === item.field)?.formula,
   );
+
+/** A tile's number, read from a row: NaN where its formula has no value, which the sum then has not either. */
+export function numberOf(item: DashboardItem, ir: SpecIR): string {
+  const model = modelNamed(ir, item.model);
+  const field = model.fields.find((f) => f.name === item.field);
+  return `(row) => row.${item.field}${field && lacksValue(field, model, ir) ? " ?? Number.NaN" : ""}`;
+}
 
 /** A call of a model's `tally`: its records added up in the query by what is named. */
 export function tallyCall(
@@ -112,7 +120,7 @@ export function chartParts(
   // average leaves a missing number out, as the single-number tile does.
   route.add("#/kit/aggregate", from.rows ? "aggregate" : "chart");
   const how = JSON.stringify(item.measure);
-  const measure = `${how}, (row) => row.${item.field}`;
+  const measure = `${how}, ${numberOf(item, ir)}`;
   const denied = shown.denied ? `.catch(${shown.denied})` : "";
   /** The chart's numbers from the query's groups, `key` what a bar stands for. */
   const added = (key: string, group: string) =>

@@ -220,6 +220,7 @@ export function sortRows<R extends Record<string, unknown>>(
   rows: R[],
   field: string,
   descending = false,
+  language = "en",
 ): R[] {
   const value = (row: R) => {
     const v = row[field];
@@ -233,7 +234,7 @@ export function sortRows<R extends Record<string, unknown>>(
     const [a, b] = descending ? [right, left] : [left, right];
     if (typeof a === "number" && typeof b === "number") return a - b;
     if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
-    return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
+    return String(a).localeCompare(String(b), language, { numeric: true, sensitivity: "base" });
   };
   return [...rows].sort((a, b) => compare(value(a), value(b)));
 }

@@ -6,9 +6,38 @@ import { instantOf, wallTime } from "./zoned";
 
 type Value = unknown;
 
-/** A number, or 0 for a blank value. */
+/** Thrown inside a formula that has no value, like a division by zero or a day after year 9999: `value` gives none for the whole. */
+class NoValue extends Error {}
+
+/** A formula's value, or null where it has none: never Infinity or NaN, and never 0 in its place. */
+function value<T>(formula: () => T): T | null {
+  try {
+    return finite(formula());
+  } catch (error) {
+    if (error instanceof NoValue) return null;
+    throw error;
+  }
+}
+
+/** The value, unless it is a number that is none. */
+function finite<T>(value: T): T {
+  if (typeof value === "number" && !Number.isFinite(value)) throw new NoValue();
+  return value;
+}
+
+const div = (a: number, b: number) => finite(a / b);
+
+/** Another formula's value: a formula that reads one without a value has none itself. */
+function of<T>(value: T | null): T {
+  if (value === null) throw new NoValue();
+  return finite(value);
+}
+
+/** A number, or 0 for a blank value and a stored Infinity; NaN for a text that is no number. */
 function n(value: Value): number {
-  return typeof value === "number" ? value : value == null || value === "" ? 0 : Number(value);
+  if (typeof value === "number") return Math.abs(value) === Number.POSITIVE_INFINITY ? 0 : value;
+  const number = value == null || value === "" ? 0 : Number(value);
+  return Number.isFinite(number) ? number : Number.NaN;
 }
 
 /** A number to nine decimals and, below the limit, fifteen digits, as the noise grows with the number; + 0 makes -0 plain 0. From 1e13 fifteen digits no longer hold the cents. */
@@ -116,26 +145,33 @@ function DATEADD(date: string, amount: number, unit: "day" | "month" | "year"): 
     ).getUTCDate();
     value.setUTCDate(Math.min(day, last)); // 31 January + 1 month is 28 or 29 February
   }
+  // An amount that leaves the calendar gives no value.
+  const year = value.getUTCFullYear();
+  if (!(year >= 0 && year <= 9999)) throw new NoValue();
   return value.toISOString().slice(0, 10);
 }
 
 /**
  * The payment per period that repays `amount` over `periods` at `rate` per period (the
- * spreadsheet PMT, as a positive number); with no interest, the amount split evenly.
+ * spreadsheet PMT, as a positive number); with no interest, the amount split evenly. Over no
+ * periods there is no payment to name: no value, never 0, which would read as nothing to pay.
  */
 function PMT(rate: number, periods: number, amount: number): number {
-  if (!(periods > 0)) return 0;
+  if (!(periods > 0)) throw new NoValue();
   if (rate === 0) return amount / periods;
   const growth = (1 + rate) ** periods;
-  return (amount * rate * growth) / (growth - 1);
+  return div(amount * rate * growth, growth - 1);
 }
 
-/** Days from `start` to `end`. */
-function DAYS(end: string, start: string): number {
-  if (end === "" || start === "") return 0;
-  return Math.round(
-    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000,
-  );
+/** Whole calendar days from `start` to `end`; a date with a time is its day in the app's time zone. */
+function DAYS(end: Value, start: Value): number {
+  const day = (value: Value) => {
+    const at = instant(value);
+    return at === undefined ? d(value) : wallTime(new Date(at), app.timeZone).slice(0, 10);
+  };
+  const [to, from] = [day(end), day(start)];
+  if (to === "" || from === "") return 0;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /** The related records a formula aggregates over (a list relation), or none. */
@@ -144,9 +180,17 @@ function list(value: Value): Record<string, unknown>[] {
 }
 
 const SUM = (values: number[]) => values.reduce((a, b) => a + b, 0);
-const AVG = (values: number[]) => (values.length ? SUM(values) / values.length : 0);
-const MIN = (values: number[]) => (values.length ? Math.min(...values) : 0);
-const MAX = (values: number[]) => (values.length ? Math.max(...values) : 0);
+/** Whether a field of a listed record holds a number: AVG, MIN and MAX skip an empty one, as a dashboard does. */
+const has = (value: Value) =>
+  value != null && value !== "" && Math.abs(Number(value)) !== Number.POSITIVE_INFINITY;
+/** The numbers, when there are any: with none, their average, smallest and largest have no value. */
+function some(values: number[]): number[] {
+  if (!values.length) throw new NoValue();
+  return values;
+}
+const AVG = (values: number[]) => SUM(values) / some(values).length;
+const MIN = (values: number[]) => Math.min(...some(values));
+const MAX = (values: number[]) => Math.max(...some(values));
 /** The newest (LAST) or oldest (FIRST) record of a list by when it was made, then its number. */
 const when = (row: Record<string, unknown>) => [
   new Date(String(row.createdAt ?? 0)).getTime() || 0,
@@ -173,6 +217,9 @@ const fromCents = (value: Value) => n(value) / 100;
 const toCents = (value: number) => Math.round(ROUND(value, 2) * 100);
 
 export const F = {
+  value,
+  div,
+  of,
   n,
   decimal,
   t,
@@ -185,6 +232,7 @@ export const F = {
   DATEADD,
   DAYS,
   list,
+  has,
   SUM,
   AVG,
   MIN,

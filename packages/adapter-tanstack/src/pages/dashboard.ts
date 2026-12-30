@@ -19,6 +19,7 @@ import {
   attr,
   type Called,
   closedToVisitors,
+  composedName,
   guard,
   HEADER,
   importedAs,
@@ -28,19 +29,20 @@ import {
   keyOf,
   kindOfDate,
   literal,
+  longTitle,
   makesNone,
   modelNamed,
   names,
   opensAt,
-  shownTitle,
+  shownRowTitle,
   type Texts,
-  titleField,
   withOwnNames,
 } from "../shared.js";
 import {
   addsComputed,
   allOf,
   chartParts,
+  numberOf,
   queryImports,
   tallyCall,
   tileKind,
@@ -181,7 +183,7 @@ function writeDashboard(
       while (args.length && args.at(-1) === undefined) args.pop();
       return `await ${n.data}.list(${["viewer", ...args.map(String)].join(", ")})`;
     };
-    const value = `(row) => row.${item.field}`;
+    const value = numberOf(item, ir);
     const kind = tileKind(item, ir);
     const label = t.section(page.id, item.name).label ?? humanize(item.name);
     if (item.kind === "list" && item.when) {
@@ -189,17 +191,16 @@ function writeDashboard(
       // first and marked, linked to their pages; with nothing due, one line says so.
       route.add("#/kit/aggregate", "due");
       view.add("#/kit/Dashboard", "DueList");
-      const title = titleField(model);
       const span = `${literal(item.within ?? DUE_WITHIN)}, ${JSON.stringify(ir.app.timezone ?? "UTC")}`;
       // The query settles the order and the first few; `due` leaves out what is after the span.
       const column = `${n.table}.${item.when}`;
       const found = whole
         ? filtered
         : first(allOf([where, `isNotNull(${column})`]), item.limit ?? 5, `asc(${column})`);
-      if (shownTitle(model, "x").startsWith("titleOf")) route.add("#/kit/format", "titleOf");
+      if (!composedName(model) && longTitle(model)) route.add("#/kit/format", "titleOf");
       const target = ir.pages.find((p) => pageModel(p) === model.name);
       values.push(
-        `${item.name}: due(${found}, (row) => row.${item.when}, ${span}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownTitle(model, `row.${title}`)}, day, overdue }))`,
+        `${item.name}: due(${found}, (row) => row.${item.when}, ${span}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownRowTitle(model, "row")}, day, overdue }))`,
       );
       return {
         block: "panel",

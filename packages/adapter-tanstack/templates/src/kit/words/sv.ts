@@ -126,6 +126,8 @@ export const w = {
     "mail not sent": "mejl inte skickat",
     "mail not sent yet": "mejl inte skickat ännu",
     "mail to nobody": "mejl inte skickat: ingen har rollen det är till för",
+    "message without a value":
+      "meddelande inte skickat: ett värde det beror på gick inte att räkna ut",
     mailed: "mejlade",
     merged: "slog ihop",
     "merged, kept": "slog ihop, behöll",
@@ -139,6 +141,8 @@ export const w = {
     "records cleared": "tog bort användaren ur poster",
     "records reassigned": "gav poster till någon annan",
     "refund asked": "bad om återbetalning",
+    "refund not answered": "betaltjänsten svarade inte om återbetalningen",
+    "refund refused": "betaltjänsten nekade återbetalningen",
     refunded: "återbetalade",
     removed: "tog bort för gott",
     restored: "återställde",
@@ -180,6 +184,7 @@ export const w = {
     entry: "utskick",
     error: "fel",
     expired: "påminnelser som inte längre var aktuella",
+    field: "fält",
     file: "fil",
     from: "från",
     import: "import",
@@ -221,6 +226,8 @@ export const w = {
       "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
     "the record no longer asks":
       "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "a value could not be worked out":
+      "Ett värde som betalningen sätter gick inte att räkna ut, så det fältet lämnades som det var.",
     "the record is gone":
       "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
     "left unfinished":
@@ -230,6 +237,8 @@ export const w = {
     declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
     disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
     "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "no answer about the refund":
+      "Betaltjänsten har inte svarat om återbetalningen. Begär den igen: den görs inte två gånger.",
     "the fake provider refuses refunds":
       "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
     "the payment has no charge to refund":
@@ -1271,6 +1280,7 @@ export const w = {
   payments: "Betalningar",
   allPayments: "Alla betalningar",
   refund: "Återbetala",
+  refundAgain: "Begär återbetalningen igen",
   refundAsk: (amount: string) => `Återbetala ${amount} till betalaren?`,
   paymentStatus: (status: string) =>
     (
@@ -1301,6 +1311,8 @@ export const w = {
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
+  mergeOwnerAddress: (record: string) =>
+    `Ägaradressen på ${record} flyttas inte till den post som behålls.`,
   mergeSentence: (
     kept: string,
     moves: string[],

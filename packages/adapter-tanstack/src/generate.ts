@@ -48,6 +48,7 @@ import {
   liveModels,
   payEntries,
   pushEntries,
+  saidWorked,
   smsEntries,
   viewEntries,
 } from "./outgoing.js";
@@ -961,7 +962,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Merging two records (docs/design/intents.md §3): the button and its form.
-        files: ["src/kit/MergeDialog.tsx"],
+        files: ["src/kit/MergeDialog.tsx", "src/kit/merge-labels.ts"],
         used: ({ ir }) => ir.actions.some((a) => !a.custom && a.merge),
       },
       {
@@ -1104,6 +1105,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 auth,
                 viewEntries(ir, options.content).map((o) => o.when.model),
                 options.ux,
+                undefined,
+                saidWorked(ir, options.content),
               ),
             ),
             // The hook points: after a record changes, and daily (see hooks.ts).

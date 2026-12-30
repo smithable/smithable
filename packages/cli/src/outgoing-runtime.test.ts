@@ -198,7 +198,10 @@ function fixture() {
       queueContact(mail: object, kept?: object): void;
       sendAgain(viewer: object, again: { call: number }): void;
       waitingCalls(target: string): number;
-      workedOut(fields: [string, string, () => unknown, (v: unknown) => string][]): {
+      workedOut(
+        fields: [string, string, () => unknown, (v: unknown) => string][],
+        said?: string[],
+      ): {
         labels: [string, string][];
         values: Record<string, string>;
       };
@@ -539,7 +542,7 @@ for (const kind of ["mail", "call"] as const) {
   });
 }
 
-test("worked-out values a mail names: written as the page writes them; one with no value refuses the change (record-documents.md §3)", () => {
+test("worked-out values a mail names: written as the page writes them; one its own words name and that has no value refuses the change (record-documents.md §3)", () => {
   const { workedOut } = fixture().load();
   const money = (v: unknown) => `€${(Number(v) / 100).toFixed(2)}`;
   expect(workedOut([["total", "Total", () => 12345, money]])).toEqual({
@@ -555,19 +558,30 @@ test("worked-out values a mail names: written as the page writes them; one with 
     () => Number.NaN,
     () => Number.POSITIVE_INFINITY,
     () => new Date(Number.NaN),
-    () => {
-      throw new Error("no lines");
-    },
   ]) {
-    expect(() =>
-      workedOut([
-        ["number", "Number", () => "2026-001", String],
-        ["total", "Total", missing, money],
-      ]),
-    ).toThrow(new Conflict("no-value:Total"));
+    const named: Parameters<typeof workedOut>[0] = [
+      ["number", "Number", () => "2026-001", String],
+      ["total", "Total", missing, money],
+    ];
+    expect(() => workedOut(named, ["total"])).toThrow(new Conflict("no-value:Total"));
+    // Only listed, it is an empty line, and the change stands (T6906).
+    expect(workedOut(named, ["number"]).values).toEqual({ number: "2026-001", total: "" });
   }
+  // A formula that fails is a fault, not a missing value: nothing goes out on it, listed or named.
+  const fails: Parameters<typeof workedOut>[0] = [
+    [
+      "total",
+      "Total",
+      () => {
+        throw new TypeError("no lines");
+      },
+      money,
+    ],
+  ];
+  for (const said of [["total"], []])
+    expect(() => workedOut(fails, said)).toThrow(new Conflict("no-value:Total"));
   // A value its page writes as nothing has none to send either.
-  expect(() => workedOut([["total", "Total", () => 5, () => " "]])).toThrow(
+  expect(() => workedOut([["total", "Total", () => 5, () => " "]], ["total"])).toThrow(
     new Conflict("no-value:Total"),
   );
   // A refusal made while working it out stands as it was.

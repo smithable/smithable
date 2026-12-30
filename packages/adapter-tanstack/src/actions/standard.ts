@@ -22,10 +22,12 @@ import { OUTGOING_IMPORT, toldAbout } from "../outgoing.js";
 import {
   addressFrom,
   addressOwned,
+  composedName,
   dataKey,
   HEADER,
   inert,
   literal,
+  longTitle,
   modelNamed,
   names,
   ownerArg,
@@ -36,6 +38,7 @@ import {
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  shownRowTitle,
   storedLiteral,
   type Texts,
   templateText,
@@ -264,7 +267,7 @@ export function standardActionServer(
   const a = actionNames(action);
   const model = modelNamed(ir, action.on);
   const n = names(model, t);
-  const { given: worked, imports } = formulaCompiler(model, ir);
+  const { given: worked, mayMiss, imports } = formulaCompiler(model, ir);
   // A value as code: a literal or a formula on the record ("row"), or what was asked.
   const valueCode = (target: ModelIR, v: StandardActionIR["set"][number], key: string) => {
     const field = target.fields.find((f) => f.name === v.field) as FieldIR;
@@ -282,7 +285,9 @@ export function standardActionServer(
     if ("me" in v) return `${field.name}Id: personOf(viewer),`;
     if (!("formula" in v))
       return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-    return `${field.name}: ${worked(field, v.formula, "row")},`;
+    const value = worked(field, v.formula, "row");
+    if (!mayMiss(field, v.formula)) return `${field.name}: ${value},`;
+    return `${field.name}: filled(${value}, ${JSON.stringify(t.field(target, field).label ?? humanize(field.name))}),`;
   };
   if (action.copy)
     return withQuestion(
@@ -310,6 +315,7 @@ export function standardActionServer(
   });
   const all = [...values, ...adds.flatMap((x) => x.values)];
   const usesF = all.some((v) => v.includes("F."));
+  const usesFilled = all.some((v) => v.includes(": filled("));
   const asked = askedFields(action).length > 0;
   const askedParam = asked ? `, asked: z.output<typeof ${a.asks}>` : "";
   const askedOrNobody = `${askedParam}${asked && timed(action, ir) ? " | null" : ""}`;
@@ -411,7 +417,7 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check${closes && actionCloses(action, model) ? ", Conflict" : ""}, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput${usesFilled ? ", filled" : ""} } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...adds.map((x) => x.target.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports([...values, ...adds.flatMap((x) => x.values)].join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${n.settable} } from "${n.module}.schema";
@@ -522,23 +528,27 @@ function withQuestion(
   const text = t.actionConfirm(action);
   const paths = [...new Set(text ? placeholdersOf(text) : ["title"])];
   const refs = new Map<string, { field: FieldIR; other: ModelIR }>();
+  const uis = new Map<string, string>();
   // A reference's record, read as the viewer reads it, in a local of the generator's own naming.
   const local = (field: FieldIR) => `${field.name}Record`;
   const entries = paths.flatMap((path) => {
-    if (path === "title")
-      return [`"title": shown(${n.ui}, ${n.ui}.titleField, row) || String(row.id),`];
+    if (path === "title") return [`"title": ${shownRowTitle(model, "row")},`];
     const [first, second] = path.split(".");
     const field = model.fields.find((f) => f.name === first);
     if (!field) return [];
-    if (second === undefined)
+    if (second === undefined) {
+      uis.set(n.module, n.ui);
       return [`${JSON.stringify(path)}: shown(${n.ui}, ${JSON.stringify(dataKey(field))}, row),`];
+    }
     if (field.type.kind !== "relation") return [];
     const other = modelNamed(ir, field.type.model);
     const target = other.fields.find((f) => f.name === second);
     if (!target) return [];
     refs.set(field.name, { field, other });
+    const on = names(other, t);
+    uis.set(on.module, on.ui);
     return [
-      `${JSON.stringify(path)}: shown(${names(other, t).ui}, ${JSON.stringify(dataKey(target))}, ${local(field)}),`,
+      `${JSON.stringify(path)}: shown(${on.ui}, ${JSON.stringify(dataKey(target))}, ${local(field)}),`,
     ];
   });
   // "Would reach nobody" is said only when every mail this action fires is known to: each goes
@@ -575,8 +585,6 @@ function withQuestion(
           return e.test;
         })
       : [];
-  const uis = new Map([[n.module, n.ui]]);
-  for (const { other } of refs.values()) uis.set(names(other, t).module, names(other, t).ui);
   // A name the module imports already (the record's own, or a model the action adds to or
   // copies) is not imported twice.
   const imported = (name: string) =>
@@ -584,11 +592,14 @@ function withQuestion(
   const datas = [...refs.values()]
     .map(({ other }) => names(other, t))
     .filter((on) => on.data !== n.data && !imported(on.data));
-  const imports = `import { app } from "#/generated/app";
-import { formatValue } from "#/kit/format";
-import type { RecordFieldUi } from "#/kit/model";
+  const formats = [
+    ...(uis.size ? ["formatValue"] : []),
+    ...(paths.includes("title") && !composedName(model) && longTitle(model) ? ["titleOf"] : []),
+  ];
+  const imports = `${uis.size ? 'import { app } from "#/generated/app";\nimport type { RecordFieldUi } from "#/kit/model";\n' : ""}${formats.length ? `import { ${formats.join(", ")} } from "#/kit/format";\n` : ""}
 ${[...uis].map(([module, ui]) => `import { ${ui} } from "${module}";\n`).join("")}${[...new Map(datas.map((on) => [on.data, on])).values()].map((on) => `import { ${on.data} } from "${on.module}.server";\n`).join("")}`;
-  const body = `
+  const shown = uis.size
+    ? `
 /** A value as the record's page writes it; empty when there is none, or the record cannot be read. */
 function shown(ui: { fields: RecordFieldUi<never>[] }, name: string, row: unknown): string {
   const field = ui.fields.find((f) => f.name === name);
@@ -596,7 +607,9 @@ function shown(ui: { fields: RecordFieldUi<never>[] }, name: string, row: unknow
   const value = field.get(row as never);
   return value === null || value === undefined || value === "" ? "" : formatValue(field, value, app);
 }
-
+`
+    : "";
+  const body = `${shown}
 /**
  * What the "${action.name}" action asks before it runs (record-documents.md §6), on the
  * ${inert(n.label.toLowerCase())} as the viewer may read it now${tests.length ? (toPerson ? ", and whether the record names nobody to tell" : "; or that the mail it sends would reach nobody") : ""}.
@@ -667,6 +680,7 @@ function copyActionServer(
   });
   const asked = askedFields(action).length > 0;
   const usesF = values.some((v) => v.includes("F."));
+  const usesFilled = values.some((v) => v.includes(": filled("));
   const pick = (from: string, keys: string[]) => keys.map((k) => `${k}: ${from}.${k}`).join(", ");
   // The copy, and its lists' copies, get their own numbers counting up (orders.md §4).
   const numbered = (
@@ -695,7 +709,7 @@ import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
-import { BadInput } from "#/kit/refusal";
+import { BadInput${usesFilled ? ", filled" : ""} } from "#/kit/refusal";
 import { w } from "#/kit/words";
 ${sequenced ? 'import { nextInSequence } from "#/kit/sequence.server";\n' : ""}${[model.name, ...lists.map((l) => l.listed.name)].some((m) => toldAbout(ir, m)) ? `${OUTGOING_IMPORT}\n` : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${momentImports(values.join("\n"))}${[...imports].map((m) => `import { ${formulasName(m)} } from "#/generated/${kebab(m.name)}.formulas";\n`).join("")}import { afterChange } from "#/generated/hooks";
 import { ${checks} } from "${n.module}.schema";
