@@ -3,7 +3,7 @@ import { numberText } from "./formats";
 
 type NumberFormat = "plain" | "percent" | number;
 
-const FALLBACK = "en-US";
+export const FALLBACK_NUMBER_LOCALE = "en-US";
 let localeFrom: () => string | undefined = () => undefined;
 
 /** The page uses the server's chosen locale again when the browser takes over. */
@@ -12,7 +12,7 @@ export function numberLocaleFrom(source: () => string | undefined): void {
 }
 
 export function numberLocale(): string {
-  return localeFrom() ?? FALLBACK;
+  return localeFrom() ?? FALLBACK_NUMBER_LOCALE;
 }
 
 /** An Accept-Language preference with a known region, highest quality first. */
@@ -35,7 +35,7 @@ export function numberLocaleOf(header: string): string {
       // A wildcard or a malformed preference supplies no region.
     }
   }
-  return FALLBACK;
+  return FALLBACK_NUMBER_LOCALE;
 }
 
 const requestLocales = new WeakMap<Headers, string>();
@@ -52,9 +52,9 @@ export function requestNumberLocale(headers: Headers): string {
 let lastLocale: string | undefined;
 const formats = new Map<NumberFormat, Intl.NumberFormat>();
 
-export function fieldNumberText(value: number, format?: NumberFormat): string {
+export function fieldNumberText(value: number, format?: NumberFormat, inLocale?: string): string {
   if (format === undefined) return numberText(value);
-  const locale = numberLocale();
+  const locale = inLocale ?? numberLocale();
   if (locale !== lastLocale) {
     formats.clear();
     lastLocale = locale;

@@ -10,6 +10,7 @@ import { formatValue } from "./format";
 import { log } from "./log.server";
 import { type Mail, refusedBy, sendMail } from "./mail";
 import type { AppUi, ModelUi } from "./model";
+import { FALLBACK_NUMBER_LOCALE } from "./number-display";
 import { w } from "./words";
 
 /** The record a message was kept as. */
@@ -56,7 +57,8 @@ export function fieldLines(ui: ModelUi, names: string[], row: object, app: AppUi
     const field = ui.fields.find((f) => f.name === name);
     const value = (row as Record<string, unknown>)[name];
     if (!field || value === null || value === undefined || value === "") return [];
-    return [`${field.label}: ${formatValue(field, value, app)}`];
+    // The owner reads the mail, and the request gives the sender's locale.
+    return [`${field.label}: ${formatValue(field, value, app, FALLBACK_NUMBER_LOCALE)}`];
   });
   return lines.length ? `${lines.join("\n")}\n\n` : "";
 }
