@@ -21,7 +21,7 @@ async function post(data: object, home?: string, path = "/api/update") {
   const ctx = {
     dir: "/app",
     home,
-    installed: () => "",
+    installed: () => "the packages",
     capture: async (work: (io: object) => Promise<number>) => {
       const io = captureIo();
       const code = await work(io);
@@ -48,6 +48,7 @@ test("what goes is asked with the digest to agree to, which the next call hands 
   upgrade.mockImplementation(async (_dir, _io, _back, ask: AskFirst) => {
     if (ask.agreed === "d1") return 0;
     ask.offer("d1", "deletes dishes.allergens (1 record), and they do not come back");
+    ask.onPackages?.();
     return 1;
   });
   const first = await post({});
@@ -55,9 +56,11 @@ test("what goes is asked with the digest to agree to, which the next call hands 
   expect(first.answer.failed).toBeUndefined();
   expect(JSON.stringify(first.answer)).toContain("deletes dishes.allergens (1 record)");
   expect(first.checking).toEqual([true, false]);
-  expect(first.restored).toHaveBeenCalled();
+  // Its own packages were out for a while: the preview starts again.
+  expect(first.restored).toHaveBeenCalledWith("");
   const second = await post({ confirmationDigest: "d1" });
   expect(second.answer).toMatchObject({ ok: true });
+  expect(second.restored).toHaveBeenCalledWith("the packages");
   expect(second.answer.confirmation).toBeUndefined();
 });
 

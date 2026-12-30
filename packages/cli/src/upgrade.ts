@@ -10,7 +10,7 @@ import { databasePath, reopenDatabase } from "./database.js";
 import { migrationConsequences, migrationKind, type SchemaSnapshot } from "./fixes.js";
 import { generate, projectProfile, readRecord } from "./generate.js";
 import { changeRefusal, historyReady } from "./git.js";
-import type { Io } from "./io.js";
+import { exec, type Io } from "./io.js";
 import { ruleChanges, rulesSaid, ruleTexts, writeRules } from "./older-rules.js";
 import type { GoBack } from "./op-flags.js";
 import { pendingStops } from "./pending-first.js";
@@ -28,6 +28,7 @@ import {
 } from "./upgrade-records.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
+import { installing, PACKAGE_INPUTS } from "./vite-cache.js";
 
 /**
  * For a host whose person cannot start the app with a yes (Studio): the update is kept only with
@@ -37,6 +38,8 @@ import { VERSION } from "./version.js";
 export interface AskFirst {
   agreed?: string;
   offer: (digest: string, says: string) => void;
+  /** An update that was not kept had put other packages in place: a running app has to start again. */
+  onPackages?: () => void;
 }
 
 /**
@@ -81,6 +84,13 @@ async function upgradeLocked(dir: string, io: Io, askFirst?: AskFirst): Promise<
     writes = own;
     return upgradeFiles(dir, io, own, records, askFirst);
   });
+  // The files went back; what they had installed goes back too, for the app that runs meanwhile.
+  if (askFirst && code !== 0 && writes?.changedPaths().some((p) => PACKAGE_INPUTS.includes(p))) {
+    const args = ["install", "--frozen-lockfile", "--prefer-offline", "--silent"];
+    if (existsSync(join(dir, "node_modules")) && installing(dir, () => exec("pnpm", args, dir)))
+      io.err("The app's own packages could not be put back: run pnpm install.\n");
+    askFirst.onPackages?.();
+  }
   // A running app that met the migration refused to start on it, and stays so until told.
   if (askFirst && code !== 0 && existsSync(join(dir, "src/db/index.ts"))) reopenDatabase(dir);
   endRecords(dir, io, records, { kept: code === 0, undone: writes?.undone === true });

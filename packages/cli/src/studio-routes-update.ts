@@ -19,6 +19,7 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
   const packages = installed();
   const outcome: Outcome = {};
   let confirmation: { digest: string; impact: string } | undefined;
+  let swapped = false;
   ctx.runtimeChecking?.(true);
   try {
     const result = await capture((io) =>
@@ -28,6 +29,9 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
         { cutOffApart: true, outcome },
         {
           ...(typeof confirmationDigest === "string" ? { agreed: confirmationDigest } : {}),
+          onPackages: () => {
+            swapped = true;
+          },
           offer: (digest, says) => {
             confirmation = {
               digest,
@@ -38,7 +42,8 @@ export async function updateRoute(ctx: StudioContext, x: Exchange): Promise<bool
       ),
     );
     // Also after a stop: the running app may have met the update's files before they went back.
-    void restored(packages);
+    // Its packages were others for a while then: with those named as before, it starts again.
+    void restored(swapped ? "" : packages);
     return json({
       ...result,
       ...outcome,

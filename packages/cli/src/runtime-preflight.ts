@@ -40,8 +40,7 @@ import { scratchPrefix } from "./stale-work.js";
 import { changeTree, copyCoderPackages, removeTree, type TreeChange } from "./tree-files.js";
 import { customLines } from "./upgrade.js";
 import { loadSpec } from "./validate.js";
-
-const PACKAGE_INPUTS = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+import { PACKAGE_INPUTS } from "./vite-cache.js";
 
 /** A pnpm-workspace.yaml without the release-age policy and its exclusions. */
 function withoutReleasePolicy(text: string): string {

@@ -48,6 +48,8 @@ const record = (files: Record<string, string>) => JSON.stringify({ files });
 let writes = "";
 /** What a test does once it is written, before the type check. */
 let written: ((dir: string) => void) | undefined;
+/** What else the upgrade writes. */
+let extra: { path: string; data: string }[] = [];
 vi.mock(import("./generate.js"), async (original) => ({
   ...(await original()),
   generate: async (dir, _io, flags) => {
@@ -77,6 +79,7 @@ vi.mock(import("./generate.js"), async (original) => ({
         }),
       },
     ]);
+    if (extra.length) flags.writes?.change(extra);
     written?.(dir);
     return 0;
   },
@@ -84,6 +87,7 @@ vi.mock(import("./generate.js"), async (original) => ({
 
 afterEach(() => {
   written = undefined;
+  extra = [];
   stopWorkers();
   vi.unstubAllEnvs();
 });
@@ -778,15 +782,19 @@ test("a clone without a development database is upgraded as before, and gets non
 /** An upgrade as Studio runs it: what it asked, if anything. */
 async function fromStudio(dir: string, agreed?: string) {
   const io = captureIo();
+  let packages = false;
   let asked: { digest: string; says: string } | undefined;
   const ask: AskFirst = {
     ...(agreed ? { agreed } : {}),
     offer: (digest, says) => {
       asked = { digest, says };
     },
+    onPackages: () => {
+      packages = true;
+    },
   };
   const code = await upgrade(dir, io, { cutOffApart: true }, ask);
-  return { code, asked, said: io.stdout + io.stderr };
+  return { code, asked, packages, said: io.stdout + io.stderr };
 }
 const DROPS = "ALTER TABLE `dishes` DROP COLUMN `allergens`;";
 
@@ -823,6 +831,34 @@ test("from Studio, one that deletes is asked about first and leaves the app able
   const io = captureIo();
   expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
   expect(dishes(dir)).toEqual(BEFORE);
+});
+
+test("from Studio, an update put back for the question brings the app's own packages back", async () => {
+  const dir = app();
+  writes = DROPS;
+  // A stand-in for pnpm that installs what the manifest names.
+  writeFileSync(
+    join(dirname(dir), "bin/pnpm"),
+    `#!${process.execPath}\nif (process.argv[2] === "install") require("node:fs").copyFileSync("package.json", "node_modules/installed.json");\n`,
+  );
+  const own = readFileSync(join(dir, "package.json"), "utf8");
+  // The generator writes a manifest of its own, and its install follows it.
+  extra = [{ path: join(dir, "package.json"), data: own.replace('"app"', '"newer"') }];
+  written = () => {
+    writeFileSync(
+      join(dir, "node_modules/installed.json"),
+      readFileSync(join(dir, "package.json")),
+    );
+  };
+  const first = await fromStudio(dir);
+  expect(first.asked, first.said).toBeDefined();
+  expect(first.packages).toBe(true);
+  expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(own);
+  expect(readFileSync(join(dir, "node_modules/installed.json"), "utf8")).toBe(own);
+  tidy(dir);
+  const second = await fromStudio(dir, first.asked?.digest);
+  expect(second.code, second.said).toBe(0);
+  expect(second.packages).toBe(false);
 });
 
 test("a yes given for other records is asked again, and nothing goes", async () => {
