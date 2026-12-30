@@ -45,7 +45,7 @@ const put = (dir: string, path: string, data: string) => {
 const head = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out;
 const message = (dir: string, at = "HEAD") => git(dir, ["log", "-1", "--format=%B", at]).out;
 
-/** An app of today but for its lock: made before the list (undefined), or with these fixes. */
+/** An app of today but for its lock: from before it told anything of the engine (undefined), or with these fixes. */
 async function app(fixes: string[] | undefined, read = "", model = spec()): Promise<string> {
   const root = tempDir("smithable-new-fixes-");
   const dir = join(root, "app");
@@ -53,8 +53,13 @@ async function app(fixes: string[] | undefined, read = "", model = spec()): Prom
   put(dir, "smithable.auth.yml", auth(read));
   const io = captureIo();
   expect(await generate(dir, io, { tools: false, force: false }), io.stderr).toBe(0);
-  const { fixes: _, ...lock } = JSON.parse(text(dir, "smithable.lock"));
-  const was = fixes ? { ...lock, fixes } : { ...lock, generatorRevision: "earlier" };
+  const {
+    fixes: _,
+    kitRevision,
+    generatorRevision,
+    ...lock
+  } = JSON.parse(text(dir, "smithable.lock"));
+  const was = fixes ? { ...lock, kitRevision, generatorRevision, fixes } : lock;
   put(dir, "smithable.lock", JSON.stringify(was));
   const record = readRecord(dir);
   record.files["smithable.lock"] = hashFile(join(dir, "smithable.lock"));
@@ -100,6 +105,16 @@ test("an upgrade that lets visitors read more says so and waits for a yes, with 
   // Undone, it is an app from before again.
   expect(await undoLatest(dir, later), later.stderr).toBe(0);
   expect(newFixes(dir).opens.map((fix) => fix.id)).toEqual([FIX]);
+});
+
+test("an edit of an app whose lock tells nothing of its engine stops there too", async () => {
+  const dir = await app(undefined, SHOWN);
+  expect(runtimeDrift(dir).differences).toContain("fixes");
+  const before = head(dir);
+  const io = captureIo();
+  expect(await edit(dir, io)).not.toBe(0);
+  expect(io.stderr).toContain(ACTION);
+  expect([head(dir), git(dir, ["status", "--porcelain"]).out]).toEqual([before, ""]);
 });
 
 test("an edit does not bring such a fix along: it stops and names the upgrade", async () => {

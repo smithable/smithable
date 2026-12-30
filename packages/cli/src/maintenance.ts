@@ -64,9 +64,10 @@ export function runtimeDrift(dir: string): { compatible: boolean; differences: s
       ? [name]
       : [],
   );
-  // Told in an update of its own, never written into the next edit unseen.
+  // Told in an update of its own, never brought by the next edit unseen. A lock without the list is
+  // from an engine before it, whatever else the lock leaves out.
   const had = recordedFixes(dir);
-  if (had && engineRecord.fixes.some((id) => !had.has(id))) differences.push("fixes");
+  if (lock && !engineRecord.fixes.every((id) => had?.has(id))) differences.push("fixes");
   if (hasOlderRules(dir)) differences.push("rules version");
   return { compatible: lock?.stackProfile === STACK_PROFILE.id, differences };
 }
