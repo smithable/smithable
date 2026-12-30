@@ -63,17 +63,17 @@ test("the page says how long an address and a copy are kept, by the app's own se
   const said = await page(null, null, { copies: true });
   expect(said).toContain("Names and addresses in it are removed after 90 days.</p><p>When the app");
   expect(said).toContain(
-    "When the app sends something by itself, such as a mail or a message to another service, it keeps a copy with the address it went to for 90 days. Then the copy is removed. What is saved in the app itself is not affected.",
+    "When the app sends something by itself, such as a mail or a message to another service, it keeps a copy, with where it went, for 90 days. Then the copy is removed. What is saved in the app itself is not affected.",
   );
   const shorter = await page(null, null, { days: 30, copies: true });
   expect(shorter).toContain("Names and addresses in it are removed after 30 days.");
-  expect(shorter).toContain("it went to for 30 days.");
+  expect(shorter).toContain("with where it went, for 30 days.");
   // The access log's own days are not this setting.
   expect(shorter).toContain("your address and browser for 90 days.");
   expect(await page(null, null, { copies: true }, "sv")).toContain(
-    "När appen själv skickar något, till exempel ett mejl eller ett meddelande till en annan tjänst, sparar den en kopia med adressen det gick till i 90 dagar. Sedan tas kopian bort. Det som är sparat i själva appen påverkas inte.",
+    "När appen själv skickar något, till exempel ett mejl eller ett meddelande till en annan tjänst, sparar den en kopia, med uppgift om vart det gick, i 90 dagar. Sedan tas kopian bort. Det som är sparat i själva appen påverkas inte.",
   );
-  // Nothing of copies where none is kept, or while mail is held.
+  // Nothing of copies where none is kept, or while nothing is sent.
   expect(await page(null, null, { copies: false })).not.toContain("keeps a copy");
   expect(await page(null, null)).not.toContain("keeps a copy");
 });
