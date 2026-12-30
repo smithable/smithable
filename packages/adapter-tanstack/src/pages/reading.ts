@@ -9,6 +9,16 @@ export function sortedAfterRead(model: ModelIR, page: UxIR["pages"][string] | un
   return Boolean(field?.formula);
 }
 
+/** The text order object that custom code could pass to a reading view before SQL sorting. */
+export function acceptsTextOrder(model: ModelIR, page: UxIR["pages"][string] | undefined): boolean {
+  if (!page?.listRead) return false;
+  const field = model.fields.find((f) => f.name === page.sort?.replace(/^-/, ""));
+  return (
+    field?.type.kind === "scalar" &&
+    !["int", "decimal", "money", "bool", "date", "datetime"].includes(field.type.name)
+  );
+}
+
 export function readingProps(
   read: ListReadIR,
   /** The model whose pictures are shown and sounds are played; none when neither is. */

@@ -80,7 +80,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
-import { sortedAfterRead } from "./pages/reading.js";
+import { acceptsTextOrder, sortedAfterRead } from "./pages/reading.js";
 import { payToCreate, workedAmount } from "./payments.js";
 import {
   addable,
@@ -2955,7 +2955,7 @@ const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
     (p) =>
       p.pattern.kind === "crud" &&
       p.pattern.model === model.name &&
-      sortedAfterRead(model, ux.pages[p.id]),
+      (sortedAfterRead(model, ux.pages[p.id]) || acceptsTextOrder(model, ux.pages[p.id])),
   );
 
 /** Whether a page lets the model's list be read one record after another (`table.read`). */

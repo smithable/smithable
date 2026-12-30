@@ -189,6 +189,9 @@ test("a list sorted by a text has one order, the server's, for its table and its
   expect(content).toContain(
     'recipeData.around(viewer, data.at, where, orderOf({ field: schema.recipes.title }, "field", "en"))',
   );
+  const recipes = file(files, "src/generated/recipe.server.ts") ?? "";
+  expect(recipes).toContain("order?: SQL | { by: string; descending?: boolean }");
+  expect(recipes).toContain("async sorted(");
   // The table shows the query order with or without a reading view.
   expect(content).toContain("rows={rows}");
   expect(content).not.toContain("sortRows");
