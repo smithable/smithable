@@ -849,9 +849,11 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
   // and an older one is refused as changed since.
   gcTime: 0,
   loader: async ({ params }) => {
-    const found = await ${n.get}({ data: Number(params.id) });
+    const id = Number(params.id);
+    if (!Number.isSafeInteger(id)) throw notFound();
+    const found = await ${n.get}({ data: id });
     if (!found) throw notFound();
-    return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: Number(params.id) })" : ""} };
+    return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: id })" : ""} };
   },
   head: ({ loaderData }) => {
     const row = loaderData?.row;
