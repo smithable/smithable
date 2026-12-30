@@ -181,6 +181,36 @@ test("a time zone that is an offset works, with a warning to name a place", () =
   }
 });
 
+test("a double quote in a formula's text is explained where the spec is validated", () => {
+  const { diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item:\n    fields:\n      name: string\n      label: { type: string, formula: '"say ""hi""" & name' }\n`,
+  });
+  expect(diagnostics).toMatchObject([
+    { severity: "error", hint: expect.stringContaining("cannot hold a double quote") },
+  ]);
+});
+
+test("a currency counted in thousandths works, with a warning that amounts keep two decimals", () => {
+  const app = (currency: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp:\n  name: Shop\n  currency: ${currency}\n`,
+    });
+  const kuwait = app("KWD");
+  expect(kuwait.ir?.app.currency).toBe("KWD");
+  expect(kuwait.diagnostics).toMatchObject([
+    {
+      severity: "warning",
+      code: "currency-decimals",
+      line: 4,
+      message: expect.stringContaining("KWD counts in thousandths"),
+      hint: expect.stringContaining('"decimal" field'),
+    },
+  ]);
+  for (const currency of ["EUR", "JPY", "ISK"]) expect(app(currency).diagnostics).toEqual([]);
+});
+
 describe("advice: notes with the operation that does what they say", () => {
   const read = (models: string, pages = "  cases: { crud: SupportCase }\n") =>
     validateSpec({

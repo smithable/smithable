@@ -191,23 +191,24 @@ import template188 from "./template-payloads/src/kit/_visitor.ts.gen.js";
 import template189 from "./template-payloads/src/kit/_voice-options.ts.gen.js";
 import template190 from "./template-payloads/src/kit/_where.ts.gen.js";
 import template191 from "./template-payloads/src/kit/_words.ts.gen.js";
-import template192 from "./template-payloads/src/kit/words/_en.ts.gen.js";
-import template193 from "./template-payloads/src/kit/words/_sv.ts.gen.js";
-import template194 from "./template-payloads/src/kit/_zoned.ts.gen.js";
-import template195 from "./template-payloads/src/lib/_auth-client.ts.gen.js";
-import template196 from "./template-payloads/src/lib/_utils.ts.gen.js";
-import template197 from "./template-payloads/src/_router.tsx.gen.js";
-import template198 from "./template-payloads/src/routes/api/auth/_$.ts.gen.js";
-import template199 from "./template-payloads/src/routes/files/_$model.$field.ts.gen.js";
-import template200 from "./template-payloads/src/routes/files/_$model.$id.$field.$n.ts.gen.js";
-import template201 from "./template-payloads/src/routes/files/_$model.$id.$field.ts.gen.js";
-import template202 from "./template-payloads/src/routes/_health.ts.gen.js";
-import template203 from "./template-payloads/src/_start.ts.gen.js";
-import template204 from "./template-payloads/src/_styles.css.gen.js";
-import template205 from "./template-payloads/_tsconfig.json.gen.js";
-import template206 from "./template-payloads/_tsr.config.json.gen.js";
-import template207 from "./template-payloads/_vite.config.ts.gen.js";
-import template208 from "./template-payloads/_vitest.config.ts.gen.js";
+import template192 from "./template-payloads/src/kit/words/_cells.ts.gen.js";
+import template193 from "./template-payloads/src/kit/words/_en.ts.gen.js";
+import template194 from "./template-payloads/src/kit/words/_sv.ts.gen.js";
+import template195 from "./template-payloads/src/kit/_zoned.ts.gen.js";
+import template196 from "./template-payloads/src/lib/_auth-client.ts.gen.js";
+import template197 from "./template-payloads/src/lib/_utils.ts.gen.js";
+import template198 from "./template-payloads/src/_router.tsx.gen.js";
+import template199 from "./template-payloads/src/routes/api/auth/_$.ts.gen.js";
+import template200 from "./template-payloads/src/routes/files/_$model.$field.ts.gen.js";
+import template201 from "./template-payloads/src/routes/files/_$model.$id.$field.$n.ts.gen.js";
+import template202 from "./template-payloads/src/routes/files/_$model.$id.$field.ts.gen.js";
+import template203 from "./template-payloads/src/routes/_health.ts.gen.js";
+import template204 from "./template-payloads/src/_start.ts.gen.js";
+import template205 from "./template-payloads/src/_styles.css.gen.js";
+import template206 from "./template-payloads/_tsconfig.json.gen.js";
+import template207 from "./template-payloads/_tsr.config.json.gen.js";
+import template208 from "./template-payloads/_vite.config.ts.gen.js";
+import template209 from "./template-payloads/_vitest.config.ts.gen.js";
 
 export const TEMPLATES: Record<string, string> = {
   ".dockerignore": template0,
@@ -402,21 +403,22 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/voice-options.ts": template189,
   "src/kit/where.ts": template190,
   "src/kit/words.ts": template191,
-  "src/kit/words/en.ts": template192,
-  "src/kit/words/sv.ts": template193,
-  "src/kit/zoned.ts": template194,
-  "src/lib/auth-client.ts": template195,
-  "src/lib/utils.ts": template196,
-  "src/router.tsx": template197,
-  "src/routes/api/auth/$.ts": template198,
-  "src/routes/files/$model.$field.ts": template199,
-  "src/routes/files/$model.$id.$field.$n.ts": template200,
-  "src/routes/files/$model.$id.$field.ts": template201,
-  "src/routes/health.ts": template202,
-  "src/start.ts": template203,
-  "src/styles.css": template204,
-  "tsconfig.json": template205,
-  "tsr.config.json": template206,
-  "vite.config.ts": template207,
-  "vitest.config.ts": template208,
+  "src/kit/words/cells.ts": template192,
+  "src/kit/words/en.ts": template193,
+  "src/kit/words/sv.ts": template194,
+  "src/kit/zoned.ts": template195,
+  "src/lib/auth-client.ts": template196,
+  "src/lib/utils.ts": template197,
+  "src/router.tsx": template198,
+  "src/routes/api/auth/$.ts": template199,
+  "src/routes/files/$model.$field.ts": template200,
+  "src/routes/files/$model.$id.$field.$n.ts": template201,
+  "src/routes/files/$model.$id.$field.ts": template202,
+  "src/routes/health.ts": template203,
+  "src/start.ts": template204,
+  "src/styles.css": template205,
+  "tsconfig.json": template206,
+  "tsr.config.json": template207,
+  "vite.config.ts": template208,
+  "vitest.config.ts": template209,
 };

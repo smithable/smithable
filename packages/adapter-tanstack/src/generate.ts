@@ -100,7 +100,14 @@ export { starterSources } from "./generate/starters.js";
 import "./generate/app-files.js";
 import { edit } from "./generate/edit.js";
 import { importsTx, pagesImported, wordsIfUsed } from "./generate/imports.js";
-import { FORMATS_FILE, formatsFile, WORDS_DIR, WORDS_FILE, wordsFiles } from "./generate/kit.js";
+import {
+  CELL_WORDS_FILE,
+  FORMATS_FILE,
+  formatsFile,
+  WORDS_DIR,
+  WORDS_FILE,
+  wordsFiles,
+} from "./generate/kit.js";
 import "./generate/readme.js";
 import "./generate/starters.js";
 import { custom, generated } from "./generate/file.js";
@@ -185,9 +192,11 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   };
   const kits = SECTION_GENERATORS.flatMap((g) => g.kit ?? []);
   // The kit: every file, but a part's own only when the app uses that part, and of the words
-  // (src/kit/words/<language>.ts) only the app's language, as src/kit/words.ts.
+  // (src/kit/words/<language>.ts) only the app's languages. Cell words are shared by all apps.
   const files: GeneratedFile[] = Object.entries(TEMPLATES)
-    .filter(([path]) => !path.startsWith(WORDS_DIR) && path !== WORDS_FILE)
+    .filter(
+      ([path]) => path === CELL_WORDS_FILE || (!path.startsWith(WORDS_DIR) && path !== WORDS_FILE),
+    )
     // A file two parts share comes with either of them.
     .filter(([path]) => {
       const parts = kits.filter((k) => k.files.includes(path));

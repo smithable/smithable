@@ -5,6 +5,7 @@
 // what reads wrong here, never in the app's code.
 
 import { numberText } from "../formats";
+import { cellWords } from "./cells";
 import type { Words } from "./en";
 
 const legalLogs = (days: number, lines: number, access: number | null, annual: boolean) =>
@@ -21,34 +22,8 @@ export const w = {
   thousandShort: "\u00a0tn",
   millionShort: "\u00a0mn",
   billionShort: "\u00a0md",
-  months: [
-    "januari",
-    "februari",
-    "mars",
-    "april",
-    "maj",
-    "juni",
-    "juli",
-    "augusti",
-    "september",
-    "oktober",
-    "november",
-    "december",
-  ],
-  monthsShort: [
-    "jan",
-    "feb",
-    "mars",
-    "apr",
-    "maj",
-    "juni",
-    "juli",
-    "aug",
-    "sep",
-    "okt",
-    "nov",
-    "dec",
-  ],
+  months: cellWords.sv.months,
+  monthsShort: cellWords.sv.monthsShort,
   weekdays: ["måndag", "tisdag", "onsdag", "torsdag", "fredag", "lördag", "söndag"],
   weekdaysShort: ["mån", "tis", "ons", "tors", "fre", "lör", "sön"],
   agenda: "Agenda",
@@ -610,7 +585,7 @@ export const w = {
   latestFirst: "Senast först",
   next: "Nästa",
   nextPicture: "Nästa bild",
-  no: "Nej",
+  no: cellWords.sv.no,
   noActivityInPeriod: "Ingen aktivitet under perioden.",
   showValues: "Visa siffrorna",
   chartEarlier: "Rulla åt vänster för att se tidigare perioder.",
@@ -836,7 +811,7 @@ export const w = {
   whatItIsFor: "Vad den är till för",
   withdraw: "Dra tillbaka",
   write: "Skriv",
-  yes: "Ja",
+  yes: cellWords.sv.yes,
   yesCancelIt: "Ja, avboka",
   aDeletedOne: (label: string, id: string) => `${label.toLowerCase()} #${id} (finns inte längre)`,
   aKey: (id: string) => `en nyckel (#${id})`,
