@@ -14032,13 +14032,16 @@ async function browserFlow(dir, base) {
     await page.getByRole("textbox", { name: "Count *" }).fill("3");
     await page.getByRole("textbox", { name: "Every days *" }).fill("7");
     await page.getByRole("button", { name: "Schedule follow ups" }).click();
+    const result = page.locator("dl").filter({ has: page.getByText("Created", { exact: true }) });
+    await result.getByText("3", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.waitForURL(`${base}/customers`);
     const planned = query(
       dir,
       "select count(*) n from follow_ups f join customers c on c.id = f.customer_id where c.name = 'Skerry Software'",
     )[0]?.n;
     if (planned !== 3) throw new Error(`${planned} follow-ups planned`);
-    console.log("  ✓ browser: the custom action plans a customer's follow-ups");
+    console.log("  ✓ browser: the custom action shows how many follow-ups it planned");
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.waitForURL(/\/sign-in/);
