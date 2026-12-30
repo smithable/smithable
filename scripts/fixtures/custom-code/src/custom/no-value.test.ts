@@ -3,7 +3,15 @@
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { db } from "#/db";
-import { auditLog, outgoingMail, passes, payments, shares, trips } from "#/db/schema";
+import {
+  auditLog,
+  outgoingMail,
+  passes,
+  paymentRefunds,
+  payments,
+  shares,
+  trips,
+} from "#/db/schema";
 import { runFixShare } from "#/generated/actions/fix-share.server";
 import { runSettleShare } from "#/generated/actions/settle-share.server";
 import { runTellShare } from "#/generated/actions/tell-share.server";
@@ -13,7 +21,7 @@ import { PAYMENT_ENTRIES } from "#/generated/payments.server";
 import { shareData } from "#/generated/share.server";
 import { tripData } from "#/generated/trip.server";
 import { formatValue, paymentNote } from "#/kit/format";
-import { applyEvent, provider } from "#/kit/payments.server";
+import { applyEvent, paymentsOf, provider } from "#/kit/payments.server";
 import { caller } from "#/kit/testing";
 import { w } from "#/kit/words";
 import { Route } from "#/routes/incoming/shareReceived";
@@ -269,6 +277,26 @@ test("a payment disputed before its word came stays noted so, whatever could not
   const other = told((await add(1_000, 4)).id);
   other.says("paid");
   expect(other.now()).toMatchObject({ note: "a value could not be worked out" });
+});
+
+test("why a refund was refused is shown, also on a payment that left a value out", async () => {
+  const { id } = await add(1_000, 4);
+  const payment = told(id);
+  payment.says("paid");
+  const shown = () => paymentsOf(admin, "Share", id, stored(id) ?? {}).lines[0];
+  expect(shown()).toMatchObject({ note: "a value could not be worked out" });
+  db.insert(paymentRefunds)
+    .values({
+      paymentId: payment.now()?.id ?? 0,
+      amount: 1_000,
+      status: "refused",
+      note: "balance too low",
+    })
+    .run();
+  expect(shown()).toMatchObject({ note: "balance too low" });
+  // A dispute still weighs more than either.
+  payment.says("disputed");
+  expect(shown()).toMatchObject({ note: "disputed" });
 });
 
 test("a call that leaves a yes/no without a value sends no message that asks for no", async () => {
