@@ -22,14 +22,18 @@ createRoot(document.getElementById("root")).render(
     <Button>Save</Button>
     <Input aria-label="Name" />
     <Checkbox aria-label="Done" />
+    <Button variant="destructive">Remove</Button>
+    <Button variant="secondary">Later</Button>
     <button type="button" aria-pressed="true">Chosen day</button>
     <button type="button" aria-pressed="false">Other day</button>
-    <ul className="flex overflow-x-auto">
-      <li>
-        <button type="button" aria-pressed="true" aria-label="Chosen picture" className="block">
-          <img alt="" className="size-16" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=" />
-        </button>
-      </li>
+    <ul className="flex w-40 snap-x gap-2 overflow-x-auto">
+      {[true, false, false, false, false].map((chosen, i) => (
+        <li key={i} className="shrink-0 snap-start">
+          <button type="button" aria-pressed={chosen} aria-label={chosen ? "Chosen picture" : "Picture " + i} className="block">
+            <img alt="" className="size-16" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACwAAAAAAQABAAACAkQBADs=" />
+          </button>
+        </li>
+      ))}
     </ul>
     <nav>
       <a href="#here" aria-current="page">Here</a>
@@ -112,6 +116,15 @@ test("the focus and what is chosen are seen in a contrast theme", {
       assert.ok((await look(locator)).outline >= 2, `${name} with the focus`);
     }
 
+    // A filled button has an edge: its fill is gone.
+    for (const name of ["Save", "Remove", "Later"]) {
+      const edge = await page.getByRole("button", { name }).evaluate((e) => {
+        const s = getComputedStyle(e);
+        return `${s.borderTopWidth} ${s.borderTopStyle}`;
+      });
+      assert.equal(edge, "1px solid", `the edge of ${name}`);
+    }
+
     // What is chosen does not look like what is not.
     for (const [chosen, other] of [
       [page.getByText("Chosen day"), page.getByText("Other day")],
@@ -169,6 +182,20 @@ test("the focus and what is chosen are seen in a contrast theme", {
       (await picture.evaluate((e) => Number.parseFloat(getComputedStyle(e).outlineOffset))) >= 0,
       "the outline is drawn over the photo",
     );
+
+    // a thumbnail snapped to the strip's edge keeps the side of its outline
+    const side = await page.getByRole("button", { name: "Picture 2" }).evaluate((e) => {
+      e.focus();
+      e.closest("li").scrollIntoView({ inline: "start", block: "nearest" });
+      const s = getComputedStyle(e);
+      return (
+        e.getBoundingClientRect().left -
+        e.closest("ul").getBoundingClientRect().left -
+        Number.parseFloat(s.outlineWidth) -
+        Number.parseFloat(s.outlineOffset)
+      );
+    });
+    assert.ok(side >= -0.5, `the outline's side is cut by ${-side}px`);
 
     // The option Enter would choose has a bar at its start; the others have none.
     await page.getByRole("combobox").focus();

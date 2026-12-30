@@ -424,6 +424,23 @@ test("the gallery hover follows the motion preference and the down cue stays sti
   expect(landing).not.toContain("animate-bounce");
 });
 
+test("the gallery's frame stands still while its picture grows", () => {
+  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  const gallery = landing.slice(
+    landing.indexOf("function GalleryView("),
+    landing.indexOf("type MediaLook"),
+  );
+  const [frame = ""] = gallery.match(/<span\s+data-part="picture-frame"[^>]*>/) ?? [];
+  expect(frame).toContain("overflow-hidden");
+  expect(frame).toContain("rounded-[var(--picture-radius,var(--radius-lg))]");
+  expect(frame).toContain("border-(length:--picture-frame)");
+  expect(frame).not.toContain("scale");
+  const [picture = ""] = gallery.match(/<img\s[\s\S]*?\/>/) ?? [];
+  expect(picture).toContain('data-photo="tone"');
+  expect(picture).toContain("motion-safe:hover:scale-(--picture-grow)");
+  expect(picture).not.toMatch(/border|rounded/);
+});
+
 test("route guidance offers a way forward and action fallback still suggests retrying", async () => {
   for (const [language, back, retry] of [
     ["en", /go back/i, /try again/i],

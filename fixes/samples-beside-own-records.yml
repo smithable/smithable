@@ -1,0 +1,8 @@
+id: samples-beside-own-records
+title: Loading the sample data stopped with an error when a table that other samples refer to already had records of its own.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:reference]
+migration: none

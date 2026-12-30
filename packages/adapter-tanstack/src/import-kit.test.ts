@@ -348,6 +348,39 @@ const run = (made: unknown[], o: Record<string, unknown>) =>
     ...o,
   });
 
+test("a 5,000-row import lets a timer run at least every 100 ms", async () => {
+  const rows = [["Number"], ...Array.from({ length: 5_000 }, (_, i) => [`A-${i}`])];
+  let created = 0;
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  let lastTick = 0;
+  let longestGap = 0;
+  const tick = () => {
+    longestGap = Math.max(longestGap, now - lastTick);
+    lastTick = now;
+    timer = setImmediate(tick);
+  };
+  let timer = setImmediate(tick);
+  try {
+    const answer = await run([], {
+      rows,
+      dryRun: false,
+      create: () => {
+        const id = ++created;
+        // Model database work on a controlled clock, with real event-loop turns for the timer.
+        if (id % 10 === 0) now++;
+        return { row: { id }, after: async () => {} };
+      },
+    });
+    expect(answer).toMatchObject({ count: 5_000, refusals: [] });
+    expect(created).toBe(5_000);
+    expect(Math.max(longestGap, now - lastTick)).toBeLessThanOrEqual(100);
+  } finally {
+    clearImmediate(timer);
+    clock.mockRestore();
+  }
+});
+
 test("preview reports a used value and a repeated value against the selected column", async () => {
   const made: unknown[] = [];
   const preview = await run(made, {
