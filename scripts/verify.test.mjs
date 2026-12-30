@@ -191,7 +191,12 @@ test("--lint builds for a Studio or example change, and leaves the starter tests
   assert.deepEqual(run("docs/a.md").calls, ["lint", "marked"]);
   assert.deepEqual(run("apps/studio/src/a.ts").calls, ["lint", "build", "marked"]);
   const example = run("examples/barbers/smithable.yml");
-  assert.deepEqual(example.calls, ["lint", "build", "marked"]);
+  assert.deepEqual(example.calls, [
+    "lint",
+    "build",
+    "exec vitest run packages/core/src/spec.test.ts",
+    "marked",
+  ]);
   assert.match(
     example.out,
     /starter are left to CI's units job: packages\/cli\/src\/from\.test\.ts\n/,
