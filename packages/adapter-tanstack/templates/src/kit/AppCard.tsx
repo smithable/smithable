@@ -143,7 +143,7 @@ export function AppCard({
 }: {
   cards: Record<string, CardFacts>;
   main: string;
-  keeping: { days: number; lines: number; access: number | null };
+  keeping: { days: number; lines: number; linesAnnual: boolean; access: number | null };
 }) {
   const facts = cards[language()] ?? (cards[main] as CardFacts);
   const { app, does, people, access, outside, built, responsible } = facts;
@@ -243,7 +243,7 @@ export function AppCard({
       ),
     );
   if (people.uploads.length) aboutPeople.push(c.uploads(list(people.uploads.map(lower))));
-  aboutPeople.push(c.auditLog(keeping.days, keeping.lines, keeping.access));
+  aboutPeople.push(c.auditLog(keeping.days, keeping.lines, keeping.access, keeping.linesAnnual));
   for (const s of people.sensitive)
     aboutPeople.push(
       c.sensitive(

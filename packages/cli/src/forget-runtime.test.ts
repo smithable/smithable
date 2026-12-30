@@ -23,7 +23,7 @@ const TABLES: Record<string, string> = {
   outgoingMail: `id integer primary key, ${sent}, "to"`,
   outgoingSms: `id integer primary key, ${sent}, "to", userId`,
   outgoingPush: `id integer primary key, ${sent}, userId`,
-  outgoingCall: `id integer primary key, ${sent}, body`,
+  outgoingCall: `id integer primary key, ${sent}, body, error, tries integer default 0, entry, target`,
 };
 
 type Row = Record<string, unknown>;
@@ -92,6 +92,7 @@ Object.assign(m.db, {
 type Kit = {
   forgetInLog(viewer: object | null, target: object): number;
   pruneAudit(now?: number, keep?: { client: number; lines: number }): object;
+  auditKeeping(env?: Record<string, string>): { client: number; lines: number };
 };
 // The kit's audit.server.ts, as the generated apps get it (a path the build does not follow).
 const path: string = "../../adapter-tanstack/templates/src/kit/audit.server.ts";
@@ -241,4 +242,21 @@ test("an app that sends nothing has no outbox to empty", async () => {
   (await kit()).forgetInLog(admin, { model: "Helper", record: 1 });
   (await kit()).pruneAudit();
   expect(read(`select title from "auditLog" where id = ${its}`)).toEqual([{ title: null }]);
+});
+
+test("fractional settings round up before either kind of pruning", async () => {
+  const now = Date.now(),
+    age = (days: number) => new Date(now - days * DAY);
+  const young = line({ at: age(1.5), address: "address", action: "changed" });
+  const old = line({ at: age(2.1), address: "address", action: "changed" });
+  const keep = (await kit()).auditKeeping({ AUDIT_CLIENT_DAYS: "1.2", AUDIT_DAYS: "20" });
+  (await kit()).pruneAudit(now, keep);
+  expect(read(`select address from "auditLog" where id = ${young}`)[0]?.address).toBe("address");
+  expect(read(`select address from "auditLog" where id = ${old}`)[0]?.address).toBeNull();
+  (await kit()).pruneAudit(
+    now,
+    (await kit()).auditKeeping({ AUDIT_CLIENT_DAYS: "20", AUDIT_DAYS: "1.2" }),
+  );
+  expect(read(`select id from "auditLog" where id = ${young}`)).toHaveLength(1);
+  expect(read(`select id from "auditLog" where id = ${old}`)).toHaveLength(0);
 });

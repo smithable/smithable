@@ -54,7 +54,7 @@ export const appCard = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   if (viewer?.role !== "admin") throw new AccessDenied(Boolean(viewer));
   const keeping = auditKeeping();
-  return { cards: CARDS, main: MAIN, keeping: { days: Math.ceil(keeping.client), lines: keeping.lines, access: keeping.access } };
+  return { cards: CARDS, main: MAIN, keeping: { days: keeping.client, lines: keeping.lines, linesAnnual: keeping.linesAnnual, access: keeping.access } };
 });
 `;
 }

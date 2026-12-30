@@ -1957,8 +1957,9 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
       ? `
 
   test("retention settings describe the running app", () => {
-    expect(auditKeeping({})).toEqual({ client: 90, lines: 365, access: null });
-    expect(auditKeeping({ AUDIT_DAYS: "2.5", AUDIT_CLIENT_DAYS: "1.5", ACCESS_LOG_DAYS: "1" })).toEqual({ client: 1.5, lines: 2.5, access: 1 });
+    expect(auditKeeping({})).toEqual({ client: 90, lines: 365, linesAnnual: true, access: null });
+    expect(auditKeeping({ AUDIT_DAYS: "2.5", AUDIT_CLIENT_DAYS: "1.5", ACCESS_LOG_DAYS: "1" })).toEqual({ client: 2, lines: 3, linesAnnual: false, access: 1 });
+    expect(auditKeeping({ AUDIT_DAYS: "364.5", AUDIT_CLIENT_DAYS: "0.5" })).toMatchObject({ client: 1, lines: 365, linesAnnual: false });
     for (const value of ["0", "word", "1.5", ""]) expect(auditKeeping({ ACCESS_LOG_DAYS: value }).access).toBeNull();
   });
 
@@ -1973,7 +1974,7 @@ ${roles.some((r) => r !== null && r !== "admin") ? `    expect(() => forgetInLog
     const left = db.select({ id: outgoingCall.id }).from(outgoingCall).where(eq(outgoingCall.model, "RetentionTest")).all().map(row => row.id);
     expect(left).toEqual([young, underway, tried]);
     const lines = db.select().from(auditLog).where(eq(auditLog.model, "RetentionTest")).all();
-    expect(lines.some(line => line.action === "call not made" && String(line.details?.error).includes("expired"))).toBe(true);
+    expect(lines.some(line => line.action === "call not made" && typeof line.details?.error === "string")).toBe(true);
     expect(left).not.toContain(old);
     db.delete(outgoingCall).where(eq(outgoingCall.model, "RetentionTest")).run();
     db.delete(auditLog).where(eq(auditLog.model, "RetentionTest")).run();

@@ -7,10 +7,11 @@
 import { numberText } from "../formats";
 import type { Words } from "./en";
 
-const legalLogs = (days: number, lines: number, access: number | null) =>
-  `${access === null ? "Anrop loggas med din adress och webbläsare. Den som driver appen bestämmer hur länge de loggarna sparas." : `Anrop loggas med din adress och webbläsare i ${access} ${access === 1 ? "dag" : "dagar"}.`} Ändringar av poster sparas i aktivitetsloggen i ${lines === 365 ? "12 månader" : `${Math.ceil(lines)} ${Math.ceil(lines) === 1 ? "dag" : "dagar"}`}, med vem som gjorde dem. Adresser i den, och namnen på borttagna poster, tas bort efter ${days} ${days === 1 ? "dag" : "dagar"}.`;
+const legalLogs = (days: number, lines: number, access: number | null, annual: boolean) =>
+  `${access === null ? "En logg över anrop sparas, med din adress, din webbläsare och, när du är inloggad, vilken användare du är. Den som driver appen bestämmer hur länge." : `En logg över anrop sparas i ${access} ${access === 1 ? "dag" : "dagar"}, med din adress, din webbläsare och, när du är inloggad, vilken användare du är.`} Ändringar av poster, och inloggningar där appen har sådana, sparas i aktivitetsloggen i ${annual ? "12 månader" : `${lines} ${lines === 1 ? "dag" : "dagar"}`}, med vem som gjorde det, personens adress och webbläsare. Adresser, webbläsare och namnen på borttagna poster tas bort ur den efter ${days} ${days === 1 ? "dag" : "dagar"}.`;
 
 export const w = {
+  callExpired: "Adressen angavs inte innan anropet gick ut.",
   accept: "Godkänn",
   addFiles: "Lägg till filer",
   addOne: (label: string) => `Lägg till ${label}`,
@@ -1448,8 +1449,8 @@ export const w = {
     holds: (model: string, fields: string, readers: string, visitorsWhere?: string) =>
       `${model} innehåller ${fields}; läses av ${readers}${visitorsWhere ? `, och av besökare där ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Bilder eller dokument lagras med ${models}.`,
-    auditLog: (days: number, lines: number, access: number | null) =>
-      `Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält, aldrig värdena). ${legalLogs(days, lines, access)}`,
+    auditLog: (days: number, lines: number, access: number | null, annual: boolean) =>
+      `Varje ändring skrivs i aktivitetsloggen i appens databas (vem, när, vilka fält). ${legalLogs(days, lines, access, annual)}`,
     sensitiveKinds: {
       "card-data": "ett betalkorts nummer, säkerhetskod eller giltighetstid",
       "secret-field": "ett lösenord, en nyckel eller en token",

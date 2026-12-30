@@ -336,8 +336,9 @@ const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } 
 const runningFacts = createServerFn().handler(async () => {
   const keeping = auditKeeping();
   return {
-    days: Math.ceil(keeping.client),
+    days: keeping.client,
     lines: keeping.lines,
+    linesAnnual: keeping.linesAnnual,
     access: keeping.access,${copies ? `\n    copies: ${copies},` : ""}${ai ? "\n    ai: aiFacts()," : ""}${sms ? "\n    sms: smsProvider()," : ""}${mail ? "\n    mail: mailServer()," : ""}
   };
 });

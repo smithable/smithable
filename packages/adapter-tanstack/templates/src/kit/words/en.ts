@@ -7,10 +7,11 @@
 
 import { numberText } from "../formats";
 
-const legalLogs = (days: number, lines: number, access: number | null) =>
-  `${access === null ? "Requests are logged with your address and browser. Whoever runs the app decides how long those logs are kept." : `Requests are logged with your address and browser for ${access} ${access === 1 ? "day" : "days"}.`} Changes to records are kept in the activity log for ${lines === 365 ? "12 months" : `${Math.ceil(lines)} ${Math.ceil(lines) === 1 ? "day" : "days"}`}, with who made them. Addresses in it, and the names of deleted records, are removed after ${days} ${days === 1 ? "day" : "days"}.`;
+const legalLogs = (days: number, lines: number, access: number | null, annual: boolean) =>
+  `${access === null ? "A log of requests is kept, with your address, your browser and, when you are signed in, which user you are. Whoever runs the app decides for how long." : `A log of requests is kept for ${access} ${access === 1 ? "day" : "days"}, with your address, your browser and, when you are signed in, which user you are.`} Changes to records, and signing in where the app has it, are kept in the activity log for ${annual ? "12 months" : `${lines} ${lines === 1 ? "day" : "days"}`}, with who did it, their address and their browser. Addresses, browsers and the names of deleted records are removed from it after ${days} ${days === 1 ? "day" : "days"}.`;
 
 export const w = {
+  callExpired: "The address was not set before the call expired.",
   accept: "Accept",
   addFiles: "Add files",
   addOne: (label: string) => `Add ${label}`,
@@ -1514,8 +1515,8 @@ export const w = {
     holds: (model: string, fields: string, readers: string, visitorsWhere?: string) =>
       `${model} hold ${fields}; read by ${readers}${visitorsWhere ? `, and by visitors where ${visitorsWhere}` : ""}.`,
     uploads: (models: string) => `Pictures or documents are stored with ${models}.`,
-    auditLog: (days: number, lines: number, access: number | null) =>
-      `Every change is written to the activity log in the app's database (who, when, which fields, never their values). ${legalLogs(days, lines, access)}`,
+    auditLog: (days: number, lines: number, access: number | null, annual: boolean) =>
+      `Every change is written to the activity log in the app's database (who, when, which fields). ${legalLogs(days, lines, access, annual)}`,
     sensitiveKinds: {
       "card-data": "a payment card's number, security code or expiry",
       "secret-field": "a password, a key or a token",

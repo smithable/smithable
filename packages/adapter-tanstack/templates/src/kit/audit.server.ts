@@ -10,6 +10,7 @@ import { auditLog } from "#/db/schema";
 import { AccessDenied, type Viewer } from "./access";
 import { log } from "./log.server";
 import { traceDetails } from "./trace.server";
+import { w } from "./words";
 
 /** The database, or a transaction in it: what a line is written with. */
 type Writer = {
@@ -119,11 +120,7 @@ function blankLines(tx: Tx, where: SQL | undefined, address?: string): number {
 }
 
 /** What the outboxes have in common; who a row is for is an address or a user, by how it goes. */
-type Outbox = SQLiteTable &
-  Record<
-    "model" | "recordId" | "createdAt" | "sentAt" | "failedAt" | "to" | "userId" | "body",
-    SQLiteColumn
-  >;
+type Outbox = SQLiteTable & Record<string, SQLiteColumn>;
 
 /** Removes rows from the outboxes named, of those the app has (src/db/schema.ts). */
 function letGo(tx: Tx, outboxes: string[], where: (box: Outbox) => SQL | undefined): void {
@@ -214,9 +211,11 @@ export function auditKeeping(env: Record<string, string | undefined> = process.e
   const days = (value: string | undefined, fallback: number) =>
     Number(value) > 0 ? Number(value) : fallback;
   const access = Number(env.ACCESS_LOG_DAYS);
+  const lines = days(env.AUDIT_DAYS, 365);
   return {
-    client: days(env.AUDIT_CLIENT_DAYS, 90),
-    lines: days(env.AUDIT_DAYS, 365),
+    client: Math.ceil(days(env.AUDIT_CLIENT_DAYS, 90)),
+    lines: Math.ceil(lines),
+    linesAnnual: lines === 365,
     access: Number.isSafeInteger(access) && access > 0 ? access : null,
   };
 }
@@ -249,11 +248,7 @@ export function pruneAudit(
     );
     // Calls that have never been attempted because their connection has no settings cannot
     // wait forever. The sender clears the waiting marker before starting a transport.
-    const calls = (
-      schema as unknown as {
-        outgoingCall?: Outbox & Record<"error" | "tries" | "entry" | "target", SQLiteColumn>;
-      }
-    ).outgoingCall;
+    const calls = (schema as unknown as { outgoingCall?: Outbox }).outgoingCall;
     if (calls) {
       const waiting = and(
         lt(calls.createdAt, old),
@@ -264,14 +259,14 @@ export function pruneAudit(
       );
       const rows = tx
         .select({
-          model: sql<string | null>`${calls.model}`,
-          record: sql<number | null>`${calls.recordId}`,
-          entry: sql<string>`${calls.entry}`,
-          target: sql<string>`${calls.target}`,
+          model: calls.model,
+          record: calls.recordId,
+          entry: calls.entry,
+          target: calls.target,
         })
         .from(calls)
         .where(waiting)
-        .all();
+        .all() as { model: string | null; record: number | null; entry: string; target: string }[];
       for (const call of rows) {
         audit(tx, null, {
           action: "call not made",
@@ -280,7 +275,7 @@ export function pruneAudit(
           details: {
             outgoing: call.entry,
             target: call.target,
-            error: "The address was not set before the call expired.",
+            error: w.callExpired,
           },
         });
       }
