@@ -13,6 +13,7 @@ import {
 } from "@smithable/core";
 import { accessTestSource } from "./access-test.js";
 import { paidModule } from "./data/paid.js";
+import { outgoingRetentionTest } from "./outgoing-retention.test.source.js";
 import "./actions.js";
 import { apiModule, apiParts, apiRoutes, askModule, mcpModule, mcpRoute } from "./api.js";
 import {
@@ -989,6 +990,9 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         : []),
       ...(closedLists(ir).length
         ? [generated("src/generated/closed.server.ts", closedModule(ir, t))]
+        : []),
+      ...(hasOutbox(ir)
+        ? [generated("src/generated/outgoing-retention.test.ts", outgoingRetentionTest)]
         : []),
       ...(ir.models.length
         ? [
