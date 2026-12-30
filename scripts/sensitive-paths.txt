@@ -1,7 +1,8 @@
 # The sensitive list (CLAUDE.md, fast mode) as globs on this repository's paths: a pull request that
 # changes one needs the approver's approve or approving reads from two model families other than the author's
 # (scripts/sensitive-read.mjs, run by merge-green.sh). In doubt, a path is on the list. The merge reads
-# the list from main, not from the pull request's head.
+# the list from main, not from the pull request's head. Whoever moves code out of a file named here puts
+# the file it goes to on the list in the same change.
 scripts/sensitive-paths.txt
 scripts/sensitive-read.mjs
 scripts/merge-green.sh
@@ -77,6 +78,14 @@ packages/cli/src/older-rules.ts
 packages/cli/src/runtime-preflight.ts
 packages/cli/src/upgrade.ts
 packages/cli/src/upgrade-records.ts
+# what a migration of an app that is there already carries along, whether it runs, and an undo's own (T5556)
+packages/cli/src/carried-names.ts
+packages/cli/src/kept-upgrade.ts
+packages/cli/src/pending-first.ts
+packages/cli/src/repeated-migrations.ts
+packages/cli/src/taken-back.ts
+packages/cli/src/undo-forward.ts
+packages/cli/src/undone-start.ts
 # secrets handling
 packages/cli/src/secrets.ts
 # generated apps' containers

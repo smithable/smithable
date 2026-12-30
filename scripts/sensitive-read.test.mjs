@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   authorsOf,
   branchAuthor,
@@ -319,6 +319,13 @@ test("the list on disk covers where actions and the page guard write access chec
     "packages/cli/src/runtime-preflight.ts",
     "packages/cli/src/upgrade.ts",
     "packages/cli/src/upgrade-records.ts",
+    "packages/cli/src/carried-names.ts",
+    "packages/cli/src/kept-upgrade.ts",
+    "packages/cli/src/pending-first.ts",
+    "packages/cli/src/repeated-migrations.ts",
+    "packages/cli/src/taken-back.ts",
+    "packages/cli/src/undo-forward.ts",
+    "packages/cli/src/undone-start.ts",
   ])
     assert.ok(
       globs.some((g) => g.test(path)),
@@ -326,16 +333,19 @@ test("the list on disk covers where actions and the page guard write access chec
     );
 });
 
-test("every file the list names is there: one that moves takes its place on the list along (T5556)", () => {
-  const list = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8");
-  const files = list
+test("every line of the list names a file that is there: one that moves takes its place along (T5556)", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const files = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.split("\n");
+  const lines = readFileSync(new URL("sensitive-paths.txt", import.meta.url), "utf8")
     .split("\n")
     .map((l) => l.replace(/#.*/, "").trim())
-    .filter((l) => l && !l.includes("*"));
-  assert.ok(files.length > 20);
+    .filter(Boolean);
+  assert.ok(lines.length > 20);
+  const gone = lines.filter((line) => !files.some((path) => globToRegExp(line).test(path)));
   assert.deepEqual(
-    files.filter((path) => !existsSync(new URL(`../${path}`, import.meta.url))),
+    gone,
     [],
+    `scripts/sensitive-paths.txt names what is not there: ${gone.join(", ")}. A file that was moved or renamed: put its new path on the list in the same change. One that was deleted: take its line away.`,
   );
 });
 
