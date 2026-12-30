@@ -51,6 +51,7 @@ import { mediaInUseCommand } from "./media-cache.js";
 import { noProject } from "./needs-project.js";
 import { op } from "./op.js";
 import { own } from "./own.js";
+import { ownCode, ownCodeText } from "./own-code.js";
 import { backupContinuous, restoreAt } from "./pitr.js";
 import { loadPlugins } from "./plugins.js";
 import { preview } from "./preview.js";
@@ -387,6 +388,10 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
   if (command === "translate") return translate(dir, io, args[0], { yes: values.yes === true });
   if (command === "timers") return timers(dir, io, args, values.at);
   if (command === "inspect") return inspect(dir, io, args[0], values.json === true);
+  if (command === "own" && values.list === true) {
+    io.out(ownCodeText(ownCode(dir)));
+    return 0;
+  }
   if (command === "own")
     return own(dir, io, args[0], {
       back: values.back === true,

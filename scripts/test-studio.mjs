@@ -2021,6 +2021,32 @@ try {
     },
   );
   await step(
+    "Your own code: each file under src/custom/ with what it is, on a phone's width too",
+    async () => {
+      await openReview("Map");
+      await sub("Your code");
+      const list = reviewDialog.locator('[data-part="your-code"]');
+      const action = "src/custom/actions/schedule-follow-ups.ts";
+      await list.getByText(action, { exact: true }).waitFor({ timeout: 30000 * P });
+      await list.getByRole("heading").first().waitFor();
+      const before = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await list.getByText(action, { exact: true }).waitFor();
+      const wide = await list.evaluate((e) => e.scrollWidth - e.clientWidth);
+      if (wide > 1) throw new Error(`the list is ${wide} px wider than a phone`);
+      const clipped = await reviewDialog
+        .getByRole("tab")
+        .evaluateAll((tabs) =>
+          tabs
+            .filter((e) => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1)
+            .map((e) => e.textContent),
+        );
+      if (clipped.length) throw new Error(`cut tab labels on a phone: ${clipped.join(", ")}`);
+      await page.setViewportSize(before);
+      await reviewDialog.getByRole("button", { name: "Close Review", exact: true }).click();
+    },
+  );
+  await step(
     "Who can: each tick one grant, the all headers, the record rule's warning, anyone, a new role",
     async () => {
       const authFile = join(dir, "smithable.auth.yml");

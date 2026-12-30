@@ -2955,6 +2955,7 @@ export function App() {
             loading={release.loading}
             reload={release.reload}
             home={project.home}
+            dir={project.localDir}
             notice={releaseNotice}
             publishHint={publishHint}
             onContinue={project.home ? () => publishReviewed(project) : undefined}
@@ -2993,6 +2994,7 @@ export function App() {
                   fallback={<p className="h-full bg-panel p-3 text-sm text-quiet">Reading…</p>}
                 >
                   <Visualize
+                    dir={project.localDir}
                     ir={spec.ir}
                     auth={spec.auth}
                     onOpen={(concept) => {
