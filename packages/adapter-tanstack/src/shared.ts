@@ -401,7 +401,7 @@ export function shownTitle(model: ModelIR, expr: string): string {
 export function shownRowTitle(model: ModelIR, row: string): string {
   const title = titleField(model);
   const name = composedName(model)
-    ? `${row}.$name?.trim()`
+    ? `("$name" in ${row} && typeof ${row}.$name === "string" ? ${row}.$name.trim() : "")`
     : longTitle(model)
       ? `titleOf(${row}.${title})`
       : `${row}.${title}?.toString().trim()`;

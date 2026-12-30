@@ -639,6 +639,8 @@ pages:
   const route = generateApp(spec, { smithableVersion: "0.0.0", auth }).find(
     (f) => f.path === "src/routes/index.tsx",
   )?.content;
-  expect(route).toContain("title: row.$name?.trim() || String(row.id)");
+  expect(route).toContain(
+    'title: ("$name" in row && typeof row.$name === "string" ? row.$name.trim() : "") || String(row.id)',
+  );
   expect(route).toContain("title: titleOf(row.description) || String(row.id)");
 });
