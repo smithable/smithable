@@ -410,6 +410,46 @@ export async function checkFirstLook(browser, base, shot) {
     const fontSelect = panel.getByLabel("Font", { exact: true });
     const fontChoice = await fontSelect.locator("option").nth(1).getAttribute("value");
     assert.ok(fontChoice, "Look lists no font to try");
+    // Each font is named in its own font (T4174), from the app's own packages: none is linked
+    // before the list is used.
+    const fontLinks = page.locator('link[href^="/api/fonts/"]');
+    assert.equal(await fontLinks.count(), 0, "Look linked fonts before the list was used");
+    await fontSelect.click();
+    await page.waitForFunction(() => {
+      const links = [...document.querySelectorAll('link[href^="/api/fonts/"]')];
+      return links.length > 0 && links.every((link) => link.sheet);
+    });
+    const unshown = await fontSelect.evaluate(async (select) => {
+      const missing = [];
+      for (const option of [...select.options].slice(1)) {
+        const family = option.style.fontFamily;
+        const faces = family ? await document.fonts.load(`16px ${family}`).catch(() => []) : [];
+        if (!faces.length) missing.push(option.value);
+      }
+      return missing;
+    });
+    assert.deepEqual(unshown, [], "fonts in the list whose face did not load");
+    assert.equal(
+      await fontSelect.evaluate((select) => getComputedStyle(select).appearance),
+      "base-select",
+    );
+    // Escape closes the open list and no more: closing Look would apply the density tried above,
+    // which the check below that nothing is written would see.
+    const listOpen = () => fontSelect.evaluate((select) => select.matches(":open"));
+    assert.equal(await listOpen(), true, "a click did not open the font list");
+    await page.keyboard.press("Escape");
+    assert.equal(await listOpen(), false, "Escape left the font list open");
+    // The restyled button is one line, as tall as the selects beside it.
+    const height = async (control) => (await control.boundingBox())?.height;
+    assert.equal(
+      await height(fontSelect),
+      await height(panel.getByLabel("Density", { exact: true })),
+    );
+    assert.equal(
+      await fontSelect.evaluate((select) => select.scrollHeight <= select.clientHeight),
+      true,
+      "the font list's button wraps",
+    );
     await fontSelect.selectOption(fontChoice);
     await tried.waitFor({ state: "attached" });
     await panel.getByText(/^Only the preview shows .*font.*density/).waitFor();
