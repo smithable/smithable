@@ -548,6 +548,8 @@ export const w = {
   again: "Again",
   pace: "How long each part stays",
   secondsEach: (n: number) => `${n} seconds`,
+  /** In a reading view, for a part whose sound was to be played (docs/design/sound.md §6). */
+  noSound: "There is no sound to play here.",
   fullScreen: "Full screen",
   fade: "Fade",
   movedToTrash: (title: string) => `“${title}” is in the trash.`,

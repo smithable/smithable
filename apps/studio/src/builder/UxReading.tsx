@@ -18,7 +18,7 @@ import type { Run } from "./ChangeForms";
 import { NumberBox } from "./NumberBox";
 import { Segmented } from "./Segmented";
 
-type Shown = "text" | "picture";
+type Shown = "text" | "picture" | "sound";
 /** No field's name begins with an underscore. */
 export const AUTO = "_auto";
 export const NONE = "_none";
@@ -40,39 +40,38 @@ export const partsChoices = (ir: SpecIR, model: ModelIR) =>
   });
 
 /**
- * What turning the view on has to name, so that it is not refused: a text or picture that two
+ * What turning the view on has to name, so that it is not refused: a text, picture or sound that two
  * fields could be meant for, or a text when nothing would be shown unsaid. The first one, which
  * the row then shows and lets the owner change.
  */
-export function startArgs(model: ModelIR): { text?: string; picture?: string } {
-  const { text, picture } = screenFields(model);
+export function startArgs(model: ModelIR): { text?: string; picture?: string; sound?: string } {
+  const { text, picture, sound } = screenFields(model);
   const first = !text.unsaid.length && !picture.unsaid.length ? text.may[0] : text.unsaid[1];
   return {
     ...(first ? { text: (text.unsaid[0] ?? first).name } : {}),
     ...(picture.unsaid.length > 1 ? { picture: picture.unsaid[0]?.name } : {}),
+    ...(sound.unsaid.length > 1 ? { sound: sound.unsaid[0]?.name } : {}),
   };
 }
 
-/** What a screen's text or picture can be set to, and what it is now. */
+/** What a screen's text, picture or sound can be set to, and what it is now. */
 export function shownChoice(model: ModelIR, read: ListReadIR, key: Shown) {
   const { may, unsaid } = screenFields(model)[key];
   const value = read.said.includes(key) ? (read[key] ?? NONE) : AUTO;
-  const other = read[key === "text" ? "picture" : "text"];
+  // A screen shows a text or a picture, so one of them stays; a sound can always be left out.
+  const other = key === "sound" || read[key === "text" ? "picture" : "text"];
   const [only, second] = unsaid;
   const options: [string, string][] = [];
   if (value === AUTO || (!second && (only || other)))
     options.push([AUTO, `Automatic (${only ? humanize(only.name) : "none"})`]);
   options.push(...may.map((f): [string, string] => [f.name, humanize(f.name)]));
   // With nothing taken unsaid, Automatic already is none.
-  if (value === NONE || (other && unsaid.length))
-    options.push([NONE, key === "text" ? "No text" : "No picture"]);
+  if (value === NONE || (other && unsaid.length)) options.push([NONE, `No ${key}`]);
   return { value, options };
 }
 
 export const shownArgs = (key: Shown, value: string) =>
-  value === NONE
-    ? { [key === "text" ? "noText" : "noPicture"]: true }
-    : { [key]: value === AUTO ? "" : value };
+  value === NONE ? { [`no${humanize(key)}`]: true } : { [key]: value === AUTO ? "" : value };
 
 export function UxReading({
   ir,
@@ -181,7 +180,7 @@ function Screen({
     <fieldset className="space-y-2 border-l border-line pl-3">
       <legend className="sr-only">{label}</legend>
       {model &&
-        (["text", "picture"] as const).map((key) => {
+        (["text", "picture", "sound"] as const).map((key) => {
           if (!screenFields(model)[key].may.length) return null;
           const { value, options } = shownChoice(model, read, key);
           return (
@@ -223,6 +222,7 @@ function Screen({
           options={[
             ["hand", "By hand"],
             ["timed", "Also by itself"],
+            ...(read.sound ? ([["sound", "After its sound"]] as [string, string][]) : []),
           ]}
           onChange={(turn) => set({ turn: turn === "hand" ? "" : turn })}
         />

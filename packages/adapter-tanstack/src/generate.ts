@@ -843,7 +843,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // A record's parts, or a list's records, read one at a time (docs/design/reading-view.md).
-        files: ["src/kit/Reading.tsx", "src/kit/turning.ts"],
+        files: ["src/kit/Reading.tsx", "src/kit/turning.ts", "src/kit/sounding.ts"],
         used: ({ ux }) => Object.values(ux.pages).some((p) => p.recordRead || p.listRead),
       },
       {
