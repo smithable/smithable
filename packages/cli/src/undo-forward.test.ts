@@ -49,11 +49,13 @@ import { publishDrops } from "./publish-drops.js";
 import {
   beginDeployment,
   deletedByPublish,
+  publishWord,
   recordDeployment,
   releaseDeletes,
+  releaseReview,
 } from "./release-review.js";
 import { holdSecretsFromJson, releaseSecretsForTests } from "./secrets.js";
-import { migrationsOf, projectMigrations, sayTakenBack } from "./taken-back.js";
+import { migrationsOf, projectMigrations, sayTakenBack, startOf } from "./taken-back.js";
 import { STUBS } from "./test-app-packages.js";
 import { captureIo } from "./test-io.js";
 import { type StudioUndoWords, type UndoPreview, undoChange, undoLatest } from "./undo.js";
@@ -1362,6 +1364,83 @@ test("a change stops when the app is told of another data folder, before it writ
   expect(empty.stderr).toContain("data is in the project's own folder");
   expect(kept(dir)).toEqual([{ allergens: "fish" }]);
   expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+});
+
+/** The start of an app made earlier: it runs a change and its undo, and asks nothing. */
+function earlierStart(dir: string): void {
+  const path = join(dir, "src/db/index.ts");
+  let text = readFileSync(path, "utf8");
+  for (const [now, then] of [
+    [/const back = \/\^-- Takes back [^\n]*;\n/, "const back: string[] = [];\n"],
+    [/= \(process\.env\.MIGRATION_DELETES \?\? ""\)/, '= ""'],
+    ["const agreed = check.agreed();", "const agreed = undefined;"],
+  ] as const) {
+    expect(text.split(now)).toHaveLength(2);
+    text = text.replace(now, then);
+  }
+  writeFileSync(path, text);
+}
+
+test("what a publish deletes goes by the start of the version published", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  recordDeployment(dir);
+  await change(dir, { name: "string!" }, removed);
+  const undo = captureIo();
+  expect(await undoLatest(dir, undo, { yes: true }), undo.stderr).toBe(0);
+  const all = projectMigrations(dir).length;
+  expect(all).toBe(3);
+
+  // A start that leaves out a change and its undo: nothing goes, and nothing is said.
+  expect(startOf(dir)).toEqual({ pairs: true, asks: true });
+  expect([1, 2, 3].map((n) => publishDrops(dir, n))).toEqual([[], [], []]);
+  expect(says(dir)).toEqual([]);
+
+  earlierStart(dir);
+  expect(startOf(dir)).toEqual({ pairs: false, asks: false });
+  // An app that has run the change, or both, loses nothing more.
+  expect([1, 2, 3].map((n) => publishDrops(dir, n))).toEqual([
+    [{ table: "dishes", column: "allergens" }],
+    [],
+    [],
+  ]);
+  expect(says(dir)).toEqual(["the allergens values on dishes"]);
+  const review = JSON.stringify(releaseReview(dir));
+  expect(review).toContain("Publishing deletes the allergens values on dishes");
+  expect(review).toContain("does not ask first");
+  const none = captureIo();
+  expect(releaseDeletes(dir, none, git(dir, ["rev-parse", "HEAD"]).out, false)).toBe(0);
+  expect(none.stdout).toContain("Nothing found");
+  expect(none.stdout).toContain("does not ask");
+
+  // A deploy stops for a yes to exactly these migrations.
+  const ship = async (agreed: string) => {
+    vi.stubEnv("MIGRATION_DELETES", agreed);
+    const io = captureIo();
+    const code = await deploy(dir, io, { target: "docker", port: 3000 });
+    vi.unstubAllEnvs();
+    return { code, ...io };
+  };
+  const stopped = await ship("");
+  expect(stopped.code).toBe(1);
+  expect(stopped.stderr).toContain(
+    "This deletes the allergens values on dishes in the published app",
+  );
+  expect(stopped.stderr).toContain("Run smithable upgrade before publishing");
+  expect(stopped.stderr).toContain("Not deployed: nothing in the app was changed.");
+  expect(stopped.stdout).not.toContain("Release checks");
+  const agreed = /MIGRATION_DELETES=([0-9a-f]{32}) /.exec(stopped.stderr)?.[1] ?? "";
+  expect(publishWord(dir)).toBe(agreed);
+  const path = join(dir, "drizzle", `${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const last = readFileSync(path, "utf8");
+  writeFileSync(path, `${last}\n-- another`);
+  expect(publishWord(dir)).not.toBe(agreed);
+  writeFileSync(path, last);
+  // As the app does it.
+  const file = join(dir, "live/db/app.db");
+  expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: "fish" }]);
+  expect(start(dir)).toBe("");
+  expect(sql(file, "SELECT allergens FROM dishes")).toEqual([{ allergens: null }]);
 });
 
 test("a migration that attaches another database is refused, and one the owner renamed a column in is followed", async () => {

@@ -207,6 +207,11 @@ export function ReleaseReview({
     ),
     access: (
       <>
+        {review.opens && (
+          <p role="note" className="font-medium" data-review-opens>
+            {review.opens}
+          </p>
+        )}
         {review.noSignIn && (
           <p role="note" className="font-medium">
             {review.noSignIn}
@@ -240,7 +245,9 @@ export function ReleaseReview({
             ) : (
               <p>
                 {review.accessUnchanged
-                  ? "Access is unchanged in this comparison."
+                  ? review.opens
+                    ? "The app's own access rules are unchanged in this comparison."
+                    : "Access is unchanged in this comparison."
                   : "No added access detected. Other access settings changed; review the current map."}
               </p>
             )}

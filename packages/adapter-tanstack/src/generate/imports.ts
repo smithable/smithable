@@ -44,3 +44,39 @@ export const importsTx = (content: string) =>
         .split(",")
         .some((name) => name.trim() === "tx"),
   );
+
+/** Local paths in the adapter's import declarations, re-exports and literal import() calls. */
+export function localImports(content: string): string[] {
+  const paths: string[] = [];
+  const readPath = (source: string, start: number) => {
+    while (/[ \t\r\n]/.test(source.charAt(start))) start++;
+    const quote = source[start];
+    if (quote !== '"' && quote !== "'") return;
+    const path = start + 1;
+    if (
+      !source.startsWith("#/", path) &&
+      !source.startsWith("./", path) &&
+      !source.startsWith("../", path)
+    )
+      return;
+    for (let end = path; end < source.length; end++) {
+      const character = source[end];
+      if (character === quote) {
+        paths.push(source.slice(path, end));
+        return;
+      }
+      if (character === "\n" || character === "\r" || character === "\\") return;
+    }
+  };
+  for (const source of content.split("\n")) {
+    const line = source.trimStart();
+    if (/^import[ \t]/.test(line)) readPath(line, "import".length);
+    // A multiline named import or re-export ends with `} from "…"`.
+    if (!/^(?:import|export|\})[ \t]/.test(line)) continue;
+    for (const token of line.matchAll(/\bfrom[ \t]/g))
+      readPath(line, token.index + token[0].length);
+  }
+  for (const token of content.matchAll(/\bimport\(/g))
+    readPath(content, token.index + token[0].length);
+  return paths;
+}

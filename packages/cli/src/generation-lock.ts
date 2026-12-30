@@ -2,9 +2,12 @@ import { join } from "node:path";
 import { STACK_PINS_HASH } from "@smithable/adapter-tanstack";
 import { treeText } from "./secrets.js";
 
-export function readGenerationLock(dir: string): Record<string, unknown> | undefined {
+export function readGenerationLock(
+  dir: string,
+  text = () => treeText(join(dir, "smithable.lock")),
+): Record<string, unknown> | undefined {
   try {
-    const value = JSON.parse(treeText(join(dir, "smithable.lock")));
+    const value = JSON.parse(text());
     return value && typeof value === "object" && !Array.isArray(value) ? value : undefined;
   } catch {
     return undefined;
@@ -12,8 +15,8 @@ export function readGenerationLock(dir: string): Record<string, unknown> | undef
 }
 
 /** The ids of the fixes the app was generated with; undefined in a lock from before they were listed. */
-export function recordedFixes(dir: string): Set<string> | undefined {
-  const fixes = readGenerationLock(dir)?.fixes;
+export function recordedFixes(dir: string, text?: () => string): Set<string> | undefined {
+  const fixes = readGenerationLock(dir, text)?.fixes;
   return Array.isArray(fixes) ? new Set(fixes.filter((id) => typeof id === "string")) : undefined;
 }
 

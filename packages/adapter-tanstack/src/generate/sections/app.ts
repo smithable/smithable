@@ -46,6 +46,9 @@ export const app: SectionGenerator = {
   // The app as a whole: its package, theme, lock, README, root route, pages and smoke tests.
   // Each look plugin's stylesheet, only in apps whose looks use it (looks.ts).
   kit: [
+    {
+      files: ["src/kit/origin.ts"],
+    },
     ...Object.entries(LOOK_FILES).map(([name, file]) => ({
       files: [file],
       used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
