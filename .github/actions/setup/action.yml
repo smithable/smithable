@@ -34,7 +34,7 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/browser-packages
-        key: browser-packages-${{ steps.playwright.outputs.image }}-${{ steps.playwright.outputs.version }}
+        key: browser-packages-${{ steps.playwright.outputs.image }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/actions/setup/browser-packages.sh') }}
     # A runner image (ubuntu26/20261207.23, T2815) came with only Microsoft's apt source, so the
     # browser's font packages were missing and apt exited 100 on every retry. Add Ubuntu's archive
     # when no active source carries universe; an image that has one is left as it is.
