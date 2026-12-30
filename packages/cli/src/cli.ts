@@ -63,6 +63,7 @@ import { report } from "./report.js";
 import { restore as applyVersion } from "./restore.js";
 import { capabilityFault, holdSecrets, holdSecretsFromJson, projectUser } from "./secrets.js";
 import { type Level, security, updateSecurity } from "./security.js";
+import { sweepSavedAnswers } from "./stale-work.js";
 import { staticPages } from "./static.js";
 import { styleRules } from "./style-rules.js";
 import { teach } from "./teach.js";
@@ -159,6 +160,9 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   const { values, positionals } = parsed;
+  // Expired saved answers of a stopped website build go at any command. A retry sweeps itself,
+  // after telling its own expired run apart from none.
+  if (values["retry-saved"] !== true) sweepSavedAnswers();
   if (values.version) {
     io.out(`smithable ${VERSION} (spec ${SPEC_VERSION})\n`);
     return 0;

@@ -1,12 +1,22 @@
-import { mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import type { Provider } from "@smithable/ai";
 import { beforeEach, expect, test, vi } from "vitest";
+import { run } from "./cli.js";
 import { siteBundleResult } from "./site-bundle.js";
 import { readSite } from "./site-fetch.js";
 import { STARTERS } from "./starters.gen.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
 import { mayKeep, SavedAnswerMiss, savedAnswers } from "./website-answers.js";
 import { websitePrivateProviders } from "./website-providers.js";
 
@@ -204,4 +214,72 @@ test("the reader builds its private map with the key it is given (T3985)", async
   } finally {
     await new Promise((done) => server.close(done));
   }
+});
+
+/** A kept run of `dir`, begun `age` ago. */
+async function keptRun(dir: string, age = 0): Promise<string> {
+  const now = () => Date.now() - age;
+  const saving = savedAnswers({
+    site: SITE,
+    dir,
+    retry: false,
+    day: "2026-12-30",
+    tell: () => {},
+    now,
+  });
+  if (!saving) throw new Error("no store");
+  const [save] = websitePrivateProviders(
+    [provider(['{"note":"kept"}'])],
+    personalMap,
+    false,
+    saving,
+  );
+  await save?.complete({ system: "draft", user: "A shop.", schema: {} });
+  const folder = saving.kept();
+  if (!folder) throw new Error("nothing kept");
+  return folder;
+}
+
+const PAST = 25 * 60 * 60 * 1000;
+
+test("any command deletes a run past its 24 hours, and no other", async () => {
+  const root = join(cache, "smithable", "website-answers");
+  const fresh = await keptRun(tempDir("website-answers-app-"));
+  // Begun a day ago; made by hand, since opening another run would delete it.
+  const old = join(root, "0".repeat(64));
+  mkdirSync(old);
+  writeFileSync(join(old, "run.json"), JSON.stringify({ createdAt: Date.now() - PAST }), {
+    mode: 0o600,
+  });
+  const halfWritten = join(root, "1".repeat(64));
+  mkdirSync(halfWritten);
+  utimesSync(halfWritten, new Date(Date.now() - PAST), new Date(Date.now() - PAST));
+
+  expect(await run(["starters"], captureIo())).toBe(0);
+  expect(existsSync(old)).toBe(false);
+  expect(existsSync(halfWritten)).toBe(false);
+  expect(existsSync(join(fresh, "run.json"))).toBe(true);
+  expect(existsSync(join(root, "secret"))).toBe(true);
+});
+
+test("a command makes no cache folder, and deletes nothing through a link", async () => {
+  expect(await run(["starters"], captureIo())).toBe(0);
+  expect(readdirSync(cache)).toEqual([]);
+
+  const elsewhere = tempDir("website-answers-elsewhere-");
+  mkdirSync(join(elsewhere, "mine"));
+  utimesSync(join(elsewhere, "mine"), new Date(0), new Date(0));
+  mkdirSync(join(cache, "smithable"));
+  symlinkSync(elsewhere, join(cache, "smithable", "website-answers"));
+  expect(await run(["starters"], captureIo())).toBe(0);
+  expect(readdirSync(elsewhere)).toEqual(["mine"]);
+});
+
+test("a retry of an expired run still says that it expired", async () => {
+  const dir = tempDir("website-answers-app-");
+  const folder = await keptRun(dir, PAST);
+  const io = captureIo();
+  expect(await run(["new", dir, "--from", SITE, "--retry-saved", "--yes"], io)).toBe(1);
+  expect(io.stderr).toContain("expired");
+  expect(existsSync(folder)).toBe(false);
 });
