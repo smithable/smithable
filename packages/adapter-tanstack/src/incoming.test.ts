@@ -91,9 +91,10 @@ test("twice is once: the id is taken on a unique index before the call acts, and
   );
   // The mark's name is no local of the route's: a form call reads the body with its own `at`.
   const chat = file("src/routes/incoming/chatCommand.ts")?.content ?? "";
-  expect(chat).toContain("const claimedAt = new Date();");
   expect(chat).toContain("const at = (body: unknown, path: string): string => {");
-  expect(chat).not.toContain("const at = new Date()");
+  const handler = chat.slice(chat.indexOf("export const Route"));
+  expect(handler).toContain("const claimedAt = new Date();");
+  expect(handler).not.toContain("const at = new Date()");
   // A custom call too.
   const custom = file("src/routes/incoming/paymentReceived.ts")?.content ?? "";
   expect(custom).toContain("acted = true;\n          return answer(200, { received: true });");
@@ -810,7 +811,7 @@ test("ten refusals leave one Activity line even across reloads, with only the en
   expect(JSON.stringify(logs.at(-1))).toMatch(/time|clock/);
   expect(activity).toHaveLength(2);
   expect(JSON.stringify({ logs, activity })).not.toContain("private-");
-  activity[0].at = new Date(0);
+  for (const line of activity) line.at = new Date(0);
   await load()("private-header");
   expect(activity).toHaveLength(3);
 });
