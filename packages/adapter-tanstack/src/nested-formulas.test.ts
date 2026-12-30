@@ -369,9 +369,8 @@ models:
     fields:
       name: string!
       flag: bool
-      price: decimal
-      people: decimal
-      f0: { type: decimal, formula: price / people }
+      price: decimal!
+      f0: { type: decimal, formula: price * 2 }
 ${chain}
 pages:
   items: { crud: Item }
@@ -380,7 +379,8 @@ pages:
   const spec = model.ir as SpecIR;
   const item = spec.models.find((m) => m.name === "Item") as SpecIR["models"][number];
   const last = item.fields.find((f) => f.name === "f40")?.formula;
-  // Each formula named looks its field up once: counted in place of timed.
+  // Each formula named looks its field up once: counted in place of timed. The chain always has a
+  // value, or the first of the two names would answer for both.
   let looked = 0;
   const counted = Object.defineProperty({ ...item }, "fields", {
     get: () => {
@@ -388,6 +388,6 @@ pages:
       return item.fields;
     },
   });
-  expect(last && mayLack(last, counted, spec)).toBe(true);
+  expect(last && mayLack(last, counted, spec)).toBe(false);
   expect(looked).toBeLessThan(200);
 });
