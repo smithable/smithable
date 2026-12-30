@@ -15,6 +15,7 @@ import {
   newestCutOff,
   restoreDatabase,
   snapshotRows,
+  sweepTrials,
   tellCutOff,
 } from "./database.js";
 import {
@@ -400,6 +401,8 @@ export function recoverCutOff(dir: string, outcome?: Outcome, agreed?: string): 
     return "A change was cut off before it finished, and the project's history could not be read to put it back. Nothing was changed. The next change tries again.\n";
   }
   const { marker, branch, here } = at;
+  // A copy of the records that the change tried something on goes with it.
+  if (marker) sweepTrials(dir);
   if (marker?.runtime && !here) {
     const parent = git(dir, ["rev-parse", "HEAD^"]);
     const message = git(dir, ["log", "-1", "--format=%B"]);
