@@ -9,6 +9,7 @@ import { generate, readRecord } from "./generate.js";
 import { git, gitRead, indexRefusal, ownRepository, trailer, uncommittedRefusal } from "./git.js";
 import type { Io } from "./io.js";
 import { runtimeDrift, runtimeUpgradeInstruction } from "./maintenance.js";
+import { fixesSaid, fixesShown, newFixes, opensSaid } from "./new-fixes.js";
 import {
   hasOlderRules,
   RULE_PATHS,
@@ -193,6 +194,11 @@ export async function runtimePreflight(
   try {
     onStage?.("preparing");
     if (!head.ok) throw new Error(head.out);
+    const news = newFixes(dir);
+    if (news.opens.length)
+      throw new UpgradeFirst(
+        `${opensSaid(news)} Run "smithable upgrade" to look at it and say yes.`,
+      );
     scratch = scratchDir(scratchPrefix("smithable-runtime-"), true);
     const app = join(scratch, "app");
     changeTree([{ path: app, folder: true }]);
@@ -337,7 +343,7 @@ export async function runtimePreflight(
       // Other writers can bypass the mutation lock. Stage only our recorded outputs, and also
       // refuse to advance a queued edit across unrelated changes made during publication.
       const published = writes.commit(
-        `smithable: Update app runtime\n\n${said ? `${said}\n` : ""}Smithable-Runtime: ${base}`,
+        `smithable: Update app runtime\n\n${said ? `${said}\n` : ""}${news.fixes.length ? `${fixesSaid(news)}\n` : ""}Smithable-Runtime: ${base}`,
       );
       if (!published.ok) throw new Error(`could not commit the runtime (${published.out}).`);
     } catch (error) {
@@ -351,7 +357,7 @@ export async function runtimePreflight(
       throw error;
     }
     const commit = git(dir, ["rev-parse", "HEAD"]).out;
-    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n${said}`);
+    io.out(`Updated the app runtime (${commit.slice(0, 7)}).\n${said}${fixesShown(news)}`);
     try {
       finishRuntimeDependencies(dir, dependencies, true);
       endOp(dir);

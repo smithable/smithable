@@ -327,9 +327,9 @@ export const COMMANDS: Command[] = [
     name: "affected",
     usage: "affected <fix-id> [--json] [--dir <dir>]",
     text: [
-      "Say whether a fix this engine carries (fixes/<id>.yml) affects the project: yes, no or",
-      "unknown, with a one-line reason, from its spec files and package.json alone",
-      "(--json for programs)",
+      "Say whether a fix this engine carries (fixes/<id>.yml) affects the project: yes, no,",
+      "unknown, or already in when the app was generated with it, with a one-line reason, from",
+      "its spec files, package.json and smithable.lock alone (--json for programs)",
     ],
     options: ["json", "dir"],
   },
@@ -482,7 +482,8 @@ export const COMMANDS: Command[] = [
     text: [
       "Move the app to this Smithable's spec version and stack profile; kept only",
       "when the type check and tests pass, and reported where custom code breaks",
-      "(--yes: also when an interrupted change first goes back, with records entered since)",
+      "(--yes: also when an interrupted change first goes back, with records entered since, and",
+      "when a fix in it lets visitors read more records)",
     ],
     options: ["yes", "dir"],
   },
@@ -492,7 +493,8 @@ export const COMMANDS: Command[] = [
     text: [
       "Bring in this Smithable's security fixes (--security, required); kept only when the",
       "tests pass and the scans find nothing that was not there before",
-      "(--yes: also when an interrupted change first goes back, with records entered since)",
+      "(--yes: also when an interrupted change first goes back, with records entered since, and",
+      "when a fix in it lets visitors read more records)",
     ],
     options: ["security", "yes", "dir"],
   },

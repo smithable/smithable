@@ -3,7 +3,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kitSources, STACK_PINS_HASH, STACK_PROFILE } from "@smithable/adapter-tanstack";
-import { readGenerationLock, recordedStackPins, stackPinsNotice } from "./generation-lock.js";
+import { FIXES } from "./fixes.gen.js";
+import {
+  readGenerationLock,
+  recordedFixes,
+  recordedStackPins,
+  stackPinsNotice,
+} from "./generation-lock.js";
 import { git } from "./git.js";
 import { hasOlderRules } from "./older-rules.js";
 import { VERSION } from "./version.js";
@@ -36,6 +42,10 @@ export const engineRecord = {
   smithableVersion: VERSION,
   kitRevision: templateKitRevision,
   generatorRevision,
+  /** The ids of the fixes it carries, in one order on every machine. */
+  fixes: Object.keys(FIXES)
+    .map((file) => file.replace(/\.yml$/, ""))
+    .sort(),
 };
 
 /**
@@ -54,6 +64,9 @@ export function runtimeDrift(dir: string): { compatible: boolean; differences: s
       ? [name]
       : [],
   );
+  // Told in an update of its own, never written into the next edit unseen.
+  const had = recordedFixes(dir);
+  if (had && engineRecord.fixes.some((id) => !had.has(id))) differences.push("fixes");
   if (hasOlderRules(dir)) differences.push("rules version");
   return { compatible: lock?.stackProfile === STACK_PROFILE.id, differences };
 }
