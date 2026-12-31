@@ -12,6 +12,7 @@ import {
   releaseProgress,
   reviewNextLabel,
   reviewSections,
+  stuckHeading,
   trustedRelease,
 } from "./release-review";
 
@@ -348,4 +349,31 @@ test("the way to publishing says how many items are open, and lists the access l
   expect(publishLabel(0)).toBe("Continue to publishing");
   expect(reviewNextLabel(open.length)).toBe("Next: confirm, 2 items open");
   expect(reviewNextLabel(0)).toBe("Next: confirm");
+});
+
+test("Review's headings are short enough for one line on a phone (T6911)", () => {
+  const worst: ReleaseReview = {
+    ...fixture(),
+    comparison: "unavailable",
+    baselineState: "none",
+    ownCode: ["a.ts uses fetch"],
+    ownFiles: ["a.ts", "b.ts"],
+    pictures: [{}, {}] as ReleaseReview["pictures"],
+    leftNames: ["Order"],
+    migrations: ["Order: a field is removed"],
+    checks: undefined,
+    maintenance: { ...fixture().maintenance, currentEngine: "2" },
+    verifiedRestore: undefined,
+  };
+  const many = [
+    reviewSections(fixture(), { previewItems: 1 }),
+    reviewSections({ ...fixture(), verifiedRestore: "2026-12-31T10:00:00.000Z" }),
+    reviewSections({ ...fixture(), migrations: [], comparison: "unavailable" }),
+    reviewSections(worst),
+    reviewSections(worst, { hosted: true }),
+  ].flat();
+  for (const part of many)
+    expect(`${part.title}: ${part.heading ?? part.summary}`.length).toBeLessThanOrEqual(38);
+  expect(stuckHeading(1)).toBe("A record can get stuck");
+  expect(stuckHeading(3)).toBe("A record can get stuck (3)");
 });
