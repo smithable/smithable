@@ -421,7 +421,11 @@ export function validateContent(
         ctx,
         value,
         `"menus"`,
-        [...ir.navigation, ...(ir.siteNavigation ?? [])].map((m) => m.name),
+        [
+          ...[...ir.navigation, ...(ir.siteNavigation ?? [])].map((m) => m.name),
+          // The words of the site header's filled button, also while there is none.
+          "button",
+        ],
         "menu",
       )) {
         content.menus[menu.key] = readTexts(ctx, menu.value, `menu "${menu.key}"`, ["label"]);

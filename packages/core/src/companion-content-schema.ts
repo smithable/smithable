@@ -477,7 +477,7 @@ export const CONTENT_SCHEMA: JsonSchema = {
     menus: {
       title: "Menu headings",
       type: "object",
-      description: "A named menu's heading: { admin: { label: Administration } }.",
+      description: "A named menu's heading: { admin: { label: Administration } }; button is the words of the site header's filled button.",
       additionalProperties: {
         type: "object",
         additionalProperties: false,

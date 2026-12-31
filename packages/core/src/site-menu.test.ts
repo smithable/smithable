@@ -230,3 +230,62 @@ test("a link to what is not there is refused, and one off the site is named and 
   expect(off.button).toBeUndefined();
   expect(off.diagnostics.map((d) => d.code)).toContain("site-menu-off-site");
 });
+
+/** The spec after an operation, as it is written, or why it was refused. */
+const after = (more: string, op: string, args: object) => {
+  const done = applyOperation({ spec: spec(more), content: "smithableContent: 0.1\n" }, op, {
+    ...args,
+  });
+  if (!done.ok) return done.message;
+  return /siteNavigation:[\s\S]*/.exec(done.files.spec)?.[0].trim() ?? "";
+};
+
+test("operations write a link to a section, and the header's filled button beside a list or groups", () => {
+  expect(after("", "setSiteNavigation", { menu: "learn", pages: ["plan", "about.story"] })).toMatch(
+    /learn:[\s\S]*plan[\s\S]*page: about[\s\S]*section: story/,
+  );
+  expect(after("", "setSiteNavigation", { menu: "learn", pages: ["about.storry"] })).toContain(
+    'no section "storry"',
+  );
+  const button = after("siteNavigation: [courses]", "setSiteButton", {
+    page: "contact",
+    section: "how",
+  });
+  const now = read(button);
+  expect([now.menus, now.button]).toEqual([["main: courses"], "contact.how"]);
+  expect(after(button, "setSiteButton", { page: "none" })).not.toContain("button");
+  expect(after("", "setSiteButton", { page: "none" })).toContain("no filled button");
+  // The name is the button's or a group's, never both.
+  expect(after(button, "setSiteNavigation", { menu: "button", pages: ["plan"] })).toContain(
+    "give the group another name",
+  );
+  expect(
+    after("siteNavigation: { button: [plan] }", "setSiteButton", { page: "contact" }),
+  ).toContain("a group named button");
+});
+
+test("a page renamed takes its links along; a page or a section removed takes them out", () => {
+  const more =
+    "siteNavigation: { main: [courses, { page: about, section: story }, about], button: { page: about, section: story } }";
+  const renamed = read(more);
+  expect(renamed.button).toBe("about.story");
+  const files = (text: string) => ({ spec: text, content: "smithableContent: 0.1\n" });
+  const step = (text: string, op: string, args: object) => {
+    const done = applyOperation(files(text), op, { ...args });
+    if (!done.ok) throw new Error(done.message);
+    return validateSpec({ path: "smithable.yml", text: done.files.spec }).ir as SpecIR;
+  };
+  const to = step(spec(more), "renamePage", { from: "about", to: "us" });
+  expect([to.siteNavigation?.[0]?.pages, to.siteButton]).toEqual([
+    ["courses", "us.story", "us"],
+    "us.story",
+  ]);
+  const gone = step(spec(more), "removePage", { page: "about" });
+  expect([gone.siteNavigation?.[0]?.pages, gone.siteButton]).toEqual([["courses"], undefined]);
+  const two = spec(more).replace("story: { text: }", "story: { text: }, more: { text: }");
+  const less = step(two, "removeSection", { page: "about", section: "story" });
+  expect([less.siteNavigation?.[0]?.pages, less.siteButton]).toEqual([
+    ["courses", "about"],
+    undefined,
+  ]);
+});

@@ -110,7 +110,38 @@ export const siteNavigationSection: SpecSection<"siteNavigation"> = {
       }
     return menus;
   },
+  // A page or a section taken away leaves the menu, and the button that led there.
+  follow(spec, effect) {
+    if (effect.kind !== "remove-page" && effect.kind !== "remove-section") return undefined;
+    const gone = (link: unknown) => {
+      const { page, section } =
+        typeof link === "string" ? { page: link, section: undefined } : (link as Target);
+      return page === effect.page && (effect.kind === "remove-page" || section === effect.section);
+    };
+    const said = spec.get(["siteNavigation"]);
+    if (Array.isArray(said)) {
+      if (said.some(gone))
+        spec.set(
+          ["siteNavigation"],
+          said.filter((link) => !gone(link)),
+        );
+    } else if (said && typeof said === "object")
+      for (const [name, links] of Object.entries(said))
+        if (!Array.isArray(links)) {
+          if (links && gone(links)) spec.removeAndPrune(["siteNavigation", name], 0);
+        } else if (links.some(gone))
+          spec.set(
+            ["siteNavigation", name],
+            links.filter((link) => !gone(link)),
+          );
+    return undefined;
+  },
 };
+
+interface Target {
+  page?: string;
+  section?: string;
+}
 
 /** A link of the public site: a page's id, or "page.section". */
 function readLink(ctx: ParseContext, node: At, pages: PageIR[]): string | undefined {
