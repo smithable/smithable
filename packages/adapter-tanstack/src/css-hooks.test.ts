@@ -22,7 +22,7 @@ test("every kit component's hooks, as they are", () => {
     ["ModelForm", "model-form"],
     ["SearchBox", "search-box"],
     ["Calendar", "calendar"],
-    ["Landing", "landing"],
+    ["LandingLayout", "landing"],
     ["Users", "users"],
     ["SignIn", "sign-in"],
     ["Onboarding", "onboarding"],

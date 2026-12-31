@@ -135,7 +135,7 @@ test("what was typed before the page had loaded stays: only a shown time is draw
       .map((e) => text(InTextZone?.(e.props))),
   ).toEqual(["31", "30", "32", "33"].map((minute) => `20 Dec 2026, 23:${minute}`));
   // So for the form and the rows of a list, which hold every value that is being typed.
-  for (const file of ["ModelForm.tsx", "InlineRows.tsx", "Thread.tsx"])
+  for (const file of ["ModelForm.tsx", "RecordView.tsx", "InlineRows.tsx", "Thread.tsx"])
     expect(TEMPLATES[`src/kit/${file}`], file).not.toMatch(/\buseText(App|Zone)\(/);
 });
 

@@ -222,7 +222,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
     )
   ) {
     for (const file of files) {
-      if (file.path === "src/kit/Landing.tsx" || file.path === "src/styles.css") {
+      if (file.path === "src/kit/LandingLayout.tsx" || file.path === "src/styles.css") {
         file.content = edit(
           file.path,
           file.content,
@@ -815,6 +815,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/ConfirmDialog.tsx",
           "src/kit/FieldInput.tsx",
           "src/kit/ModelForm.tsx",
+          "src/kit/RecordView.tsx",
           "src/kit/Together.tsx",
           "src/kit/once.server.ts",
           "src/kit/once.ts",

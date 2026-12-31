@@ -601,7 +601,9 @@ test("motion none: no picture grows under the pointer, and a film does not fade 
   expect(css("subtle")).toContain("--picture-grow: 1.04;");
   expect(css("lively")).toContain("--picture-grow: 1.04;");
   expect(TEMPLATES["src/styles.css"]).toContain("scale: var(--picture-grow, 1);");
-  expect(TEMPLATES["src/kit/Landing.tsx"]).toContain("motion-safe:hover:scale-(--picture-grow)");
+  expect(TEMPLATES["src/kit/LandingGallery.tsx"]).toContain(
+    "motion-safe:hover:scale-(--picture-grow)",
+  );
   expect(TEMPLATES["src/kit/Film.tsx"]).toContain("transition-opacity duration-(--motion-slow)");
 });
 
@@ -610,7 +612,7 @@ test("motion none: no picture grows under the pointer, and a film does not fade 
 test("the edge of a filter chip and a free time is clear in every built-in theme", () => {
   for (const [file, classes] of [
     ["src/kit/Filters.tsx", "rounded-full border border-input px-3 py-1"],
-    ["src/kit/Landing.tsx", "rounded-full border border-input px-4"],
+    ["src/kit/LandingRecordCards.tsx", "rounded-full border border-input px-4"],
     ["src/kit/Slots.tsx", "shrink-0 rounded-md border border-input px-3"],
     ["src/kit/Slots.tsx", "min-w-20 rounded-md border border-input px-3"],
   ] as const)

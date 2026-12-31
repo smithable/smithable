@@ -105,10 +105,12 @@ test("linked card images share a clipped, input-aware motion default", () => {
   );
   expect(styles).toContain("scale: var(--picture-grow, 1);");
 
-  const landing = TEMPLATES["src/kit/Landing.tsx"];
-  expect(landing).toContain('data-link-card={s.image ? "" : undefined}');
-  expect(landing).toContain('data-link-card={card.href && card.picture ? "" : undefined}');
-  expect(landing).toContain('<div className="shrink-0 overflow-hidden">{image}</div>');
+  expect(TEMPLATES["src/kit/LandingHero.tsx"]).toContain(
+    'data-link-card={s.image ? "" : undefined}',
+  );
+  const cards = TEMPLATES["src/kit/LandingRecordCards.tsx"];
+  expect(cards).toContain('data-link-card={card.href && card.picture ? "" : undefined}');
+  expect(cards).toContain('<div className="shrink-0 overflow-hidden">{image}</div>');
   const articles = TEMPLATES["src/kit/Articles.tsx"];
   expect(articles).toContain('data-link-card={item.picture ? "" : undefined}');
   expect(articles).toMatch(

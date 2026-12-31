@@ -156,7 +156,9 @@ test("real owner contacts and ordinary links remain byte-for-byte unchanged", ()
 });
 
 test("embedded landing and legal contact expressions do not turn samples into links", () => {
-  const landing = expressions(kitSources["src/kit/Landing.tsx"] ?? ""),
+  const landing = ["LandingContact", "LandingLayout"].flatMap((file) =>
+      expressions(kitSources[`src/kit/${file}.tsx`] ?? ""),
+    ),
     legal = expressions(kitSources["src/kit/LegalPage.tsx"] ?? "");
   expect(landing.length).toBe(5);
   expect(legal.length).toBe(1);

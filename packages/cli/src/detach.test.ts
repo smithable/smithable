@@ -112,7 +112,7 @@ test("taking a detach back keeps the deployment key and can still undo a databas
 test("only Studio preview loads the background bridge and detach keeps plain Landing source", () => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
   dirs.push(dir);
-  const path = "src/kit/Landing.tsx";
+  const path = "src/kit/LandingSection.tsx";
   const landing = join(dir, path);
   const source = kitSources[path];
   if (!source) throw new Error("Missing Landing template");
@@ -135,10 +135,34 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
     }
   })();
   const preview = studio.load(landing);
-  expect(preview).toContain('"data-sm-background": texts');
+  const mark = "data-sm-background={translated.live ? texts : undefined}";
+  expect(preview).toContain(mark);
+  expect(preview).toContain("translated.live = true;");
   expect(preview).toContain('window.addEventListener("section-background", refresh)');
-  expect(preview).toContain("return HeroView(usePreviewBackground(props));");
-  expect(preview).toContain("return TextSectionView(usePreviewBackground(props));");
+  // The sections' one way to their texts subscribes; what it was is still what gives them.
+  expect(preview).toContain("function inLanguage<P>(props: P): P {");
+  expect(preview?.match(/export function translated</g)).toHaveLength(1);
+  expect(preview).toContain("return inLanguage(background ? { ...props, ...background } : props);");
+  // Each kind of section takes its props through it, once and as the first thing it does.
+  const kinds = Object.entries(kitSources).filter(([file]) =>
+    /^src\/kit\/Landing(?!Layout)\w*\.tsx$/.test(file),
+  );
+  expect(
+    kinds.flatMap(([, text]) =>
+      [...text.matchAll(/ {2}return (\w+)View\(translated\(props\)\);/g)].map(([, kind]) => kind),
+    ),
+  ).toHaveLength(12);
+  // Those that name their own place, and so are marked themselves; the others stand in a Section.
+  expect(
+    kinds.flatMap(([file, text]) => {
+      const at = join(dir, file);
+      if (at !== landing) writeFileSync(at, text);
+      const marked = studio.load(at)?.includes(mark);
+      if (at !== landing) rmSync(at);
+      expect(marked ?? false, file).toBe(text.includes("sectionHooks(texts)}"));
+      return marked ? [file.slice("src/kit/Landing".length, -".tsx".length)] : [];
+    }),
+  ).toEqual(["CallToAction", "Hero", "MediaText", "Section", "Text"]);
   expect(other.load(landing)).toBeUndefined();
   expect(studio.load(`${landing}?raw`)).toBeUndefined();
   expect(readFileSync(landing, "utf8")).toBe(source);
@@ -146,17 +170,55 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   // A modified renderer keeps its ordinary refresh and does not acknowledge a background patch.
   writeFileSync(
     landing,
-    source.replace("return HeroView(translated(props));", "return HeroView(props);"),
+    source.replace(
+      "export function translated<P>(props: P): P {",
+      "export function said<P>(props: P): P {",
+    ),
+  );
+  expect(studio.load(landing)).toBeUndefined();
+  writeFileSync(
+    landing,
+    source.replace("return SectionView(translated(props));", "return SectionView(props);"),
   );
   expect(studio.load(landing)).toBeUndefined();
   writeFileSync(landing, source);
 
+  // So does one section changed in its own file, however it is written: only one that is as the
+  // kit has it is marked, and none is while the shared file does not subscribe.
+  const hero = join(dir, "src/kit/LandingHero.tsx");
+  const drawn = kitSources["src/kit/LandingHero.tsx"] ?? "";
+  const loaded = (text: string) => {
+    writeFileSync(hero, text);
+    return studio.load(hero);
+  };
+  const places = drawn.split("{...sectionHooks(texts)}").length - 1;
+  expect(places).toBeGreaterThan(1);
+  expect(loaded(drawn)?.split(mark)).toHaveLength(places + 1);
+  expect(other.load(hero)).toBeUndefined();
+  const view = "  return HeroView(translated(props));";
+  expect(drawn).toContain(view);
+  for (const instead of [
+    "  return HeroView(props);",
+    `  // ${view.trim()}\n  return HeroView(props);`,
+    `  if (props.texts) return HeroView(props);\n${view}`,
+  ]) {
+    const changed = drawn.replace(view, instead);
+    expect(loaded(changed)).toBeUndefined();
+    expect(loaded(changed.replaceAll("sectionHooks(", "hooks ("))).toBeUndefined();
+  }
+  // The kit's own function kept in a comment, and another in its place.
+  const own = /^export function Hero\([\s\S]*?^\}$/m.exec(drawn)?.[0] ?? "";
+  expect(own).toContain(view);
+  const beside = own.replace(view, "  return HeroView(props);");
+  expect(loaded(drawn.replace(own, `/*\n${own}\n*/\n${beside}`))).toBeUndefined();
+  rmSync(hero);
+
   const io = captureIo();
   expect(detach(dir, io), io.stderr).toBe(0);
   const detached = readFileSync(landing, "utf8");
-  expect(detached).toContain("return HeroView(translated(props));");
+  expect(detached).toContain("export function translated<P>(props: P): P {");
   expect(detached).not.toMatch(
-    /data-sm-background|"section-background"|sectionBackgrounds|usePreviewBackground/,
+    /data-sm-background|"section-background"|sectionBackgrounds|inLanguage|translated\.live/,
   );
 });
 

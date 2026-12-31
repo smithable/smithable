@@ -102,7 +102,7 @@ async function form(props: Props & { fields?: [string, string, Props?][] }) {
   };
   const draw = () => {
     hooks.cursor = 0;
-    return ModelForm({
+    const drawn = ModelForm({
       ui,
       app: {},
       schema: { safeParse: (data: unknown) => ({ success: true, data }) },
@@ -111,6 +111,10 @@ async function form(props: Props & { fields?: [string, string, Props?][] }) {
       ...props,
       initial: props.initial,
     });
+    // For someone who only reads, the form is the record's view: a part of its own.
+    return typeof drawn.type === "function"
+      ? (drawn.type as (props: Props) => Element)(drawn.props)
+      : drawn;
   };
   return {
     draw,

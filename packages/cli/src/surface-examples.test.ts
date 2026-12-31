@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { parse } from "@babel/parser";
 import {
   customPageSource,
@@ -58,8 +58,15 @@ const inside = (node: Node): Node[] => [
     .flatMap(inside),
 ];
 
-/** Each exported declaration of a file as it is written, its functions without what they do. */
-function signatures(text: string): Map<string, string> {
+/**
+ * Each exported declaration of a file as it is written, its functions without what they do. A name
+ * the file passes on from one beside it is read there: `beside` gives that file's text. An
+ * `export type { … } from` stays as it is written.
+ */
+function signatures(
+  text: string,
+  beside: (file: string) => string | undefined = () => undefined,
+): Map<string, string> {
   const { program, comments } = parse(text, {
     sourceType: "module",
     plugins: ["typescript", "jsx"],
@@ -67,6 +74,18 @@ function signatures(text: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const statement of program.body) {
     if (statement.type !== "ExportNamedDeclaration") continue;
+    const from = (statement.source as { value: string } | null)?.value;
+    if (from && statement.exportKind !== "type") {
+      const there = signatures(beside(from) ?? "", beside);
+      for (const { local, exported } of statement.specifiers as {
+        local: { name: string };
+        exported: { name: string };
+      }[]) {
+        const said = there.get(local.name);
+        if (said !== undefined) out.set(exported.name, said);
+      }
+      continue;
+    }
     const bodies = inside(statement)
       .filter((n) => /Function|Method/.test(n.type) && n.body && !n.type.startsWith("TS"))
       .map((n) => n.body as Node);
@@ -87,6 +106,13 @@ function signatures(text: string): Map<string, string> {
   return out;
 }
 
+/** What a module of an example exports, wherever beside it each name is written. */
+const exportsOf = (example: Example, { path, content }: { path: string; content: string }) =>
+  signatures(
+    content,
+    (file) => fileOf(example, `#/${posix.join(posix.dirname(path.slice(4)), file)}`)?.content,
+  );
+
 describe.each(examples.map((e) => [e.name, e] as const))("%s", (name, example) => {
   const { loaded, options, files, dir } = example;
 
@@ -102,7 +128,7 @@ describe.each(examples.map((e) => [e.name, e] as const))("%s", (name, example) =
         if (!rule?.when && !records) missing.push(module);
         continue;
       }
-      const there = signatures(file.content);
+      const there = exportsOf(example, file);
       for (const n of names ?? []) if (!there.has(n)) missing.push(`${module} ${n}`);
     }
     expect(missing).toEqual([]);
@@ -166,9 +192,10 @@ test("each entry is there in an example, and a test names each of its functions"
 test("the written signatures: a change here is a change to every app's own code", () => {
   const crm = examples.find((e) => e.name === "crm") as Example;
   const written = surfaceOf(crm.loaded.ir, crm.loaded.content).flatMap(({ module, names }) => {
-    const from = fileOf(crm, module) ?? examples.map((e) => fileOf(e, module)).find(Boolean);
+    const example = [crm, ...examples].find((e) => fileOf(e, module));
+    const from = example && fileOf(example, module);
     if (!from || !names?.length) return [];
-    const there = signatures(from.content);
+    const there = exportsOf(example, from);
     const own = names.map((n) => there.get(n) ?? `no ${n}`);
     // A section of a landing page is its view's: what that takes is what custom code gives.
     const views = own.flatMap((text) =>

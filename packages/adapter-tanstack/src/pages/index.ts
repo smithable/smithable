@@ -21,6 +21,24 @@ import { usersRoute } from "./users.js";
 
 type PageOf<K extends PatternKind> = PageIR & { pattern: PatternOf<K> };
 
+/** A landing page's layout and sections: Landing.tsx, and the files it passes on. */
+const LANDING_KIT = [
+  "src/kit/Landing.tsx",
+  "src/kit/LandingCallToAction.tsx",
+  "src/kit/LandingContact.tsx",
+  "src/kit/LandingFaq.tsx",
+  "src/kit/LandingFeatures.tsx",
+  "src/kit/LandingGallery.tsx",
+  "src/kit/LandingHero.tsx",
+  "src/kit/LandingLayout.tsx",
+  "src/kit/LandingMediaText.tsx",
+  "src/kit/LandingPricing.tsx",
+  "src/kit/LandingRecordCards.tsx",
+  "src/kit/LandingSection.tsx",
+  "src/kit/LandingTestimonials.tsx",
+  "src/kit/LandingText.tsx",
+];
+
 export const PAGE_GENERATORS: {
   [K in PatternKind]: {
     /** Kit files only apps with a page of this pattern need. */
@@ -59,7 +77,7 @@ export const PAGE_GENERATORS: {
     },
   },
   landing: {
-    kit: ["src/kit/Landing.tsx"],
+    kit: LANDING_KIT,
     routes: (page, { ir, t, auth, ux, options }) => ({
       "index.tsx": landingRoute(
         page,
@@ -77,7 +95,7 @@ export const PAGE_GENERATORS: {
   // A page of parts and no kind: laid out as a landing page's sections are, in the page's frame
   // (docs/design/page-sections.md §4), which the root gives it.
   sections: {
-    kit: ["src/kit/Landing.tsx"],
+    kit: LANDING_KIT,
     routes: (page, { ir, t, auth, ux, options }) => ({
       "index.tsx": landingRoute(
         page,

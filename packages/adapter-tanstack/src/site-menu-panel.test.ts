@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import { TEMPLATES } from "./templates.gen.js";
 
 const landing = () => {
-  const text = TEMPLATES["src/kit/Landing.tsx"];
-  if (!text) throw new Error("no template src/kit/Landing.tsx");
+  const text = TEMPLATES["src/kit/LandingLayout.tsx"];
+  if (!text) throw new Error("no template src/kit/LandingLayout.tsx");
   return text;
 };
 
