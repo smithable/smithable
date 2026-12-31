@@ -6,7 +6,7 @@ import { readFilm, sizeProblems } from "./film-check.js";
 import { git } from "./git.js";
 import { hostRecord } from "./media-cache.js";
 import { BATCH_STEPS, type Outcome, runOperation } from "./op.js";
-import type { AskedApart } from "./op-flags.js";
+import type { AskedApart, OpFlags } from "./op-flags.js";
 import { libraryVersion, linkedRecordPath } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { traceIdOf } from "./report.js";
@@ -210,13 +210,24 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     };
     const early = projectRefusal(op, ctx.lookProject);
     if (early) return json({ ok: false, output: early.output }, early.status);
+    const pageChoices = String(name) === "applyPageChoices";
+    if (
+      pageChoices &&
+      (expectedLookProject !== openedProject ||
+        typeof expectedRevision !== "string" ||
+        !/^[a-f0-9]{64}$/.test(expectedRevision))
+    )
+      return json(
+        { ok: false, output: "Page choices need the project and revision you saw." },
+        400,
+      );
     // A stored file's sizes or film record are the service's, never the caller's
     // (media-storage.md §2, §7): read here, and given as the host's.
     let filled = false;
     // A batch's steps each, so a list that places stored files gets their records too.
     const listed = args as { operations?: { op?: unknown; args?: unknown }[] } | undefined;
     const steps =
-      name === "batch" && Array.isArray(listed?.operations)
+      (name === "batch" || pageChoices) && Array.isArray(listed?.operations)
         ? listed.operations
         : [{ op: name, args }];
     // Over the cap, refused below before any step is looked up.
@@ -253,6 +264,42 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
     }
     const given = file as { path?: unknown; data?: unknown } | undefined;
     let bytes = typeof given?.data === "string" ? Buffer.from(given.data, "base64") : undefined;
+    const there = (path: string) =>
+      linkedRecordPath(dir) !== undefined ||
+      lstatSync(join(dir, path), { throwIfNoEntry: false }) !== undefined;
+    const files: NonNullable<OpFlags["files"]> = [];
+    // New pictures travel beside the operations. Only the paths those operations name
+    // are accepted, and only the paths (never the bytes) go into the operation log.
+    if (pageChoices && asks.files !== undefined) {
+      if (
+        !Array.isArray(asks.files) ||
+        asks.files.length > BATCH_STEPS ||
+        steps.length > BATCH_STEPS
+      )
+        return json({ ok: false, output: "Give a list of the page's picture files." }, 400);
+      for (const upload of asks.files) {
+        const path = upload?.path;
+        const picture = steps.find(
+          (step) =>
+            step?.op === "setSectionPicture" &&
+            typeof path === "string" &&
+            typeof (step.args as OperationArgs)?.src === "string" &&
+            path === `public/${(step.args as OperationArgs).src}`,
+        );
+        if (!picture || typeof upload?.data !== "string" || files.some((f) => f.path === path))
+          return json({ ok: false, output: "Give each new picture once, with its section." }, 400);
+        const bytes = Buffer.from(upload.data, "base64");
+        const refusal = pictureRefusal(
+          "setSectionPicture",
+          path,
+          bytes,
+          picture.args as OperationArgs,
+          there,
+        );
+        if (refusal) return json({ ok: false, output: refusal }, 400);
+        files.push({ path, bytes, fresh: true });
+      }
+    }
     const refused =
       given &&
       pictureRefusal(
@@ -261,9 +308,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
         bytes,
         (args ?? {}) as Record<string, unknown>,
         // A link for public/ or images/ would lead the write out of the project: refused as there.
-        (path) =>
-          linkedRecordPath(dir) !== undefined ||
-          lstatSync(join(dir, path), { throwIfNoEntry: false }) !== undefined,
+        there,
       );
     if (refused) return json({ ok: false, output: refused }, 400);
 
@@ -280,6 +325,12 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
       bytes = Buffer.from(text, "utf8");
     }
 
+    if (given && bytes)
+      files.push({
+        path: given.path as string,
+        bytes,
+        fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
+      });
     const asked = new Date().toISOString();
     const packages = installed();
     let diagnostics: Diagnostic[] | undefined;
@@ -312,7 +363,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
               // Look's and a section form's try-on (T1196): the change, so Cancel can undo it;
               // a batch of try-ons too, as the one change it is (T1818).
               steps.length > 0 &&
-              steps.every((step) => TRY_ONS.includes(String(step?.op))) &&
+              (pageChoices || steps.every((step) => TRY_ONS.includes(String(step?.op)))) &&
               result.ok &&
               result.verification?.revision
             )
@@ -335,17 +386,7 @@ export async function opRoute(ctx: StudioContext, x: Exchange): Promise<boolean>
           runtimeProgress: ctx.runtimeProgress,
           where: "studio",
           trace: traceIdOf(req.headers.traceparent),
-          ...(given && bytes
-            ? {
-                files: [
-                  {
-                    path: given.path as string,
-                    bytes,
-                    fresh: ["setSectionPicture", "setSectionFilm"].includes(String(name)),
-                  },
-                ],
-              }
-            : {}),
+          ...(files.length ? { files } : {}),
         }),
       ),
     );

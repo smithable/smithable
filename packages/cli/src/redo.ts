@@ -142,7 +142,9 @@ async function redoLocked(
   }
   // The pictures and the film it brought, as they were committed, even if the library's live version
   // has changed. A picture style places its own again.
-  const steps = Array.isArray(args.operations) ? (args.operations as { op?: string }[]) : [];
+  const steps = Array.isArray(args.operations)
+    ? (args.operations as { op?: string; args?: unknown }[])
+    : [];
   const styled = [recorded, ...steps].some((step) => step.op === "setPictureStyle");
   const brought = styled ? { files: [] } : broughtPictures(dir, target.change);
   if ("conflict" in brought) {
@@ -151,12 +153,17 @@ async function redoLocked(
   }
   // A stored picture put back is filled by the host from the service's record now, as when it was
   // chosen; a record the service refuses leaves it without sizes, and the operation refuses it.
-  let again = recorded.op === "applyTheme" ? args : (recorded.args ?? {});
+  const again = recorded.op === "applyTheme" ? args : (recorded.args ?? {});
   let filled = false;
-  if (recorded.op === "setSectionPicture" && typeof again.asset === "string" && flags.media) {
-    again = structuredClone(again);
+  if (
+    flags.media &&
+    (recorded.op === "applyPageChoices" ||
+      (recorded.op === "setSectionPicture" && typeof again.asset === "string"))
+  ) {
+    const choices = recorded.op === "applyPageChoices" ? steps : [recorded];
     try {
-      filled = await hostRecord(recorded.op, again, flags.media);
+      for (const step of choices)
+        if (step.op && (await hostRecord(step.op, step.args, flags.media))) filled = true;
     } catch {
       io.err("The service could not be reached just now: the picture was not put back.\n");
       return 1;

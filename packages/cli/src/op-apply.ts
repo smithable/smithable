@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { recordTable, SIGN_IN_ROWS, samplePeople } from "@smithable/adapter-tanstack";
 import {
@@ -193,6 +193,18 @@ function besides(consequences: Consequence[], effects: Effect[]): string[] {
   ];
 }
 
+/** Local pictures already in the app must be ordinary files under its own public folder. */
+function pageFile(dir: string, path: string): boolean {
+  const parts = path.split("/");
+  for (const [i, part] of parts.entries()) {
+    dir = join(dir, part);
+    const stat = lstatSync(dir, { throwIfNoEntry: false });
+    if (i === parts.length - 1) return !!stat?.isFile();
+    if (!stat?.isDirectory()) return false;
+  }
+  return false;
+}
+
 export async function applyAndCheckpoint(
   dir: string,
   io: Io,
@@ -211,12 +223,45 @@ export async function applyAndCheckpoint(
   const started = Date.now();
   lapFrom();
   const plugins = loadPlugins(dir);
-  // "batch": a list of operations as one change (args.operations), the wizard's edited proposal.
+  // A page offer uses the same batch, but always against the source it was prepared for.
+  const pageChoices = name === "applyPageChoices";
+  const lookDraft = pageChoices || name === "applyTheme";
   const batch =
-    name === "batch" ? (args.operations as { op: string; args: OperationArgs }[]) : undefined;
-  if (batch !== undefined && !Array.isArray(batch)) {
+    name === "batch" || pageChoices
+      ? (args.operations as { op: string; args: OperationArgs }[])
+      : undefined;
+  if ((pageChoices || batch !== undefined) && !Array.isArray(batch)) {
     io.err("batch needs operations: a list of { op, args }.\n");
     return 2;
+  }
+  // A list a person can still read back as one change, and its own name for the history.
+  if (batch && batch.length > BATCH_STEPS) {
+    io.err(`A change takes at most ${BATCH_STEPS} steps; this one has ${batch.length}.\n`);
+    return 2;
+  }
+  if (pageChoices && batch) {
+    if (!requestedRevision || !/^[a-f0-9]{64}$/.test(requestedRevision)) {
+      io.err("Page choices need the revision the offer was made on.\n");
+      return 2;
+    }
+    const page = batch[0]?.args?.page;
+    if (
+      typeof page !== "string" ||
+      !batch.every(
+        (step) =>
+          step?.args?.page === page &&
+          [
+            "setTheme",
+            "setSectionLook",
+            "setLandingWidth",
+            "setSectionPicture",
+            "setSectionFilm",
+          ].includes(step.op),
+      )
+    ) {
+      io.err("Give looks and pictures for just one page.\n");
+      return 2;
+    }
   }
   const wholeFile = (op: string, input: OperationArgs) =>
     op === "editSpec" && typeof input?.text === "string";
@@ -230,11 +275,6 @@ export async function applyAndCheckpoint(
   let operation = given || batch ? undefined : findOperation(name, plugins);
   if (!given && !batch && !operation) {
     io.err(`Unknown operation "${name}".\n`);
-    return 2;
-  }
-  // A list a person can still read back as one change, and its own name for the history.
-  if (batch && batch.length > BATCH_STEPS) {
-    io.err(`A change takes at most ${BATCH_STEPS} steps; this one has ${batch.length}.\n`);
     return 2;
   }
   const label =
@@ -417,7 +457,7 @@ export async function applyAndCheckpoint(
     plan = built;
   }
   lap("start");
-  if (name !== "applyTheme" && !onlyShows) {
+  if (!lookDraft && !onlyShows) {
     // Before the first commit of a new history too, which takes every file in the folder.
     const inTheWay =
       operation?.name === "importRecords" && typeof args.from === "string"
@@ -437,7 +477,7 @@ export async function applyAndCheckpoint(
       : undefined;
   // Only the project's own repository, clean at the start, has nothing staged of someone else's:
   // its rollback may unstage, and only it gets a marker (T1996).
-  const startedClean = own && !refused;
+  let startedClean = own && !refused;
   lap("uncommitted");
   if (refused && name !== "applyTheme") {
     io.err(refused);
@@ -490,6 +530,28 @@ export async function applyAndCheckpoint(
     for (const d of result.diagnostics) io.err(`${formatDiagnostic(d)}\n`);
     // A refusal, said in words: not a failure to report (only what throws below is one).
     return 1;
+  }
+  // Check paths only after core has validated the picture and film arguments.
+  if (pageChoices && batch) {
+    const slots = new Set<string>();
+    for (const { op, args } of batch) {
+      if (op !== "setSectionPicture" && op !== "setSectionFilm") continue;
+      const slot = JSON.stringify([op, args.section, args.item]);
+      if (slots.has(slot)) {
+        io.err("Choose just one file for each place on the page. Nothing was changed.\n");
+        return 1;
+      }
+      slots.add(slot);
+      if (typeof args.asset === "string") continue;
+      const path = `public/${args.src}`;
+      if (
+        typeof args.src !== "string" ||
+        (!flags.files?.some((file) => file.path === path) && !pageFile(dir, path))
+      ) {
+        io.err("Every picture or film in the offer needs its file. Nothing was changed.\n");
+        return 1;
+      }
+    }
   }
   // A model never brings in a stored file, by any operation (media-storage.md §2): the argument
   // check above stops the known routes, and this the outcome.
@@ -871,7 +933,7 @@ export async function applyAndCheckpoint(
   // The source revision Apply writes against: the host's precondition, or the source as it is
   // now (the CLI, MCP), checked again across every step until the commit.
   let applyBaseRevision = flags.expectedRevision;
-  if (name === "applyTheme") {
+  if (lookDraft) {
     if (applyBaseRevision && projectRevision(dir) !== applyBaseRevision) {
       io.err(
         "The project source changed before Apply could write it. The draft was not written.\n",
@@ -888,6 +950,7 @@ export async function applyAndCheckpoint(
       );
       return 1;
     }
+    if (pageChoices && !own) startedClean = true;
     applyBaseRevision = projectRevision(dir);
   }
 
@@ -1014,7 +1077,7 @@ export async function applyAndCheckpoint(
     return FAILED;
   };
 
-  if (name === "applyTheme" && projectRevision(dir) !== applyBaseRevision) {
+  if (lookDraft && projectRevision(dir) !== applyBaseRevision) {
     io.err("The project source changed before Apply could write it. The draft was not written.\n");
     return 1;
   }
@@ -1118,7 +1181,7 @@ export async function applyAndCheckpoint(
           }))
         : [],
     );
-    if (name === "applyTheme") {
+    if (lookDraft) {
       expectedSource = projectRevision(dir);
       expectedSourceFiles = sourceDigests(dir);
     }
@@ -1190,8 +1253,7 @@ export async function applyAndCheckpoint(
         ? "The development database was migrated."
         : "No migration was needed: the database's shape did not change.",
     );
-    if (name === "applyTheme" && sourceMoved())
-      return fail("The project changed before its checkpoint.");
+    if (sourceMoved()) return fail("The project changed before its checkpoint.");
     lap("generate and tools");
     // What a confirmed change may empty: a type converted, a choice value cleared, the trash.
     const typeOf = (ir: SpecIR, model: string, field: string) =>
@@ -1274,7 +1336,7 @@ export async function applyAndCheckpoint(
     const lookOnly =
       name === "applyTheme" ||
       name === "removeLookOverride" ||
-      (plan?.filesOnly && migration.outcome !== "applied");
+      ((pageChoices || plan?.filesOnly) && migration.outcome !== "applied");
     const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan?.body ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
