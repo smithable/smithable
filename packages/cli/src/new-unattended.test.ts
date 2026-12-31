@@ -1,8 +1,10 @@
 import { readdirSync } from "node:fs";
-import type { Assumption, Provider } from "@smithable/ai";
+import { type Assumption, PausedError, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
+import { pausedText } from "./paused.js";
 import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
 
 const calls = vi.hoisted(() => ({ complete: vi.fn() }));
 vi.mock("./ask.js", async (original) => ({
@@ -150,3 +152,26 @@ test("a first build says that a mail the description asks for is not set up, and
   ]);
   expect(await build(other, draft([mail("admin")]))).toEqual([]);
 });
+
+test.each([false, true])(
+  "a first build stops on a building pause (clarify first: %s)",
+  async (unattended) => {
+    const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+    calls.complete.mockReset().mockRejectedValue(new PausedError(paused));
+    const dir = tempDir("smithable-paused-draft-");
+    const io = captureIo();
+    const onPaused = vi.fn();
+    expect(
+      await create(dir, io, "booking", {
+        describe: "An internal system for tracking equipment maintenance and unusual parts",
+        yes: true,
+        unattended,
+        onPaused,
+      }),
+    ).toBe(1);
+    expect(calls.complete).toHaveBeenCalledOnce();
+    expect(onPaused).toHaveBeenCalledExactlyOnceWith(paused);
+    expect(io.stderr).toBe(`${pausedText(paused)}\n`);
+    expect(readdirSync(dir)).toEqual([]);
+  },
+);

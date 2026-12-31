@@ -5,7 +5,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
+import {
+  type Assumption,
+  describedWith,
+  type Paused,
+  PausedError,
+  type Proposal,
+} from "@smithable/ai";
 import {
   builtInThemes,
   KEPT_PATH,
@@ -49,6 +55,7 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import type { Outcome, RuntimeStage } from "./op-flags.js";
 import { stillCutOff } from "./op-recovery.js";
+import { pausedText } from "./paused.js";
 import { declaredPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -904,6 +911,7 @@ export async function studio(
     // too (T1602). Meanwhile an acknowledgement is answered "say it again" and touches nothing: by
     // then the file may be the new app's.
     replacing = true;
+    let paused: Paused | undefined;
     const result = await capture((io) =>
       replaceProject(
         dir,
@@ -937,6 +945,9 @@ export async function studio(
         undefined,
         showModel,
         () => stopping,
+        (pause) => {
+          paused = pause;
+        },
       ),
     ).finally(() => {
       replacing = false;
@@ -979,7 +990,9 @@ export async function studio(
               ...making,
               stage: "failed",
               // A plain sentence: the engine's own lines are for the log.
-              error: "The app could not be made just now. Your description is kept: try again.",
+              error: paused
+                ? pausedText(paused)
+                : "The app could not be made just now. Your description is kept: try again.",
             };
       send("making", making ?? null);
       send("changed", { change: revision });
@@ -1000,6 +1013,7 @@ export async function studio(
       return undefined;
     });
     if (!open) return to;
+    if (open.paused) throw new PausedError(open.paused);
     const starter = to.starter ?? open.starter;
     const { teamSendsForm } = open;
     const read = { ...to, ...(teamSendsForm ? { teamSendsForm } : {}) };
@@ -1061,9 +1075,11 @@ export async function studio(
           ...making,
           stage: "failed",
           error:
-            error instanceof PolicyError
-              ? error.message
-              : "The app could not be made just now. Your description is kept: try again.",
+            error instanceof PausedError
+              ? pausedText(error.paused)
+              : error instanceof PolicyError
+                ? error.message
+                : "The app could not be made just now. Your description is kept: try again.",
         };
       send("making", making ?? null);
     });

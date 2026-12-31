@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import type { Assumption, Usage } from "@smithable/ai";
+import type { Assumption, Paused, Usage } from "@smithable/ai";
 import { asProject, stopIfAlone } from "./as-project.js";
 import { BETA } from "./beta.js";
 import { reopenDatabase } from "./database.js";
@@ -293,6 +293,7 @@ export async function replaceProject(
   watchModel?: (model?: ModelProgress) => void,
   /** The process is stopping: a draft that fails now was stopped, and nothing takes its place. */
   stopping?: () => boolean,
+  onPaused?: (paused: Paused) => void,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -424,9 +425,14 @@ export async function replaceProject(
   try {
     fresh();
     progress("drafting");
+    let paused: Paused | undefined;
     const drafted = () =>
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
+        onPaused: (pause) => {
+          paused = pause;
+          onPaused?.(pause);
+        },
         ...options,
         policyDir: dir,
         describe: to.describe,
@@ -473,7 +479,7 @@ export async function replaceProject(
       said += `${error instanceof Error ? error.message : String(error)}\n`;
       made = 1;
     }
-    if (made !== 0 && (control || stopping?.())) {
+    if (made !== 0 && (paused || control || stopping?.())) {
       io.err(said);
       return made;
     }

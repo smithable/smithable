@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { create, describedStarter } from "./new.js";
+import { pausedText } from "./paused.js";
 import { DESCRIBED, draftFailure, replaceProject } from "./replace.js";
 import { tempDir } from "./test-dir.js";
 
@@ -55,6 +56,37 @@ test.each(["preparing", "drafting", "building", "throw"] as const)(
     expect(existsSync(join(dir, "node_modules"))).toBe(true);
   },
 );
+
+test("a building pause leaves the project in place and forwards the pause", async () => {
+  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (_dir, io, _starter, options = {}) => {
+    options.onPaused?.(paused);
+    io.err(`${pausedText(paused)}\n`);
+    return 1;
+  });
+  const dir = tempDir("smithable-fallback-paused-");
+  mkdirSync(join(dir, "node_modules"));
+  writeFileSync(join(dir, "smithable.yml"), "The current app");
+  const err = vi.fn();
+  const onPaused = vi.fn();
+  expect(
+    await replaceProject(
+      dir,
+      { out: () => {}, err },
+      { describe: description },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      onPaused,
+    ),
+  ).toBe(1);
+  expect(create).toHaveBeenCalledOnce();
+  expect(onPaused).toHaveBeenCalledExactlyOnceWith(paused);
+  expect(err).toHaveBeenCalledExactlyOnceWith(`${pausedText(paused)}\n`);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The current app");
+});
 
 test("a making cut off too often ends in the booking starter, with no draft tried", async () => {
   vi.mocked(create).mockReset();

@@ -1,4 +1,6 @@
+import { PausedError } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
+import { pausedText } from "./paused.js";
 import { moveWords, type PeopleState, sampleRunner } from "./sample-run.js";
 
 const MOVES = [
@@ -206,6 +208,40 @@ test("the model's choice is used, and on its miss the person draws from their me
   await runner.step();
   expect(acts).toHaveLength(2);
   expect(runner.state().feed[1]?.why).toMatch(/^Drawn from what they did/);
+});
+
+test("a building pause stops sample users after one call and leaves the move unmade", async () => {
+  vi.useFakeTimers({ now: 0 });
+  try {
+    const { door, acts } = fakeDoor();
+    const paused = { reason: "month", until: "2027-01-01T00:00:00Z" } as const;
+    const complete = vi.fn().mockRejectedValue(new PausedError(paused));
+    const runner = sampleRunner({
+      door,
+      load: () => ({ people: PEOPLE, summary: "Bookings." }),
+      providers: () => [
+        {
+          name: "stand-in",
+          tier: "smithable",
+          location: "eu",
+          price: { input: 0, output: 0 },
+          complete,
+        },
+      ],
+      changed: () => {},
+    });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(acts).toEqual([]);
+    expect(runner.state()).toMatchObject({
+      running: false,
+      feed: [],
+      stopped: pausedText(paused),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a pause while a turn reads the moves makes no move; a turn that breaks is a finding and the next goes on", async () => {
