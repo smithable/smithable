@@ -196,6 +196,7 @@ export function Preview({
     const onKey = (e: KeyboardEvent) => {
       if (over.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
+        setExpired(undefined);
         setAttempt((n) => n + 1);
       }
     };
@@ -206,6 +207,7 @@ export function Preview({
   // retries a page that failed to load: the frame is made once the server answers ("Starting…"
   // until then, retried with a short backoff), and after a few minutes a Retry button.
   const [attempt, setAttempt] = useState(0);
+  const [expired, setExpired] = useState<string>();
   // A new frame after every change, Go or Retry; the server's state is for one frame.
   const reloadKey = `${version}-${opened}`;
   const frameKey = `${reloadKey}-${attempt}`;
@@ -358,6 +360,7 @@ export function Preview({
       if (e.data.type !== "select-mode-applied" || e.data.request !== selectRequest.current) return;
       const { frameKey: key, opened: at, url: base } = now.current;
       const src = previewFrameSource(base, current.current);
+      setExpired(undefined);
       setShown((old) => (old?.key === key && old.src === src ? old : { key, src, opened: at }));
     };
     window.addEventListener("message", onMessage);
@@ -510,7 +513,6 @@ export function Preview({
   const waitingForFrame = shown?.key !== frameKey;
   const replacing = waitingForFrame && (server === "up" || Boolean(stale));
   const awaitingReady = waitingForFrame && (answer.server === "up" || Boolean(stale));
-  const [expired, setExpired] = useState<string>();
   const timedOut = waitingForFrame && expired === reloadKey;
   // Automatic retries share the deadline for the same reload.
   useEffect(() => {
