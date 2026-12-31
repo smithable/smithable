@@ -102,18 +102,16 @@ async function redoLocked(
       },
       run,
     );
+  const redoing: OpFlags = {
+    yes: flags.yes === true || !!flags.confirmation,
+    ...(flags.confirmation ? { confirmation: flags.confirmation } : {}),
+    trailer: `Smithable-Redo: ${target.undo}`,
+    ...(flags.mcp ? { mcp: true } : {}),
+    ...(flags.outcome ? { outcome: flags.outcome } : {}),
+    ...(flags.cutOffApart ? { cutOffApart: true } : {}),
+  };
   if (recorded.op === "customizePage")
-    return customizePage(
-      dir,
-      io,
-      `page:${String(recorded.args?.page)}`,
-      {
-        trailer: `Smithable-Redo: ${target.undo}`,
-        ...(flags.mcp ? { mcp: true } : {}),
-        ...(flags.outcome ? { outcome: flags.outcome } : {}),
-      },
-      run,
-    );
+    return customizePage(dir, io, `page:${String(recorded.args?.page)}`, redoing, run);
   // The library and the model may answer otherwise by now: what they gave comes from the history.
   if (recorded.op === "reloadPicture" || recorded.op === "reloadSamples") {
     const { op, args = {} } = recorded;
@@ -121,13 +119,7 @@ async function redoLocked(
       dir,
       io,
       { op, build: (root) => madeAgain(root, target, { op, args }) },
-      {
-        yes: false,
-        trailer: `Smithable-Redo: ${target.undo}`,
-        ...(flags.mcp ? { mcp: true } : {}),
-        ...(flags.outcome ? { outcome: flags.outcome } : {}),
-        ...(flags.cutOffApart ? { cutOffApart: true } : {}),
-      },
+      redoing,
       run,
     );
   }
