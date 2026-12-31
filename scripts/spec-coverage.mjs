@@ -489,6 +489,41 @@ const checks = [
   ["invoicing", "copyFlow", "page-actions", ["smithable.yml.pages.*.actions"]],
   ["invoicing", "copyFlow", "copy-values", ["smithable.yml.actions.*.copy"]],
   ["invoicing", "copyFlow", "copy-with", ["smithable.yml.actions.*.with"]],
+  [
+    "status",
+    "chatCommandFlow",
+    "chat-command",
+    [
+      "smithable.yml.incoming",
+      "smithable.yml.incoming.*.create",
+      "smithable.yml.incoming.*.set",
+      "smithable.yml.incoming.*.body",
+      "smithable.yml.incoming.*.body=form",
+      "smithable.yml.incoming.*.signed",
+      "smithable.yml.incoming.*.signed.prefix",
+    ],
+  ],
+  [
+    "status",
+    "chatCommandFlow",
+    "chat-signature",
+    ["smithable.yml.incoming.*.header", "smithable.yml.incoming.*.signed.sha256"],
+  ],
+  ["status", "chatCommandFlow", "chat-time", ["smithable.yml.incoming.*.signed.timestamp"]],
+  ["status", "chatCommandFlow", "chat-challenge", ["smithable.yml.incoming.*.challenge"]],
+  ["booking", "rolePagesFlow", "team-list", ["smithable.yml.pages.*.users"]],
+  ["booking", "rolePagesFlow", "team-invite", ["smithable.yml.pages.*.users=manage"]],
+  ["booking", "rolePagesFlow", "data-models", ["smithable.yml.pages.*.data=all"]],
+  ["booking", "rolePagesFlow", "data-records", ["smithable.yml.pages.*.data"]],
+  ["booking", "rolePagesFlow", "owned-by", ["smithable.yml.models.*.ownedBy"]],
+  ["marketplace", "reviewFlow", "model-review", ["smithable.yml.models.*.review"]],
+  ["marketplace", "reviewFlow", "own-list", ["smithable.yml.pages.*.mine"]],
+  [
+    "marketplace",
+    "reviewFlow",
+    "review-queue",
+    ["smithable.yml.pages.*.review", "smithable.yml.pages.*.review=all"],
+  ],
 ];
 
 function* nodes(node) {

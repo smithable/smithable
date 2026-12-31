@@ -1089,6 +1089,109 @@ test("facts", async () => {
   }
 }
 
+/**
+ * The booking app's pages for who may do what: the team page lists people and invites, the data
+ * page lists every model, and a booking is its attendee's, whoever wrote it.
+ */
+async function rolePagesFlow(dir, base) {
+  const browser = await chromium.launch();
+  const admin = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const member = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const seen = (locator) =>
+    locator.waitFor({ timeout: 10000 * P }).then(
+      () => true,
+      () => false,
+    );
+  const invited = "role-walk@example.com";
+  try {
+    await signInAs(admin, base, "admin");
+    const { user } = await (await admin.request.get(`${base}/api/auth/get-session`)).json();
+    await open(admin, `${base}/team`);
+    const listed = await seen(
+      admin.locator("tr", { hasText: user.email }).filter({ visible: true }).first(),
+    );
+    if (specFailed("team-list", !listed))
+      throw new Error("the team page does not list the administrator");
+    const form = await seen(admin.locator("#invite-email"));
+    if (form) {
+      await hydrated(admin);
+      await admin.locator("#invite-email").fill(invited);
+      await admin.locator("form:has(#invite-email) button[type=submit]").click();
+    }
+    const waiting =
+      form && (await seen(admin.getByText(invited).filter({ visible: true }).first()));
+    if (specFailed("team-invite", !waiting)) throw new Error("the team page does not invite");
+
+    await open(admin, `${base}/admin`);
+    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
+    const models = spec
+      .split(/^models:$/m)[1]
+      .split(/^[a-z]/m)[0]
+      .match(/^ {2}[A-Z]\w*(?=:)/gm);
+    const links = () =>
+      admin
+        .locator('main a[href^="/admin/"]')
+        .evaluateAll((all) => [...new Set(all.map((a) => a.getAttribute("href").split("?")[0]))]);
+    const any = await seen(admin.locator('main a[href="/admin/sessions"]').first());
+    const found = any ? await links() : [];
+    const missing = models
+      .map((m) =>
+        m
+          .trim()
+          .replace(/([a-z])([A-Z])/g, "$1-$2")
+          .toLowerCase(),
+      )
+      .filter((m) => !found.includes(`/admin/${m}s`));
+    if (specFailed("data-models", !any || missing.length > 0))
+      throw new Error(`the data page has no list of ${missing.join(", ")}`);
+    await admin.locator('main a[href="/admin/sessions"]').first().click();
+    const rows = await seen(admin.locator("main tbody tr").first());
+    if (specFailed("data-records", !rows)) throw new Error("the data page shows no sessions");
+
+    await signInAs(member, base, "member");
+    const me = (await (await member.request.get(`${base}/api/auth/get-session`)).json()).user;
+    const mine = async () => {
+      await open(member, `${base}/my-bookings`);
+      await member
+        .locator("main h1")
+        .first()
+        .waitFor({ timeout: 10000 * P });
+      return member.locator("main tbody tr").count();
+    };
+    const before = await mine();
+    const [own, others] = query(
+      dir,
+      `select id from sessions where id not in (select session_id from bookings where attendee_id in ('${me.id}', '${user.id}')) order by id desc limit 2`,
+    );
+    const book = (session, attendee) =>
+      write(
+        dir,
+        `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${session}, '${attendee}', 1, 1)`,
+      );
+    book(others.id, user.id);
+    const theirs = await mine();
+    book(own.id, me.id);
+    const both = await mine();
+    write(
+      dir,
+      `delete from bookings where (session_id = ${own.id} and attendee_id = '${me.id}') or (session_id = ${others.id} and attendee_id = '${user.id}')`,
+    );
+    if (specFailed("owned-by", theirs !== before || both !== before + 1))
+      throw new Error(
+        `the member's list goes from ${before} to ${theirs} with another's booking, ${both} with their own`,
+      );
+    console.log(
+      "  ✓ browser: the team page lists people and invites; the data page lists every model and its records; a booking is its attendee's",
+    );
+  } catch (error) {
+    console.log(`  ✗ role pages: ${error.message.split("\n")[0]}`);
+    failures.push("role pages");
+  } finally {
+    write(dir, `delete from invitation where email = '${invited}'`);
+    await browser.close();
+  }
+}
+
 /** The clock timers' runs, "name due", that ticks at these instants made: their schedules. */
 const tickedRuns = (dir, times) =>
   appFacts(
@@ -2070,6 +2173,8 @@ async function callReceiver() {
   // And the secret of the incoming call incomingFlow adds (integrations.md §3).
   process.env.INCOMING_MONITORDOWN_SECRET = "incoming-secret";
   process.env.INCOMING_PING_SECRET = "ping-secret";
+  // The spec's own chat command (chatCommandFlow).
+  process.env.INCOMING_CHATCOMMAND_SECRET = "chat-secret";
   return {
     calls,
     tunnels,
@@ -3955,6 +4060,65 @@ async function incomingFlow(dir, base) {
     smithable(dir, "op", "removeIncoming", "monitorDown");
   }
   await customIncomingFlow(dir, base);
+}
+
+/**
+ * The status app's own chat command: a form signed with its time opens an incident; a wrong
+ * signature and an old time are refused; the setup check is answered and adds nothing.
+ */
+async function chatCommandFlow(dir, base) {
+  const count = () => query(dir, "select count(*) as n from incidents")[0].n;
+  const send = (fields, { secret = "chat-secret", age = 0 } = {}) => {
+    const body = new URLSearchParams(fields).toString();
+    const time = String(Math.floor(Date.now() / 1000) - age);
+    const signature = createHmac("sha256", secret).update(`v0:${time}:${body}`).digest("hex");
+    return fetch(`${base}/incoming/chatCommand`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-slack-request-timestamp": time,
+        "x-slack-signature": `v0=${signature}`,
+      },
+      body,
+    });
+  };
+  try {
+    const title = `Payments are slow ${Date.now()}`;
+    const made = await send({ text: title });
+    const [row] = query(
+      dir,
+      `select status, detected_at as detected from incidents where title = '${title}'`,
+    );
+    if (
+      specFailed(
+        "chat-command",
+        made.status !== 201 || row?.status !== "investigating" || !row.detected,
+      )
+    )
+      throw new Error(`the command answers ${made.status}: ${JSON.stringify(row)}`);
+    const before = count();
+    const forged = await send({ text: "Forged" }, { secret: "wrong" });
+    if (specFailed("chat-signature", forged.status !== 401 || count() !== before))
+      throw new Error(`a wrong signature answers ${forged.status}`);
+    const stale = await send({ text: "Stale" }, { age: 600 });
+    if (specFailed("chat-time", stale.status !== 401 || count() !== before))
+      throw new Error(`a ten minutes old call answers ${stale.status}`);
+    const asked = await send({ challenge: "are-you-there" });
+    const said = await asked.text();
+    if (
+      specFailed(
+        "chat-challenge",
+        asked.status !== 200 || said !== "are-you-there" || count() !== before,
+      )
+    )
+      throw new Error(`the setup check answers ${asked.status}: ${said.slice(0, 100)}`);
+    console.log(
+      "  ✓ chat command: the signed form opens an incident; a wrong signature and an old time are refused; the setup check is answered and adds nothing",
+    );
+  } catch (error) {
+    console.log(`  ✗ chat command: ${error.message.split("\n")[0]}`);
+    failures.push("chat command");
+  }
 }
 
 /**
@@ -5908,6 +6072,26 @@ async function reviewFlow(dir, base) {
     await seller.getByRole("button", { name: "Create item" }).click();
     await seller.waitForURL(`${base}/`);
     await open(seller, `${base}/my-items`);
+    const lamp = await seller
+      .locator('[data-part="row"]', { hasText: "Reviewed lamp" })
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 10000 * P })
+      .then(
+        () => true,
+        () => false,
+      );
+    const [{ n: others }] = query(
+      dir,
+      "select count(*) as n from items where title = 'Wooden sideboard'",
+    );
+    if (
+      specFailed(
+        "own-list",
+        !lamp || !others || (await seller.getByText("Wooden sideboard").count()) !== 0,
+      )
+    )
+      throw new Error("the seller's own list is not only their items");
     await seller
       .locator('[data-part="row"]', { hasText: "Reviewed lamp" })
       .filter({ visible: true })
@@ -5923,15 +6107,19 @@ async function reviewFlow(dir, base) {
       )
     )
       throw new Error("a member must be able to create and reopen the lamp");
-    await notice()
+    const told = await notice()
       .getByText("Awaiting review")
-      .waitFor({ timeout: 10000 * P });
-    if ((await photo(id)) !== 404) throw new Error("a visitor gets the waiting photo");
+      .waitFor({ timeout: 10000 * P })
+      .then(
+        () => true,
+        () => false,
+      );
     // Photos are required: until they are approved the item is not there for anyone else.
     const listed = async () =>
       // The search box echoes what was asked: ask for less than the title.
       (await (await fetch(`${base}/?q=Reviewed`)).text()).includes("Reviewed lamp");
-    if (await listed()) throw new Error("a visitor finds the item whose photo waits");
+    if (specFailed("model-review", !told || (await photo(id)) !== 404 || (await listed())))
+      throw new Error("the new photo does not wait for its review");
     const page = await fetch(`${base}/${id}`);
     if ((await page.text()).includes("A lamp whose photo is reviewed."))
       throw new Error("a visitor opens the item whose photo waits");
@@ -5956,6 +6144,12 @@ async function reviewFlow(dir, base) {
     }
     await open(admin, `${base}/review`);
     const card = admin.locator('[data-part="waiting"]', { hasText: "Reviewed lamp" });
+    const queued = await card.waitFor({ timeout: 10000 * P }).then(
+      () => true,
+      () => false,
+    );
+    if (specFailed("review-queue", !queued))
+      throw new Error("the photo is not in the review queue");
     await card.getByRole("button", { name: "Reject" }).click();
     await card.getByLabel(/Why/).fill("Too dark to see the lamp.");
     await card.getByRole("button", { name: "Reject" }).click();
@@ -16070,6 +16264,7 @@ test("the session cookie's name and attributes", async () => {
         await bookingsListFlow(dir, base);
         await refusalFlow(base);
         await visitorMailFlow(dir, base);
+        await rolePagesFlow(dir, base);
         await markdownFlow(base);
         await inputSecurityFlow(dir, base);
         await articlesFlow(dir, base);
@@ -16122,6 +16317,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "status") await sessionFlow(base);
       if (receiver) await callFlow(dir, base, receiver);
       if (receiver) await incomingFlow(dir, base);
+      if (example === "status") await chatCommandFlow(dir, base);
       if (example === "api") await apiFlow(base);
       if (example === "api") await apiTrashFlow(base);
       if (example === "api") await renamedFilesFlow(dir, base);
