@@ -75,7 +75,15 @@ function draw(component: Component, props: Record<string, unknown>) {
   hooks.effects = [];
   const drawn = component(props);
   const effects = hooks.effects;
-  return { drawn, run: () => effects.forEach((effect) => void effect()) };
+  return {
+    drawn,
+    run: () => {
+      const cleanups = effects.map((effect) => effect());
+      return () => {
+        for (const cleanup of cleanups) if (typeof cleanup === "function") cleanup();
+      };
+    },
+  };
 }
 
 /** One call with two reports, the older first. */
@@ -123,30 +131,120 @@ test.each([
   expect((await header({ compact: "scroll" }, older, newer))?.style).toEqual(style);
 });
 
-test.each([
-  ["gone and then back", false, true, "play"],
-  ["back and then gone", true, false, "pause"],
-])("a film follows the last report: %s", async (_, older, newer, does) => {
+async function film(play = vi.fn(async () => {})) {
   const { Film } = (await import(filmPath)) as { Film: Component };
-  const done: string[] = [];
-  hooks.video = {
-    getAttribute: () => "/film.mp4",
-    play: async () => void done.push("play"),
-    pause: () => void done.push("pause"),
-  };
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  vi.stubGlobal("navigator", {});
-  vi.stubGlobal("document", {
-    visibilityState: "visible",
-    addEventListener() {},
-    removeEventListener() {},
-  });
-  const player = Film({ src: "/film.mp4" });
-  draw(player.type as Component, player.props).run();
-  report(older, newer);
-  expect(done).toEqual([does]);
+  const pause = vi.fn();
+  hooks.video = { getAttribute: () => "/film.mp4", play, pause };
+  const less = Object.assign(new EventTarget(), { matches: false });
+  const print = Object.assign(new EventTarget(), { matches: false });
+  const connection = Object.assign(new EventTarget(), { saveData: false });
+  const tab = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: () => "180ms" }));
+  vi.stubGlobal("matchMedia", (query: string) => (query === "print" ? print : less));
+  vi.stubGlobal("navigator", { connection });
+  vi.stubGlobal("document", tab);
+  const player = draw(Film, { src: "/film.mp4" }).drawn;
+  // Give the nested component its own hooks.
+  hooks.state = [];
+  const render = (paused = false) => draw(player.type as Component, { ...player.props, paused });
+  const cleanup = render().run();
+  const show = (...heights: number[]) =>
+    reports.at(-1)?.(
+      heights.map((height) => ({
+        isIntersecting: height > 0,
+        boundingClientRect: { height: 300 },
+        intersectionRect: { width: 1, height },
+      })),
+    );
+  return { play, pause, show, render, cleanup, less, print, tab, connection };
+}
+
+test.each([
+  [0, 100.01, true],
+  [200, 99.99, false],
+  [200, 100, false],
+  [200, 0, false],
+])("film with a sliver of width, reports %s then %s", async (older, newer, runs) => {
+  const { show, play, pause } = await film();
+  show(older, newer);
+  expect(play).toHaveBeenCalledTimes(runs ? 1 : 0);
+  expect(pause).toHaveBeenCalledTimes(runs ? 0 : 1);
 });
+
+test("zero visible width stops the film even at full height", async () => {
+  const { play, pause } = await film();
+  const entry = {
+    isIntersecting: true,
+    boundingClientRect: { height: 300 },
+    intersectionRect: { width: 0, height: 300 },
+  };
+  reports[0]?.([entry]);
+  expect(play).not.toHaveBeenCalled();
+  expect(pause).toHaveBeenCalledOnce();
+});
+
+test("film returns with the tab, but a visitor's pause survives scrolling and tab changes", async () => {
+  const { show, play, pause, tab, render, cleanup } = await film();
+  const visibility = (state: string) => {
+    tab.visibilityState = state;
+    tab.dispatchEvent(new Event("visibilitychange"));
+  };
+  show(300);
+  visibility("hidden");
+  expect(pause).toHaveBeenCalledOnce();
+  visibility("visible");
+  expect(play).toHaveBeenCalledTimes(2);
+  cleanup();
+  render(true).run();
+  show(0);
+  show(300);
+  visibility("hidden");
+  visibility("visible");
+  expect(play).toHaveBeenCalledTimes(2);
+});
+
+test.each(["less", "print", "connection"] as const)(
+  "film respects %s before and during play",
+  async (key) => {
+    const f = await film();
+    const source = f[key];
+    const change = (on: boolean) => {
+      if ("matches" in source) source.matches = on;
+      else source.saveData = on;
+      source.dispatchEvent(new Event("change"));
+    };
+    change(true);
+    f.show(300);
+    expect(f.play).not.toHaveBeenCalled();
+    change(false);
+    await Promise.resolve();
+    expect(f.play).toHaveBeenCalledOnce();
+    f.pause.mockClear();
+    change(true);
+    expect(f.pause).toHaveBeenCalledOnce();
+    expect(find(f.render().drawn, "film")?.props["data-playing"]).toBeUndefined();
+  },
+);
+
+test.each([true, false])(
+  "a rejected play only removes the film if still current (%s)",
+  async (current) => {
+    const f = await film(
+      vi.fn(async () => {
+        throw new Error("blocked");
+      }),
+    );
+    f.show(300);
+    if (!current) f.show(0);
+    await Promise.resolve();
+    expect(f.render().drawn === null).toBe(current);
+  },
+);
