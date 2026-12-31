@@ -1,7 +1,6 @@
 {
   "assistant": {
     "good": {
-      "request": "adc25c5edd338f82d3cc68a1f7658f1dce9f5e976ac8183b41f2640f7e7448dc",
       "code": 0,
       "result": {
         "type": "result",
@@ -16,7 +15,6 @@
       }
     },
     "bad": {
-      "request": "adc25c5edd338f82d3cc68a1f7658f1dce9f5e976ac8183b41f2640f7e7448dc",
       "code": 1,
       "result": {
         "type": "result",
@@ -31,7 +29,6 @@
   },
   "coder": {
     "good": {
-      "request": "db876fea2cc2ea7819d75d9288e6f3c27efe6a2ce9d34d6d20373791de2ad100",
       "code": 0,
       "result": {
         "type": "result",
@@ -44,7 +41,6 @@
       }
     },
     "bad": {
-      "request": "db876fea2cc2ea7819d75d9288e6f3c27efe6a2ce9d34d6d20373791de2ad100",
       "code": 1,
       "result": {
         "type": "result",

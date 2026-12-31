@@ -3,7 +3,6 @@ import { coderFromEnv } from "../code.js";
 import { model } from "./cases.js";
 
 export type ProcessAnswer = {
-  request: string;
   code: number;
   // The result fields Smithable reads, with no machine paths or session metadata.
   result: Record<string, unknown>;

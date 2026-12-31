@@ -1,6 +1,4 @@
-import { createHash } from "node:crypto";
 import {
-  type CompletionRequest,
   checkSpecFiles,
   chooseMove,
   clarifyProject,
@@ -45,21 +43,6 @@ const corpus = {
   version: 1 as const,
   pages: [{ id: "home", text: source, sha256: digest(source) }],
 };
-
-export type Answer = {
-  request: string;
-  text: string;
-  cutOff?: true;
-};
-
-// Include the full effective request and the provider identity. Callbacks affect the caller,
-// never what the model sees. Only the digest is stored, so large prompts are not duplicated.
-export function requestKey(provider: Provider, request: CompletionRequest): string {
-  const { beforeRetry: _retry, onProgress: _progress, ...sent } = request;
-  return createHash("sha256")
-    .update(JSON.stringify([provider.name, provider.model, sent]))
-    .digest("hex");
-}
 
 export const model = "claude-haiku-5-5";
 
