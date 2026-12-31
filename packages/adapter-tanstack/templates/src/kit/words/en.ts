@@ -111,6 +111,7 @@ export const w = {
     "account created": "account created",
     called: "called",
     "call not made": "call not made",
+    "call not made yet": "call not made yet",
     "calls waiting": "has calls waiting: no address and secret are set for them",
     cancelled: "cancelled",
     changed: "changed",
@@ -844,6 +845,7 @@ export const w = {
   lastCall: (when: string, answer: string) => `last ${when}, ${answer}.`,
   answered: (status: string) => `answered ${status}`,
   callNotMade: "not made after a day of tries",
+  callNotMadeYet: "not made yet: it is tried again by itself for a day",
   noCallsYet: "No calls yet.",
   callsWaiting: (n: number) =>
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,

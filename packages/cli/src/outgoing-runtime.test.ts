@@ -24,6 +24,9 @@ const mailKit = readFileSync(
 const refusedBy = new Function(
   `${stripTypeScriptTypes(/export (function refusedBy[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return refusedBy;`,
 )() as (error: unknown) => string;
+const noMailbox = new Function(
+  `${stripTypeScriptTypes(/export (function noMailbox[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return noMailbox;`,
+)() as (error: unknown) => boolean;
 const mailAddress = new Function(
   `${stripTypeScriptTypes(
     /export const mailFrom[\s\S]*?\n\};/.exec(mailKit)?.[0].replaceAll("export ", "") ?? "",
@@ -134,6 +137,7 @@ function fixture() {
       "lte",
       "sendMail",
       "refusedBy",
+      "noMailbox",
       "mailAddress",
       "mailConfigured",
       "audit",
@@ -167,6 +171,7 @@ function fixture() {
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
       refusedBy,
+      noMailbox,
       mailAddress,
       () => true,
       (_tx: unknown, _viewer: unknown, line: object) => {
@@ -370,7 +375,10 @@ test("a call's key is the same on every try, Send again and its new day included
 test("only its own Send again gives an old call a new day (T5012)", async () => {
   const { rows, row, post, load } = fixture();
   const old = new Date(Date.now() - 48 * HOUR);
-  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old, failedAt: old });
+  rows.call.push(
+    { ...row(1), createdAt: old, tries: 9 },
+    { ...row(2), createdAt: old, failedAt: old },
+  );
   post.mockRejectedValue(new Error("no answer"));
   // One more that was given up, and that nobody sends again.
   rows.call.push({ ...row(3), createdAt: old, failedAt: old });
@@ -383,6 +391,84 @@ test("only its own Send again gives an old call a new day (T5012)", async () => 
   expect(rows.call[0]?.failedAt).toBeInstanceOf(Date);
   expect(rows.call[1]?.failedAt).toBeNull();
   expect(keysOf(post)).toEqual([`1-${old.getTime()}`, `2-${old.getTime()}`]);
+});
+
+test("a call that waited longer than a day has its day of tries, and its first failure is said once", async () => {
+  const { rows, row, post, load, audited } = fixture();
+  rows.call.push({ ...row(1), createdAt: new Date(Date.now() - 48 * HOUR) });
+  post.mockResolvedValue(503);
+  const { sendDue } = load();
+  const from = Date.now();
+  await sendDue();
+  const first = { action: "call not made yet", details: { target: "test", call: 1 } };
+  expect(rows.call[0]).toMatchObject({ tries: 1 });
+  expect(rows.call[0]?.failedAt).toBeUndefined();
+  expect(audited).toMatchObject([first]);
+  while (!rows.call[0]?.failedAt && Date.now() - from < 30 * HOUR) {
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await sendDue();
+  }
+  const took = Number(rows.call[0]?.failedAt) - from;
+  expect(took).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(took).toBeLessThan(28 * HOUR);
+  expect(audited).toMatchObject([first, { action: "call not made", details: { call: 1 } }]);
+});
+
+test("a mail that waited longer than a day has its day of tries", async () => {
+  const { rows, row, sendMail, load } = fixture();
+  rows.mail.push({ ...row(1), createdAt: new Date(Date.now() - 48 * HOUR) });
+  sendMail.mockRejectedValue(new Error("connect ECONNREFUSED"));
+  const { sendDue } = load();
+  const from = Date.now();
+  while (!rows.mail[0]?.failedAt && Date.now() - from < 30 * HOUR) {
+    await sendDue();
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+  }
+  const took = Number(rows.mail[0]?.failedAt) - from;
+  expect(took).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(took).toBeLessThan(28 * HOUR);
+});
+
+test("a mail to no mailbox is given up at once; what can be lifted is tried again", async () => {
+  // As nodemailer 11.4.1 throws them, read from a server that answered so.
+  const refused = (command: string, response: string, code = "EENVELOPE") =>
+    Object.assign(new Error(response), {
+      code,
+      command,
+      response,
+      responseCode: Number(response.slice(0, 3)),
+    });
+  const gone = [
+    "550 5.1.1 no such user",
+    "550-5.1.1 The account\n550 5.1.1 does not exist",
+    "550 No such user",
+    "553 5.1.3 bad address",
+  ].map((answer) => refused("RCPT TO", answer));
+  const lifted = [
+    refused("RCPT TO", "451 4.3.0 later"),
+    refused("RCPT TO", "550 5.7.1 This app's mail is paused"),
+    refused("RCPT TO", "550-5.7.1 Not\n550 5.7.1 allowed"),
+    refused("RCPT TO", "552 5.2.2 mailbox full"),
+    refused("MAIL FROM", "550 5.1.8 bad sender"),
+    refused("AUTH PLAIN", "535 5.7.8 bad credentials", "EAUTH"),
+    new Error("550 5.1.1 only in words"),
+  ];
+  for (const [errors, givenUp] of [
+    [gone, true],
+    [lifted, false],
+  ] as const)
+    for (const error of errors) {
+      const { rows, row, sendMail, load, audited } = fixture();
+      rows.mail.push(row(1));
+      sendMail.mockRejectedValue(error);
+      await load().sendDue();
+      expect([error.message, Boolean(rows.mail[0]?.failedAt)]).toEqual([error.message, givenUp]);
+      expect(audited).toMatchObject([
+        givenUp
+          ? { action: "mail not sent", details: { mail: 1 } }
+          : { action: "mail not sent yet" },
+      ]);
+    }
 });
 
 test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {

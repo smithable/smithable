@@ -14,7 +14,7 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { type Mail, mailAddress, mailConfigured, refusedBy, sendMail } from "./mail";
+import { type Mail, mailAddress, mailConfigured, noMailbox, refusedBy, sendMail } from "./mail";
 import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
 import { timerMessage } from "./timer-work.server";
 import { outsideTrace } from "./trace.server";
@@ -617,7 +617,9 @@ async function sendMails(now: number): Promise<number> {
       } catch (error) {
         const tries = mail.tries + 1;
         const why = (codes ?? wordsOf)(error);
-        const late = now - mail.createdAt.getTime() >= DAY;
+        // Its day begins with the first try, however long it waited for that.
+        const first = tries === 1;
+        const late = noMailbox(error) || (!first && now - mail.createdAt.getTime() >= DAY);
         await recordDelivery(
           () =>
             db.transaction((tx) => {
@@ -626,7 +628,12 @@ async function sendMails(now: number): Promise<number> {
                 .set(
                   late
                     ? { tries, error: why, failedAt: new Date() }
-                    : { tries, error: why, nextAt: new Date(now + pauseAfter(tries)) },
+                    : {
+                        tries,
+                        error: why,
+                        nextAt: new Date(now + pauseAfter(tries)),
+                        ...(first ? { createdAt: new Date(now) } : {}),
+                      },
                 )
                 .where(its)
                 .run().changes;
@@ -639,7 +646,7 @@ async function sendMails(now: number): Promise<number> {
                 });
               // Said at once, not after a day: it is tried again by itself. No mail server
               // words, and no `mail` id, which is what offers Send again.
-              else if (tries === 1)
+              else if (first)
                 audit(tx, null, {
                   action: "mail not sent yet",
                   ...about,
@@ -694,15 +701,21 @@ export function waitingCalls(target: string): number {
 }
 
 const SENT_AGAIN = "call sent again";
+const NOT_YET = "call not made yet";
 
-/** Whether an administrator sent the call again in the last day, by its line in Activity. */
-const sentAgain = (call: number, now: number) =>
-  db
-    .select({ details: auditLog.details })
-    .from(auditLog)
-    .where(and(eq(auditLog.action, SENT_AGAIN), gt(auditLog.at, new Date(now - DAY))))
-    .all()
-    .some((line) => line.details?.call === call);
+/**
+ * Whether the call's day of tries began in the last day, by its line in Activity: its first try
+ * failed then, or an administrator sent it again.
+ */
+const begun = (call: number, now: number) =>
+  [NOT_YET, SENT_AGAIN].some((action) =>
+    db
+      .select({ details: auditLog.details })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, action), gt(auditLog.at, new Date(now - DAY))))
+      .all()
+      .some((line) => line.details?.call === call),
+  );
 
 /** Sends the calls that are due, signed; a target without its settings waits for them. */
 async function sendCalls(now: number): Promise<{ done: number; more: boolean }> {
@@ -857,7 +870,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
                 ? error.message
                 : String(error);
       const pause = refused === 407 ? MINUTE : refused === 429 ? 10 * MINUTE : pauseAfter(tries);
-      const late = now - call.createdAt.getTime() >= DAY && !sentAgain(call.id, now);
+      const first = tries === 1;
+      const late = !first && now - call.createdAt.getTime() >= DAY && !begun(call.id, now);
       await recordDelivery(() =>
         db.transaction((tx) => {
           tx.update(outgoingCall)
@@ -874,6 +888,13 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
               ...about,
               details: { outgoing: call.entry, target: call.target, call: call.id, error: why },
             });
+          // Said at once, as of a mail: it is tried again by itself, for a day from now.
+          else if (first)
+            audit(tx, null, {
+              action: NOT_YET,
+              ...about,
+              details: { outgoing: call.entry, target: call.target, call: call.id },
+            });
         }),
       );
       log.warn("A call could not be made", {
@@ -889,8 +910,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 
 /**
  * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day. A mail's day starts again with its createdAt; a call's createdAt is in its
- * Idempotency-Key, so its new day starts with the line in Activity.
+ * a day. A mail's day starts with its createdAt, set again here and at its first failure; a call's
+ * createdAt is in its Idempotency-Key, so its day starts with the line in Activity.
  */
 export function sendAgain(
   viewer: Viewer | null,

@@ -281,7 +281,7 @@ function TargetSummary({
   waiting?: number;
   app: AppUi;
 }) {
-  const last = lines.find((l) => l.action === "called" || l.action === "call not made");
+  const last = lines.find((l) => ["called", "call not made", "call not made yet"].includes(l.action));
   return (
     <p data-part="target-summary" className="text-sm">
       <span className="font-semibold">{w.callsTo(target)}</span>{" "}
@@ -290,7 +290,9 @@ function TargetSummary({
             formatValue({ name: "at", kind: "datetime", label: "", required: false }, last.at, app),
             last.action === "called"
               ? w.answered(String(last.details?.status ?? ""))
-              : w.callNotMade,
+              : last.action === "call not made"
+                ? w.callNotMade
+                : w.callNotMadeYet,
           )
         : w.noCallsYet}
       {waiting ? ` ${w.callsWaiting(waiting)}` : null}
