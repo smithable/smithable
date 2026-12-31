@@ -151,15 +151,24 @@ export function smithableEditor(
      * model's module or `app.ts`, modules without components, and their hot update reaches the
      * components that read them, which show the new text in place; Studio then reloads nothing.
      */
-    hotUpdate(this: unknown, update: { file: string }) {
+    hotUpdate(this: unknown, update: { file: string; type?: string }) {
       // Only the browser's updates are held: the server's module runner takes every change, or
       // the page Studio reloads is rendered from the module before it (an old logo, an old menu).
       const environment = (
-        this as { environment?: Parameters<typeof browser>[1] & { name: string } } | undefined
+        this as
+          | { environment?: NonNullable<DevServer["environments"]>[string] & { name: string } }
+          | undefined
       )?.environment;
+      const file = slashes(update.file);
+      const hold = options.holdUpdates && !/\/src\/custom\//.test(file) && !WORDS_MODULE.test(file);
+      // Vite invalidates existing modules before a change's hotUpdate, but not before an add
+      // or unlink. Undo can report either for a file that has already been compiled. Invalidate
+      // each environment's copies even when Studio is suppressing the browser's hot update.
+      const graph = environment?.moduleGraph;
+      if (hold && graph && (update.type === "create" || update.type === "delete"))
+        for (const module of graph.getModulesByFile(file) ?? []) graph.invalidateModule(module);
       if (environment && !browser(environment.name, environment)) {
         // The browser's turn is before the server's: every copy is dropped now.
-        const file = slashes(update.file);
         const left = taking.get(file)?.slice(1);
         // The server's modules follow just after this hook: the quiet time starts again.
         if (left) changed = Date.now();
@@ -170,11 +179,7 @@ export function smithableEditor(
         }
         return undefined;
       }
-      return options.holdUpdates &&
-        !/\/src\/custom\//.test(update.file) &&
-        !WORDS_MODULE.test(update.file)
-        ? []
-        : undefined;
+      return hold ? [] : undefined;
     },
     /**
      * /__smithable/settled answers once the dev server has taken in the latest file changes:

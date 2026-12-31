@@ -1657,6 +1657,32 @@ test("a module changed while it loads is new for the next request (T4840)", asyn
   expect((await runner.import("/page")).text).toBe("new");
 });
 
+test.each(["create", "delete"] as const)(
+  "a route's %s drops both compiled copies without sending a browser update (T7095)",
+  (type) => {
+    const file = "/app/src/routes/index.tsx";
+    const environment = (name: "client" | "ssr") => {
+      const module = { id: file };
+      return {
+        name,
+        module,
+        moduleGraph: {
+          getModulesByFile: (path: string) => new Set(path === file ? [module] : []),
+          invalidateModule: vi.fn(),
+        },
+      };
+    };
+    const studio = smithableEditor({ holdUpdates: true });
+    const client = environment("client");
+    const ssr = environment("ssr");
+    const update = { file, type };
+    expect(studio.hotUpdate.call({ environment: client }, update)).toEqual([]);
+    expect(studio.hotUpdate.call({ environment: ssr }, update)).toBeUndefined();
+    expect(client.moduleGraph.invalidateModule).toHaveBeenCalledExactlyOnceWith(client.module);
+    expect(ssr.moduleGraph.invalidateModule).toHaveBeenCalledExactlyOnceWith(ssr.module);
+  },
+);
+
 test("a compiled file written without the watcher's word is taken in again at settled (T2369)", async () => {
   const { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
