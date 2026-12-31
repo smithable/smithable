@@ -19,13 +19,23 @@ const made = (answers: Response[], given: NodeJS.ProcessEnv = env) => {
     if (!next) throw new Error("unreachable");
     return next;
   });
-  const sleep = vi.fn(async () => {});
+  let time = 0;
+  const sleep = vi.fn(async (ms: number) => {
+    time += ms;
+  });
+  const gone = new AbortController();
   const complete = vi.fn(async () => ({ text: "{}", model: "m", inputTokens: 1, outputTokens: 1 }));
   const provider = { name: "smithable", tier: "smithable", location: "eu", complete };
-  const one = oneChange("change", { env: given, request: request as typeof fetch, sleep });
+  const one = oneChange("change", {
+    env: given,
+    request: request as typeof fetch,
+    sleep,
+    now: () => time,
+    gone: gone.signal,
+  });
   const [hosted] = one.providers([provider as unknown as Provider]) as [Provider];
   const urls = () => request.mock.calls.map(([url]) => String(url));
-  return { one, hosted, provider, request, sleep, complete, urls };
+  return { one, hosted, gone, provider, request, sleep, complete, urls };
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -69,6 +79,27 @@ describe("one change on the hosted service", () => {
     expect(long.complete).not.toHaveBeenCalled();
   });
 
+  test("a page closed while its change waits starts nothing", async () => {
+    const f = made([answer(409, {}), answer(200, { id: "abc" })]);
+    f.sleep.mockImplementationOnce(async () => f.gone.abort());
+    await expect(f.hosted.complete(asked)).rejects.toThrow(/closed/);
+    expect(f.urls()).toHaveLength(1);
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+
+  test("a service that fails is asked three times, and then no model is asked", async () => {
+    const f = made([answer(503, {}), answer(200, {}), answer(402, { error: { type: "limit" } })]);
+    await expect(f.hosted.complete(asked)).rejects.toThrow(/did not answer/);
+    expect(f.urls()).toHaveLength(3);
+    // Not reached once: the second try opens it.
+    const again = made([answer(503, {}), answer(200, { id: "abc" })]);
+    await again.hosted.complete(asked);
+    expect(again.complete.mock.calls).toEqual([[{ ...asked, change: "abc" }]]);
+    const none = made([]);
+    await expect(none.hosted.complete(asked)).rejects.toThrow(/did not answer/);
+    expect(none.complete).not.toHaveBeenCalled();
+  });
+
   test("a refusal is every call's answer, with the two amounts, and no model is asked", async () => {
     const paused = { reason: "day", until: "2027-01-02T00:00:00.000Z", expected: 0.04, left: 0.01 };
     const f = made([answer(402, { error: { type: "paused", ...paused } })]);
@@ -82,12 +113,8 @@ describe("one change on the hosted service", () => {
     expect(f.complete).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ["a service without changes", [answer(404, {})]],
-    ["a service that fails", [answer(503, {})]],
-    ["one that cannot be reached", []],
-  ])("%s: the calls go as before", async (_what, answers) => {
-    const f = made(answers);
+  test("a service or an account without changes: the calls go as before", async () => {
+    const f = made([answer(404, {})]);
     await f.hosted.complete(asked);
     expect(f.complete.mock.calls).toEqual([[asked]]);
     await f.one.end();

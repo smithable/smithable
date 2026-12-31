@@ -372,7 +372,7 @@ export async function proposeFor(
   around: Pick<
     Parameters<typeof proposeChange>[0],
     "conversation" | "docs" | "dictated" | "onCloser"
-  > & { rulesOnly?: boolean } = {},
+  > & { rulesOnly?: boolean; gone?: AbortSignal } = {},
 ): Promise<Proposal | undefined> {
   const { ir, auth, content, ux } = askSpec(dir, io);
   if (!ir || !auth) return undefined;
@@ -393,12 +393,12 @@ export async function proposeFor(
   const lines = specLines(files.spec, request);
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
   // Every call of this change under one id, on the hosted service.
-  const one = oneChange("change");
+  const one = oneChange("change", { gone: around.gone });
   const providers = one.providers(providersFor(process.env, dir));
   const configured = aiProviders();
   const unsaid = unsaidLocations(process.env, dir);
   const held = heldBack(configured, projectPolicy(dir));
-  const { rulesOnly, ...rest } = around;
+  const { rulesOnly, gone: _gone, ...rest } = around;
   const options: Parameters<typeof proposeChange>[0] = {
     request,
     files,

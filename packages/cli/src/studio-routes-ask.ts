@@ -128,6 +128,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     if (rulesOnly === true && !kept && !ruled) return json({ kind: "unsettled" });
     // A proposal shown and never applied was declined.
     if (previous) proposalOutcome(dir, previous.id, "declined");
+    // A page that is closed while its change waits for another's turn starts nothing.
+    const gone = new AbortController();
+    x.res.on("close", () => gone.abort());
     const proposal: Proposal | undefined = kept
       ? { kind: "change", ...kept, usage: [], generator: "kept access" }
       : (ruled ??
@@ -135,6 +138,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           conversation: turns,
           docs: parts,
           dictated: dictated === true,
+          gone: gone.signal,
           onCloser: () => {
             if (typeof turn === "string") ctx.lookingCloser?.(turn.slice(0, 60));
           },
