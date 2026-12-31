@@ -121,9 +121,11 @@ const IRREGULAR = new Map([
   ["loaf", "loaves"],
   ["leaf", "leaves"],
   ["shelf", "shelves"],
+  ["bookshelf", "bookshelves"],
   ["knife", "knives"],
   ["half", "halves"],
   ["wife", "wives"],
+  ["midwife", "midwives"],
 ]);
 const UNCHANGED = /\b(staff|hours|sales|support)$/i;
 
