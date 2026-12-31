@@ -1,0 +1,8 @@
+id: language-at-start
+title: In another language, an article, record or New page right under a public page at the start of the site led back to the app's own language.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/language.ts]
+migration: none
