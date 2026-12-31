@@ -52,9 +52,10 @@ import { keepRoutesListed } from "./preview-routes.js";
 import { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 const ID = "virtual:smithable-editor";
-const LANDING_SECTION = '  "data-section": texts?.split(".").at(-1),';
 const LANDING_TEXTS = "\nexport function translated<P>(props: P): P {";
-const LANDING_VIEW = /return \w+View\(translated\(props\)\);/;
+/** A section as the kit has it: its props go through `translated`, and nothing else happens. */
+const LANDING_VIEW =
+  /^export function (\w+)\(props: Parameters<typeof \1View>\[0\]\) \{\n {2}return \1View\(translated\(props\)\);\n\}$/m;
 
 const BACKGROUND_HOOK = `
 type PreviewBackground = { band: Band } | { field: string };
@@ -78,36 +79,25 @@ export function translated<P>(props: P): P {
   );
   return inLanguage(background ? { ...props, ...background } : props);
 }
+translated.live = true;
 `;
 
 /**
- * Add subscriptions to the stock sections in Studio's in-memory module only. Every section draws
- * its props through the shared module's `translated`, once and first, so that is where they go.
+ * The landing kit with backgrounds tried on, in Studio's in-memory modules only: the shared module
+ * subscribes in `translated`, and each section still as the kit has it marks where it stands. A
+ * changed one has no mark, and then keeps the ordinary refresh.
  */
-function landingWithBackgrounds(code: string): string | undefined {
-  // A changed kit can still use the ordinary refresh. Only acknowledge sections we can update.
-  if (!code.includes(LANDING_SECTION) || !code.includes(LANDING_TEXTS) || !LANDING_VIEW.test(code))
-    return undefined;
-  const landing = code
-    .replace(
-      LANDING_SECTION,
-      `${LANDING_SECTION}
-  "data-sm-background": texts,`,
-    )
-    .replace(LANDING_TEXTS, "\nfunction inLanguage<P>(props: P): P {");
+function landingWithBackgrounds(code: string, shared: boolean): string | undefined {
+  if (!LANDING_VIEW.test(code)) return undefined;
+  const marked = code.replaceAll(
+    "{...sectionHooks(texts)}",
+    "{...sectionHooks(texts)} data-sm-background={translated.live ? texts : undefined}",
+  );
+  if (!shared) return marked === code ? undefined : marked;
+  if (!code.includes(LANDING_TEXTS)) return undefined;
   return `import { useSyncExternalStore } from "react";
-${landing}
+${marked.replace(LANDING_TEXTS, "\nfunction inLanguage<P>(props: P): P {")}
 ${BACKGROUND_HOOK}`;
-}
-
-/** A changed section that no longer draws through `translated` does not say it shows a background. */
-function sectionWithoutBackgrounds(code: string): string | undefined {
-  if (LANDING_VIEW.test(code) || !code.includes("sectionHooks(")) return undefined;
-  return `${code.replaceAll("sectionHooks(", "unmarkedHooks(")}
-function unmarkedHooks(...given: Parameters<typeof sectionHooks>) {
-  return { ...sectionHooks(...given), "data-sm-background": undefined };
-}
-`;
 }
 
 /**
@@ -316,10 +306,8 @@ export function smithableEditor(
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
       if (options.holdUpdates && !id.includes("?") && file.startsWith(`${source}kit/Landing`)) {
-        const code = readFileSync(file, "utf8");
-        return file === `${source}kit/LandingSection.tsx`
-          ? landingWithBackgrounds(code)
-          : sectionWithoutBackgrounds(code);
+        const shared = file === `${source}kit/LandingSection.tsx`;
+        return landingWithBackgrounds(readFileSync(file, "utf8"), shared);
       }
       return id === `\0${ID}`
         ? RUNTIME +

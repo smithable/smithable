@@ -135,7 +135,9 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
     }
   })();
   const preview = studio.load(landing);
-  expect(preview).toContain('"data-sm-background": texts');
+  const mark = "data-sm-background={translated.live ? texts : undefined}";
+  expect(preview).toContain(mark);
+  expect(preview).toContain("translated.live = true;");
   expect(preview).toContain('window.addEventListener("section-background", refresh)');
   // The sections' one way to their texts subscribes; what it was is still what gives them.
   expect(preview).toContain("function inLanguage<P>(props: P): P {");
@@ -150,6 +152,17 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
       [...text.matchAll(/ {2}return (\w+)View\(translated\(props\)\);/g)].map(([, kind]) => kind),
     ),
   ).toHaveLength(12);
+  // Those that name their own place, and so are marked themselves; the others stand in a Section.
+  expect(
+    kinds.flatMap(([file, text]) => {
+      const at = join(dir, file);
+      if (at !== landing) writeFileSync(at, text);
+      const marked = studio.load(at)?.includes(mark);
+      if (at !== landing) rmSync(at);
+      expect(marked ?? false, file).toBe(text.includes("sectionHooks(texts)}"));
+      return marked ? [file.slice("src/kit/Landing".length, -".tsx".length)] : [];
+    }),
+  ).toEqual(["CallToAction", "Hero", "MediaText", "Section", "Text"]);
   expect(other.load(landing)).toBeUndefined();
   expect(studio.load(`${landing}?raw`)).toBeUndefined();
   expect(readFileSync(landing, "utf8")).toBe(source);
@@ -170,19 +183,29 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   expect(studio.load(landing)).toBeUndefined();
   writeFileSync(landing, source);
 
-  // So does one section changed in its own file, while the others are as they were.
+  // So does one section changed in its own file, however it is written: only one that is as the
+  // kit has it is marked, and none is while the shared file does not subscribe.
   const hero = join(dir, "src/kit/LandingHero.tsx");
   const drawn = kitSources["src/kit/LandingHero.tsx"] ?? "";
-  writeFileSync(hero, drawn);
-  expect(studio.load(hero)).toBeUndefined();
-  const changed = drawn.replace("return HeroView(translated(props));", "return HeroView(props);");
-  expect(changed).not.toBe(drawn);
-  writeFileSync(hero, changed);
-  const unmarked = studio.load(hero);
-  expect(unmarked).toContain('...sectionHooks(...given), "data-sm-background": undefined');
-  expect(unmarked?.match(/\bsectionHooks\(/g)).toHaveLength(1);
-  expect(unmarked).toContain("{...unmarkedHooks(texts)}");
+  const loaded = (text: string) => {
+    writeFileSync(hero, text);
+    return studio.load(hero);
+  };
+  const places = drawn.split("{...sectionHooks(texts)}").length - 1;
+  expect(places).toBeGreaterThan(1);
+  expect(loaded(drawn)?.split(mark)).toHaveLength(places + 1);
   expect(other.load(hero)).toBeUndefined();
+  const view = "  return HeroView(translated(props));";
+  expect(drawn).toContain(view);
+  for (const instead of [
+    "  return HeroView(props);",
+    `  // ${view.trim()}\n  return HeroView(props);`,
+    `  if (props.texts) return HeroView(props);\n${view}`,
+  ]) {
+    const changed = drawn.replace(view, instead);
+    expect(loaded(changed)).toBeUndefined();
+    expect(loaded(changed.replaceAll("sectionHooks(", "hooks ("))).toBeUndefined();
+  }
   rmSync(hero);
 
   const io = captureIo();
@@ -190,7 +213,7 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   const detached = readFileSync(landing, "utf8");
   expect(detached).toContain("export function translated<P>(props: P): P {");
   expect(detached).not.toMatch(
-    /data-sm-background|"section-background"|sectionBackgrounds|inLanguage/,
+    /data-sm-background|"section-background"|sectionBackgrounds|inLanguage|translated\.live/,
   );
 });
 
