@@ -1,5 +1,6 @@
 import { validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
+import businessLibraryText from "./library-business.test.json?raw";
 import libraryText from "./library-samples.test.json?raw";
 import { eligiblePictures, type PictureEntry, pickPictures, words } from "./pictures.js";
 
@@ -200,6 +201,69 @@ app: { name: ${JSON.stringify(name)}${description ? `, description: ${JSON.strin
 models: { ${model}: { fields: { name: string!, photo: picture } } }
 pages: { items: { crud: ${model} } }
 `);
+
+// IDs, subjects and usage from the library's 2026-12-25.1 first-build index.
+const businessLibrary = (
+  JSON.parse(businessLibraryText) as Pick<PictureEntry, "id" | "kind" | "tags" | "uses">[]
+).map(({ id, kind, tags, uses }) => ({ ...entry(id, kind, tags), ...(uses ? { uses } : {}) }));
+
+test.each([
+  "A marketplace where neighbours sell things they no longer need",
+  "A marketplace for used things",
+  "Sell used things from your home and garden",
+])("marketplace pictures with real library tags for %s", (description) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp("Second Life") });
+  expect(picked.hero?.tags).toContain("second-hand");
+  expect(picked.models.Item?.length).toBeGreaterThan(0);
+  expect(
+    picked.models.Item?.every((picture) =>
+      picture.tags.some((tag) => tag.startsWith("second-hand")),
+    ),
+  ).toBe(true);
+});
+
+test("second-hand clothes are still a marketplace subject", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "Buy and sell used clothes and books",
+    ...picturedApp("Second Life"),
+  });
+  expect(picked.models.Item?.map(({ id }) => id)).toContain("second-hand-clothes-p1");
+});
+
+test("a food truck's stops do not get pictures of its meals", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "Food truck pickup",
+    ...picturedApp("Kiosk", "Stop"),
+  });
+  expect(picked.hero?.id).toBe("hero-food-truck-evening-p");
+  expect(picked.models.Stop).toEqual([]);
+});
+
+test.each([
+  ["Iron Horse Bicycles", "A bicycle shop called Iron Horse", "market-city-bike-p", "bike-city-b"],
+  [
+    "Garden Street Dental",
+    "A dental clinic on Garden Street with appointments",
+    "dental-checkup-b",
+    "dental-chair-b",
+    "Treatment",
+  ],
+  ["Sports hall", "A sports hall where teams book times", "running-shoes-p", "room-hall-b"],
+  ["Harbour Café", "Weekly specials", "cafe-barista-b", "cafe-cinnamon-buns-p"],
+  [
+    "Fairweather Painters",
+    "A painter's jobs by surface, and the enquiries followed up",
+    "service-painting-p",
+    undefined,
+  ],
+])(
+  "%s selects relevant pictures from the real library tags",
+  (name, description, hero, sample, model = "Item") => {
+    const picked = pickPictures(businessLibrary, { description, ...picturedApp(name, model) });
+    expect(picked.hero?.id).toBe(hero);
+    if (sample) expect(picked.models[model]?.map(({ id }) => id)).toContain(sample);
+  },
+);
 
 // Replaying these fixtures on the old picker selected hero-name and sample-name for all 20 firms.
 test.each([

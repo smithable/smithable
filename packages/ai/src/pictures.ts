@@ -80,9 +80,31 @@ const GENERIC_OFFERING = new Set([
   "shop",
   "sale",
   "stock",
-  "sport",
-  "rental",
-  "bar",
+]);
+
+/** Ordinary words in a brief with no trade or subject, such as “our weekly specials”. */
+const BARE_DESCRIPTION = new Set([
+  "about",
+  "and",
+  "app",
+  "build",
+  "for",
+  "make",
+  "new",
+  "our",
+  "page",
+  "show",
+  "site",
+  "special",
+  "the",
+  "their",
+  "them",
+  "these",
+  "this",
+  "update",
+  "weekly",
+  "website",
+  "with",
 ]);
 
 /** A word without its plural "s". Words and tags both go through it, or "status" never meets "status". */
@@ -116,7 +138,11 @@ const GENERAL = new Set(["lesson", "course", "class", "classes", "booking"].map(
 function tagParts(tag: string): string[] {
   const split = tag.split("-");
   const general = split.some((p) => GENERAL.has(singular(p)));
-  return [tag, ...split.filter((p) => p.length > 3 || general)].map(singular);
+  return [
+    tag,
+    ...split.filter((p) => p.length > 3 || general),
+    ...(tag.startsWith("second-hand-") ? ["second-hand"] : []),
+  ].map(singular);
 }
 
 /** More specific words for subjects the library already covers. */
@@ -124,6 +150,7 @@ const NEAR_SUBJECTS: Record<string, string[]> = {
   loaf: ["bread"],
   dentist: ["dental"],
   cycling: ["bicycle"],
+  builder: ["construction"],
 };
 
 /** Words that mean a tag without saying it: a marketplace sells second-hand things. */
@@ -167,9 +194,10 @@ function weights(entry: PictureEntry, w: Words): number[] {
     const parts = tagParts(t).filter((p) => !(w.subjectsOnly && GENERAL.has(p)));
     const said = Math.max(0, ...parts.map((p) => w.said.get(p) ?? 0));
     const inSpec = parts.some((p) => w.spec.has(p));
-    if (!said && !inSpec && !meant.has(t)) continue;
+    const implied = parts.some((p) => meant.has(p));
+    if (!said && !inSpec && !implied) continue;
     if (starter || GENERIC.has(t)) all.push(0.1);
-    else if (said || meant.has(t)) all.push(1 + 0.25 * Math.min(2, Math.max(0, said - 1)));
+    else if (said || implied) all.push(1 + 0.25 * Math.min(2, Math.max(0, said - 1)));
     else all.push(0.3);
   }
   return all;
@@ -183,7 +211,7 @@ function matched(entry: PictureEntry, w: Words, own?: ReadonlySet<string>): stri
     return (
       !tag.startsWith("starter-") &&
       !GENERIC.has(t) &&
-      (meant.has(t) || parts.some((p) => w.said.has(p) || w.spec.has(p) || own?.has(p)))
+      parts.some((p) => meant.has(p) || w.said.has(p) || w.spec.has(p) || own?.has(p))
     );
   });
 }
@@ -239,10 +267,11 @@ function subjectFit(entry: PictureEntry, topics: ReadonlySet<string>): number {
 
 const modelWords = (model: ModelIR, content?: ContentIR) => {
   const texts = content?.models[model.name];
-  const own = words(
-    [humanize(model.name), texts?.label, texts?.pluralLabel, model.description].join(" "),
-  );
-  return new Set([...own, ...synonyms(own, NEAR_SUBJECTS)]);
+  const own = [
+    ...words([humanize(model.name), texts?.label, texts?.pluralLabel].join(" ")),
+    ...words(model.description ?? "").filter((word) => word !== "job"),
+  ];
+  return new Set([...own.filter((word) => word !== "treatment"), ...synonyms(own, NEAR_SUBJECTS)]);
 };
 
 function wordCounts(text: string): Map<string, number> {
@@ -251,14 +280,50 @@ function wordCounts(text: string): Map<string, number> {
   return counts;
 }
 
-/** A multiword app name can also appear verbatim in the prompt or the drafted description. */
+/** The drafted app name can be longer than the proper name used in the description. */
 function withoutAppName(description: string, name: string): string {
-  if (name.trim().split(/\s+/).length < 2) return description;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return description.replace(
-    new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"),
-    " ",
+  const parts = name.trim().split(/\s+/);
+  if (parts.length < 2) return description;
+  const fullName = parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  const withoutFullName = description.replace(
+    new RegExp(`(?<![\\p{L}\\p{N}])${fullName}(?![\\p{L}\\p{N}])`, "giu"),
+    (match, at: number) =>
+      match === name.trim() || /\b(?:called|named)\s+$/i.test(description.slice(0, at))
+        ? " "
+        : match,
   );
+  const pairs = new Set(parts.slice(1).map((part, i) => `${parts[i]} ${part}`.toLowerCase()));
+  return withoutFullName.replace(
+    /(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}'-]*(?:[ \t]+\p{Lu}[\p{L}\p{N}'-]*)+/gu,
+    (match) => {
+      const title = match.split(/\s+/);
+      return title
+        .filter(
+          (word, i) =>
+            !pairs.has(`${title[i - 1]} ${word}`.toLowerCase()) &&
+            !pairs.has(`${word} ${title[i + 1]}`.toLowerCase()),
+        )
+        .join(" ");
+    },
+  );
+}
+
+function businessWords(description: string): Map<string, number> {
+  // Booking a table or keeping an enquiry book does not make books a trade.
+  const described = wordCounts(
+    description
+      .replace(
+        /\bto book\b|\bbook(?= (?:(?:a|an|the|your) )?(?:[a-z]+ )?(?:appointments?|classes|courts?|lessons?|sessions?|slots?|tables?|times?|visits?)\b)/gi,
+        " ",
+      )
+      .replace(/\b(enquiry|inquiry|order) book\b/gi, "$1")
+      .replace(/\brepair desk\b/gi, " ")
+      .replace(/\bsports bar\b|\bfood[ -]truck(?: pickup)?\b/gi, " "),
+  );
+  // The truck is the subject of this phrase; a photo of a meal does not show a food truck.
+  if (/\bfood[ -]truck\b/i.test(description)) described.set("food-truck", 1);
+  if (/\bsecond[ -]hand\b/i.test(description)) described.set("second-hand", 1);
+  return described;
 }
 
 type PictureOptions = {
@@ -270,7 +335,7 @@ type PictureOptions = {
   heroSubject?: string;
   /**
    * A reload's number (Studio's content view, T2344): each one steps to the next picture that
-   * fits, among the best and then the rest. None or 0 picks as before, byte for byte.
+   * fits, among the best and then the rest. None or 0 gives the initial draw.
    */
   seed?: number;
 };
@@ -281,10 +346,7 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   const appDescription = options.ir?.app.description ?? "";
   const said = wordCounts([options.description, name, appDescription].join(" "));
   const description = withoutAppName(`${options.description}\n${appDescription}`, name);
-  // Booking a table or a court does not make books the subject of the app.
-  const described = wordCounts(
-    description.replace(/\b(?:to book|book (?=a\b|an\b|the\b|your\b))\b/gi, " "),
-  );
+  const described = businessWords(description);
   const spec = new Set(
     words(
       (
@@ -298,16 +360,37 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   const wordSet: Words = { said, spec };
   const descriptionWords: Words = { said: described, spec };
   const subjects = [...described.keys()].filter(
-    (word) => subject(word) && !GENERAL.has(word) && !GENERIC_OFFERING.has(word),
+    (word) =>
+      subject(word) &&
+      !GENERAL.has(word) &&
+      word !== "job" &&
+      word !== "rental" &&
+      (!GENERIC_OFFERING.has(word) || word === "repair" || word === "workshop"),
   );
   const direct = new Set([...subjects, ...synonyms(subjects, NEAR_SUBJECTS)]);
   const implied = new Set(synonyms(described.keys()));
-  const topics = index.some((entry) => subjectFit(entry, direct)) ? direct : implied;
+  // Places or goods mentioned by a second-hand marketplace describe what it sells. A lone
+  // “sell” only helps when the library has no picture of what the business actually sells.
+  const market =
+    described.has("marketplace") ||
+    described.has("second-hand") ||
+    (described.has("used") && (described.has("sell") || described.has("buy")));
+  const secondHand = new Set(["second-hand", "marketplace"]);
+  const heroCandidates = index.filter((e) => e.kind === "hero" || e.uses?.includes("hero"));
+  const samples = index.filter((e) => e.kind === "sample");
+  const hasDirectSubject = [...heroCandidates, ...samples].some(
+    (entry) => subjectFit(entry, direct) > 0,
+  );
+  const forDescription = (entries: PictureEntry[]) => {
+    if (market) {
+      const marketPictures = entries.filter((entry) => subjectFit(entry, secondHand) > 0);
+      if (marketPictures.length) return marketPictures;
+    }
+    return entries.filter((entry) => subjectFit(entry, hasDirectSubject ? direct : implied) > 0);
+  };
   const text = `${options.description}\n${name}`;
-  const fitting = (kind: string, keep = (_: PictureEntry) => true, ranking = wordSet) => {
-    const all = index
-      .filter((e) => (e.kind === kind || e.uses?.includes(kind)) && keep(e))
-      .sort(byScore(ranking));
+  const fitting = (entries: PictureEntry[], ranking: Words) => {
+    const all = entries.sort(byScore(ranking));
     const best = all[0];
     const good = best ? all.filter((e) => asGood(e, best, ranking)) : [];
     return { all, good };
@@ -316,21 +399,49 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   const primaryWords = new Set(
     words(heroSubject ?? "").filter((word) => subject(word) && !GENERIC_OFFERING.has(word)),
   );
+  const describedHeroes = forDescription(heroCandidates);
+  const describedSamples = forDescription(samples);
+  const byDescription = describedHeroes.length > 0 || describedSamples.length > 0;
+  const named = new Set(words(name));
+  const nameHero =
+    !byDescription && [...described.keys()].every((word) => BARE_DESCRIPTION.has(word));
+  const heroChoices = nameHero
+    ? heroCandidates.filter((entry) => subjectFit(entry, named) > 0)
+    : describedHeroes;
   const heroWords: Words =
     heroSubject === undefined
-      ? { ...descriptionWords, subjectsOnly: true }
+      ? { ...(nameHero ? wordSet : descriptionWords), subjectsOnly: true }
       : {
           said: new Map([...primaryWords].map((word) => [word, 1])),
           spec: new Set<string>(),
           subjectsOnly: true,
         };
   const heroes = fitting(
-    "hero",
-    (e) => subjectFit(e, heroSubject === undefined ? topics : primaryWords) > 0,
+    heroSubject === undefined
+      ? heroChoices
+      : heroCandidates.filter((entry) => subjectFit(entry, primaryWords) > 0),
     heroWords,
   );
-  const marks = fitting("logo", (e) => !e.tags.includes("monogram"));
-  return { heroes, marks, wordSet, descriptionWords, heroWords, topics, text };
+  const marks = fitting(
+    index.filter(
+      (e) => (e.kind === "logo" || e.uses?.includes("logo")) && !e.tags.includes("monogram"),
+    ),
+    wordSet,
+  );
+  const appSamples = byDescription
+    ? describedSamples
+    : samples.filter((entry) => subjectFit(entry, named) > 0);
+  return {
+    heroes,
+    marks,
+    wordSet,
+    descriptionWords,
+    heroWords,
+    samples,
+    appSamples,
+    byDescription,
+    text,
+  };
 }
 
 /**
@@ -346,10 +457,17 @@ export function pickPictures(
 ): PickedPictures {
   const count = options.count ?? 6;
   const seed = options.seed ?? 0;
-  const { heroes, marks, wordSet, descriptionWords, heroWords, topics, text } = eligiblePictures(
-    index,
-    options,
-  );
+  const {
+    heroes,
+    marks,
+    wordSet,
+    descriptionWords,
+    heroWords,
+    samples,
+    appSamples,
+    byDescription,
+    text,
+  } = eligiblePictures(index, options);
   // Reloads visit tied candidates from the first draw, then the rest in rank order.
   function choose({ all, good }: typeof heroes, n: number) {
     if (!good.length) return undefined;
@@ -366,17 +484,19 @@ export function pickPictures(
   // in the description says), then the description. When it points to no picture in the
   // library, the app's name can still help ("Harbour Café" for its Items).
   // The hero's picture is not a record's too: one photo would show twice in the app.
-  const samples = index.filter((e) => e.kind === "sample" && e.id !== hero?.id);
-  const byDescription = index.some((entry) => subjectFit(entry, topics));
-  const fallbackTopics = byDescription ? topics : new Set(words(options.ir?.app.name ?? ""));
-  const appSamples = samples.filter((entry) => subjectFit(entry, fallbackTopics) > 0);
+  const fallback = appSamples.filter((entry) => entry.id !== hero?.id);
+  const fallbackWords: Words = { said: descriptionWords.said, spec: new Set() };
+  const best = byDescription ? fallback.sort(byScore(fallbackWords))[0] : undefined;
+  const relevantFallback = best
+    ? fallback.filter((entry) => asGood(entry, best, fallbackWords))
+    : fallback;
   const models: Record<string, PictureEntry[]> = {};
   const why: Record<string, string[]> = {};
   for (const model of options.ir?.models ?? []) {
     if (!model.fields.some(storesPictures)) continue;
     const own = modelWords(model, options.content);
-    const ownSamples = samples.filter((e) => subjectFit(e, own) > 0);
-    const fitting = ownSamples.length ? ownSamples : appSamples;
+    const ownSamples = samples.filter((e) => e.id !== hero?.id && subjectFit(e, own) > 0);
+    const fitting = ownSamples.length ? ownSamples : relevantFallback;
     const ranking = ownSamples.length || byDescription ? descriptionWords : wordSet;
     const rank = (e: PictureEntry) => 2 * subjectFit(e, own) + 0.5 * score(e, ranking);
     const ranked = [...fitting].sort(
