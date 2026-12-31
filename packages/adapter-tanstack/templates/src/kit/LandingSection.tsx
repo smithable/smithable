@@ -397,7 +397,8 @@ export function ContactDetails({
       {phone && (
         <div className="flex gap-3">
           <dt>
-            <Phone aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            {/* Level with its link, 44 px high up to lg; so is the mail's. */}
+            <Phone aria-hidden className="mt-3 size-5 text-primary-text lg:mt-0.5" />
             <span className="sr-only">{w.phone}</span>
           </dt>
           <dd>
@@ -414,7 +415,7 @@ export function ContactDetails({
       {email && (
         <div className="flex gap-3">
           <dt>
-            <Mail aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            <Mail aria-hidden className="mt-3 size-5 text-primary-text lg:mt-0.5" />
             <span className="sr-only">{w.email}</span>
           </dt>
           <dd>

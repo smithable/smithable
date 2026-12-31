@@ -135,17 +135,15 @@ function AiMark({ kind, className }: { kind?: PictureKind | undefined; className
  * The badge of a hero's picture or film across the section, above its wash, where the section says
  * the picture is shown clear (data-clear): at its foot, or with top, up to the lg width, over the
  * text, below a header standing over the picture. A hero that says nothing has no badge. Clear of
- * the shortcuts over its foot, and of a film's pause button (besidePause).
+ * the shortcuts over its foot.
  */
 export function HeroMark({
   generated,
   kind,
-  besidePause,
   className,
 }: {
   generated?: boolean | undefined;
   kind?: PictureKind | undefined;
-  besidePause?: boolean;
   className?: string | undefined;
 }) {
   if (!generated) return null;
@@ -153,9 +151,8 @@ export function HeroMark({
     <AiMark
       kind={kind}
       className={cn(
-        "bottom-2 hidden [[data-clear]_&]:flex [[data-shortcuts]_&]:bottom-16",
+        "right-2 bottom-2 hidden [[data-clear]_&]:flex [[data-shortcuts]_&]:bottom-16",
         "max-lg:[[data-clear=top]_&]:top-2 max-lg:[[data-clear=top]_&]:bottom-auto! max-lg:[[data-header=over]_[data-clear=top]_&]:top-[4.75rem]",
-        besidePause ? "right-16" : "right-2",
         className,
       )}
     />

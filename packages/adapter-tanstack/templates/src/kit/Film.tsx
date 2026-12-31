@@ -119,9 +119,7 @@ function FilmPlayer({
       ) : (
         <>
           {film}
-          {playing && (
-            <HeroMark generated={generated} kind={kind} besidePause className="print:hidden!" />
-          )}
+          {playing && <HeroMark generated={generated} kind={kind} className="print:hidden!" />}
         </>
       )}
       {!still && (playing || paused) && (
