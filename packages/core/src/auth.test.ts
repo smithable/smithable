@@ -1319,3 +1319,43 @@ roles:
   // A role that opens no page has no form.
   expect(warned("User!", "create: [Task]")).toEqual([]);
 });
+
+test("the onboarding a new user is led to and may not open is told", () => {
+  const spec = `smithable: 0.1
+app: { name: X }
+models:
+  Profile: { fields: { name: string! } }
+pages:
+  welcome: { onboarding: { model: Profile, steps: { you: [name] } } }
+  profiles: { crud: Profile }
+  people: { users: manage }
+`;
+  const told = (roles: string, signIn = "providers: [google]") =>
+    load(
+      spec,
+      `smithableAuth: 0.1
+signIn: { ${signIn} }
+admins: [owner@acme.dev]
+defaultAccess: private
+defaultRole: guest
+roles:
+${roles}`,
+    )
+      .auth.diagnostics.filter((d) => d.code === "onboarding-not-open")
+      .map((d) => [d.severity, d.message, d.hint]);
+  expect(told("  guest: { pages: [profiles] }\n")).toEqual([
+    [
+      "warning",
+      "New users get the role guest, which may not open the onboarding page welcome: they never see it.",
+      "Add welcome to the pages of guest.",
+    ],
+  ]);
+  expect(told("  guest: { pages: [profiles, welcome] }\n")).toEqual([]);
+  expect(told("  guest: all\n")).toEqual([]);
+  // Only another role lacks it: whoever gives that role knows.
+  expect(told("  guest: { pages: all }\n  staff: { pages: [profiles] }\n")).toEqual([]);
+  // Nobody signs up by themselves.
+  expect(
+    told("  guest: { pages: [profiles] }\n", "providers: [google], selfSignUp: false"),
+  ).toEqual([]);
+});

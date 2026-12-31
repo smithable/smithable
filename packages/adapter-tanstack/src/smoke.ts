@@ -1,6 +1,7 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
-import { type AuthIR, pageAccess, type SpecIR } from "@smithable/core";
+import { type AuthIR, pageAccess, roleMay, type SpecIR, type UxIR } from "@smithable/core";
 import { devDomain, hasSignIn } from "./auth.js";
+import { startPages } from "./pages/root.js";
 import { HEADER, join, type Texts } from "./shared.js";
 
 /**
@@ -8,7 +9,7 @@ import { HEADER, join, type Texts } from "./shared.js";
  * protected ones send a visitor to sign-in, and every role opens each page it may, without
  * errors, through the development sign-in.
  */
-export function smokeTests(ir: SpecIR, t: Texts, auth: AuthIR): string {
+export function smokeTests(ir: SpecIR, t: Texts, auth: AuthIR, ux: UxIR): string {
   const signIn = hasSignIn(auth);
   const pages = ir.pages.map((p) => {
     const access = pageAccess(p, auth);
@@ -27,6 +28,14 @@ test("the app starts", async ({ request }) => {
   expect((await request.get("/health")).ok()).toBe(true);
 });
 `;
+  // Where sign-in leads by itself: a role that may not open it goes on to a page of its own.
+  const start = (ir.pages.find((p) => p.pattern.kind === "onboarding") ?? { route: "/" }).route;
+  const at = pages.find((p) => p.route === start);
+  const ledOn = (role: string) =>
+    at &&
+    !at.public &&
+    !at.roles.includes(role) &&
+    startPages(ir, ux, auth).some((p) => roleMay(pageAccess(p, auth), role));
   const publicRecords = ir.pages.find(
     (p, index) => p.pattern.kind === "crud" && pages[index]?.public,
   );
@@ -150,7 +159,14 @@ ${pages
     await visit(page, ${JSON.stringify(p.route)});
   });`,
   )
-  .join("")}
+  .join("")}${
+  ledOn(role)
+    ? `
+  test("signing in leads to a page of theirs", async ({ page }) => {
+    await visit(page, ${JSON.stringify(start)});
+  });`
+    : ""
+}
 });`,
   )
   .join("")}${

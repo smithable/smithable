@@ -171,11 +171,11 @@ export const app: SectionGenerator = {
     ...(payEntries(ir, options.content).length
       ? [generated("src/routes/p.$token.tsx", payLinkRoute())]
       : []),
-    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth)),
+    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, options.content?.languages)),
     ...(auth.public.pages.length
       ? [generated("src/routes/sitemap[.]xml.ts", sitemapRoute(ir, auth, t))]
       : []),
-    generated("tests/smoke.spec.ts", smokeTests(ir, t, auth)),
+    generated("tests/smoke.spec.ts", smokeTests(ir, t, auth, ux)),
     ...(ir.pages.some((p) => p.route === "/")
       ? []
       : [generated("src/routes/index.tsx", indexRoute(ir, ux, auth))]),

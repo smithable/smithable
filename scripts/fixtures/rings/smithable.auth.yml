@@ -6,3 +6,5 @@ defaultRole: member
 roles:
   member: all
   reader: { pages: [copies, loans, desk], read: all }
+  # Fills in the welcome page, and has a first page of its own after it.
+  helper: { pages: [welcome, loans], read: all }

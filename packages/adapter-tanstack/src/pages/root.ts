@@ -11,6 +11,7 @@ import {
   pageAccess,
   pageIcon,
   pageModel,
+  roleMay,
   type SpecIR,
   type UxIR,
 } from "@smithable/core";
@@ -21,9 +22,11 @@ import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
 import {
   activityRule,
   adminPage,
+  appStart,
   dropUnused,
   type GeneratedFile,
   HEADER,
+  indexPath,
   join,
   literal,
   modelNamed,
@@ -96,7 +99,7 @@ export function askingPages(files: GeneratedFile[], ir: SpecIR): void {
     (name) =>
       `  ${name}: ${JSON.stringify(recordPages(name, ir).map((p) => [p.id, join(p.route, "")]))},`,
   );
-  pages.content = `${pages.content.replace('import type { Rule } from "#/kit/access";', 'import { allows, type Rule, type Viewer } from "#/kit/access";')}
+  pages.content = `${withAllows(pages.content)}
 /** The pages these models' records open on, in the order they are tried: not everyone opens the same one. */
 const RECORD_PAGES: Record<${models.map((m) => JSON.stringify(m)).join(" | ")}, [page: keyof typeof pageAccess, at: string][]> = {
 ${entries.join("\n")}
@@ -112,6 +115,106 @@ export function pageFor(model: keyof typeof RECORD_PAGES, viewer: Viewer | null,
 }
 `;
 }
+
+/** The roles that may not open a page. */
+const shutTo = (page: PageIR, auth: AuthIR) =>
+  auth.roles.map((r) => r.name).filter((role) => !roleMay(pageAccess(page, auth), role));
+
+/** The pages sign-in leads to by itself (the onboarding, the page at "/"), where a role may not open them. */
+export const startsShutToSome = (ir: SpecIR, auth: AuthIR): PageIR[] =>
+  hasSignIn(auth)
+    ? ir.pages.filter(
+        (p) => (p.route === "/" || p.pattern.kind === "onboarding") && shutTo(p, auth).length > 0,
+      )
+    : [];
+
+/**
+ * Where sign-in can lead, in the order it is tried: the menu's pages, then those outside it. Never
+ * the onboarding, which itself hands on to one of these.
+ */
+export const startPages = (ir: SpecIR, ux: UxIR, auth: AuthIR): PageIR[] => [
+  ...new Set(
+    [...workspacePages(ir, ux, auth), appStart(ir), ir.pages.find((p) => p.route === "/")].filter(
+      (p): p is PageIR =>
+        p !== undefined && p.pattern.kind !== "onboarding" && !p.route.includes("$"),
+    ),
+  ),
+];
+
+/** Whether someone who may open `page` may not open `next`, the page it hands them on to. */
+export const handsOnToShut = (page: PageIR, next: PageIR | undefined, auth: AuthIR): boolean =>
+  next !== undefined &&
+  hasSignIn(auth) &&
+  shutTo(next, auth).some((role) => roleMay(pageAccess(page, auth), role));
+
+/**
+ * Sign-in never ends on a refusal while another page is theirs: a page it leads to sends someone
+ * signed in who may not open it on to their first page. generated/pages.ts gets the two functions
+ * for this where a page uses them.
+ */
+export function leadingPages(files: GeneratedFile[], ir: SpecIR, ux: UxIR, auth: AuthIR): void {
+  const shut = startsShutToSome(ir, auth);
+  for (const page of shut) {
+    const id = JSON.stringify(page.id);
+    const guarded = `  beforeLoad: ({ context, location }) => guardPage(pageAccess[${id}], context.viewer, location.href`;
+    const route = `createFileRoute(${JSON.stringify(indexPath(page.route))})`;
+    const file = files.find((f) => f.content.includes(route) && f.content.includes(guarded));
+    if (!file) throw new Error(`The page ${page.id} has no guard to lead on from.`);
+    file.content = file.content
+      .replace(
+        /^ {2}beforeLoad: \(\{ context, location \}\) => (guardPage\(.*\)),$/m,
+        (_, check: string) =>
+          `  beforeLoad: ({ context, location }) => {\n    leadOn(${id}, context.viewer);\n    ${check};\n  },`,
+      )
+      .replace(
+        /^import \{ ([^}]*\bpageAccess\b[^}]*) \} from "#\/generated\/pages";$/m,
+        'import { leadOn, $1 } from "#/generated/pages";',
+      );
+  }
+  const leads = shut.length > 0;
+  const pages = files.find((f) => f.path === "src/generated/pages.ts");
+  const asked = files.some((f) => f.zone === "generated" && f.content.includes(" startOf("));
+  if (!pages || (!leads && !asked)) return;
+  pages.content = `${withAllows(pages.content)}
+/** Where sign-in can lead, in the order it is tried: the menu's pages, then those outside it. */
+const START_PAGES = [
+${startPages(ir, ux, auth)
+  .map((p) => `  [${JSON.stringify(p.id)}, ${JSON.stringify(p.route)}],`)
+  .join("\n")}
+] as const;
+
+/** The first page of the app that is theirs; none when they may open none. */
+export function startOf(viewer: Viewer | null) {
+  return START_PAGES.find(([page]) => allows(pageAccess[page], viewer))?.[1];
+}
+${
+  leads
+    ? `
+/**
+ * For a page sign-in leads to: someone signed in who may not open it goes on to their first page.
+ * A visitor, and someone with no page at all, is left to the page's own guard.
+ */
+export function leadOn(page: keyof typeof pageAccess, viewer: Viewer | null): void {
+  if (!viewer || allows(pageAccess[page], viewer)) return;
+  const to = startOf(viewer);
+  if (to) throw redirect({ to });
+}
+`
+    : ""
+}`;
+  if (leads)
+    pages.content = pages.content.replace(
+      "import { allows, type Rule",
+      'import { redirect } from "@tanstack/react-router";\nimport { allows, type Rule',
+    );
+}
+
+/** generated/pages.ts with the check itself, for the functions that ask it. */
+const withAllows = (content: string) =>
+  content.replace(
+    'import type { Rule } from "#/kit/access";',
+    'import { allows, type Rule, type Viewer } from "#/kit/access";',
+  );
 
 /** The lucide-react component for each navigation icon. */
 // "shield" is the icon core gives the review and team pages without it being among the icons
@@ -718,12 +821,25 @@ function HomePage() {
 
 /**
  * /robots.txt from `public`: search engines may read the public pages (and the records under
- * them), nothing else; with nothing public, no page at all.
+ * them), in every language, nothing else; with nothing public, no page at all.
  */
-export function robotsRoute(ir: SpecIR, auth: AuthIR): string {
-  const allowed = ir.pages
-    .filter((p) => auth.public.pages.includes(p.id))
-    .map((p) => `Allow: ${p.route === "/" ? "/$" : p.route}`);
+export function robotsRoute(ir: SpecIR, auth: AuthIR, languages: string[] = []): string {
+  // "/" is the start of every address: that page alone, and with a link's own marks ("/?from=mail").
+  // Another language's pages stand under its code, as in the sitemap: "/sv", "/sv/items".
+  const allowed = ["", ...languages.map((code) => `/${code}`)].flatMap((under) =>
+    ir.pages
+      .filter((p) => auth.public.pages.includes(p.id))
+      .flatMap((p) =>
+        p.route === "/"
+          ? [
+              `${under || "/"}$`,
+              `${under || "/"}?`,
+              ...(formForVisitors(p, auth) ? [`${under}/new$`] : []),
+            ]
+          : [under + p.route],
+      )
+      .map((path) => `Allow: ${path}`),
+  );
   // What public pages are made of: scripts and styles (rendered before indexing), pictures, and
   // record pictures (/files checks who may read each one).
   const parts = allowed.length

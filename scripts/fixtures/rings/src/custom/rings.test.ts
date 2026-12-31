@@ -34,6 +34,8 @@ const loan = (await import("#/routes/loans/$id")).Route;
 const series = (await import("#/routes/series/$id")).Route;
 const crate = (await import("#/routes/crates/$id")).Route;
 const desk = (await import("#/routes/desk/index")).Route;
+const overview = (await import("#/routes/index")).Route;
+const welcome = (await import("#/routes/welcome/index")).Route;
 
 type Loaded = { row: unknown; options?: unknown; rowOptions?: { remarks: unknown } };
 /** What a page loads. */
@@ -95,5 +97,39 @@ test("a page loads the choices of its references for whoever may change it, and 
   const settings = await load(desk);
   expect(settings).toMatchObject({ canSave: false, row: { crate: { id: 1 } } });
   expect(settings.options).toBeUndefined();
+  now.viewer = caller("admin");
+});
+
+test("sign-in leads each role to a page it may open, and nobody further than that", async () => {
+  /** Where opening the page leads: nowhere else, another address, or a refusal. */
+  const led = (route: { options: { beforeLoad?: unknown } }, role: string | null) => {
+    const enter = route.options.beforeLoad as (args: unknown) => void;
+    try {
+      enter({ context: { viewer: role && caller(role) }, location: { href: "/" } });
+      return "opens";
+    } catch (thrown) {
+      const { options } = thrown as { options?: { to?: string; href?: string } };
+      return options?.to ?? options?.href ?? (thrown as Error).name;
+    }
+  };
+  for (const [role, home, first] of [
+    ["admin", "opens", "opens"],
+    ["member", "opens", "opens"],
+    ["reader", "/copies", "/copies"],
+    ["helper", "/loans", "opens"],
+    // A role the app no longer has: told so, not sent round.
+    ["gone", "AccessDenied", "AccessDenied"],
+    [null, "/sign-in?redirect=%2F", "/sign-in?redirect=%2F"],
+  ] as const) {
+    expect([role, led(overview, role), led(welcome, role)]).toEqual([role, home, first]);
+  }
+  // The onboarding is filled in already: on to the first page that is theirs.
+  const done = async (role: string) => {
+    const viewer = caller(role);
+    now.viewer = viewer;
+    const load = welcome.options.loader as (args: unknown) => Promise<unknown>;
+    return load({ context: { viewer } }).catch((e: { options: { to: string } }) => e.options.to);
+  };
+  expect([await done("admin"), await done("helper")]).toEqual(["/", "/loans"]);
   now.viewer = caller("admin");
 });

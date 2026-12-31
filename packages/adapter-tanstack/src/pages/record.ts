@@ -96,6 +96,7 @@ export { allTrashRoute, trashRoute } from "./record/trash.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import { actionButton } from "./record/action-button.js";
 import { threadOf } from "./record/thread.js";
+import { handsOnToShut } from "./root.js";
 
 /**
  * A settings page edits the viewer's one record of a model (their own when the model's
@@ -118,6 +119,10 @@ export function recordPageRoute(
       ? optionsFor(model, t, ir, auth)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
+  // Where the app starts for whoever opens this: their own first page when not all of them may open that one.
+  const theirs = handsOnToShut(page, appStart(ir), auth);
+  const on = (viewer: string) =>
+    theirs ? `startOf(${viewer}) ?? ${JSON.stringify(start)}` : JSON.stringify(start);
   const imports = importList()
     .add("@tanstack/react-router", "createFileRoute")
     .add("@tanstack/react-start", "createServerFn")
@@ -216,6 +221,7 @@ function ${component}() {
     .add("react", "useState")
     .add("#/kit/Onboarding", "OnboardingLayout")
     .add(n.module, `type ${n.values}`);
+  if (theirs) imports.add("#/generated/pages", "startOf");
   if (t.pageTitle(page.id) === humanize(page.id)) imports.add("#/generated/app", "app");
   const title =
     t.pageTitle(page.id) === humanize(page.id)
@@ -227,17 +233,17 @@ ${steps.join("\n")}
 ];
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: async () => {
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: async (${theirs ? "{ context }" : ""}) => {
     const found = await ${fn}();
     // Set up already: on to the app.
-    if (found.row) throw redirect({ to: ${JSON.stringify(start)} });
+    if (found.row) throw redirect({ to: ${on("context.viewer")} });
     return found;
   },
   component: ${component},
 });
 
 function ${component}() {
-${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const navigate = useNavigate();
+${options ? "  const { options } = Route.useLoaderData();\n" : ""}${theirs ? `  const { viewer } = Route.useRouteContext();\n  const start = ${on("viewer")};\n` : ""}  const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Partial<${n.values}>>({});
   const current = steps[step] as (typeof steps)[number];
@@ -248,7 +254,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
       count={steps.length}
       stepTitle={current.title}${steps.some((s) => s.includes("text:")) ? '\n      stepText={"text" in current ? current.text : undefined}' : ""}
       footer={
-        <Link to=${attr(start)} className="font-semibold underline-offset-4 hover:underline">
+        <Link to=${theirs ? "{start}" : attr(start)} className="font-semibold underline-offset-4 hover:underline">
           {w.doThisLater}
         </Link>
       }
@@ -269,7 +275,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
           }
           // Every required field is asked for in some step (the spec's check sees to it).
           await ${n.create}({ data: all as ${n.values}, headers: once });
-          await navigate({ to: ${JSON.stringify(start)} });
+          await navigate({ to: ${theirs ? "start" : JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
     </OnboardingLayout>
