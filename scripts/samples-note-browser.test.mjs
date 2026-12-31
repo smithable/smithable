@@ -29,6 +29,11 @@ createRoot(document.getElementById("root")).render(
 
 const page = `<!doctype html><title>app</title><body style="margin:0;height:100vh"><script>
 addEventListener("click", (e) => { document.title = "clicked " + Math.round(e.clientY); });
+// As a real app's page does: Studio lets no one click in the preview before this answer.
+addEventListener("message", (e) => {
+  if (e.data?.type !== "smithable:select-mode") return;
+  parent.postMessage({ source: "smithable-preview", type: "select-mode-applied", request: e.data.request }, "*");
+});
 parent.postMessage({ source: "smithable-preview", type: "ready" }, "*");
 </script>`;
 
@@ -96,6 +101,7 @@ test("the samples note takes no room from the preview", {
         }
         // A click in the preview just under the note reaches the app.
         const under = Math.round(over.height) + 10;
+        await shown.locator('iframe[title="App preview"]:not([inert])').waitFor();
         await shown.mouse.click(during.x + 40, during.y + under);
         await shown.frameLocator('iframe[title="App preview"]').locator("body").waitFor();
         await shown.waitForFunction(
