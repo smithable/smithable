@@ -77,15 +77,35 @@ export const SECTION_LOOKS: Partial<
   },
   testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
   pricing: { ...RHYTHM, highlight: "text", band: BANDS, cards: CARDS },
-  // An FAQ's columns are its list's (every answer shown); the accordion is one column.
-  faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], heading: HEADING, band: BANDS },
+  // An FAQ's columns are its list's (every answer shown); the accordion and the rows (each answer
+  // beside its question) are one question wide.
+  faq: {
+    ...RHYTHM,
+    layout: ["accordion", "list", "rows"],
+    columns: [1, 2, 4],
+    heading: HEADING,
+    band: BANDS,
+  },
   gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
-  callToAction: { ...RHYTHM, band: BANDS, field: FIELDS },
+  // Its other half: nothing, its own picture, or its button with the site's contact details.
+  callToAction: {
+    ...RHYTHM,
+    layout: ["standard", "picture", "contact"],
+    band: BANDS,
+    field: FIELDS,
+  },
   contact: { ...RHYTHM, band: BANDS, cards: CARDS },
   footer: { layout: ["standard", "contactBand"] },
-  text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
+  text: { ...RHYTHM, measure: READING_MEASURES, heading: HEADING, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },
 };
+
+/**
+ * Whether a section's picture lies behind its words, under a dark wash of its own: a text's,
+ * features' and a call to action's, unless that is laid out with its picture beside them.
+ */
+export const pictureBehind = (kind: string, look?: { layout?: string }): boolean =>
+  kind === "text" || kind === "features" || (kind === "callToAction" && look?.layout !== "picture");
 
 /**
  * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,

@@ -13,7 +13,7 @@ import {
   fieldWashed,
   glassOpacity,
 } from "../look-plugins.js";
-import type { Band } from "../section-looks.js";
+import { type Band, pictureBehind } from "../section-looks.js";
 import {
   bandLowContrast,
   barLowContrast,
@@ -96,7 +96,13 @@ export function checkFields(
   for (const f of fields) {
     const page = ir.pages.find((p) => p.id === f.page);
     const kind = page?.sections.find((s) => s.name === f.section)?.kind;
-    if (kind === "callToAction" && images?.[f.page]?.includes(f.section)) continue;
+    // A call to action's picture behind its words covers the field.
+    if (
+      kind === "callToAction" &&
+      images?.[f.page]?.includes(f.section) &&
+      pictureBehind(kind, ux.pages[f.page]?.looks?.[f.section])
+    )
+      continue;
     const envelope = fieldEnvelope(f.look);
     if (!envelope) continue;
     const frame = ux.pages[f.page]?.frame;

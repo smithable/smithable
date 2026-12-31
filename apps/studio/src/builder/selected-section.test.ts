@@ -342,3 +342,35 @@ test("pictures tried one after another keep the caption each was given, and Canc
   expect(withCaption({ src: "images/b.webp" }, undefined)).toEqual({ src: "images/b.webp" });
   expect(withCaption({}, "Old")).toEqual({});
 });
+
+test("a call to action is offered a picture or contact details beside it only when it has them", () => {
+  const offered = (texts: Record<string, unknown>, layout?: string) => {
+    const pages = [
+      {
+        id: "home",
+        pattern: { kind: "landing" },
+        sections: [
+          { name: "contact", kind: "contact" },
+          { name: "close", kind: "callToAction" },
+        ],
+      },
+    ];
+    const shown = selectedSection(picked("section:home.close"), {
+      ir: { navigation: [], pages },
+      ux: { pages: { home: { looks: { close: layout ? { layout } : {} } } } },
+      content: { pages: { home: { sections: texts } } },
+    } as unknown as Spec);
+    return {
+      layouts: shown?.choices.find((c) => c.key === "layout")?.values,
+      behind: shown?.behind,
+    };
+  };
+  const image = { src: "images/a.webp", alt: "A" };
+  expect(offered({}).layouts).toBeUndefined();
+  expect(offered({ close: { image } }).layouts).toEqual(["standard", "picture"]);
+  expect(offered({ contact: { phone: "+358 18 1" } }).layouts).toEqual(["standard", "contact"]);
+  expect(offered({}, "contact").layouts).toEqual(["standard", "contact"]);
+  // Its picture is a background until it stands beside the words.
+  expect(offered({ close: { image } }).behind).toBe(true);
+  expect(offered({ close: { image } }, "picture").behind).toBe(false);
+});

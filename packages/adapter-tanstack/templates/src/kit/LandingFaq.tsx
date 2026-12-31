@@ -18,10 +18,10 @@ function FaqView({
 }: Banded & {
   title?: string;
   items: { question?: string; answer?: string }[];
-  /** accordion: answers open on a click; list: every answer shown. */
-  layout?: "accordion" | "list";
-  /** The list's questions side by side on wide screens: 1 or 2. */
-  columns?: 1 | 2;
+  /** accordion: answers open on a click; list: every answer shown; rows: each beside its question. */
+  layout?: "accordion" | "list" | "rows";
+  /** The list's questions side by side on wide screens: 1, 2, or 4 with a rule between them. */
+  columns?: 1 | 2 | 4;
   /** aside: the title beside the questions from a wide screen. */
   heading?: "above" | "aside";
   /** Where a button that leads to this part points. */
@@ -30,7 +30,52 @@ function FaqView({
   /** A short line over the title, e.g. what the section is ("Questions"). */
   eyebrow?: string;
 }) {
-  if (layout === "list")
+  if (layout !== "accordion") {
+    const rows = layout === "rows";
+    const ruled = !rows && columns === 4;
+    const questions = (
+      <dl
+        className={cn(
+          rows && ["max-w-5xl space-y-6 md:space-y-0", INLINE],
+          // Beside its heading the list has two thirds of the width, which hold two.
+          ruled && [
+            "-ms-6 grid gap-x-6 gap-y-8 sm:grid-cols-2",
+            heading !== "aside" && "lg:grid-cols-4",
+          ],
+          !rows && columns === 2 && "grid gap-x-10 gap-y-6 md:grid-cols-2",
+          !rows && columns === 1 && ["max-w-3xl space-y-6", INLINE],
+        )}
+      >
+        {items.map((item, i) => (
+          <div
+            key={item.question}
+            className={
+              rows
+                ? "md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+                : ruled
+                  ? "border-s border-divider ps-6"
+                  : undefined
+            }
+          >
+            <dt
+              className={cn("font-semibold", rows && "md:py-3 md:pe-8")}
+              {...mark(texts, `items.${i}.question`)}
+            >
+              {item.question}
+            </dt>
+            <dd
+              className={cn(
+                "mt-1 text-muted-foreground",
+                rows && "md:mt-0 md:border-s md:border-divider md:py-3 md:ps-8",
+              )}
+              {...mark(texts, `items.${i}.answer`)}
+            >
+              {item.answer}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
     return (
       <Section
         id={id ?? "faq"}
@@ -38,29 +83,14 @@ function FaqView({
         band={band}
         eyebrow={eyebrow}
         title={title}
-        layout="list"
+        layout={layout}
         heading={heading}
       >
-        <dl
-          className={
-            columns === 2
-              ? "grid gap-x-10 gap-y-6 md:grid-cols-2"
-              : cn("max-w-3xl space-y-6", INLINE)
-          }
-        >
-          {items.map((item, i) => (
-            <div key={item.question}>
-              <dt className="font-semibold" {...mark(texts, `items.${i}.question`)}>
-                {item.question}
-              </dt>
-              <dd className="mt-1 text-muted-foreground" {...mark(texts, `items.${i}.answer`)}>
-                {item.answer}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        {/* A rule stands before each question; the first of every line has its own cut off here. */}
+        {ruled ? <div className="overflow-hidden">{questions}</div> : questions}
       </Section>
     );
+  }
   return (
     <Section
       id={id ?? "faq"}

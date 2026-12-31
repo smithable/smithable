@@ -5,6 +5,7 @@ import {
   fieldReads,
   humanize,
   pageTokens,
+  pictureBehind,
   SECTION_LOOKS,
   SHAPE_LOOKS,
   sectionTakesPicture,
@@ -49,6 +50,12 @@ const HERO_LAYOUTS: Record<string, string> = {
   "shapes-horizon": "Shapes: Horizon",
   "shapes-slopes": "Shapes: Slopes",
   "shapes-fan": "Shapes: Fan",
+};
+/** What stands beside a call to action's words. */
+const CALL_LAYOUTS: Record<string, string> = {
+  standard: "Nothing beside",
+  picture: "Picture beside text",
+  contact: "Contact beside text",
 };
 /** The looks a section's form offers, in this order: the ones that change its arrangement. */
 const KEYS: Record<string, string> = {
@@ -125,7 +132,9 @@ export function selectedSection(
           ? shortcuts >= 2 && shortcuts <= 3
           : value !== "stage" || Boolean(stagePage(ir)));
   const landings =
-    section.kind === "footer" ? ir.pages.filter((item) => item.pattern.kind === "landing") : [];
+    section.kind === "footer" || section.kind === "callToAction"
+      ? ir.pages.filter((item) => item.pattern.kind === "landing")
+      : [];
   const siteHome =
     landings.find((item) => spec.auth?.public.pages.includes(item.id)) ?? landings[0];
   const contactName = siteHome?.sections.find((item) => item.kind === "contact")?.name;
@@ -141,11 +150,21 @@ export function selectedSection(
     if (!Array.isArray(all)) return [];
     if (key === "mark" && !spec.content?.logo)
       return look.mark === "logo" ? [{ key, values: ["title"], current: "logo" }] : [];
-    if (
-      section.kind === "footer" &&
-      ![contact?.address, contact?.phone, contact?.email, contact?.hours].some(Boolean)
-    )
+    const reachable = [contact?.address, contact?.phone, contact?.email, contact?.hours].some(
+      Boolean,
+    );
+    if (section.kind === "footer" && !reachable)
       return layout === "contactBand" ? [{ key, values: ["standard"], current: layout }] : [];
+    // A call to action is offered what it has to put beside its words, and the one it has.
+    if (section.kind === "callToAction" && key === "layout") {
+      const has = all.filter(
+        (value) =>
+          value === layout ||
+          value === "standard" ||
+          (value === "picture" ? Boolean(content?.image) : reachable),
+      );
+      return has.length > 1 ? [{ key, values: has.map(String), current: layout }] : [];
+    }
     let values = all.filter((value) => applies(key, String(value)));
     // A text-only hero's shapes (a plain layout and a field), after it, those the page's theme
     // reads on in both modes, and the one it has.
@@ -212,6 +231,7 @@ export function selectedSection(
     choices,
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
+    behind: pictureBehind(section.kind, look),
     picture: sectionTakesPicture(section.kind)
       ? {
           image: content?.image,
@@ -242,6 +262,8 @@ const named = (kind: string, key: string, value: string) =>
       ? "Contact band"
       : "Standard footer"
     : undefined) ??
+  (kind === "callToAction" && key === "layout" ? CALL_LAYOUTS[value] : undefined) ??
+  (kind === "faq" && value === "rows" ? "Answers beside" : undefined) ??
   (key === "height" ? HEIGHTS[value] : undefined) ??
   (key === "view" ? VIEWS[value] : undefined) ??
   humanize(value);
@@ -715,11 +737,7 @@ export function SelectedSection({
               section={section.section}
               image={section.picture.image}
               caption={section.picture.caption}
-              label={
-                ["text", "callToAction", "features"].includes(section.kind)
-                  ? "Background picture"
-                  : undefined
-              }
+              label={section.behind ? "Background picture" : undefined}
               change={(args, file) => void choosePicture(args, file)}
               busy={busy}
               surfaces={section.cutoutSurfaces}
