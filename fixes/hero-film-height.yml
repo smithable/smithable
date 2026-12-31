@@ -1,0 +1,8 @@
+id: hero-film-height
+title: A hero film kept playing with only a third of its height or less on screen.
+severity: fix
+exposure: none
+introduced: e0bedbf7d
+affects:
+  kit: [src/kit/Film.tsx]
+migration: none

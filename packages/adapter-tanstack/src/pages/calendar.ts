@@ -173,7 +173,9 @@ function calendarCode(
     if (!f) return undefined;
     if (f.type.kind !== "relation") return `String(row.${f.name} ?? "")`;
     const title = shownTitleKey(ir, f.type.model);
-    return f.type.model === USER_MODEL || title !== "id"
+    if (f.type.model === USER_MODEL)
+      return `(row.${f.name} ? row.${f.name}.${title} || w.noNameYet : "")`;
+    return title !== "id"
       ? title === "$name"
         ? `String((row.${f.name} as { $name?: string } | null | undefined)?.$name ?? "")`
         : `String(row.${f.name}?.${title} ?? "")`

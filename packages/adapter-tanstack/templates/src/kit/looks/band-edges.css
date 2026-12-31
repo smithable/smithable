@@ -1,0 +1,84 @@
+/* A band reserves a strip below its content. The next section paints its own
+   surface up into that strip. Only the decoration is clipped, never a focus
+   ring or a picture. The wrappers have display: contents and may be empty
+   (for example when a records section has nothing to show). */
+[data-band-edge],
+[data-band-edge] + * {
+  --join-depth: clamp(2rem, 5vw, 4.5rem);
+}
+[data-band-edge="slant"] + * {
+  --join-shape: polygon(0 0, 100% 95%, 100% 100%, 0 100%);
+}
+[data-band-edge]:has(
+    + [data-kit="section"]:not([data-section-photo], [data-hero]),
+    + :is([data-section-presentation], [data-band-edge])
+      [data-kit="section"]:not([data-section-photo])
+  )
+  [data-band] {
+  margin-bottom: 0;
+  border-bottom-width: 0;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  --chapter-edge: var(--join-depth);
+  --fade-end: var(--band-surface);
+  &::after {
+    content: "";
+    display: block;
+    /* A row of its own below a section in columns. */
+    grid-column: 1 / -1;
+    height: var(--join-depth);
+  }
+}
+
+/* Both a bare section and one with presentation choices can follow a band. */
+[data-band-edge]:has([data-band]) {
+  &
+    + :is([data-section-presentation], [data-band-edge])
+    [data-kit="section"]:not([data-section-photo]),
+  & + [data-kit="section"]:not([data-section-photo], [data-hero]) {
+    position: relative;
+    margin-top: 0;
+    --chapter-edge: var(--join-depth);
+    --fade-start: var(--band-surface);
+    &[data-band] {
+      border-top-width: 0;
+      border-start-start-radius: 0;
+      border-start-end-radius: 0;
+    }
+
+    &::before {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      inset-inline: 0;
+      bottom: calc(100% - 1px);
+      height: calc(var(--join-depth) + 1px);
+      background: var(--band-surface, var(--background));
+      clip-path: var(--join-shape, ellipse(52% 100% at 50% 100%));
+    }
+    /* A box of the theme's keeps its line and corners: the strip ends above the line, not on it. */
+    &:not([data-band])::before {
+      border-bottom: var(--section-border) solid transparent;
+      padding-bottom: var(--section-border);
+      background-clip: content-box;
+    }
+    [data-kit="landing"] &::before {
+      inset-inline: calc(50% - 50vw);
+    }
+  }
+}
+
+/* Keep an inverse chapter's fade on the side without a join. On a joined
+   chapter the strip replaces the usual six rem of clearance on both sides,
+   keeping the field inside and the compact header's two thresholds equal. */
+[data-kit="landing"] main [data-kit="section"][data-band="inverse"] {
+  /* From the border's edge, so that a boxed theme's line does not show the fade's other end. */
+  background-origin: border-box;
+  --chapter-fade: linear-gradient(
+    to bottom in oklab,
+    var(--fade-start, var(--background)),
+    var(--band-surface) var(--chapter-edge),
+    var(--band-surface) calc(100% - var(--chapter-edge)),
+    var(--fade-end, var(--background))
+  );
+}

@@ -1,4 +1,11 @@
-import { BANDS, type Band, pictureBehind, SECTION_LOOKS, SHAPE_LOOKS } from "@smithable/core";
+import {
+  BANDS,
+  type Band,
+  pictureBehind,
+  recordsPicture,
+  SECTION_LOOKS,
+  SHAPE_LOOKS,
+} from "@smithable/core";
 import type { Project, TraceEntry } from "./api";
 import type { Spec } from "./engine";
 
@@ -23,6 +30,7 @@ export function sectionBackground(
   if (key === "band") {
     if (!SECTION_LOOKS[part.kind]?.band) return;
     if (picture && pictureBehind(part.kind, look)) return;
+    if (picture && recordsPicture(part, look) === "behind") return;
     const value = choice ?? look?.band;
     const band = BANDS.find((band) => band === value);
     // A compact site header over an inverse band is generated only when the app has such a band.

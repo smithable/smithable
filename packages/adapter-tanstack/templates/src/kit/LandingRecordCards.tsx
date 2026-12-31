@@ -8,6 +8,9 @@ import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { AppLink } from "./AppLink";
 import { dayText } from "./format";
+/* section-picture */
+import type { PlacedPicture } from "./LandingPicture";
+/* end-section-picture */
 import { type Banded, CARD_COLUMNS, Section, translated } from "./LandingSection";
 import { PicturePlaceholder } from "./ModelTable";
 import { dateText, wallClock, whenOf } from "./time-text";
@@ -74,6 +77,9 @@ function RecordCardsView({
   icon,
   door,
   heading: headingAt,
+  /* section-picture */
+  picture: placed,
+  /* end-section-picture */
   children,
 }: Banded & {
   id: string;
@@ -120,6 +126,10 @@ function RecordCardsView({
   icon?: LucideIcon;
   /** aside: the title beside the records from a wide screen. */
   heading?: "above" | "aside";
+  /* section-picture */
+  /** The section's own picture, beside the records or behind them. */
+  picture?: PlacedPicture;
+  /* end-section-picture */
   texts?: string;
   /** A short line over the title, e.g. what the section is ("Popular dishes"). */
   eyebrow?: string;
@@ -204,6 +214,9 @@ function RecordCardsView({
       text={text}
       layout={children ? undefined : (layout ?? "cards")}
       heading={headingAt}
+      /* section-picture */
+      picture={placed}
+      /* end-section-picture */
     >
       {door && (
         // On a phone the door stays short, so the first record's picture shows on the first

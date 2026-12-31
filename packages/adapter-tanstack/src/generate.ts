@@ -58,7 +58,7 @@ import "./pages/custom.js";
 import { hasInspector } from "./pages/data.js";
 import { documentReader } from "./pages/document.js";
 import "./pages/index.js";
-import "./pages/landing.js";
+import { placesPictures } from "./pages/landing.js";
 import "./pages/legal.js";
 import { askingPages, leadingPages } from "./pages/root.js";
 import "./payments.js";
@@ -120,6 +120,15 @@ import { pages } from "./generate/sections/pages.js";
 import { plugins } from "./generate/sections/plugins.js";
 import { queries } from "./generate/sections/queries.js";
 import { timers } from "./generate/sections/timers.js";
+
+/** What the shared kit has only for a records section's own picture (kit/LandingPicture.tsx). */
+const SECTION_PICTURE =
+  /^ *\{?\/\* section-picture \*\/\}?\n[\s\S]*?\/\* end-section-picture \*\/\}?\n/gm;
+const SECTION_PICTURE_FILES = [
+  "src/kit/LandingRecordCards.tsx",
+  "src/kit/LandingSection.tsx",
+  "src/styles.css",
+];
 
 const SCAFFOLD = new Set([
   "pnpm-workspace.yaml",
@@ -232,6 +241,11 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
       }
     }
   }
+  // Likewise for apps where no section has a picture beside its records or behind them.
+  if (!placesPictures(ctx))
+    for (const file of files)
+      if (SECTION_PICTURE_FILES.includes(file.path))
+        file.content = file.content.replace(SECTION_PICTURE, "");
   const content = ctx.options.content;
   files.push(
     ...wordsFiles(
@@ -916,11 +930,16 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // A hero's film (section-film.md): only an app with one gets the code that plays it.
-        files: ["src/kit/Film.tsx"],
+        files: ["src/kit/Film.tsx", "src/kit/Movement.tsx"],
         used: ({ options }) =>
           Object.values(options.content?.pages ?? {}).some((page) =>
             Object.values(page.sections ?? {}).some((section) => section.image?.film),
           ),
+      },
+      {
+        // A records section's own picture: only an app with one gets the code that places it.
+        files: ["src/kit/LandingPicture.tsx"],
+        used: (ctx) => placesPictures(ctx),
       },
       {
         // "Contact the owner" on a record's page (marketplace.md §2.4).

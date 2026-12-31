@@ -3558,7 +3558,7 @@ import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
 import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";
-import { userChoices } from "./user-choices.server";
+import { userChoices, withAddresses } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { supportCaseData } from "./support-case.server";
 import { messageOurs, type MessageSettable } from "./message";
@@ -3703,6 +3703,16 @@ export const messageData = {
     return inArray(schema.messages.supportCaseId, db.select({ id: schema.supportCases.id }).from(schema.supportCases).where(supportCaseData.own(viewer)));
   },
 
+
+  /** Rows for a page: someone in them who has given no name goes by their address, to an administrator only. */
+  addressed<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    return withAddresses(viewer, rows, ["agent"]);
+  },
+
+  /** A message for its page, the same. */
+  addressedOne<R extends Record<string, unknown>>(viewer: Viewer | null, row: R): R {
+    return (messageData.addressed(viewer, [row])[0] ?? row);
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.messages.id })
@@ -3960,6 +3970,7 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
+import { w } from "#/kit/words";
 import type { RecordUi } from "#/kit/model";
 import { bindFiles } from "#/kit/FileInput";
 import { messageAccess, messageData } from "./message.server";
@@ -4017,7 +4028,7 @@ export const messageUi: RecordUi<MessageRow> = {
       required: false,
       byApp: true,
       relation: { key: "agent", titleField: "name" },
-      get: (row) => row.agent?.name ?? null,
+      get: (row) => (row.agent ? row.agent.name || w.noNameYet : null),
     },
     {
       name: "attachments",
@@ -4044,7 +4055,7 @@ export const messageDeleteRule: Rule = { public: false, roles: ["admin"], owner:
 
 export const listMessages = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return { rows: await messageData.list(viewer), canCreate: allows(messageAccess.create, viewer) };
+  return { rows: messageData.addressed(viewer, await messageData.list(viewer)), canCreate: allows(messageAccess.create, viewer) };
 });
 
 export const getMessage = createServerFn()
@@ -4054,7 +4065,7 @@ export const getMessage = createServerFn()
     const row = await messageData.get(viewer, id);
     if (!row) return null;
     return {
-      row,
+      row: messageData.addressedOne(viewer, row),
       canWrite: allows(messageAccess.write, viewer, row.ownerId),
       canDelete: allows(messageAccess.delete, viewer, row.ownerId),
     };
@@ -4269,6 +4280,11 @@ export const supportCaseData = {
     return addressOwner(row.customerEmail, viewer);
   },
 
+
+  /** A support case for its page, the same, in its lists too. */
+  addressedOne<R extends { messages: Record<string, unknown>[] }>(viewer: Viewer | null, row: R): R {
+    return { ...row, messages: messageData.addressed(viewer, row.messages) };
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.supportCases.id })
@@ -4696,7 +4712,7 @@ export const getSupportCase = createServerFn()
     // Opening its page reads its conversation (conversation.md §2).
     supportCaseData.markRead(viewer, id);
     return {
-      row,
+      row: supportCaseData.addressedOne(viewer, row),
       canWrite: allows(supportCaseAccess.write, viewer, addressOwner(row.customerEmail, viewer)),
       canDelete: allows(supportCaseAccess.delete, viewer, addressOwner(row.customerEmail, viewer)),
       // Who may add to its related lists from here ("Add line" on an invoice).
@@ -10308,7 +10324,7 @@ import { refusal } from "#/kit/log.server";
 import { BadInput, personKept, valueGiven } from "#/kit/refusal";
 import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
-import { userChoices } from "./user-choices.server";
+import { userChoices, withAddresses } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type RequestSettable } from "./request";
 
@@ -10388,6 +10404,16 @@ export const requestData = {
     return scope === "own" && viewer ? eq(schema.requests.ownerId, viewer.id) : sql\`false\`;
   },
 
+
+  /** Rows for a page: someone in them who has given no name goes by their address, to an administrator only. */
+  addressed<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    return withAddresses(viewer, rows, ["handler"]);
+  },
+
+  /** A request for its page, the same. */
+  addressedOne<R extends Record<string, unknown>>(viewer: Viewer | null, row: R): R {
+    return (requestData.addressed(viewer, [row])[0] ?? row);
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.requests.id })
@@ -10663,6 +10689,7 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
+import { w } from "#/kit/words";
 import type { RecordUi } from "#/kit/model";
 import { requestAccess, requestData } from "./request.server";
 import { writeAllowed } from "#/kit/limit";
@@ -10704,7 +10731,7 @@ export const requestUi: RecordUi<RequestRow> = {
       kind: "user",
       required: true,
       relation: { key: "handler", titleField: "name" },
-      get: (row) => row.handler?.name ?? null,
+      get: (row) => (row.handler ? row.handler.name || w.noNameYet : null),
     },
     {
       name: "cost",
@@ -10722,7 +10749,7 @@ export const requestDeleteRule: Rule = { public: false, roles: ["admin"], owner:
 
 export const listRequests = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return { rows: await requestData.list(viewer), canCreate: allows(requestAccess.create, viewer) };
+  return { rows: requestData.addressed(viewer, await requestData.list(viewer)), canCreate: allows(requestAccess.create, viewer) };
 });
 
 export const getRequest = createServerFn()
@@ -10732,7 +10759,7 @@ export const getRequest = createServerFn()
     const row = await requestData.get(viewer, id);
     if (!row) return null;
     return {
-      row,
+      row: requestData.addressedOne(viewer, row),
       canWrite: allows(requestAccess.write, viewer, row.ownerId),
       canDelete: allows(requestAccess.delete, viewer, row.ownerId),
     };
@@ -10795,7 +10822,7 @@ import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
-import { userChoices } from "./user-choices.server";
+import { userChoices, withAddresses } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { type TaskSettable } from "./task";
 
@@ -10874,6 +10901,16 @@ export const taskData = {
     return scope === "own" && viewer ? eq(schema.tasks.assigneeId, viewer.id) : sql\`false\`;
   },
 
+
+  /** Rows for a page: someone in them who has given no name goes by their address, to an administrator only. */
+  addressed<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    return withAddresses(viewer, rows, ["assignee"]);
+  },
+
+  /** A task for its page, the same. */
+  addressedOne<R extends Record<string, unknown>>(viewer: Viewer | null, row: R): R {
+    return (taskData.addressed(viewer, [row])[0] ?? row);
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.tasks.id })
@@ -11141,6 +11178,7 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
+import { w } from "#/kit/words";
 import type { RecordUi } from "#/kit/model";
 import { taskAccess, taskData } from "./task.server";
 import { writeAllowed } from "#/kit/limit";
@@ -11183,7 +11221,7 @@ export const taskUi: RecordUi<TaskRow> = {
       kind: "user",
       required: true,
       relation: { key: "assignee", titleField: "name" },
-      get: (row) => row.assignee?.name ?? null,
+      get: (row) => (row.assignee ? row.assignee.name || w.noNameYet : null),
     },
     {
       name: "hours",
@@ -11201,7 +11239,7 @@ export const taskDeleteRule: Rule = { public: false, roles: ["admin"], owner: tr
 
 export const listTasks = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return { rows: await taskData.list(viewer), canCreate: allows(taskAccess.create, viewer) };
+  return { rows: taskData.addressed(viewer, await taskData.list(viewer)), canCreate: allows(taskAccess.create, viewer) };
 });
 
 export const getTask = createServerFn()
@@ -11211,7 +11249,7 @@ export const getTask = createServerFn()
     const row = await taskData.get(viewer, id);
     if (!row) return null;
     return {
-      row,
+      row: taskData.addressedOne(viewer, row),
       canWrite: allows(taskAccess.write, viewer, row.assigneeId),
       canDelete: allows(taskAccess.delete, viewer, row.assigneeId),
     };
@@ -12409,7 +12447,7 @@ import { titleOf } from "#/kit/format";
 import { BadInput, personKept, valueGiven } from "#/kit/refusal";
 import { ownCode } from "#/kit/caller.server";
 import { w } from "#/kit/words";
-import { userChoices } from "./user-choices.server";
+import { userChoices, withAddresses } from "./user-choices.server";
 import { afterChange, afterDelete } from "./hooks";
 import { supportCaseData } from "./support-case.server";
 import { messageOurs, type MessageSettable } from "./message";
@@ -12525,6 +12563,16 @@ export const messageData = {
     return scope === "own" && viewer ? eq(schema.messages.ownerId, viewer.id) : sql\`false\`;
   },
 
+
+  /** Rows for a page: someone in them who has given no name goes by their address, to an administrator only. */
+  addressed<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    return withAddresses(viewer, rows, ["agent"]);
+  },
+
+  /** A message for its page, the same. */
+  addressedOne<R extends Record<string, unknown>>(viewer: Viewer | null, row: R): R {
+    return (messageData.addressed(viewer, [row])[0] ?? row);
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.messages.id })
@@ -12773,6 +12821,7 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import type * as schema from "#/db/schema";
 import { allows, type Rule } from "#/kit/access";
+import { w } from "#/kit/words";
 import type { RecordUi } from "#/kit/model";
 import { messageAccess, messageData } from "./message.server";
 import { writeAllowed } from "#/kit/limit";
@@ -12844,7 +12893,7 @@ export const messageUi: RecordUi<MessageRow> = {
       kind: "user",
       required: false,
       relation: { key: "agent", titleField: "name" },
-      get: (row) => row.agent?.name ?? null,
+      get: (row) => (row.agent ? row.agent.name || w.noNameYet : null),
     },
     {
       name: "supportCaseId",
@@ -12863,7 +12912,7 @@ export const messageDeleteRule: Rule = { public: false, roles: ["admin"], owner:
 
 export const listMessages = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return { rows: await messageData.list(viewer), canCreate: allows(messageAccess.create, viewer) };
+  return { rows: messageData.addressed(viewer, await messageData.list(viewer)), canCreate: allows(messageAccess.create, viewer) };
 });
 
 export const getMessage = createServerFn()
@@ -12873,7 +12922,7 @@ export const getMessage = createServerFn()
     const row = await messageData.get(viewer, id);
     if (!row) return null;
     return {
-      row,
+      row: messageData.addressedOne(viewer, row),
       canWrite: allows(messageAccess.write, viewer, row.ownerId),
       canDelete: allows(messageAccess.delete, viewer, row.ownerId),
     };
@@ -13018,6 +13067,11 @@ export const supportCaseData = {
     return scope === "own" && viewer ? eq(schema.supportCases.ownerId, viewer.id) : sql\`false\`;
   },
 
+
+  /** A support case for its page, the same, in its lists too. */
+  addressedOne<R extends { messages: Record<string, unknown>[] }>(viewer: Viewer | null, row: R): R {
+    return { ...row, messages: messageData.addressed(viewer, row.messages) };
+  },
   canRead(viewer: Viewer | null, id: number): boolean {
     const found = db
       .select({ id: schema.supportCases.id })
@@ -13398,7 +13452,7 @@ export const getSupportCase = createServerFn()
     // Opening its page reads its conversation (conversation.md §2).
     supportCaseData.markRead(viewer, id);
     return {
-      row,
+      row: supportCaseData.addressedOne(viewer, row),
       canWrite: allows(supportCaseAccess.write, viewer, row.ownerId),
       canDelete: allows(supportCaseAccess.delete, viewer, row.ownerId),
       // Who may add to its related lists from here ("Add line" on an invoice).

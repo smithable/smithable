@@ -112,7 +112,6 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/Film.tsx": [
     "data-part="film"",
-    "data-part="film-pause"",
   ],
   "src/kit/Filters.tsx": [
     "data-kit="filters"",
@@ -178,6 +177,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="footer-name"",
     "data-part={footer?.text === undefined ? "footer-name" : undefined}",
     "data-part="built-with"",
+  ],
+  "src/kit/LandingPicture.tsx": [
+    "data-part="section-picture"",
   ],
   "src/kit/LandingPricing.tsx": [
     "data-part={forward(plan.name) ? "highlight" : undefined}",
@@ -251,6 +253,9 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/MoreOnScroll.tsx": [
     "data-part="more"",
+  ],
+  "src/kit/Movement.tsx": [
+    "data-part="film-pause"",
   ],
   "src/kit/Onboarding.tsx": [
     "data-kit="onboarding"",

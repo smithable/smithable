@@ -402,6 +402,8 @@ export function shown(ui: ModelUi, field: FieldUi, record: Record<string, unknow
     const related = record[field.relation.key] as Record<string, unknown> | null | undefined;
     // One in the trash shows as a dash (its value is then null).
     const title = related?.deletedAt ? null : related?.[field.relation.titleField];
+    // Someone who has given no name is said to have none yet, never shown as nobody.
+    if (field.kind === "user" && related && !title) return w.noNameYet;
     return formatValue(field, title ?? value, app);
   }
   if (field.kind === "text" && typeof value === "string" && value)

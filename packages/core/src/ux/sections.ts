@@ -10,6 +10,7 @@ import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
 import { missingIn, missingName } from "../plain.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
+import { sortableBy } from "../sections/list-keys.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
@@ -251,7 +252,8 @@ export function readSectionLooks(
         );
         continue;
       }
-      const text = values === "text" || values === "fields" || values === "unit";
+      const text =
+        values === "text" || values === "fields" || values === "unit" || values === "sort";
       const valid = text
         ? (values === "unit" && value === false) || (typeof value === "string" && !!value.trim())
         : values?.includes(value as string | number | boolean);
@@ -440,6 +442,57 @@ export function readSectionLooks(
             : `"by" needs a ${stored}date or date-time field of ${model.name}: ${look.by} is not one.`,
         );
         delete look.by;
+      }
+      // An order of the section's own. Only a stored value is one: a reference or a file may be
+      // kept from a visitor who reads the record, and an order by it would tell them of it.
+      if (look.sort !== undefined && model) {
+        const at = options.find((option) => option.key === "sort")?.value ?? entry.value;
+        const name = look.sort.replace(/^-/, "");
+        const field = model.fields.find((f) => f.name === name);
+        const layoutAt = options.find((option) => option.key === "layout")?.value ?? null;
+        const byDate = look.layout === "week" || look.layout === "dates";
+        const calendar = section.view === "calendar";
+        if (!field || !sortableBy(field)) {
+          if (field)
+            ctx.error(
+              at,
+              "invalid-value",
+              `"sort" needs a stored field of ${model.name} with an order (a name, a number, a date, a choice): ${name} is not one.`,
+            );
+          else
+            ctx.error(
+              at,
+              "unknown-field",
+              `${model.name} has no field named "${name}" to sort by.`,
+              ...missingIn(
+                model.name,
+                "field",
+                name,
+                model.fields.filter(sortableBy).map((f) => f.name),
+              ),
+            );
+          delete look.sort;
+        } else if (
+          byDate &&
+          !calendar &&
+          ctx instanceof UxDefaultContext &&
+          ctx.inherited(layoutAt)
+        ) {
+          // The section's own order stands, and the theme's layout, which has another, is skipped.
+          ctx.error(
+            layoutAt,
+            "invalid-value",
+            `The theme's "layout: ${look.layout}" goes by a date, and ${entry.key} on ${where} has an order of its own.`,
+          );
+          delete look.layout;
+        } else if (byDate || calendar) {
+          ctx.error(
+            at,
+            "invalid-key",
+            `"sort" goes with cards, a list, a grid, a ledger or a table; a week, dates and a calendar go by their date.`,
+          );
+          delete look.sort;
+        }
       }
       // A card's second line names a field of the model that reads as words, or a start and an end.
       if (look.line !== undefined && model && !cardLine(model, look.line)) {

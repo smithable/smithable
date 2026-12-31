@@ -492,7 +492,7 @@ ${other ? 'import { forgetInLog } from "#/kit/audit.server";\n' : ""}import { ou
 ${codes ? 'import { signInRefusal } from "#/kit/refusal";\n' : ""}import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
 import { pageAccess } from "#/generated/pages";
-${choices ? 'import { userChoices } from "#/generated/user-choices.server";\n' : ""}import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
+${choices ? 'import { userChoices, withAddresses } from "#/generated/user-choices.server";\n' : ""}import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
 
 const ORIGIN = "https://team.example";
 /** The audit log's lines of one kind, oldest first. */
@@ -728,6 +728,13 @@ test("a role the app no longer has is an administrator's to take away, and no ot
   await expect(resendInvitation(admin, invited.id, ORIGIN)).rejects.toThrow(AccessDenied);
   await withdrawInvitation(admin, invited.id);
   expect((await listUsers(admin, ORIGIN)).invitations.map((i) => i.id)).not.toContain(invited.id);
+  // One accepted after its role went gives the default role, in the log too.
+  const late = await invite(admin, "users-test-later@${domain}", ${JSON.stringify(auth.defaultRole)}, ORIGIN);
+  db.update(invitation).set({ role: gone }).where(eq(invitation.id, late.id)).run();
+  const joined = await signUp("users-test-later@${domain}");
+  expect(joined?.role).toBe(${JSON.stringify(auth.defaultRole)});
+  expect(audited("invitation accepted").at(-1)).toMatchObject({ who: joined?.id, details: { role: ${JSON.stringify(auth.defaultRole)} } });
+  expect(db.select().from(invitation).where(eq(invitation.id, late.id)).get()).toBeUndefined();
   await setRole(admin, left.id, ${JSON.stringify(auth.defaultRole)});
   expect(has()).toBe(${JSON.stringify(auth.defaultRole)});
   db.update(user).set({ role: gone }).where(eq(user.id, left.id)).run();
@@ -746,6 +753,11 @@ test("someone who has given no name is offered by address to an administrator, a
   expect(shown({ ...admin, id: "users-test-other", role: "users-test-other" })).toBe(w.noNameYet);
   // A key has no person behind it: no address, whatever its role.
   expect(shown({ ...admin, id: "key:users-test" })).toBe(w.noNameYet);
+  // A page's rows say the same of a record they are on; whoever else asks gets the rows as they are.
+  const rows = [{ id: 1, person: { id: "users-test-nameless", name: "" } }, { id: 2, person: { id: admin.id, name: admin.name } }, { id: 3, person: null }];
+  expect(withAddresses(admin, rows, ["person"]).map((row) => row.person?.name)).toEqual([address, admin.name, undefined]);
+  for (const other of [null, { ...admin, id: "users-test-other", role: "users-test-other" }, { ...admin, id: "key:users-test" }])
+    expect(withAddresses(other, rows, ["person"])).toBe(rows);
   // The names come first, and someone with a name goes by it.
   expect(userChoices(admin)[0]?.label).not.toBe(address);
   expect(userChoices(admin).find((p) => p.value === admin.id)?.label).toBe(admin.name);

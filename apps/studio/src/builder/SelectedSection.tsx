@@ -6,6 +6,7 @@ import {
   humanize,
   pageTokens,
   pictureBehind,
+  recordsPicture,
   SECTION_LOOKS,
   SHAPE_LOOKS,
   sectionTakesPicture,
@@ -65,6 +66,7 @@ const KEYS: Record<string, string> = {
   image: "Picture side",
   height: "Height",
   band: "Background",
+  edge: "Lower band edge",
   cards: "Cards",
   mark: "Heading",
 };
@@ -148,6 +150,7 @@ export function selectedSection(
     }
     const all = looks[key];
     if (!Array.isArray(all)) return [];
+    if (key === "edge" && (!look.band || look.band === "none")) return [];
     if (key === "mark" && !spec.content?.logo)
       return look.mark === "logo" ? [{ key, values: ["title"], current: "logo" }] : [];
     const reachable = [contact?.address, contact?.phone, contact?.email, contact?.hours].some(
@@ -183,6 +186,13 @@ export function selectedSection(
     if (section.kind === "mediaText" && key === "image" && layout === "collage") return [];
     // Cards only where the section draws them as it is laid out (a stage hero, records as cards).
     if (key === "cards" && !drawsCards(section, { ...look, layout })) return [];
+    // A list's picture has a place once there is one.
+    if (
+      section.kind === "records" &&
+      key === "image" &&
+      !(content?.image && recordsPicture(section, look))
+    )
+      return [];
     // A hero's picture has a side only beside its text.
     if (section.kind === "hero" && key === "image" && !["split", "inset"].includes(layout))
       return [];
@@ -232,12 +242,14 @@ export function selectedSection(
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
     behind: pictureBehind(section.kind, look),
-    picture: sectionTakesPicture(section.kind)
-      ? {
-          image: content?.image,
-          caption: section.kind === "mediaText" ? String(content?.caption ?? "") : undefined,
-        }
-      : undefined,
+    picture:
+      sectionTakesPicture(section.kind) &&
+      (section.kind !== "records" || content?.image || recordsPicture(section, look))
+        ? {
+            image: content?.image,
+            caption: section.kind === "mediaText" ? String(content?.caption ?? "") : undefined,
+          }
+        : undefined,
     // Where a cut-out may be chosen: a split hero's own picture, with no film over it.
     cutoutSurfaces:
       section.kind === "hero" && cutoutLayout(look.layout) && !content?.image?.film

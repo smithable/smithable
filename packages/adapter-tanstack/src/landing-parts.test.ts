@@ -26,6 +26,7 @@ vi.mock("#/components/ui/card", () => ({ Card: "card" }));
 vi.mock("#/components/ui/input", () => ({ Label: "label", Input: "input" }));
 
 const LANDING = "src/kit/Landing.tsx";
+const PICTURE = "src/kit/LandingPicture.tsx";
 const parts = Object.keys(TEMPLATES).filter((path) => /^src\/kit\/Landing\w+\.tsx$/.test(path));
 
 const app = (pages: string) => {
@@ -44,9 +45,12 @@ const app = (pages: string) => {
 };
 
 test("an app with a landing page has every part of it, one without has none", () => {
-  expect(parts).toHaveLength(13);
+  expect(parts).toHaveLength(14);
   const has = app("  home: { route: /, landing: { hero: } }\n");
-  for (const path of [LANDING, ...parts]) expect(has, path).toContain(path);
+  // The picture beside a records section or behind it comes with such a picture.
+  for (const path of [LANDING, ...parts.filter((part) => part !== PICTURE)])
+    expect(has, path).toContain(path);
+  expect(has).not.toContain(PICTURE);
   const none = app("  items: { crud: Item }\n");
   expect(none.filter((path) => path.startsWith("src/kit/Landing"))).toEqual([]);
   expect(none).toContain("src/kit/RecordView.tsx");
@@ -99,7 +103,12 @@ test("a section takes the shared parts and never the frame, nor the frame a sect
     const from = [...(TEMPLATES[path] ?? "").matchAll(/from "\.\/(Landing\w*)";/g)].map(
       ([, file]) => file,
     );
-    const shared = path === "src/kit/LandingSection.tsx" ? [] : ["LandingSection"];
+    const shared =
+      path === "src/kit/LandingSection.tsx"
+        ? ["LandingPicture"]
+        : path === "src/kit/LandingRecordCards.tsx"
+          ? ["LandingPicture", "LandingSection"]
+          : ["LandingSection"];
     expect(from, path).toEqual(shared);
   }
 });

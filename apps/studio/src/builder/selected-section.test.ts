@@ -76,15 +76,50 @@ test("a picked section offers the looks that arrange it, each with its current v
     ...spec,
     ux: {
       ...spec.ux,
-      pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } },
+      pages: {
+        home: {
+          looks: {
+            classes: { layout: "cards", cards: "glass-clear", band: "primary", edge: "curve" },
+          },
+        },
+      },
     },
   } as typeof spec);
+  expect(cards?.choices.find((choice) => choice.key === "edge")).toMatchObject({
+    current: "curve",
+    values: ["straight", "curve", "slant"],
+  });
   expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
     current: "glass-clear",
     values: ["none", "glass-frosted", "glass-clear"],
   });
   expect(selectedSection(picked("section:home.missing"), spec)).toBeUndefined();
   expect(selectedSection(picked("text:pages.home.hero.title"), spec)).toBeUndefined();
+});
+
+test("a list of records takes a picture, and offers its place once it has one; a table offers neither", () => {
+  const list = (section: object, image?: object) =>
+    selectedSection(picked("section:home.classes"), {
+      ir: {
+        navigation: [],
+        pages: [{ id: "home", sections: [{ name: "classes", kind: "records", ...section }] }],
+      },
+      ux: { pages: { home: { looks: { classes: { layout: "list" } } } } },
+      content: { pages: { home: { sections: { classes: { image } } } } },
+    } as unknown as Spec);
+  const image = { src: "images/room.webp", alt: "The room" };
+  const place = (found: ReturnType<typeof list>) => found?.choices.find((c) => c.key === "image");
+  expect(place(list({}))).toBeUndefined();
+  expect(list({})?.picture).toEqual({ image: undefined, caption: undefined });
+  expect(place(list({}, image))).toEqual({
+    key: "image",
+    values: ["right", "left", "behind"],
+    current: "right",
+  });
+  expect(list({ view: "table" })?.picture).toBeUndefined();
+  // One given to a table before can still be taken away; it has no place to choose.
+  expect(list({ view: "table" }, image)?.picture?.image).toEqual(image);
+  expect(place(list({ view: "table" }, image))).toBeUndefined();
 });
 
 test("a hero offers only the layouts it can take: tiles with two or three shortcuts, a stage with a list everyone sees", () => {

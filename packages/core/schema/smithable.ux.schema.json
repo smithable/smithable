@@ -781,6 +781,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "fit": {
                       "enum": [
                         "cover",
@@ -1066,6 +1074,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "columns": {
                       "enum": [
                         3,
@@ -1107,6 +1123,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "layout": {
                       "enum": [
                         "cards",
@@ -1127,6 +1151,14 @@
                         6
                       ],
                       "description": "One of 3, 2, 4, 5, 6, side by side on a wide screen; a list has none. Unsaid, the theme's, else 3 for cards and 4 for a grid."
+                    },
+                    "image": {
+                      "enum": [
+                        "right",
+                        "left",
+                        "behind"
+                      ],
+                      "description": "Where the picture the content file gives the section stands: beside the records, right or left (under them on a phone), or behind them, under a dark veil. Unsaid, the theme's, else right."
                     },
                     "band": {
                       "enum": [
@@ -1177,6 +1209,10 @@
                       ],
                       "description": "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none."
                     },
+                    "sort": {
+                      "type": "string",
+                      "description": "The order of the section's records: a stored field of its model, or \"-field\" for the largest or latest first; unsaid, their list page's. Not with a week or dates, which go by their date."
+                    },
                     "cards": {
                       "enum": [
                         "none",
@@ -1198,6 +1234,14 @@
                         "airy"
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
+                    },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
                     },
                     "layout": {
                       "enum": [
@@ -1238,6 +1282,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "highlight": {
                       "type": "string",
                       "description": "The name of the plan drawn forward."
@@ -1272,6 +1324,14 @@
                         "airy"
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
+                    },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
                     },
                     "layout": {
                       "enum": [
@@ -1318,6 +1378,14 @@
                         "airy"
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
+                    },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
                     },
                     "fit": {
                       "enum": [
@@ -1376,6 +1444,14 @@
                         "airy"
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
+                    },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
                     },
                     "layout": {
                       "enum": [
@@ -1461,6 +1537,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "band": {
                       "enum": [
                         "none",
@@ -1505,6 +1589,14 @@
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
                     },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
                     "measure": {
                       "enum": [
                         "reading",
@@ -1541,6 +1633,14 @@
                         "airy"
                       ],
                       "description": "One of standard, compact, airy. Unsaid, the theme's, else the section's own."
+                    },
+                    "edge": {
+                      "enum": [
+                        "straight",
+                        "curve",
+                        "slant"
+                      ],
+                      "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
                     },
                     "band": {
                       "enum": [

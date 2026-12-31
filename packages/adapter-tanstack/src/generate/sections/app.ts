@@ -12,7 +12,15 @@ import { readme } from "../../generate/readme.js";
 import { CUSTOM_STYLES } from "../../generate/starters.js";
 import { ICON_SIZES, iconRoute } from "../../icons.js";
 import { hasKeys } from "../../keys.js";
-import { FOOT_FILE, footFades, LOOK_FILES, looksCss, usedLookPlugins } from "../../looks.js";
+import {
+  EDGE_FILE,
+  FOOT_FILE,
+  footFades,
+  LOOK_FILES,
+  looksCss,
+  usedLookPlugins,
+  usesBandEdges,
+} from "../../looks.js";
 import {
   liveModels,
   liveRoute,
@@ -54,6 +62,7 @@ export const app: SectionGenerator = {
       used: ({ ux, options }: { ux: UxIR; options: GenerateOptions }) =>
         usedLookPlugins(ux, options.themes).includes(name),
     })),
+    { files: [EDGE_FILE], used: ({ ux }) => usesBandEdges(ux) },
     // The footer's fade, with a field that moves (looks.ts).
     {
       files: [FOOT_FILE],
@@ -171,9 +180,14 @@ export const app: SectionGenerator = {
     ...(payEntries(ir, options.content).length
       ? [generated("src/routes/p.$token.tsx", payLinkRoute())]
       : []),
-    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, options.content?.languages)),
+    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, t, options.content?.languages)),
     ...(auth.public.pages.length
-      ? [generated("src/routes/sitemap[.]xml.ts", sitemapRoute(ir, auth, t))]
+      ? [
+          generated(
+            "src/routes/sitemap[.]xml.ts",
+            sitemapRoute(ir, auth, t, options.content?.languages),
+          ),
+        ]
       : []),
     generated("tests/smoke.spec.ts", smokeTests(ir, t, auth, ux)),
     ...(ir.pages.some((p) => p.route === "/")

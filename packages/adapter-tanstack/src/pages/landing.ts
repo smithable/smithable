@@ -27,6 +27,7 @@ import {
   pictureBehind,
   pictureFile,
   plural,
+  recordsPicture,
   SECTION_LOOKS,
   SITE_HEADER_PARTS,
   type SpecIR,
@@ -90,6 +91,17 @@ export function onlyChoiceValue(where: Condition | undefined, field: string): st
   const [value, more] = Array.isArray(wanted) ? wanted : [wanted];
   return typeof value === "string" && more === undefined ? value : undefined;
 }
+
+/** Whether a section of the app has a picture with a place of its own, beside its records or behind them. */
+export const placesPictures = ({ ir, ux, t }: { ir: SpecIR; ux: UxIR; t: Texts }): boolean =>
+  ir.pages.some((page) =>
+    page.sections.some(
+      (s) =>
+        !s.own &&
+        t.section(page.id, s.name).image &&
+        recordsPicture(s, ux.pages[page.id]?.looks?.[s.name]),
+    ),
+  );
 
 /** The presentation fields a records section's cards take from its model. */
 export function landingCardFields(
@@ -421,13 +433,15 @@ function writeLanding(
       const look = ux.pages[page.id]?.looks?.[s.name];
       const dates = look?.layout === "dates" ? datesBy(model, look) : undefined;
       const day = dates?.starts ?? (look?.layout === "week" ? weekBy(model, look.by) : undefined);
-      // Else in its list page's own order (T1945), as the list itself shows them.
+      // Else in an order of its own, or its list page's (T1945), as the list itself shows them.
       const listPage = listPageOf(s.model as string);
       const order = day
         ? day.formula
           ? { code: computedOrder(day.name, false) }
           : { sql: `dateOrder(${names(model, t).table}.${day.name}, false)` }
-        : listOrder(ux, listPage?.id, model, t);
+        : look?.sort
+          ? sortOrder(look.sort, model, t)
+          : listOrder(ux, listPage?.id, model, t);
       // Dates are those to come, asked for when the page is read: from this moment, or for a date
       // alone from today in the app's time zone. One with an end stays until it is over.
       const coming = [dates?.starts, dates?.ends].flatMap((f) =>
@@ -720,6 +734,8 @@ ${values.join("\n")}
     const { layout: _none, ...alone } = chosen;
     const given: typeof chosen =
       call && !contacts && !(call === "picture" && own.image) ? alone : chosen;
+    // A records section's picture has a place of its own; without one its look says nothing.
+    const pictureAt = own.image && recordsPicture(section, given);
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
@@ -733,9 +749,14 @@ ${values.join("\n")}
           key !== "by" &&
           key !== "figure" &&
           key !== "line" &&
+          key !== "sort" &&
+          key !== "edge" &&
           key !== "rhythm" &&
           key !== "measure" &&
-          key !== "mark",
+          key !== "mark" &&
+          !(key === "image" && section.kind === "records") &&
+          // Beside a picture the list has half the width, its heading over it.
+          !(key === "heading" && pictureAt && pictureAt !== "behind"),
       )
       // The hero's "image" (which side) is imageSide: its image is the picture itself; "cards"
       // is cardLook, beside a records section's cards (its records).
@@ -747,7 +768,9 @@ ${values.join("\n")}
     const background =
       own.image && pictureBehind(section.kind, given)
         ? `\n          background={${literal(picture(own.image))}}`
-        : "";
+        : own.image && pictureAt
+          ? `\n          picture={${literal({ ...picture(own.image), at: pictureAt })}}`
+          : "";
     // The short line over a section's title: the content file's, else (a hero) one read from the
     // page's contact section, its city or the first line of its hours (look-gap §4).
     const contact = sections.find((s) => s.kind === "contact");
@@ -1222,13 +1245,18 @@ ${values.join("\n")}
     if (!parts.length && ledTo.has(`${page.id}/${section.name}`))
       return [`<div id=${attr(sectionAnchor(partSections(page), section))} />`];
     const look = ux.pages[page.id]?.looks?.[section.name];
-    if (!parts.length || (!look?.rhythm && !look?.measure)) return parts;
-    imports.add("#/kit/Landing", "SectionPresentation");
-    return [
-      `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
-      ...parts,
-      "</SectionPresentation>",
-    ];
+    if (!parts.length || !look) return parts;
+    if (look.rhythm || look.measure) {
+      imports.add("#/kit/Landing", "SectionPresentation");
+      parts.unshift(
+        `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
+      );
+      parts.push("</SectionPresentation>");
+    }
+    // Keep the edge outside the presentation wrapper, next to the following section.
+    return look.edge && look.edge !== "straight"
+      ? [`<div className="contents" data-band-edge=${attr(look.edge)}>`, ...parts, "</div>"]
+      : parts;
   };
   const footerSection = sections.find((s) => s.kind === "footer");
   const footerTexts = footerSection ? text(footerSection.name) : undefined;
@@ -1511,7 +1539,11 @@ const computedOrder = (key: string, down: boolean, date = true) =>
  * value come last, whichever way the list runs.
  */
 export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, t: Texts): Order {
-  const sort = pageId === undefined ? undefined : ux.pages[pageId]?.sort;
+  return sortOrder(pageId === undefined ? undefined : ux.pages[pageId]?.sort, model, t);
+}
+
+/** The order a sort names, a field or "-field", for a list page or a records section of its own. */
+function sortOrder(sort: string | undefined, model: ModelIR, t: Texts): Order {
   const field = model.fields.find((f) => f.name === sort?.replace(/^-/, ""));
   // A list of other records has nothing to order by, as on the list page.
   if (!sort || !field || (field.type.kind === "relation" && field.type.many)) return undefined;

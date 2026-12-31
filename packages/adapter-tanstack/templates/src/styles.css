@@ -524,6 +524,22 @@
     --band-glint: var(--primary-band-glint);
     --band-text: var(--primary-foreground);
   }
+  /* section-picture */
+  /* A list on a picture (kit/LandingPicture.tsx): white on the black its veil darkens it with, and
+     on that black alone where the picture does not load. */
+  [data-on-photo] {
+    --band-surface: black;
+    --band-glint: transparent;
+    --band-text: white;
+  }
+  /* The theme's card, worked out on the page, is the page's: here a card is a step from the black,
+     a longer one than a band's, which black hides. */
+  [data-on-photo] > * {
+    --card-surface: color-mix(in oklab, var(--band-text) 24%, var(--band-surface));
+    --card-border-color: var(--border);
+  }
+  [data-on-photo] > *,
+  /* end-section-picture */
   [data-band="inverse"] > *,
   [data-band="primary"] > * {
     --background: var(--band-surface);
@@ -1101,6 +1117,8 @@
   );
   background-image: var(--chapter-fade);
   border-image-source: var(--chapter-fade);
+  /* The band runs across the window: a rounded corner would show its ground in the fade. */
+  border-radius: 0;
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;
