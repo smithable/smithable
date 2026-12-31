@@ -13,19 +13,23 @@ declare class HandedOut {
 /** Who is asking, as the app handed it out: a viewer that cannot be changed. */
 export type Caller = Readonly<Viewer> & HandedOut;
 
-/**
- * Work that no request asked for (a timer, a job): each run is its own, as each request is.
- * `app` is who it runs as, when that is the app itself.
- */
-const runs = new AsyncLocalStorage<{ app?: Viewer }>();
+/** Work that no request asked for (a timer, a job): each run is its own, as each request is. */
+const runs = new AsyncLocalStorage<{ viewer: Viewer | null }>();
 /** The request or the run this is part of, to tell it from every other. */
 export const current = (): object | undefined => currentRequest() ?? runs.getStore();
+/**
+ * The run this is part of, with whom it is for; undefined in a request. The clock it runs by may
+ * still hold the request that started it, so a run is asked before any session is read.
+ */
+export const currentRun = (): { viewer: Viewer | null } | undefined =>
+  currentRequest() ? undefined : runs.getStore();
 /** The app itself, while a timer or a job of its own runs; undefined in a request. */
-export const ownWork = (): Viewer | undefined =>
-  currentRequest() ? undefined : runs.getStore()?.app;
+export const ownWork = (): Viewer | undefined => {
+  const viewer = currentRun()?.viewer;
+  return viewer?.system ? viewer : undefined;
+};
 /** A new run as the viewer. */
-const runAs = <T>(viewer: Viewer | null, run: () => T): T =>
-  runs.run(viewer?.system ? { app: viewer } : {}, run);
+const runAs = <T>(viewer: Viewer | null, run: () => T): T => runs.run({ viewer }, run);
 
 /** A test's callers, which count in every request the test makes. */
 const TEST = {};

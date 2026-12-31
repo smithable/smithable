@@ -1,0 +1,8 @@
+id: job-asks-who-is-asking
+title: An app's own code that asks who is asking, in a timer or a daily job, is always told the app itself.
+severity: fix
+exposure: Own code that asks this in a timer or a daily job could have been told a person whose request came as the app started, and Activity could have named them. An app without such code was not affected.
+introduced: 9818ef1e2
+affects:
+  kit: [src/kit/caller.server.ts]
+migration: none
