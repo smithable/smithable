@@ -23,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { carryMarksSql } from "@smithable/adapter-tanstack";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -799,6 +800,32 @@ test("a trash that goes is one loss, with what its emptying takes along", async 
   expect(live(dir)).toHaveLength(2);
   expect(start(dir, "live", word(said))).toBe("");
   expect(live(dir)).toHaveLength(1);
+});
+
+test("a published app starts by itself where a rename only gives the marks of its trash another name", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const trash = { ...START, deleted_with: "string", updated_at: "string" };
+  await pulled(dir, trash);
+  expect(start(dir)).toBe("");
+  recordDeployment(dir);
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET deleted_with = 'Menu:7', updated_at = '1'");
+  await pulled(dir, { ...trash, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const table = { columns: { deleted_with: {} }, indexes: { dishes_deleted_with: {} } };
+  const marks = carryMarksSql(JSON.stringify({ tables: { dishes: table } }), "Menu", "Card");
+  const written = (text: string) =>
+    writeFileSync(
+      path,
+      `ALTER TABLE \`dishes\` ADD \`place\` text;--> statement-breakpoint\n${text}`,
+    );
+  // With nothing said of it, the app would ask about a value that is not as it was.
+  written(marks.join().replace(/^-- Changes .*\n/, ""));
+  expect(start(dir)).toContain("dishes.deleted_with (1 record)");
+  written(marks.join());
+  expect(says(dir)).toEqual([]);
+  expect(start(dir)).toBe("");
+  expect(live(dir)).toMatchObject([{ deleted_with: "Card:7" }]);
 });
 
 test("a migration that cannot be taken back whole is not run, and one that fails leaves everything", async () => {
