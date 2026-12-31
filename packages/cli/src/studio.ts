@@ -5,7 +5,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { extname, join, normalize, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type Assumption, describedWith, type Proposal } from "@smithable/ai";
+import {
+  type Assumption,
+  describedWith,
+  type Paused,
+  PausedError,
+  type Proposal,
+} from "@smithable/ai";
 import {
   builtInThemes,
   KEPT_PATH,
@@ -897,7 +903,7 @@ export async function studio(
     making = { ...was, ...(model ? { model } : {}) };
     send("making", making);
   };
-  const replaceWith = async (to: Asked) => {
+  const replaceWith = async (to: Asked, paused?: Paused) => {
     // The notice file comes and goes with the app's other files (replace.ts writes the new app's
     // tree whole): an app that came in brings its own or none, and a replace refused or failed
     // before it leaves the old app's notice and its reason as they were, for a Studio started again
@@ -937,6 +943,7 @@ export async function studio(
         undefined,
         showModel,
         () => stopping,
+        paused,
       ),
     ).finally(() => {
       replacing = false;
@@ -1000,6 +1007,7 @@ export async function studio(
       return undefined;
     });
     if (!open) return to;
+    if (open.paused) throw new PausedError(open.paused);
     const starter = to.starter ?? open.starter;
     const { teamSendsForm } = open;
     const read = { ...to, ...(teamSendsForm ? { teamSendsForm } : {}) };
@@ -1039,7 +1047,12 @@ export async function studio(
     };
     send("making", making);
     const make = async () => {
-      const settled = await settle(to);
+      let paused: Paused | undefined;
+      const settled = await settle(to).catch((error: unknown) => {
+        if (!(error instanceof PausedError)) throw error;
+        paused = error.paused;
+        return to;
+      });
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
       if (stopping) return;
@@ -1049,7 +1062,7 @@ export async function studio(
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
         send("making", making);
       }
-      return replaceWith(settled);
+      return replaceWith(settled, paused);
     };
     void make().catch((error) => {
       log(String(error));

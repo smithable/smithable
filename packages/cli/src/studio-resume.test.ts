@@ -23,6 +23,7 @@ import {
   studioReady,
 } from "../../../scripts/studio-test-processes.mjs";
 import { DRAFTS, MAKING, RESUMES, readMark, writeMark } from "./making-mark.js";
+import { pausedText } from "./paused.js";
 import { DESCRIBED } from "./replace.js";
 
 const root = new URL("../../../", import.meta.url).pathname;
@@ -43,6 +44,8 @@ const senders = {
   questions: [],
 };
 let asked = 0;
+const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+let pauseModel = false;
 let dir = "";
 let studio: ChildProcess | undefined;
 
@@ -62,7 +65,7 @@ const call = (path: string, init?: RequestInit) =>
   });
 const project = async () =>
   (await (await call("/api/project")).json()) as {
-    making?: { stage: string; description: string };
+    making?: { stage: string; description: string; instead?: string };
     described?: string;
   };
 
@@ -109,6 +112,11 @@ beforeAll(async () => {
     let body = "";
     for await (const part of req) body += part;
     // Only the questions about a description that names a form ask for the senders.
+    if (pauseModel) {
+      res.writeHead(402, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { type: "paused", ...paused } }));
+      return;
+    }
     if (!body.includes("senders")) return;
     const message = { role: "assistant", content: JSON.stringify(senders) };
     res.setHeader("content-type", "application/json");
@@ -204,6 +212,31 @@ test("what the questions step read of a form's senders goes with the draft", asy
   expect(readMark(dir)?.to).toMatchObject({ teamSendsForm: true });
   await stop();
   rmSync(join(dir, MAKING), { force: true });
+}, 90_000);
+
+test("a pause in Studio's questions goes straight to the starter", async () => {
+  const describe = "Visitors read our news and our new drivers can fill in the feedback form";
+  const before = asked;
+  pauseModel = true;
+  try {
+    await start(true);
+    const taken = await call("/api/project/replace", {
+      method: "POST",
+      body: JSON.stringify({ describe, wait: false, ask: true }),
+    });
+    expect(taken.status).toBe(202);
+    await until(async () => (await project()).making?.stage === "failed");
+    // This fixture has no app build packages. The building message shows the starter was tried.
+    expect((await project()).making?.instead).toContain(
+      `${pausedText(paused, { firstBuild: true })} The `,
+    );
+    expect((await project()).making?.instead).toMatch(/ starter is made instead\.$/);
+    expect((await project()).described).toBe(describe);
+    expect(asked - before).toBe(1);
+  } finally {
+    pauseModel = false;
+    if (studio) await stop();
+  }
 }, 90_000);
 
 test("a mark that names a folder to copy is not one", () => {

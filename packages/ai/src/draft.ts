@@ -23,7 +23,7 @@ import {
 import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
 import { languageNote } from "./language.js";
-import { type Provider, REPAIRS, type Usage } from "./provider.js";
+import { type Paused, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 /** Same cached guidance for both draft formats. Imports keep the source site's look. */
 export function themeGuidance() {
@@ -66,7 +66,7 @@ export type Draft =
       /** The choices the draft made where the description left the shape open. */
       assumptions?: Assumption[];
     }
-  | { kind: "failed"; message: string; usage: Usage[] };
+  | { kind: "failed"; message: string; usage: Usage[]; paused?: Paused };
 
 const FILES = ["smithable.yml", "smithable.auth.yml", "smithable.content.yml", "smithable.ux.yml"];
 
@@ -358,6 +358,8 @@ export async function draftProject(options: {
           usage,
         )) as SpecFiles;
       } catch (error) {
+        if (error instanceof PausedError)
+          return { kind: "failed", message: error.message, paused: error.paused, usage };
         problem = error instanceof Error ? error.message : String(error);
         break;
       }

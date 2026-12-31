@@ -10,7 +10,6 @@ import {
   costOf,
   heldBack,
   openAICompatible,
-  type Paused,
   type Proposal,
   type Provider,
   partOf,
@@ -34,6 +33,7 @@ import { type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
 import { type OpFlags, requiredButEmpty, runOperation } from "./op.js";
 import type { GoBack } from "./op-flags.js";
 import { cutOffQuestion, recoverOrAsk, stillCutOff } from "./op-recovery.js";
+import { pausedText } from "./paused.js";
 import { loadPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { PolicyError, projectPolicy } from "./project-policy.js";
@@ -547,19 +547,6 @@ export async function confirm(io: Io, question: string, yes: boolean): Promise<t
   if (/^y(es)?$/i.test(answer.trim())) return true;
   io.out("Nothing was changed.\n");
   return 0;
-}
-
-/** Free building paused, said plainly: why, until when, and that changes by rule still work. */
-export function pausedText(paused: Paused): string {
-  const until = new Date(paused.until).toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  const why =
-    paused.reason === "shared"
-      ? "Free building is paused for everyone for now"
-      : `Your free building for this ${paused.reason} is used up`;
-  return `${why}; it continues on ${until}. Changes made by rule, with no model, still work.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
 }
 
 const PLACE_WORDS = {
