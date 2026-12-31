@@ -8,7 +8,6 @@ import {
   type PageIR,
   pageAccess,
   pageModel,
-  roleMay,
   type SpecIR,
   type StandardActionIR,
   type TimerIR,
@@ -78,46 +77,6 @@ export function recordPages(model: string, ir: SpecIR, own = false): PageIR[] {
   const pages = ir.pages.filter((p) => p.pattern.kind === "crud" && pageModel(p) === model);
   const rank = (p: PageIR) => (p.mine ? (own ? 0 : 3) : p.favorites === "only" ? 2 : 1);
   return pages.sort((a, b) => rank(a) - rank(b));
-}
-
-/** The first of the pages that a role, or a visitor (null), may open. */
-export function firstOpen(pages: PageIR[], auth: AuthIR, who: string | null): PageIR | undefined {
-  return pages.find((p) => {
-    const rule = pageAccess(p, auth);
-    return who === null ? rule.public : roleMay(rule, who);
-  });
-}
-
-/** Whether a model's records open on several pages of an app with sign-in, so who asks decides. */
-export const severalPages = (model: string, ir: SpecIR, auth: AuthIR | undefined): boolean =>
-  auth !== undefined && hasSignIn(auth) && recordPages(model, ir).length > 1;
-
-/**
- * Where a link on `from` to a model's records leads: the page itself when everyone who opens
- * `from` gets the same one (none: no link), or "asked" when it depends on who they are, which the
- * generated pageFor answers when the page is shown.
- */
-export function doorTo(
-  model: string,
-  ir: SpecIR,
-  auth: AuthIR | undefined,
-  from: PageIR,
-): PageIR | "asked" | undefined {
-  return leadsTo(recordPages(model, ir), auth, from);
-}
-
-/** doorTo's answer for any pages, in the order they are tried. */
-export function leadsTo(
-  pages: PageIR[],
-  auth: AuthIR | undefined,
-  from: PageIR,
-): PageIR | "asked" | undefined {
-  if (!auth || !hasSignIn(auth)) return pages[0];
-  const rule = pageAccess(from, auth);
-  const found = new Set(
-    [...rule.roles, ...(rule.public ? [null] : [])].map((who) => firstOpen(pages, auth, who)),
-  );
-  return found.size > 1 ? "asked" : [...found][0];
 }
 
 /**

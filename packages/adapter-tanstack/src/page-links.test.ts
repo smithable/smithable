@@ -13,13 +13,11 @@ const SPEC = fixture("smithable.yml");
 const OWN = "  myRequests:\n    crud: Request\n    mine: true\n";
 const DESK = "  requests:\n    crud: Request\n    contact: owner\n";
 
-function app(spec: string) {
+function app(spec: string, access = fixture("smithable.auth.yml")) {
   const { ir, diagnostics } = validateSpec({ path: "smithable.yml", text: spec });
   expect(diagnostics).toEqual([]);
-  const auth = validateAuth(
-    { path: "smithable.auth.yml", text: fixture("smithable.auth.yml") },
-    ir as SpecIR,
-  ).auth as AuthIR;
+  const auth = validateAuth({ path: "smithable.auth.yml", text: access }, ir as SpecIR)
+    .auth as AuthIR;
   const files = generateApp(ir as SpecIR, { smithableVersion: "0.0.0", auth });
   return (path: string) => files.find((f) => f.path === path)?.content ?? "";
 }
@@ -45,8 +43,8 @@ describe.each([
     for (const path of ["overview/index", "week/index", "halls/$id"]) {
       const page = file(`src/routes/${path}.tsx`);
       expect(page, path).toContain('pageFor("Request", viewer)');
-      // No address of either page is written into it.
-      expect(page, path).not.toMatch(/\/(my-)?requests\b/);
+      // No record's address on either page is written into it.
+      expect(page, path).not.toMatch(/\/(my-)?requests\//);
     }
     expect(file("src/routes/overview/index.tsx")).toContain(
       "href={requestPage && `${requestPage}\\${id}`}",
@@ -85,10 +83,14 @@ describe.each([
 });
 
 test("an app whose readers all open the same page has nothing to ask", () => {
-  const one = app(
-    SPEC.replace(OWN, "")
-      .replace("  myVisits: { crud: Visit, mine: true }\n", "")
-      .replace("    recipient: auditor\n", "    recipient: desk\n"),
+  const file = app(
+    SPEC.replace(OWN, "").replace("  myVisits: { crud: Visit, mine: true }\n", ""),
+    fixture("smithable.auth.yml")
+      .replace("myRequests, myVisits", "requests, visits")
+      .replace("auditor: { pages: [", "auditor: { pages: [requests, visits, notes, "),
   );
-  expect(one("src/generated/pages.ts")).toContain("pageAccess");
+  expect(file("src/generated/pages.ts")).toContain("pageAccess");
+  expect(file("src/generated/pages.ts")).not.toContain("pageFor");
+  expect(file("src/generated/outgoing.server.ts")).not.toMatch(/byPage|pages:/);
+  expect(file("src/routes/halls/$id.tsx")).toContain('to: "/requests/$id"');
 });

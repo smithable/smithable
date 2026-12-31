@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   audited: [] as unknown[],
   logged: [] as unknown[],
   refuse: false,
+  closed: false,
 }));
 vi.mock("#/db", () => ({ db: {} }));
 vi.mock("../templates/src/kit/audit.server", () => ({
@@ -107,8 +108,9 @@ async function contactOf(
         from: () => ({ where: () => ({ get: () => (owner ? { email: owner } : undefined) }) }),
       }),
     },
-    // The owner is a member, whose role opens no page of these.
-    pageFor: () => undefined,
+    // Where the owner opens the records: on both pages, or on neither.
+    pageFor: (model: string) =>
+      m.closed ? undefined : { Project: "/projects/", Enquiry: "/enquiries/" }[model],
     projectData: { get: async () => row, ownerOf: () => "u1" },
     enquiryData: {
       create: async (_viewer: unknown, values: Record<string, unknown>) => {
@@ -147,7 +149,15 @@ const data = {
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(m, { did: [], texts: [], kept: [], audited: [], logged: [], refuse: false });
+  Object.assign(m, {
+    did: [],
+    texts: [],
+    kept: [],
+    audited: [],
+    logged: [],
+    refuse: false,
+    closed: false,
+  });
 });
 
 test("a kept message is kept before its mail is sent, once however often it is pressed", async () => {
@@ -267,6 +277,10 @@ test("a kept message is mailed with its own fields and page, and one nobody can 
   const paged = pageOf(app("{ to: owner, keep: Enquiry }", "  enquiries: { crud: Enquiry }\n"));
   await (await contactOf(paged))({ data: { ...data, _once: "three" } });
   expect(m.texts[2]).toContain("\n\n/enquiries/40\n");
+  // An owner whose role opens neither page gets the app's own address.
+  m.closed = true;
+  await (await contactOf(paged))({ data: { ...data, _once: "none" } });
+  expect(m.texts[3]).toContain("Paint our porch?\n\n/\n");
   Object.assign(m, { did: [], audited: [] });
   const contact = await contactOf(page, null, "");
   expect(await contact({ data: { ...data, _once: "four" } })).toEqual({ sent: true, kept: false });

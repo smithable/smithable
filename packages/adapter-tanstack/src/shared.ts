@@ -45,15 +45,12 @@ export {
   composedName,
   crudModel,
   dataKey,
-  doorTo,
-  firstOpen,
   groupsLateNotices,
   hasChoices,
   hasFavorites,
   inlineLists,
   keyOf,
   kindOfDate,
-  leadsTo,
   lists,
   longTitle,
   mergeActions,
@@ -63,7 +60,6 @@ export {
   references,
   relatedTitle,
   scalarField,
-  severalPages,
   shownFields,
   shownTitleKey,
   splitActions,
@@ -79,11 +75,17 @@ export {
   addressFrom,
   addressOwned,
   addressOwnedForm,
+  askedPage,
+  askPage,
   closedToVisitors,
   creatorOwned,
+  doorTo,
+  firstOpen,
   guard,
+  leadsTo,
   makesNone,
   mineCondition,
+  opensAsked,
   ownCondition,
   ownerArg,
   ownerExpr,
@@ -92,6 +94,7 @@ export {
   ownerNamed,
   ownerNamedBySome,
   ownerOf,
+  severalPages,
   withOwner,
 } from "./owners.js";
 export {
@@ -438,23 +441,6 @@ export function opensAt(
   return [
     `onOpen={(${row}) => navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(${row}.id) } })}`,
     ...(visitors ? [`href={(${row}) => \`${templateText(join(route, ""))}\${${row}.id}\`}`] : []),
-  ];
-}
-
-/** The name generated code keeps pageFor's answer for a model under, where a page asks it. */
-export const askedPage = (model: ModelIR): string => `${camel(model.name)}Page`;
-
-/** The line that asks where a model's records open for this viewer (src/generated/pages.ts). */
-export const askPage = (model: ModelIR): string =>
-  `const ${askedPage(model)} = pageFor(${JSON.stringify(model.name)}, viewer);`;
-
-/** opensAt, where the page depends on who is looking (doorTo): no page of theirs, no link. */
-export function opensAsked(row: string, model: ModelIR, link: boolean): string[] {
-  const at = askedPage(model);
-  const href = `\`\${${at}}\${${row}.id}\``;
-  return [
-    `onOpen={${at} ? (${row}) => navigate({ href: ${href} }) : undefined}`,
-    ...(link ? [`href={${at} ? (${row}) => ${href} : undefined}`] : []),
   ];
 }
 
