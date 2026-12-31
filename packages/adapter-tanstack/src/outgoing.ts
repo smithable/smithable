@@ -60,7 +60,7 @@ import {
 
 /**
  * Browser push (notifications.md §4): the entries that push, in an app with sign-in (a push goes
- * to a person who turned it on under their name).
+ * to a person who turned it on in their settings).
  */
 export function pushEntries(ir: SpecIR, auth: AuthIR | undefined): OutgoingIR[] {
   if (!auth || !hasSignIn(auth)) return [];
@@ -157,7 +157,7 @@ export function linkedModels(ir: SpecIR, content: ContentIR | undefined): string
 
 /**
  * Texts (notifications.md §5): the entries that text, in an app with sign-in (a person turns a
- * text on under their name; a number on a record is texted only from a signed-in person's change).
+ * text on in their settings; a number on a record is texted only from a signed-in person's change).
  */
 export function smsEntries(ir: SpecIR, auth: AuthIR | undefined): OutgoingIR[] {
   if (!auth || !hasSignIn(auth)) return [];

@@ -1,6 +1,6 @@
 // Smithable app kit: texts (docs/design/notifications.md §5). A change an entry with `sms` is about
 // queues one row per number in its transaction: a user's own number, confirmed by a code texted
-// to it and turned on under their name, or a number on the record when a signed-in person made
+// to it and turned on in their settings, or a number on the record when a signed-in person made
 // the change (a visitor's change never texts a number typed into it). The outbox's lane sends
 // through the owner's provider (SMS_PROVIDER, 46elks first) or, without settings, writes each
 // text under DATA_DIR as the mail is. A day's texts are capped for the app and for each number;
@@ -294,7 +294,7 @@ async function sendOne(row: typeof outgoingSms.$inferSelect, now: number): Promi
 state.appSmsLane = sendTexts;
 // Send again: a new row, so the one given up (perhaps billed, when unknown) still counts in the
 // day's caps. Its words move to the new row, so one press sends one text and a second finds none.
-// Not a code: a code is asked for again under the person's name.
+// Not a code: a code is asked for again in the person's settings.
 state.appSmsAgain = (id, viewer) =>
   db.transaction((tx) => {
     const row = tx
@@ -315,7 +315,7 @@ state.appSmsAgain = (id, viewer) =>
     return true;
   });
 
-// ── The person's own number and choices (under their name) ────────────────────────────────────
+// ── The person's own number and choices (in their settings) ────────────────────────────────────
 
 /** The entry a confirmation code goes out as: not a choice, never turned off. */
 const CODE_ENTRY = "phone code";

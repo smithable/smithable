@@ -1,69 +1,55 @@
-// Smithable app kit: the appearance picker (System, Light, Dark): a labelled choice in the menu,
-// and a small icon button in a public page's footer that moves to the next one. The choice is the
-// browser's (src/kit/appearance.ts).
+// Smithable app kit: the choice of light, dark or the system's. It stands in the settings window
+// (src/kit/Settings.tsx), and is the browser's (src/kit/appearance.ts).
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { type Appearance, chooseAppearance, storedAppearance } from "./appearance";
 import { w } from "./words";
 
-const NEXT: Record<Appearance, Appearance> = { system: "light", light: "dark", dark: "system" };
-const ICON = { system: Monitor, light: Sun, dark: Moon };
+const MODES = [
+  { mode: "system", Icon: Monitor, name: () => w.appearanceSystem },
+  { mode: "light", Icon: Sun, name: () => w.appearanceLight },
+  { mode: "dark", Icon: Moon, name: () => w.appearanceDark },
+] as const;
 
-export function AppearancePicker({ className, icon }: { className?: string; icon?: boolean }) {
-  const [choice, setChoice] = useState<Appearance>("system");
-  // Read in the browser (the server cannot know it), and again when another picker or tab changes it.
+/** One of three, shown at once and kept in this browser. */
+export function AppearancePicker() {
+  const [choice, setChoice] = useState<Appearance>(storedAppearance);
+  const name = useId();
+  // Another tab may change it while the window is open.
   useEffect(() => {
     const read = () => setChoice(storedAppearance());
-    read();
-    window.addEventListener("sm-appearance", read);
     window.addEventListener("storage", read);
-    return () => {
-      window.removeEventListener("sm-appearance", read);
-      window.removeEventListener("storage", read);
-    };
+    return () => window.removeEventListener("storage", read);
   }, []);
-  const choose = (next: Appearance) => {
-    setChoice(next);
-    chooseAppearance(next);
-  };
-  const names = {
-    system: w.appearanceSystem,
-    light: w.appearanceLight,
-    dark: w.appearanceDark,
-  };
-  if (icon) {
-    const Icon = ICON[choice];
-    const name = w.appearanceButton(names[choice], names[NEXT[choice]]);
-    return (
-      <button
-        type="button"
-        data-part="appearance"
-        data-choice={choice}
-        aria-label={name}
-        title={name}
-        // From the kept choice: a click can come before the effect has read it.
-        onClick={() => choose(NEXT[storedAppearance()])}
-        className={`inline-flex size-11 items-center justify-center rounded-md hover:text-foreground lg:size-8 ${className ?? ""}`}
-      >
-        <Icon aria-hidden className="size-4" />
-      </button>
-    );
-  }
   return (
-    <label
-      data-part="appearance"
-      className={`inline-flex min-h-11 items-center lg:min-h-0 ${className ?? ""}`}
-    >
-      <span>{w.appearance}</span>
-      <select
-        value={choice}
-        onChange={(event) => choose(event.target.value as Appearance)}
-        className="ml-2 rounded-md border border-input bg-transparent px-1.5 py-0.5 text-current"
-      >
-        <option value="system">{names.system}</option>
-        <option value="light">{names.light}</option>
-        <option value="dark">{names.dark}</option>
-      </select>
-    </label>
+    <fieldset data-part="appearance">
+      <legend className="mb-1.5 font-semibold">{w.appearance}</legend>
+      <div className="grid grid-cols-3 gap-2">
+        {MODES.map(({ mode, Icon, name: label }) => (
+          <label
+            key={mode}
+            className={`relative flex min-h-11 items-center justify-center gap-2 rounded-(--button-radius) border px-2 has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-2 has-focus-visible:ring-offset-card ${
+              mode === choice
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input hover:bg-hover"
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={mode}
+              checked={mode === choice}
+              onChange={() => {
+                setChoice(mode);
+                chooseAppearance(mode);
+              }}
+              className="absolute inset-0 cursor-pointer appearance-none focus-visible:outline-hidden"
+            />
+            <Icon aria-hidden className="size-4 shrink-0" />
+            {label()}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

@@ -68,7 +68,6 @@ export const w = {
   anything: "Vad som helst",
   apiIsAt: "API:et finns på",
   appearance: "Utseende",
-  appearanceButton: (now: string, next: string) => `Utseende: ${now}. Byt till ${next}`,
   appearanceDark: "Mörkt",
   appearanceLight: "Ljust",
   appearanceSystem: "System",
@@ -919,6 +918,7 @@ export const w = {
   you: "(du)",
   youAreBooked: "Du är bokad",
   yourEmail: "Din e-post",
+  settings: "Inställningar",
   yourName: "Ditt namn",
   yourTimeZone: "Din tidszon",
   yourClock: "Din klocka",
@@ -1235,10 +1235,10 @@ export const w = {
     `Betalningar för ${labels.join(", ")} görs på ${provider ? `${provider}s egen sida` : "betaltjänstens egen sida, som appens ägare valt"}; betaltjänsten har egna villkor för personuppgifter. Appen sparar beloppet, om det betalades eller återbetalades och betaltjänstens referens, aldrig dina kort- eller bankuppgifter.`,
   legalSmsTitle: "Sms till din telefon",
   legalSms: (labels: string[]) =>
-    `Om du anger ditt mobilnummer under ditt namn, bekräftar det med koden som sms:as till det och slår på sms, sms:ar appen dig om nya ${labels.join(", ")}. Ett nummer du anger med en egen post kan få ett sms om den posten, när någon som arbetar i appen gör något med den. Sms:en går via den sms-leverantör appens ägare har valt. Ditt nummer används inte till något annat; att ta bort det under ditt namn avslutar sms:en.`,
+    `Om du anger ditt mobilnummer i dina inställningar, bekräftar det med koden som sms:as till det och slår på sms, sms:ar appen dig om nya ${labels.join(", ")}. Ett nummer du anger med en egen post kan få ett sms om den posten, när någon som arbetar i appen gör något med den. Sms:en går via den sms-leverantör appens ägare har valt. Ditt nummer används inte till något annat; att ta bort det där avslutar sms:en.`,
   legalPushTitle: "Aviseringar i din webbläsare",
   legalPush: (labels: string[]) =>
-    `Om du slår på aviseringar under ditt namn talar appen om för din webbläsare när det finns nya ${labels.join(", ")} den får visa dig. Rubriken och en länk går krypterade via webbläsarens egen aviseringstjänst (Googles, Apples, Mozillas eller Microsofts), som inte kan läsa dem. Att slå av dem, eller logga ut i den webbläsaren, avslutar dem.`,
+    `Om du slår på aviseringar i dina inställningar talar appen om för din webbläsare när det finns nya ${labels.join(", ")} den får visa dig. Rubriken och en länk går krypterade via webbläsarens egen aviseringstjänst (Googles, Apples, Mozillas eller Microsofts), som inte kan läsa dem. Att slå av dem, eller logga ut i den webbläsaren, avslutar dem.`,
   legalMailTitle: "E-post",
   legalMailSignIn: "Appen skickar e-post för inloggning och inbjudningar.",
   legalMailContact: (forms: { about: string; keeps?: string }[]) => {

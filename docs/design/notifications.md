@@ -77,7 +77,7 @@ No spec change; every app with sign-in and outgoing entries.
   sound for these?"): a browser plays nothing before the person has touched the page
   ([smith-speech.md §2](smith-speech.md)), and that click is the touch. Then a short chime with
   each banner. The choice is kept in the browser (`localStorage`, a per-viewer convenience, as the
-  appearance is) and can be changed under the person's name in the menu, where their name, time
+  appearance is) and can be changed in the settings behind the gear in the menu, where their time
   zone and clock already are.
 - **A hidden tab** keeps its stream, and the page's title gains a count, "(2) Orders", until the
   tab is looked at again.
@@ -133,7 +133,7 @@ outgoing:
   subscription; people turn push on again. Settled (Fable, 2026-11-07): the pair is made at first
   start and kept, not required like `BETTER_AUTH_SECRET`: a self-hosted app without push keys
   must still start, and nothing is sent until someone turns push on.
-- **Turning it on is the person's own.** Under their name in the menu, "Notifications" lists the
+- **Turning it on is the person's own.** In the settings behind the gear, "Notifications" lists the
   entries with `push` that reach them ("New orders"), each a toggle, off until they turn it on;
   the first one turned on in a browser asks the browser's permission and subscribes it. A person
   with a phone and a laptop turns it on in each. Turning the last entry off, or signing out in
@@ -179,7 +179,7 @@ channel.
 - **Who receives.** `recipient` as today, where the person has a phone: a `phone` field of the
   record, or one reference away (`customer.phone`); or a role or the owner, reaching those users
   who gave a phone themselves. The kit's user table gains an optional `phone` column beside
-  `timezone` and `clock`, set by the person under their name in the menu and removable there,
+  `timezone` and `clock`, set by the person in the settings behind the gear and removable there,
   never set by an administrator or by the app. It is used only after a code texted to it has
   been typed back, so a mistyped or someone else's number gets one text and no more. As with
   push, each entry with `sms` that reaches them is a toggle there, off until they turn it on;
@@ -289,7 +289,7 @@ the subscriptions table, and the SMS sender beside the mail's.
    channels: a new `setOutgoingChannels <name> <channels>` or `--to` on `setOutgoingBody`, to
    decide in this step); the summary words; the schema; the spec reference; ARCHITECTURE §6.3.
 2. **The kit, live (A).** The stream, the banner, the chime and its offer, the list refresh, the
-   sound choice under the person's name. Works on every app with outgoing entries today.
+   sound choice in the person's settings. Works on every app with outgoing entries today.
 3. **Push.** A: the web app manifest, the service worker, the subscriptions table, the toggles,
    the sender, the privacy page's and the app card's line. B: the keys per hosted app, the push
    services' hosts in the egress proxy, the Connections page's line. The kiosk starter takes

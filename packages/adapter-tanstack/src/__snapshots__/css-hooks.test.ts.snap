@@ -30,6 +30,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="logo"",
     "data-part="wordmark"",
     "data-kit="nav"",
+    "data-part={onSignOut ? undefined : "appearance"}",
     "data-part="sign-out"",
     "data-kit={kind}",
     "data-part="title"",
@@ -341,6 +342,10 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/SentDocuments.tsx": [
     "data-kit="sent-documents"",
+  ],
+  "src/kit/Settings.tsx": [
+    "data-part={children ? "settings" : "appearance"}",
+    "data-kit="settings"",
   ],
   "src/kit/ShowWindow.tsx": [
     "data-kit="sees-all"",

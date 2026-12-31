@@ -23,10 +23,11 @@ vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label" }));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
-vi.mock("../templates/src/kit/AppearancePicker", () => ({ AppearancePicker: "div" }));
+vi.mock("../templates/src/kit/Settings", () => ({ SettingsButton: "div" }));
 vi.mock("../templates/src/kit/AppLink", () => ({ AppLink: "a" }));
 vi.mock("../templates/src/kit/Consent", () => ({ ConsentSettings: "button" }));
 vi.mock("../templates/src/kit/drawn-path", () => ({ useDrawnPath: () => "/" }));
+vi.mock("../templates/src/kit/PersonTime", () => ({ PersonTime: "form" }));
 vi.mock("../templates/src/kit/text-zone", () => ({
   useTextApp: () => ({}),
   InTextZone: () => null,
@@ -56,6 +57,16 @@ const { Thread } = await kit("Thread.tsx");
 const { SkipLink } = await kit("SkipLink.tsx");
 
 afterEach(() => vi.unstubAllGlobals());
+
+test("the menu's foot goes where there is no appearance to choose only if it holds nothing else", () => {
+  const foot = (props: Props) =>
+    draw(element(AppShell as never, { appName: "Salon", menus: [], children: null, ...props }))
+      .filter((e) => /border-t/.test(String(e.props.className)))
+      .map((e) => e.props["data-part"]);
+  // themes.ts hides data-part="appearance" in a theme of one mode.
+  expect(new Set(foot({}))).toEqual(new Set(["appearance"]));
+  expect(new Set(foot({ onSignOut: () => {} }))).toEqual(new Set([undefined]));
+});
 
 test("the menu's groups are labelled lists, a count is said and the skip link leads to main", () => {
   const item = { to: "/bookings", label: "Bookings", access: { roles: ["owner"] } };

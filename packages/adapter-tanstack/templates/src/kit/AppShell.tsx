@@ -6,7 +6,6 @@ import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
-import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { nameLetters } from "./app-name";
@@ -14,9 +13,11 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { PersonTime } from "./PersonTime";
+import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { useTextApp } from "./text-zone";
-import { type Person, personNow } from "./time-text";
+import type { Person } from "./time-text";
 import { tx, w } from "./words";
 
 export interface MenuUi {
@@ -66,7 +67,7 @@ interface ShellProps {
   onRename?: (name: string) => Promise<void>;
   /** Keeps the person's own time zone and clock. */
   onTime?: (time: Person) => Promise<void>;
-  /** More of the person's own settings, under their name (the chime of live notices). */
+  /** More of the person's own settings, in the window behind the gear (the chime of live notices). */
   settings?: React.ReactNode;
   /** A number beside a menu entry, by its route: the files waiting on the review page. */
   counts?: Record<string, number>;
@@ -415,43 +416,51 @@ function Navigation({
         })}
       </nav>
       <ConsentSettings className="mx-3 px-3 pb-2 text-left text-xs underline-offset-4 hover:underline" />
-      <AppearancePicker className="mx-3 px-3 pb-2 text-xs" />
-      {onSignOut && (
-        <div className="mx-3 border-t border-sidebar-foreground/30 px-3 py-4 text-sm">
-          {viewer ? (
-            <>
-              {onRename ? (
-                <YourName
-                  name={viewer.name}
-                  email={viewer.email}
-                  onRename={onRename}
-                  onTime={onTime}
-                  settings={settings}
-                />
-              ) : (
-                <>
-                  <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
-                  <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
-                </>
-              )}
-              <p className="capitalize">{viewer.role}</p>
+      <div
+        // Without sign-in it holds the gear alone, and goes with it in a theme of one mode.
+        data-part={onSignOut ? undefined : "appearance"}
+        className="mx-3 border-t border-sidebar-foreground/30 px-3 py-4 text-sm"
+      >
+        {onSignOut && viewer && (
+          <div className="mb-2">
+            {onRename ? (
+              <YourName name={viewer.name} email={viewer.email} onRename={onRename} />
+            ) : (
+              <>
+                <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
+              </>
+            )}
+            <p className="capitalize">{viewer.role}</p>
+          </div>
+        )}
+        <div className="-mx-3 flex items-center gap-2">
+          {onSignOut &&
+            (viewer ? (
               <button
                 type="button"
                 data-part="sign-out"
                 onClick={onSignOut}
-                className={`${sidebarItem} -mx-3 mt-2`}
+                className={`${sidebarItem} flex-1`}
               >
                 <LogOut aria-hidden className="size-5" />
                 {w.signOut}
               </button>
-            </>
-          ) : (
-            <AppLink href="/sign-in" className={`${sidebarItem} -mx-3`}>
-              {w.signIn}
-            </AppLink>
-          )}
+            ) : (
+              <AppLink href="/sign-in" className={`${sidebarItem} flex-1`}>
+                {w.signIn}
+              </AppLink>
+            ))}
+          <SettingsButton className="lg:size-11 lg:[&>svg]:size-5">
+            {viewer && (onTime || settings) && (
+              <>
+                {onTime && <PersonTime onTime={onTime} />}
+                {settings}
+              </>
+            )}
+          </SettingsButton>
         </div>
-      )}
+      </div>
     </>
   );
 }
@@ -461,26 +470,17 @@ function YourName({
   name,
   email,
   onRename,
-  onTime,
-  settings,
 }: {
   name: string;
   email: string;
   onRename: (name: string) => Promise<void>;
-  /** Keeps the person's own time zone and clock. */
-  onTime?: (time: Person) => Promise<void>;
-  settings?: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Drawn twice, in the sidebar and in the phone's menu: each its own id.
   const inputId = useId();
   const [value, setValue] = useState(name);
-  const [time, setTime] = useState<Person>({});
-  const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const zoneId = useId();
-  const clockId = useId();
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!value.trim()) return;
@@ -488,8 +488,6 @@ function YourName({
     setFailure(undefined);
     try {
       await onRename(value.trim());
-      const before = personNow();
-      if (onTime && (time.zone !== before.zone || time.clock !== before.clock)) await onTime(time);
       dialog.current?.close();
     } catch {
       setFailure(w.tryAgain);
@@ -502,8 +500,6 @@ function YourName({
         type="button"
         onClick={() => {
           setValue(name);
-          setTime(personNow());
-          setOpened(true);
           dialog.current?.showModal();
         }}
         className="block min-h-6 max-w-full [overflow-wrap:anywhere] rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
@@ -537,51 +533,6 @@ function YourName({
               />
               <p className="text-sm text-muted-foreground">{w.yourNameHelp}</p>
             </div>
-            {/* Only once it opens: four hundred zones are no part of every page, and the server's
-                list and the browser's need not be the same. */}
-            {onTime && opened && (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor={zoneId}>{w.yourTimeZone}</Label>
-                  {/* The browser's own list: it filters as one types, and no dialog's edge clips it. */}
-                  <Input
-                    id={zoneId}
-                    list={`${zoneId}-zones`}
-                    autoComplete="off"
-                    placeholder={w.search}
-                    value={time.zone ?? ""}
-                    onChange={(e) =>
-                      setTime((t) => ({ ...t, zone: e.target.value.trim() || undefined }))
-                    }
-                    disabled={busy}
-                  />
-                  <datalist id={`${zoneId}-zones`}>
-                    {Intl.supportedValuesOf("timeZone").map((z) => (
-                      <option key={z} value={z} />
-                    ))}
-                  </datalist>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor={clockId}>{w.yourClock}</Label>
-                  <select
-                    id={clockId}
-                    className="h-control w-full rounded-md border border-input bg-background px-2 text-sm"
-                    value={time.clock ?? ""}
-                    onChange={(e) =>
-                      setTime((t) => ({
-                        ...t,
-                        clock: (e.target.value || undefined) as Person["clock"],
-                      }))
-                    }
-                  >
-                    <option value="">{w.asTheApp}</option>
-                    <option value="12h">{w.clock12}</option>
-                    <option value="24h">{w.clock24}</option>
-                  </select>
-                </div>
-              </>
-            )}
-            {opened && settings}
             {failure && (
               <p role="alert" className="text-sm text-destructive">
                 {failure}

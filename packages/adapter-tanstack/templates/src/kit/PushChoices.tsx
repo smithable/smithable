@@ -1,4 +1,4 @@
-// Smithable app kit: Notifications under the person's name (docs/design/notifications.md §4). Each
+// Smithable app kit: Notifications in the person's settings (docs/design/notifications.md §4). Each
 // entry that may push to them is a toggle, off until they turn it on, in each browser they want
 // it in: the first one on asks the browser and subscribes it; the last one off, or signing out
 // here, removes this browser's subscription. Nobody turns it on for someone else.

@@ -1,4 +1,4 @@
-// Smithable app kit: Texts under the person's name (docs/design/notifications.md §5). The person
+// Smithable app kit: Texts in the person's settings (docs/design/notifications.md §5). The person
 // gives their own number, types back the code texted to it, and turns on each text they want;
 // nobody sets a number or turns a text on for someone else. Removing the number ends them all.
 import { useEffect, useState } from "react";

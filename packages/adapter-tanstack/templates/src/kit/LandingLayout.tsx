@@ -5,7 +5,6 @@ import { ArrowLeft, ChevronDown, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { buttonVariants } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
-import { AppearancePicker } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Viewer } from "./access";
 import { ConsentSettings } from "./Consent";
@@ -13,6 +12,7 @@ import { contactHref } from "./contact-href";
 import { useDrawnPath } from "./drawn-path";
 import { type LandingLink, mark, translated } from "./LandingSection";
 import { menuItemMarker, navigationMarker } from "./model";
+import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { tx, w } from "./words";
 
@@ -1052,7 +1052,7 @@ function LandingLayoutView({
               <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
-              <AppearancePicker icon />
+              <SettingsButton />
             </div>
           </div>
         ) : (
@@ -1068,7 +1068,7 @@ function LandingLayoutView({
             <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
-            <AppearancePicker icon />
+            <SettingsButton />
           </div>
         )}
       </footer>
