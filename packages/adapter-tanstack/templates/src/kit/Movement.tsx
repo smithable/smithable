@@ -142,9 +142,12 @@ export function MovementButton({
       aria-label={label}
       onClick={toggle}
       className={cn(
-        "absolute bottom-3 z-30 flex size-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
-        // Clear of the picture's mark (bottom right) and of the shortcuts over the hero's foot.
-        framed ? "left-3" : "right-3 [[data-shortcuts]_&]:bottom-16",
+        "absolute bottom-2 z-30 flex size-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
+        // Clear of the picture's mark (to its left, on a phone above it) and of the shortcuts over
+        // the hero's foot.
+        framed
+          ? "left-3"
+          : 'right-3 [[data-shortcuts]_&]:bottom-16 sm:[[data-hero]:has([data-part="ai-mark"])_&]:right-30 max-sm:[[data-hero]:has([data-part="ai-mark"])_&]:mb-6',
       )}
     >
       {paused ? <Play aria-hidden className="size-3" /> : <Pause aria-hidden className="size-3" />}

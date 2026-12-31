@@ -48,7 +48,7 @@ function Case() {
         eyebrow={has("eyebrow") ? "For small companies" : undefined}
         title={has("long") ? long : has("short") ? "Rooms" : "Your numbers in order, every month"}
         logoMark={has("logo") ? "/images/slow-logo.svg" : undefined}
-        film={has("film") ? (framed) => <Film src="/films/test.webm" framed={framed} /> : undefined}
+        film={has("film") ? (framed) => <Film src="/films/test.webm" framed={framed} generated={has("made")} /> : undefined}
         subtitle={has("short") ? undefined : has("long") ? long + ". " + long : "Bookkeeping, payroll and annual accounts for owner-run companies, with advice when a decision depends on the numbers."}
         link={{ to: "/", hash: "a", label: "Contact us" }}
         secondLink={{ to: "/", hash: "b", label: "Our people" }}
@@ -699,4 +699,52 @@ test("a click or tap on the film stops and starts it, and its button shows for t
       await tab.screenshot({ path: `${process.env.HERO_SHOTS}/plays-${width}.png` });
     }
   }
+});
+
+test("a film's AI mark stands in the corner, and its button beside it, never on it", async (t) => {
+  const body = await film();
+  for (const name of ["photo-over-film-made", "cover-over-film-made"])
+    for (const width of [1440, 320]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      t.after(() => context.close());
+      const tab = await context.newPage();
+      await tab.route("**/films/test.webm", (route) =>
+        route.fulfill({ contentType: "video/webm", body }),
+      );
+      await tab.goto(`${base}/?c=${name}`, { waitUntil: "networkidle" });
+      await tab.locator("[data-part='film']").scrollIntoViewIfNeeded();
+      const button = tab.locator("[data-part='film-pause']");
+      await button.waitFor();
+      const mark = tab.locator("[data-part='ai-mark']:visible");
+      for (const state of ["plays", "stopped"]) {
+        assert.equal(await mark.count(), 1, `${name} at ${width}, ${state}`);
+        const [at, by] = [await mark.boundingBox(), await button.boundingBox()];
+        assert.equal(Math.round(width - at.x - at.width), 8, `${name} at ${width}, ${state}`);
+        const apart =
+          by.x + by.width + 4 <= at.x || by.y >= at.y + at.height || by.y + by.height <= at.y;
+        assert.ok(apart, `${name} at ${width}, ${state}: ${JSON.stringify([at, by])}`);
+        // Nor on the hero's links, the one down the page among them; its ring is 4 px.
+        const under = await button.evaluate((e) => {
+          const b = e.getBoundingClientRect();
+          return [...e.closest("[data-hero]").querySelectorAll("a")]
+            .filter((a) => {
+              const r = a.getBoundingClientRect();
+              const beside = r.right <= b.left - 4 || r.left >= b.right + 4;
+              return r.width && !beside && r.bottom > b.top - 4 && r.top < b.bottom + 4;
+            })
+            .map((a) => a.getAttribute("aria-label") ?? a.textContent);
+        });
+        assert.deepEqual(under, [], `${name} at ${width}, ${state}`);
+        await button.focus();
+        if (process.env.HERO_SHOTS)
+          await tab.screenshot({
+            path: `${process.env.HERO_SHOTS}/mark-${name}-${width}-${state}.png`,
+          });
+        await tab.keyboard.press("Enter");
+        await tab.waitForFunction(
+          (stopped) => document.querySelector("video")?.paused === stopped,
+          state === "plays",
+        );
+      }
+    }
 });

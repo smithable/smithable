@@ -400,6 +400,7 @@ export {
   CONTROLS,
   cardCover,
   cardLine,
+  cardSpan,
   cardText,
   cardTexts,
   controlUnfit,

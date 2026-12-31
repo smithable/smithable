@@ -243,7 +243,6 @@ function HeroView({
     <HeroMark
       generated={image.generated}
       kind={image.kind}
-      besidePause={!!film}
       className={film ? "not-print:[[data-hero]:has(video[data-playing])_&]:hidden!" : undefined}
     />
   );

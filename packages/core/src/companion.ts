@@ -371,7 +371,7 @@ const ux: Companion = {
           if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
           const named = editor.get(at);
           if (Array.isArray(named)) {
-            // A card's start and end: the one left is shown alone.
+            // A card's few values, or its start and end: one left is shown alone.
             if (!named.includes(from)) continue;
             const left = named.flatMap((name) => (name === from ? (to ?? []) : name));
             editor.set(at, left.length === 1 ? left[0] : left);

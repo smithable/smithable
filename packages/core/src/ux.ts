@@ -43,6 +43,7 @@ export {
   type Control,
   cardCover,
   cardLine,
+  cardSpan,
   cardText,
   cardTexts,
   controlUnfit,

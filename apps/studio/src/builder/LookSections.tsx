@@ -144,7 +144,7 @@ export function SectionAppearance({
               </label>
             );
           // A hero's facts: models by name, counted under its text. A records card's line: a field,
-          // or a start and an end.
+          // two or three, or a start and an end.
           if (values === "models" || values === "fields" || values === "sort") {
             const named = [current ?? []].flat().join(" ");
             return (
@@ -164,7 +164,7 @@ export function SectionAppearance({
                       ? "Kinds of record to count"
                       : values === "sort"
                         ? "A field; -field: largest first"
-                        : "A field, or start and end"
+                        : "1 to 3 fields, or start and end"
                   }
                   onBlur={(e) => {
                     const value = e.target.value.trim() || "default";

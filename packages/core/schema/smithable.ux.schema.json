@@ -1204,10 +1204,10 @@
                             "type": "string"
                           },
                           "minItems": 2,
-                          "maxItems": 2
+                          "maxItems": 3
                         }
                       ],
-                      "description": "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none."
+                      "description": "A field shown under each record's title, a second line (text, a number, an amount, an address, a choice, or a date with its label); two or three short ones on one line: [price, place]; or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none."
                     },
                     "sort": {
                       "type": "string",

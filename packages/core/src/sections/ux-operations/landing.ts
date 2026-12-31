@@ -313,7 +313,7 @@ export const setSectionLook: Operation<{
           "layout, image, columns, highlight, band or edge, as the section takes (records, text and faq also heading; records also sort, and image for where their picture stands, right, left or behind, only when the person asks for a picture there or the source page has one; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: lookArgument(
-        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), a field or "-field" (largest or latest first) for its sort, or "default".',
+        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field, two or three short ones ("price place") or a start and an end ("startsAt endsAt") for a records section\'s line, a field or "-field" (largest or latest first) for its sort, or "default".',
       ),
     },
   },
@@ -395,7 +395,7 @@ export const setSectionLook: Operation<{
       );
       return [];
     }
-    // One field, or two (a card's start and end): the ux check says whether the line can be them.
+    // One field, two or three, or a card's start and end: the ux check says whether the line can be them.
     if (allowed === "fields") {
       const fields =
         value === "default" || value === "inherit" ? [] : value.split(/[\s,]+/).filter(Boolean);

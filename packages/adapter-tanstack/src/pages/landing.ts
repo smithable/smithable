@@ -6,6 +6,7 @@ import {
   type ContentImage,
   camel,
   cardLine,
+  cardSpan,
   type DashboardItem,
   datesBy,
   type FieldIR,
@@ -119,32 +120,43 @@ export function landingCardFields(
   const ledger = look?.layout === "ledger";
   const dates = look?.layout === "dates";
   const figure = ledger || dates ? look.figure : undefined;
+  const named = cardLine(model, look?.line);
+  const span = cardSpan(named);
+  // An amount, or one of several values, on the line is not said again on the card.
+  const said = (field: FieldIR) =>
+    !span &&
+    named?.includes(field) &&
+    (named.length > 1 || (field.type.kind === "scalar" && field.type.name === "money"));
   const money =
     figure === false
       ? undefined
-      : model.fields.find((field) => field.type.kind === "scalar" && field.type.name === "money");
+      : model.fields.find(
+          (field) => field.type.kind === "scalar" && field.type.name === "money" && !said(field),
+        );
   const count =
     // Among dates a bare number says nothing: it is shown with its unit, or not at all.
     !money && (ledger ? figure !== false : typeof figure === "string")
       ? model.fields.find(
           (field) =>
             field.type.kind === "scalar" &&
-            (field.type.name === "int" || field.type.name === "decimal"),
+            (field.type.name === "int" || field.type.name === "decimal") &&
+            !said(field),
         )
       : undefined;
   // Dates say when by themselves: a line of the same date (or its start and end) is not said twice.
   const when = dates ? datesBy(model, look) : undefined;
-  const named = cardLine(model, look?.line);
-  const lineFields = when && named?.[0] === when.starts ? undefined : named;
+  const lineFields =
+    when && span?.[0] === when.starts ? undefined : named?.filter((f) => f !== when?.starts);
   const text = model.fields.find(
     (field) => field.type.kind === "scalar" && field.type.name === "text",
   );
   const summary = text && !lineFields?.includes(text) ? text : undefined;
   return {
-    choice,
+    choice: choice && said(choice) ? undefined : choice,
     money,
     count,
     lineFields,
+    span,
     summary,
     picture: model.fields.find(storesPictures),
     figure,
@@ -900,12 +912,8 @@ ${values.join("\n")}
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
         if (named) imports.add(`${n.module}.name`, nameFunction(model));
-        const { choice, money, count, lineFields, summary, picture, figure } = landingCardFields(
-          model,
-          section.where,
-          given,
-          Boolean(own.title),
-        );
+        const { choice, money, count, lineFields, span, summary, picture, figure } =
+          landingCardFields(model, section.where, given, Boolean(own.title));
         // Every record visitors read has this value: said of the others only, which roles may see.
         const usual = choice && onlyChoiceValue(auth.public.readWhere[model.name], choice.name);
         // A week places each card under its day (A 215): `by`, else the model's first date.
@@ -924,7 +932,7 @@ ${values.join("\n")}
           const at = `wallTime(new Date(${value}), shownZone(app.timeZone))`;
           return f.required ? at : `${value} ? ${at} : undefined`;
         };
-        const line = lineCode(model, lineFields, n, imports);
+        const line = lineCode(model, lineFields, span, n, imports);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -1576,18 +1584,45 @@ function sortOrder(sort: string | undefined, model: ModelIR, t: Texts): Order {
 }
 
 /**
- * A card's second line from its row: a choice by its label, a date or a number after its field's
- * label, a start and an end as a range, else the value as text. A whole number is not grouped: it
- * may be a year.
+ * A card's second line from its row: a start and an end as a range, one value, or several with
+ * " · " between. One the viewer may not read, or that is empty, goes with its mark.
  */
 function lineCode(
   model: ModelIR,
   fields: FieldIR[] | undefined,
+  span: [FieldIR, FieldIR] | undefined,
   n: ReturnType<typeof names>,
   imports: ReturnType<typeof importList>,
 ): string | undefined {
-  const [field, end] = fields ?? [];
+  const [field, ...more] = fields ?? [];
   if (!field) return undefined;
+  if (span) {
+    const days = isScalarOf(field, "date");
+    imports.add("#/kit/format", "spanText");
+    if (!days) imports.add("#/generated/app", "app");
+    const [from, until] = span.map((f) => `row.${keyOf(model, f.name)}`);
+    return `spanText(${from}, ${until}, ${days ? "true" : "false, app.timeZone"})`;
+  }
+  if (!more.length) return valueCode(model, field, n, imports);
+  const values = [field, ...more].map((f) => valueCode(model, f, n, imports, true));
+  return `[${values.join(", ")}].filter(Boolean).join(" · ")`;
+}
+
+const isScalarOf = (field: FieldIR, name: string) =>
+  field.type.kind === "scalar" && field.type.name === name;
+
+/**
+ * One value of a card's line: a choice by its label, an amount in the app's currency, a date or a
+ * number after its field's label, else the value as text. A whole number is not grouped: it may
+ * be a year. Among `several` a label and its value stay on one row when the line wraps.
+ */
+function valueCode(
+  model: ModelIR,
+  field: FieldIR,
+  n: ReturnType<typeof names>,
+  imports: ReturnType<typeof importList>,
+  several = false,
+): string {
   const value = `row.${keyOf(model, field.name)}`;
   const own = `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(field.name)})`;
   if (field.type.kind === "choice") {
@@ -1596,7 +1631,7 @@ function lineCode(
   }
   const type = field.type.kind === "scalar" ? field.type.name : undefined;
   const labelled = (said: string) =>
-    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
+    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join("${several ? "\\u00a0" : " "}")`;
   if (type === "int" || type === "decimal") {
     imports.add(n.module, n.ui);
     if (field.numberFormat !== undefined) {
@@ -1606,13 +1641,12 @@ function lineCode(
     if (type === "decimal") imports.add("#/kit/format", "numberText");
     return labelled(type === "int" ? `String(${value})` : `numberText(${value})`);
   }
+  if (type === "money") {
+    imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
+    return `${value} == null ? undefined : moneyText(${value}, app.currency)`;
+  }
   if (type !== "date" && type !== "datetime")
     return `${value} == null ? undefined : String(${value})`;
-  if (end) {
-    imports.add("#/kit/format", "spanText");
-    if (type === "datetime") imports.add("#/generated/app", "app");
-    return `spanText(${value}, row.${keyOf(model, end.name)}, ${type === "date" ? "true" : "false, app.timeZone"})`;
-  }
   imports.add(n.module, n.ui).add("#/kit/format", type === "date" ? "dayText" : "instantText");
   if (type === "datetime") imports.add("#/generated/app", "app");
   return labelled(type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`);

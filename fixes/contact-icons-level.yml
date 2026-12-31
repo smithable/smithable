@@ -1,0 +1,8 @@
+id: contact-icons-level
+title: On a phone, the icons of the phone number and the mail stood a little above their text.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:landing]
+migration: none

@@ -282,6 +282,21 @@ app's own bookkeeping.
 | Technology-neutral? | It names fields, no format or component. |
 | Better than free text plus custom code? | The line follows a renamed or removed field, and the card keeps the section's layouts. |
 
+#### A few short values, on that same line
+
+The line may also be two or three short fields side by side, `line: [price, place]`: each written as
+it is alone, an amount in the app's currency included, with a mark between. One the viewer may not
+read, or that a record has not got, goes with its mark. What stands on the line is not said again on
+the card. No new key: two dates of one type stay a start and an end.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Price and place, service, place and year, size and price: lists of homes, jobs, goods and events say them in one breath. |
+| Deterministic? | Two or three named fields of the section's model, checked by type; each one's own formatter. |
+| Reduces AI use or ambiguity? | Without it the values are typed into a text field a second time, and grow old there. |
+| Technology-neutral? | It names fields, no format, mark or component. |
+| Better than free text plus custom code? | The line follows renamed and removed fields, and keeps the viewer's access field by field. |
+
 #### A picture and an order of its own, on a records section
 
 A records section takes a picture (`image` in `smithable.content.yml`), and two looks: `image`
