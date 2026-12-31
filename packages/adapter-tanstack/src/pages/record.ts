@@ -137,15 +137,20 @@ export function recordPageRoute(
 const ${fn} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   const row = await ${n.data}.first(viewer);
+${
+  options
+    ? `  const canSave = row ? ${writeCheck} : allows(${n.access}.create, viewer);
   return {
     row,
-    canSave: row ? ${writeCheck} : allows(${n.access}.create, viewer),${
-      options
-        ? `
-    options: ${options.expr},`
-        : ""
-    }
-  };
+    canSave,
+    // The choices are for the form: someone who may only read has none.
+    options: canSave ? ${options.expr} : undefined,
+  };`
+    : `  return {
+    row,
+    canSave: row ? ${writeCheck} : allows(${n.access}.create, viewer),
+  };`
+}
 });
 `;
   const optionImports = options ? `${options.imports.join("\n")}\n` : "";
@@ -606,7 +611,7 @@ export function detailRoute(
       const picks = shown.filter((f) => f.type.kind === "relation");
       if (picks.length) {
         rowOptions.push(
-          `${field.name}: { ${picks
+          `${field.name}: found.canAdd?.${field.name} ? { ${picks
             .map((f) => {
               const to = (f.type as { model: string }).model;
               if (to === USER_MODEL) {
@@ -619,7 +624,7 @@ export function detailRoute(
               imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
               return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
             })
-            .join(", ")} }`,
+            .join(", ")} } : undefined`,
         );
       }
       const total = model.fields.find(
@@ -892,7 +897,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
     if (!Number.isSafeInteger(id)) throw notFound();
     const found = await ${n.get}({ data: id });
     if (!found) throw notFound();
-    return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: id })" : ""} };
+    ${options || rowOptions.length ? "// The choices are for whoever may change it: someone who only reads has the names in the record.\n    " : ""}return { ...found${options ? `, options: found.canWrite ? ${options.expr} : undefined` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: id })" : ""} };
   },
   head: ({ loaderData }) => {
     const row = loaderData?.row;

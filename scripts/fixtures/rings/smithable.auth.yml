@@ -5,3 +5,4 @@ defaultAccess: private
 defaultRole: member
 roles:
   member: all
+  reader: { pages: [copies, loans, desk], read: all }

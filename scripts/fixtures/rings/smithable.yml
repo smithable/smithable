@@ -8,6 +8,7 @@ models:
       barcode: string!
       currentLoan: Loan
       loans: Loan[]
+      remarks: Remark[]
   Loan:
     fields:
       copy: Copy!
@@ -40,6 +41,12 @@ models:
     fields:
       text: string!
       booking: Booking
+      copy: Copy
+  # One for the whole library, with a reference to choose.
+  Desk:
+    fields:
+      name: string!
+      crate: Crate
   # A ring where one of the two needs a person, whom the sample data cannot invent: both stay empty.
   Badge:
     fields:
@@ -58,3 +65,4 @@ pages:
   remarks: { crud: Remark }
   badges: { crud: Badge }
   members: { crud: Member }
+  desk: { settings: Desk }

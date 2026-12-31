@@ -33,12 +33,14 @@ const copy = (await import("#/routes/copies/$id")).Route;
 const loan = (await import("#/routes/loans/$id")).Route;
 const series = (await import("#/routes/series/$id")).Route;
 const crate = (await import("#/routes/crates/$id")).Route;
+const desk = (await import("#/routes/desk/index")).Route;
 
-/** What the record's page loads. */
-async function open(route: { options: { loader?: unknown } }, id: number) {
-  const load = route.options.loader as (args: unknown) => Promise<{ row: unknown }>;
-  return (await load({ params: { id: String(id) } })).row;
-}
+type Loaded = { row: unknown; options?: unknown; rowOptions?: { remarks: unknown } };
+/** What a page loads. */
+const load = (route: { options: { loader?: unknown } }, id = 1) =>
+  (route.options.loader as (args: unknown) => Promise<Loaded>)({ params: { id: String(id) } });
+/** The record in it. */
+const open = async (route: Parameters<typeof load>[0], id: number) => (await load(route, id)).row;
 
 test("the sample data goes in: a ring, a record's own kind, and a reference to one with no samples", () => {
   const rows = (table: Parameters<ReturnType<typeof db.select>["from"]>[0]) =>
@@ -71,4 +73,27 @@ test("a record's page lists those of its own kind that refer to it, and adds the
     crates: [{ id: 2 }],
     total: (one?.fee ?? 0) + (two?.fee ?? 0),
   });
+});
+
+test("a page loads the choices of its references for whoever may change it, and none for a reader", async () => {
+  const loans = {
+    currentLoanId: expect.arrayContaining([{ value: 1, label: expect.any(String) }]),
+  };
+  for (const role of ["admin", "member"]) {
+    now.viewer = caller(role);
+    expect(await load(copy, 2)).toMatchObject({
+      canWrite: true,
+      options: loans,
+      rowOptions: { remarks: { bookingId: [] } },
+    });
+    expect(await load(desk)).toMatchObject({ canSave: true, options: { crateId: { length: 8 } } });
+  }
+  now.viewer = caller("reader");
+  const read = await load(copy, 2);
+  expect(read).toMatchObject({ canWrite: false, row: { currentLoan: { id: 1 } } });
+  expect([read.options, read.rowOptions?.remarks]).toEqual([undefined, undefined]);
+  const settings = await load(desk);
+  expect(settings).toMatchObject({ canSave: false, row: { crate: { id: 1 } } });
+  expect(settings.options).toBeUndefined();
+  now.viewer = caller("admin");
 });
