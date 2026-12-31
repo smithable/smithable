@@ -1163,18 +1163,23 @@ async function rolePagesFlow(dir, base) {
       dir,
       `select id from sessions where id not in (select session_id from bookings where attendee_id in ('${me.id}', '${user.id}')) order by id desc limit 2`,
     );
-    write(
-      dir,
-      `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${own.id}, '${me.id}', 1, 1);
-       insert into bookings (session_id, attendee_id, created_at, updated_at) values (${others.id}, '${user.id}', 1, 1)`,
-    );
-    const after = await mine();
+    const book = (session, attendee) =>
+      write(
+        dir,
+        `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${session}, '${attendee}', 1, 1)`,
+      );
+    book(others.id, user.id);
+    const theirs = await mine();
+    book(own.id, me.id);
+    const both = await mine();
     write(
       dir,
       `delete from bookings where (session_id = ${own.id} and attendee_id = '${me.id}') or (session_id = ${others.id} and attendee_id = '${user.id}')`,
     );
-    if (specFailed("owned-by", after !== before + 1))
-      throw new Error(`the attendee's bookings go from ${before} to ${after}`);
+    if (specFailed("owned-by", theirs !== before || both !== before + 1))
+      throw new Error(
+        `the member's list goes from ${before} to ${theirs} with another's booking, ${both} with their own`,
+      );
     console.log(
       "  ✓ browser: the team page lists people and invites; the data page lists every model and its records; a booking is its attendee's",
     );

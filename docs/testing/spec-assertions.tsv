@@ -160,7 +160,7 @@ smithable.yml.models.*.fields.*.min	crm	crmFormsFlow	if (specFailed("field-min",
 smithable.yml.models.*.fields.*.type	crm	browserFlow	if (specFailed("field-type", !page.url().endsWith("/customers/new"))) throw new Error("a money field took a word");
 smithable.yml.models.*.fields.*.unique	invoicing	invoiceFormsFlow	if (specFailed("field-unique", same !== 1)) throw new Error("two invoices have one number");
 smithable.yml.models.*.namedBy	booking	bookingFormsFlow	if (specFailed("named-by", !/^[A-Za-z ]+ · .*\d{2}:\d{2}/.test(named))) throw new Error(`a session is offered as ${named}`);
-smithable.yml.models.*.ownedBy	booking	rolePagesFlow	if (specFailed("owned-by", after !== before + 1)) throw new Error(`the attendee's bookings go from ${before} to ${after}`);
+smithable.yml.models.*.ownedBy	booking	rolePagesFlow	if (specFailed("owned-by", theirs !== before || both !== before + 1)) throw new Error( `the member's list goes from ${before} to ${theirs} with another's booking, ${both} with their own`, );
 smithable.yml.models.*.review	marketplace	reviewFlow	if (specFailed("model-review", !told || (await photo(id)) !== 404 || (await listed()))) throw new Error("the new photo does not wait for its review");
 smithable.yml.models.*.trash	crm	browserFlow	if (specFailed("trash-restore", restored[0].n !== 1)) throw new Error("the customer did not come back from the trash");
 smithable.yml.outgoing	booking	outgoingFlow	if ( specFailed( "booking-mail", !/^To: dev-member@/m.test(made) || !/^Subject: Your booking: \S.* · /m.test(made), ) ) throw new Error(`the confirmation: ${made.slice(0, 600)}`);
