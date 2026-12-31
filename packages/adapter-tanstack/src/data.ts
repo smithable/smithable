@@ -417,7 +417,7 @@ export const ${n.options} = createServerFn()${
 /** Whom a ${inert(n.label.toLowerCase())} can be given to: null for a viewer who can only make their own. */
 export const ${n.ownerOptions} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return (!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? userChoices() : null;
+  return (!!viewer && (!!viewer.system || ${n.access}.write.roles.includes(viewer.role))) ? userChoices(viewer) : null;
 });
 `
     : addressField
@@ -2458,7 +2458,7 @@ function peopleFunction(model: ModelIR, n: ReturnType<typeof names>): string {
    * ${inert(n.pluralLabel.toLowerCase())} and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
-    return allows(${n.access}.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+    return allows(${n.access}.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;
   },
 `
     : "";

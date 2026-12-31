@@ -86,8 +86,11 @@ test("the menu, the links to Activity and its page ask one rule: who opens the p
 test("whether a role may be given is asked before whether the person's address is confirmed", () => {
   const server = app(OFFICE + STAFF)("src/generated/users.server.ts");
   const set = server.slice(server.indexOf("export async function setRole("));
-  expect(set.indexOf("mayGrant(by, target.role)")).toBeGreaterThan(0);
-  expect(set.indexOf("mayGrant(by, role)")).toBeLessThan(set.indexOf("target.verified"));
+  // The role they have, which may be one the app no longer has, and the one they get.
+  for (const asked of ["mayTake(by, target.role)", "mayGrant(by, role)"]) {
+    expect(set.indexOf(asked), asked).toBeGreaterThan(0);
+    expect(set.indexOf(asked), asked).toBeLessThan(set.indexOf("target.verified"));
+  }
 });
 
 test("a tile over records a role reads only when it made them, and may not make, is left out while it has none", () => {
