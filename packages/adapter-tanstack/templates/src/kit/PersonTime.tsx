@@ -1,5 +1,5 @@
-// Smithable app kit: a signed-in person's own time zone and clock, in the settings window
-// (src/kit/Settings.tsx). Kept with a button, since the page is then read again.
+// Smithable app kit: a person's own time zone and clock. In the settings window
+// (src/kit/Settings.tsx), kept with a button, since the page is then read again.
 import { useId, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label, NativeSelect } from "#/components/ui/input";

@@ -1,5 +1,5 @@
-// Smithable app kit: the choice of appearance (System, Light, Dark), in the settings window
-// (src/kit/Settings.tsx). The choice is the browser's (src/kit/appearance.ts).
+// Smithable app kit: the choice of light, dark or the system's. It stands in the settings window
+// (src/kit/Settings.tsx), and is the browser's (src/kit/appearance.ts).
 import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { type Appearance, chooseAppearance, storedAppearance } from "./appearance";

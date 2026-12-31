@@ -1,5 +1,5 @@
-// Smithable app kit: a person's settings, in a small window behind a gear: in the menu, and in a
-// public page's footer, where it holds the appearance alone.
+// Smithable app kit: a person's settings, in a window behind a gear. The gear is in the menu, and in
+// a public page's footer, where the window holds the appearance alone.
 import { Settings, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { cn } from "#/lib/utils";

@@ -11818,14 +11818,16 @@ async function legalCheck(dir, base, ir, auth) {
       const page = await browser.newPage();
       await signInAs(page, base, "admin");
       await open(page, `${base}${route}`);
-      await page.locator("h2").first().waitFor();
+      // Inside main: the menu's settings window has a heading too, hidden while it is closed.
+      await page.locator("main h2").first().waitFor();
       html = await page.content();
     } finally {
       await browser.close();
     }
   }
   if (operator && !html.includes(operator)) problems.push("the operator's name is not on the page");
-  const parts = (html.match(/<h2[^>]*>/g) ?? []).length;
+  const main = /<main[\s\S]*<\/main>/.exec(html)?.[0] ?? "";
+  const parts = (main.match(/<h2[^>]*>/g) ?? []).length;
   if (parts < 5) problems.push(`only ${parts} parts`);
   for (const word of ["cookie", "sign in", "90 days"])
     if (!html.toLowerCase().includes(word)) problems.push(`nothing about "${word}"`);
