@@ -1,7 +1,7 @@
 // Parts both modes show: the app's preview and the change trace (ARCHITECTURE §9.7).
 
 import type { SpecPlugin, Verification } from "@smithable/core";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type TraceEntry } from "./api";
 import { entryText, grouped, numbers, restores, summary as summaryOf } from "./history";
@@ -22,6 +22,7 @@ import { useVerified, Verified } from "./Verified";
 
 /** How long the note that the preview's records are samples stays before it closes by itself. */
 const SAMPLES_NOTICE_MS = 15_000;
+const PREVIEW_READY_MS = 15_000;
 
 const PAGE_KEY = "smithable:preview-page";
 /** The page the preview is on, e.g. "/customers/12". */
@@ -117,7 +118,7 @@ export function Preview({
   onQuietReady?: () => void;
   /** The preview did not come after its tries (true), or came after all (false). */
   onStuck?: (stuck: boolean) => void;
-  /** A change went through and the preview is about to reload with it. */
+  /** Studio is applying a change or the preview is about to reload with it. */
   updating?: boolean;
   /** The reload a change should bring has not come: the page is still the one from before it. */
   late?: boolean;
@@ -195,6 +196,7 @@ export function Preview({
     const onKey = (e: KeyboardEvent) => {
       if (over.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
+        setExpired(undefined);
         setAttempt((n) => n + 1);
       }
     };
@@ -205,8 +207,10 @@ export function Preview({
   // retries a page that failed to load: the frame is made once the server answers ("Starting…"
   // until then, retried with a short backoff), and after a few minutes a Retry button.
   const [attempt, setAttempt] = useState(0);
+  const [expired, setExpired] = useState<string>();
   // A new frame after every change, Go or Retry; the server's state is for one frame.
-  const frameKey = `${version}-${opened}-${attempt}`;
+  const reloadKey = `${version}-${opened}`;
+  const frameKey = `${reloadKey}-${attempt}`;
   const [answer, setAnswer] = useState({
     key: "",
     server: "starting" as "starting" | "up" | "down",
@@ -218,21 +222,11 @@ export function Preview({
   const src = useMemo(() => previewFrameSource(url, current.current), [frameKey, url]);
   // The last page that was up stays on screen while the next one starts (a change can restart
   // the app's server for seconds), instead of an empty panel.
-  // It is the last frame whose page said it was ready: one that loaded an error page while the
-  // server rebuilt never replaces it, so a change shows the old page dimmed, never a white one.
+  // Only a hydrated page that has applied Select mode replaces the previous frame.
   const [shown, setShown] = useState<{ key: string; src: string; opened: number }>();
-  const now = useRef({ frameKey, opened, url });
-  now.current = { frameKey, opened, url };
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (!isPreviewMessage(e) || e.data.type !== "ready") return;
-      if (e.source !== frame.current?.contentWindow) return;
-      const { frameKey: key, opened: at, url: base } = now.current;
-      setShown({ key, src: previewFrameSource(base, current.current), opened: at });
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
-  }, []);
+  const [spokenFrame, setSpokenFrame] = useState<string>();
+  const now = useRef({ frameKey, opened, url, spokenFrame });
+  now.current = { frameKey, opened, url, spokenFrame };
   // Only across a change to the app: after Go the page asked for comes, not the last one (whose
   // location messages would otherwise put the old address back).
   const stale = shown && shown.key !== frameKey && shown.opened === opened ? shown : undefined;
@@ -265,8 +259,6 @@ export function Preview({
   // Error pages in a row: a request that arrived while the server rebuilt after a change gets
   // a 500 page, which answers but has no editor; it is loaded again, a few times.
   const errors = useRef(0);
-  // The page's editor spoke, if only to say that the app failed: then its script did start.
-  const spoke = useRef(false);
   // A page whose script has not started after the tries (its route file answered 500 for longer,
   // T5409) is said, and loaded again after longer and longer: on a busy machine it may only be slow,
   // and starting the preview again would throw away what it has compiled.
@@ -291,14 +283,15 @@ export function Preview({
   }, [version]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (isPreviewMessage(e) && e.data.type === "ready") {
+      if (!isPreviewMessage(e)) return;
+      if (e.data.type === "ready") {
         ready.current = true;
         errors.current = 0;
         setSilent(false);
         onStuck?.(false);
       }
-      if (isPreviewMessage(e) && (e.data.type === "ready" || e.data.type === "errored"))
-        spoke.current = true;
+      if (e.data.type === "ready" || e.data.type === "errored")
+        setSpokenFrame(now.current.frameKey);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -310,17 +303,14 @@ export function Preview({
     ready.current = false;
     // Only for the frame that loaded: one made since has its own.
     const still = () => !ready.current && now.current.frameKey === frameKey;
-    const again = () => {
-      spoke.current = false;
-      setAttempt((n) => n + 1);
-    };
+    const again = () => setAttempt((n) => n + 1);
     setTimeout(async () => {
       if (!still()) return;
       if (!(await answers()) || errors.current++ < 3) return again();
       if (!still()) return;
       onStuck?.(true);
       // The app's own failure is on the page, which tries again by itself.
-      if (spoke.current) return;
+      if (now.current.spokenFrame === frameKey) return;
       setSilent(true);
       setTimeout(() => still() && again(), Math.min(15_000 * 2 ** (errors.current - 3), 240_000));
     }, 8000);
@@ -345,12 +335,14 @@ export function Preview({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
-  // Tell the page's editor about select mode now, and whenever the page (re)loads.
-  useEffect(() => {
-    const send = () =>
+  // Keep the frame inert until it acknowledges the latest mode after hydration.
+  const selectRequest = useRef(0);
+  useLayoutEffect(() => {
+    const send = () => {
       frame.current?.contentWindow?.postMessage(
         {
           type: "smithable:select-mode",
+          request: ++selectRequest.current,
           on: Boolean(selecting),
           shift: Boolean(shiftSelecting),
           code: Boolean(inCode),
@@ -358,11 +350,18 @@ export function Preview({
         },
         previewTarget(),
       );
-    send();
+    };
     const onMessage = (e: MessageEvent) => {
-      if (isPreviewMessage(e) && e.data.type === "ready") send();
+      if (!isPreviewMessage(e)) return;
+      if (e.data.type === "ready") send();
+      if (e.data.type !== "select-mode-applied" || e.data.request !== selectRequest.current) return;
+      const { frameKey: key, opened: at, url: base } = now.current;
+      const src = previewFrameSource(base, current.current);
+      setExpired(undefined);
+      setShown((old) => (old?.key === key && old.src === src ? old : { key, src, opened: at }));
     };
     window.addEventListener("message", onMessage);
+    send();
     return () => window.removeEventListener("message", onMessage);
   }, [selecting, shiftSelecting, inCode]);
   // What the last change touched, flashed in the page (motion.md 9a): at once, for a change the
@@ -508,8 +507,22 @@ export function Preview({
     if (go.width) showAt(go.width);
     open(go.path);
   }, [go]);
-  // Updating until the new frame is up: the last one stays meanwhile, dimmed, then is replaced.
-  const reloading = updating || Boolean(stale);
+  const waitingForFrame = shown?.key !== frameKey;
+  const replacing = waitingForFrame && (server === "up" || Boolean(stale));
+  const awaitingReady = waitingForFrame && (answer.server === "up" || Boolean(stale));
+  const timedOut = waitingForFrame && expired === reloadKey;
+  // When the page has spoken, let the maker see and use it after the wait, including its own
+  // error screen. A silent page still leaves the last good page and Studio's recovery in place.
+  const showUnconfirmed = timedOut && spokenFrame === frameKey && server === "up";
+  // Automatic retries share the deadline for the same reload.
+  useEffect(() => {
+    if (!awaitingReady || timedOut) return;
+    const timer = setTimeout(() => setExpired(reloadKey), PREVIEW_READY_MS);
+    return () => clearTimeout(timer);
+  }, [awaitingReady, reloadKey, timedOut]);
+  const reloading = !showUnconfirmed && !silent && (updating || replacing);
+  const showUpdating = reloading && !quietlyReplacing;
+  const blocked = !showUnconfirmed && (updating || waitingForFrame);
   // How wide the app is shown (T216 a): the pane's width as a rule, or a tablet's or a phone's, so
   // a narrow pane beside Smith is not taken for the app; kept for this browser.
   const [width, setWidth] = useState(keptWidth);
@@ -777,13 +790,13 @@ export function Preview({
                   key={stale.key}
                   title="Previous preview"
                   aria-hidden
+                  inert
                   tabIndex={-1}
                   src={stale.src}
-                  // Dimmed only when the new page takes a while: a change the app takes in
-                  // without restarting (an undo) reloads in about a second, with nothing to see.
                   className={cx(
                     "pointer-events-none absolute inset-0 h-full w-full border-0",
-                    !quietlyReplacing && "opacity-60 transition-opacity delay-500 duration-200",
+                    !quietlyReplacing && "opacity-60",
+                    showUnconfirmed && "invisible",
                   )}
                 />
               )}
@@ -796,15 +809,35 @@ export function Preview({
                   }}
                   key={frameKey}
                   title="App preview"
+                  inert={blocked}
                   // The kit's copy buttons (keys, invitation links) write to the clipboard.
                   allow="clipboard-write"
                   data-flashed={flashedConcepts}
                   src={src}
                   onLoad={loaded}
-                  className={cx("absolute inset-0 h-full w-full border-0", stale && "opacity-0")}
+                  className={cx(
+                    "absolute inset-0 h-full w-full border-0",
+                    blocked && "pointer-events-none",
+                    stale && !showUnconfirmed ? "opacity-0" : blocked && "opacity-60",
+                  )}
                 />
               )}
-              {silent && server === "up" && (
+              {showUnconfirmed && (
+                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-line bg-panel p-3 text-sm">
+                  <p role="status">Studio is still waiting for the preview to finish loading.</p>
+                  <Button
+                    className="shrink-0"
+                    onClick={() => {
+                      setExpired(undefined);
+                      errors.current = 0;
+                      setAttempt((n) => n + 1);
+                    }}
+                  >
+                    Retry preview
+                  </Button>
+                </div>
+              )}
+              {silent && !showUnconfirmed && server === "up" && (
                 <div
                   role="status"
                   data-preview-silent
@@ -813,13 +846,14 @@ export function Preview({
                   <Stuck
                     said="The preview's page has not started yet. Studio keeps trying."
                     retry={() => {
+                      setExpired(undefined);
                       errors.current = 0;
                       setAttempt((n) => n + 1);
                     }}
                   />
                 </div>
               )}
-              {late && !stale && (
+              {late && !stale && !reloading && !showUnconfirmed && (
                 <p
                   role="status"
                   className="absolute top-3 left-1/2 z-20 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
@@ -842,10 +876,13 @@ export function Preview({
                   </button>
                 </p>
               )}
-              {(runtimeProgress || checkingRuntime || (stale && !quietlyReplacing)) && (
+              {!showUnconfirmed && (runtimeProgress || checkingRuntime || showUpdating) && (
                 <p
                   role="status"
-                  className="appear-late absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel"
+                  className={cx(
+                    "absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full bg-fg/80 px-3 py-1 text-xs text-panel",
+                    !showUpdating && "appear-late",
+                  )}
                 >
                   {runtimeProgress ? (
                     <RuntimeProgressText progress={runtimeProgress} />

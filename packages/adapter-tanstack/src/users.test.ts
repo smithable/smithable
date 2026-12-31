@@ -89,7 +89,7 @@ test("without a users page nothing of it is generated", () => {
 });
 
 test("a member who takes over what each may have only one of is refused in words", () => {
-  const said = "w.teamRefused.twice(heir.name, giving)";
+  const said = "w.teamRefused.twice(called(heir), giving)";
   const usersOf = (text: string) => {
     const other = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
     const auth = validateAuth({ path: "smithable.auth.yml", text: OPEN }, other).auth as AuthIR;
@@ -231,4 +231,16 @@ test("a person whom records must name as they are now is not removed without som
   expect(computed).toContain('import { customerFormulas } from "./customer.formulas";');
   // An app without such a field has none of it.
   expect(server("manager: User")).not.toMatch(/fits|if \(!heir &&/);
+});
+
+test("the page says whether someone removed can come back by themselves", () => {
+  const page = (text: string) => file(files(authOf(text)), "src/routes/team/index.tsx");
+  expect(page(OPEN)).toContain("\n        openSignUp\n");
+  expect(page(CLOSED)).not.toContain("openSignUp");
+});
+
+test("the app's own test tries a role that is gone, and a choice of someone without a name", () => {
+  const own = file(files(authOf(OPEN)), "src/generated/users.test.ts");
+  expect(own).toContain("a role the app no longer has is an administrator's to take away");
+  expect(own).toContain('import { userChoices } from "#/generated/user-choices.server";');
 });

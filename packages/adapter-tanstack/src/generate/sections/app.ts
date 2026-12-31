@@ -95,10 +95,10 @@ export const app: SectionGenerator = {
             "src/generated/payments.server.ts",
             paymentsServerModule(ir, options.paymentProvider ?? "fake", t),
           ),
-          generated("src/generated/payments.text.server.ts", paymentTextModule(ir, t)),
+          generated("src/generated/payments.text.server.ts", paymentTextModule(ir, t, ux)),
           generated(
             "src/generated/payments.ts",
-            paymentsFunctions(ir, t, payEntries(ir, options.content).length > 0),
+            paymentsFunctions(ir, t, auth, payEntries(ir, options.content).length > 0),
           ),
           ...paymentRoutes(options.paymentProvider ?? "fake", ir, hasSignIn(auth)).map((r) =>
             generated(r.path, r.content),

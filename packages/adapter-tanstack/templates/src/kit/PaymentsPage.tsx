@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
+import { AppLink } from "./AppLink";
 import { PageHeader } from "./AppShell";
 import { instantText, moneyText, paymentNote } from "./format";
 import { refusalText } from "./refusal";
@@ -20,12 +21,21 @@ export interface PaymentListed {
   reference: string | null;
   note: string | null;
   description: string;
+  /** The record it is for, by its title, and its page: only where the viewer may read and open it. */
+  title?: string;
+  href?: string;
   refundable: boolean;
   /** A refund the provider never answered: asked again, never made twice. */
   again?: boolean;
 }
 
 const STATES = ["pending", "paid", "failed", "refunding", "refunded"];
+
+/** What the payer read, after the record's title unless it says it already. */
+const about = ({ title, description }: PaymentListed) =>
+  title && !description.includes(title)
+    ? [title, description].filter(Boolean).join(" · ")
+    : description;
 
 export function PaymentsPage({
   rows,
@@ -78,7 +88,15 @@ export function PaymentsPage({
               <li key={p.id} data-part="payment" className="flex flex-wrap items-center gap-3 p-3">
                 <span className="tabular-nums font-medium">{moneyText(p.amount, p.currency)}</span>
                 <span>{w.paymentStatus(p.status)}</span>
-                <span className="min-w-0 flex-1 truncate">{p.description}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {p.href ? (
+                    <AppLink href={p.href} className="underline-offset-4 hover:underline">
+                      {about(p)}
+                    </AppLink>
+                  ) : (
+                    about(p)
+                  )}
+                </span>
                 <span className="text-sm text-muted-foreground">{instantText(p.at, timeZone)}</span>
                 {p.reference && (
                   <span className="text-xs text-muted-foreground">{p.reference}</span>

@@ -10,6 +10,9 @@ export async function openFormEntry(scope, name) {
   return entry;
 }
 
+// The inner page can show its Select cursor before Studio accepts input from the frame.
+export const livePreview = (page) => page.frameLocator('iframe[title="App preview"]:not([inert])');
+
 export async function openPreviewAddress(page) {
   const pageName = page.locator("[data-preview-page]");
   await pageName.waitFor();

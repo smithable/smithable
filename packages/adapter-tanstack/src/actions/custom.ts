@@ -267,7 +267,7 @@ ${
     ? `/** The people the "${action.name}" action may be given: only for who may run it (T3261). */
 export const ${a.userOptions} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return allows(${a.access}, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : [];
+  return allows(${a.access}, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : [];
 });
 
 `

@@ -49,8 +49,8 @@ pages:
 **Server functions** in `src/generated/users.server.ts`, each checking the page's rule (`pageAccess`, admins always pass):
 - `listUsers`: users (name, email, role, created) and open invitations (email, role, expires, link), one list with a status.
 - `invite(email, role)`: refuses an address that already has a user, replaces an open invitation for the same address (resend), writes the row and sends the mail with `sendMail` from the kit. Without mail settings the mail lands in the dev outbox and the page shows the link to copy; the page always shows it.
-- `setRole(userId, role)`: not on yourself, and the last admin stays an admin.
-- `removeUser(userId)`: not yourself, not the last admin. Sessions and accounts go with the user (Better Auth's cascade); records they owned keep existing with no owner; a required `User` field that still refers to them refuses the removal ("still referred to by 3 orders; reassign them first"), like any record in use.
+- `setRole(userId, role)`: not on yourself, and the last admin stays an admin. Someone whose role the app no longer has is shown with it ("coach (removed role)"); only an administrator gives them another, or removes them.
+- `removeUser(userId)`: not yourself, not the last admin. Sessions and accounts go with the user (Better Auth's cascade); with open sign-up they may sign up again, and the page says so before the removal; records they owned keep existing with no owner; a required `User` field that still refers to them refuses the removal ("still referred to by 3 orders; reassign them first"), like any record in use.
 - `withdraw(invitationId)`.
 
 **The page.** `src/kit/Users.tsx` (copied only into apps with a users page): the table with a status column ("Active" or "Invited, expires 12 Oct"), an invite form (email, role from the app's roles, with descriptions), a role menu per row and Remove / Withdraw / Resend / Copy link. The route file is generated per page like a dashboard's, and reads its texts (title, subtitle, and the invite form's texts by part name) from `smithable.content.yml`.

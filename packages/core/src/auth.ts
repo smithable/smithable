@@ -326,6 +326,18 @@ export function validateAuth(
         );
         continue;
       }
+      // "admin" is there from the start, also when it is not listed.
+      const alike = auth.roles.find(
+        (r) => r.name !== key && r.name.toLowerCase() === key.toLowerCase(),
+      );
+      if (alike) {
+        ctx.error(
+          keyNode,
+          "duplicate-name",
+          `The roles "${alike.name}" and "${key}" differ only in capital letters; give one of them another name.`,
+        );
+        continue;
+      }
       const role: RoleIR = { name: key, grants: key === "admin" ? "all" : {} };
       const where = `role "${key}"`;
       if (isScalar(value) && value.value === "all") {
