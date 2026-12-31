@@ -123,11 +123,11 @@ let browser;
 test.before(async () => {
   const dir = newApp("business", "hero-place");
   writeFileSync(join(dir, "src/routes/index.tsx"), page);
-  // Only an app with a film has this one.
-  copyFileSync(
-    join(repo, "packages/adapter-tanstack/templates/src/kit/Film.tsx"),
-    join(dir, "src/kit/Film.tsx"),
-  );
+  for (const file of ["Film.tsx", "Movement.tsx"])
+    copyFileSync(
+      join(repo, "packages/adapter-tanstack/templates/src/kit", file),
+      join(dir, "src/kit", file),
+    );
   stop = await serveDev(dir, port);
   browser = await chromium.launch();
   // The server's first answer builds the page.
@@ -571,4 +571,44 @@ test("a film's pause button comes after the hero's own for the keyboard, down th
       for (const [i, { y }] of upTo.entries())
         assert.ok(i === 0 || y >= upTo[i - 1].y - 1, `${at}: ${upTo[i].name} jumps up`);
     }
+});
+
+test("the film stops at a third and stays paused after a trip down the page", async (t) => {
+  const body = await film();
+  for (const width of [1440, 320]) {
+    const tab = await browser.newPage({ viewport: { width, height: 900 } });
+    t.after(() => tab.close());
+    await tab.route("**/films/test.webm", (route) =>
+      route.fulfill({ contentType: "video/webm", body }),
+    );
+    await tab.goto(`${base}/?c=photo-over-film`, { waitUntil: "networkidle" });
+    const video = tab.locator("[data-part='film']");
+    const button = tab.locator("[data-part='film-pause']");
+    await video.scrollIntoViewIfNeeded();
+    await button.waitFor();
+    const scroll = async (fraction) => {
+      await video.evaluate((v, fraction) => {
+        const { bottom, height } = v.getBoundingClientRect();
+        window.scrollBy({ top: bottom - height * fraction, behavior: "instant" });
+      }, fraction);
+    };
+    const paused = (value) =>
+      tab.waitForFunction((value) => document.querySelector("video")?.paused === value, value, {
+        timeout: 5000,
+      });
+    await scroll(0.32);
+    await paused(true);
+    await scroll(0.34);
+    await paused(false);
+    await video.scrollIntoViewIfNeeded();
+    await button.click();
+    await paused(true);
+    assert.equal(await button.getAttribute("aria-label"), "Play the film");
+    await scroll(0);
+    await video.scrollIntoViewIfNeeded();
+    await tab.waitForTimeout(250);
+    assert.ok(await video.evaluate((v) => v.paused));
+    await button.click();
+    await paused(false);
+  }
 });

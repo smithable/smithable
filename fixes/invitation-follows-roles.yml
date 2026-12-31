@@ -1,0 +1,8 @@
+id: invitation-follows-roles
+title: An invitation did not follow the roles the app has now; one to a role that is gone gives the default role.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:users]
+migration: none

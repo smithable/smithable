@@ -41,6 +41,8 @@ test("a hero's film is handed to the hero, and its code is written only with it 
   const file = (files: typeof still, path: string) => files.find((f) => f.path === path)?.content;
   expect(file(still, "src/kit/Film.tsx")).toBeUndefined();
   expect(file(moving, "src/kit/Film.tsx")).toContain("export function Film(");
+  expect(file(still, "src/kit/Movement.tsx")).toBeUndefined();
+  expect(file(moving, "src/kit/Movement.tsx")).toContain("export function watchMovement(");
   const home = file(moving, "src/routes/index.tsx") ?? "";
   expect(home).toContain('import { Film } from "#/kit/Film";');
   expect(home).toContain(
@@ -48,7 +50,12 @@ test("a hero's film is handed to the hero, and its code is written only with it 
   );
   // Without the film every other file is byte for byte the still app's.
   const others = (files: typeof still) =>
-    files.filter((f) => f.path !== "src/kit/Film.tsx" && f.path !== "src/routes/index.tsx");
+    files.filter(
+      (f) =>
+        f.path !== "src/kit/Film.tsx" &&
+        f.path !== "src/kit/Movement.tsx" &&
+        f.path !== "src/routes/index.tsx",
+    );
   expect(others(moving)).toEqual(others(still));
   expect(file(still, "src/routes/index.tsx")).not.toContain("Film");
 });
