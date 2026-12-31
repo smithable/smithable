@@ -19,6 +19,12 @@ export function siteTarget(link: string): { page: string; section?: string } {
   return section ? { page, section } : { page };
 }
 
+/** A link as the spec writes it: a page's name, or the page and its section. */
+export function writtenLink(link: string): string | { page: string; section: string } {
+  const { page, section } = siteTarget(link);
+  return section ? { page, section } : page;
+}
+
 /** Whether someone can reach the page in the site's frame: public, or with `frame: site`. */
 function onSite(page: PageIR, auth: AuthIR, ux?: UxIR): boolean {
   const frame = ux?.pages[page.id]?.frame;

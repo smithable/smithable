@@ -92,6 +92,31 @@ test("the exact manifest path determines a reference; similarly named prose stay
   ]);
 });
 
+test("the site's menu offers pages and their parts; its button takes one", () => {
+  const site = (value: unknown) =>
+    referenceWith(fixture().document, ["siteNavigation"], value) as object;
+  const groups = site({ learn: ["articles"], button: "articles" });
+  const learn = control(["siteNavigation", "learn"], groups);
+  expect([learn?.multiple, learn?.links]).toEqual([true, true]);
+  expect(learn?.options.map((option) => option.value)).toEqual(
+    expect.arrayContaining(["invoices", "articles"]),
+  );
+  expect(control(["siteNavigation", "button"], groups)?.multiple).toBe(false);
+  expect(control(["siteNavigation"], site(["articles"]))?.multiple).toBe(true);
+  // Groups are added by name in the general form.
+  expect(control(["siteNavigation"], groups)).toBeUndefined();
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: A }\npages:\n  home: { landing: { hero: , prices: { pricing: } } }\nsiteNavigation: { button: { page: home, section: prices } }\n",
+  });
+  if (!ir) throw Error("Invalid site fixture");
+  const link = { page: "home", section: "prices" };
+  expect(referenceControl(["siteNavigation", "button"], link, {}, ir)?.options).toContainEqual({
+    value: "home.prices",
+    label: "Home: Prices",
+  });
+});
+
 test("typed dependent candidates recompute from local raw values, not the last saved IR", () => {
   const { document } = fixture();
   expect(values(["payments", "pay", "amount"], document)).toEqual(["total"]);

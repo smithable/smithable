@@ -7,7 +7,7 @@ import { kebab } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { linkedSections } from "../../patterns/sections.js";
 import { called, noSuch, taken, unknownPages } from "../../plain.js";
-import { byDefault, siteTarget } from "../../site-menu.js";
+import { byDefault, siteTarget, writtenLink } from "../../site-menu.js";
 import { nearOrNames } from "../../suggest.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
@@ -165,12 +165,6 @@ const setNavigation: Operation<{ menu: string; pages: string[] }> = {
     } else spec.put(["navigation", menu], pages);
     return [];
   },
-};
-
-/** A link as the spec writes it: a page's name, or the page and its section. */
-const writtenLink = (link: string) => {
-  const { page, section } = siteTarget(link);
-  return section ? { page, section } : page;
 };
 
 /** Refuses a link to a page the app has not, or to a section no link can lead to. */

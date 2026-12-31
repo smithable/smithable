@@ -202,9 +202,12 @@ function SiteMenu({
     >
       <ul
         className={cn(
-          "flex h-11 flex-wrap content-start gap-x-6",
-          // Tab scrolls an entry on a hidden line into the row; room for its focus ring.
-          fits === undefined && "-mx-1 overflow-hidden px-1 has-[details[open]]:overflow-visible",
+          "flex h-11 content-start gap-x-6",
+          // Once measured the entries that fit keep one line: half a pixel short, the last would
+          // stand below the bar. Before that, Tab scrolls an entry on a hidden line into the row;
+          // room for its focus ring.
+          fits === undefined &&
+            "-mx-1 flex-wrap overflow-hidden px-1 has-[details[open]]:overflow-visible",
           fits === undefined && grouped && "-mx-3 px-3",
           // Out of the row with nothing to show, and its entries still measured.
           shown === 0 && "absolute",
@@ -293,10 +296,13 @@ const fillScreen = (menu: HTMLElement | null) => {
 /** The phone menu's links with groups: each folds out in place, the one with this page open. */
 function GroupedMenu({
   menu,
+  first,
   link,
   onChoose,
 }: {
   menu: (LandingLink | LandingGroup)[];
+  /** The site's filled button, over the links. */
+  first?: React.ReactNode;
   /** The way into the app, for one signed in: Sign out has its place in the bar. */
   link?: LandingLink | undefined;
   onChoose: () => void;
@@ -323,6 +329,7 @@ function GroupedMenu({
       ref={list}
       className="mx-auto max-w-(--landing-width) divide-y divide-divider px-5 py-2 [overflow-wrap:anywhere]"
     >
+      {first}
       {menu.map((m) =>
         isGroup(m) ? (
           <li key={m.label}>
@@ -603,6 +610,18 @@ function LandingLayoutView({
   };
   // On a phone the menu button holds the link and signing out too; two buttons alone fold as well.
   const folds = barMenu.length > 0 || Boolean(link && onSignOut);
+  const buttonRow = button && (
+    <li className="py-3">
+      <Link
+        {...target(button)}
+        data-part="site-button"
+        onClick={() => setOpen(false)}
+        className={cn(buttonVariants(), "h-auto min-h-11 w-full whitespace-normal")}
+      >
+        {button.label}
+      </Link>
+    </li>
+  );
   const contact = site?.contact;
   const contactBand = footer?.contactBand && contact !== undefined;
   // Columns when there is something to put in them; otherwise the one line it always had.
@@ -805,8 +824,8 @@ function LandingLayoutView({
                   className={cn(
                     buttonVariants(),
                     "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
-                    // Beside groups a phone's bar holds the account button: this one leads the menu.
-                    grouped && folds && "max-md:hidden",
+                    // A phone's bar keeps its room for the name: the button is first in the menu.
+                    folds && "max-md:hidden",
                     tight && "md:hidden",
                     // On the brand's own wash the button takes the wash's text color.
                     clear &&
@@ -863,7 +882,8 @@ function LandingLayoutView({
               onKeyDown={closeByEscape}
             >
               <GroupedMenu
-                menu={button ? [button, ...barMenu] : barMenu}
+                menu={barMenu}
+                first={buttonRow}
                 link={onSignOut ? link : undefined}
                 onChoose={() => setOpen(false)}
               />
@@ -872,6 +892,7 @@ function LandingLayoutView({
           {open && folds && !grouped && (
             <nav ref={phoneMenu} id="site-menu" aria-label={w.site} className="border-t md:hidden">
               <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
+                {buttonRow}
                 {barMenu.length > 0 &&
                   menuPages.map((m) => (
                     <li key={linkKey(m)}>
