@@ -238,6 +238,22 @@ records still to come (docs/spec/v0.1.md).
 | Technology-neutral? | One word for a look. |
 | Better than free text plus custom code? | It follows a renamed field, is checked, and reads through the same access as every other records section. |
 
+#### What stands beside a text, a question and a closing call
+
+Three looks of a landing page's sections (`smithable.ux.yml`, docs/spec/v0.1.md): a text section
+takes `heading: aside`, as records and an FAQ do; an FAQ takes `layout: rows`, each answer beside
+its question, and a list of four `columns`; a call to action takes `layout: picture` or `contact`.
+The rule between an FAQ's columns belongs to those looks and is no choice of its own. A page that
+names none is generated as before.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | A public page of almost any business has a text, its common questions and a closing call; these are the usual ways to lay them out on a wide screen. |
+| Deterministic? | One named value per section picks one arrangement. The picture is the section's own and the contact details are the site's. No model is asked. |
+| Reduces AI use or ambiguity? | "Put the address beside the button" and "answers next to the questions" are one operation each; they were custom sections, or the address typed again into the text. |
+| Technology-neutral? | Words for what stands where: no sizes, no CSS. |
+| Better than free text plus custom code? | The same words, order and heading levels in every look, one column on a phone, text checked for contrast, and an address changed in one place. |
+
 #### When, on a records section's cards
 
 A records section's `line` (`smithable.ux.yml`), one field under each card's title, may be a date or

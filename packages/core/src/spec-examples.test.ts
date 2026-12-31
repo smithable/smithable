@@ -80,6 +80,7 @@ pages:
     landing:
       hero:
       classes: { records: Session }
+      story: { text: }
       services: { records: Service }
       features:
       pricing:
