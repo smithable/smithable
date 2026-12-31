@@ -1,4 +1,5 @@
 import { Pause, Play } from "lucide-react";
+import { type RefObject, useEffect } from "react";
 import { cn } from "#/lib/utils";
 
 // Intersection ratios measure area. A narrow slice can still show the full height.
@@ -79,17 +80,61 @@ export function watchMovement(
   };
 }
 
+const CONTROLS =
+  'a, button, input, select, textarea, label, summary, [role="button"], [contenteditable], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * A click or tap on the moving picture, listened for on its section, since words and shade lie
+ * over it. None on a link, a button or a field over it, with text marked, or after a drag.
+ */
+function watchClicks(box: HTMLElement, toggle: () => void) {
+  const area = box.closest<HTMLElement>("section");
+  if (!area) return;
+  const marked = () => getSelection()?.isCollapsed === false;
+  let from: { x: number; y: number; marked: boolean } | undefined;
+  const press = (e: PointerEvent) => {
+    from = { x: e.clientX, y: e.clientY, marked: marked() };
+  };
+  const click = (e: MouseEvent) => {
+    const control = (e.target as Element).closest(CONTROLS);
+    if (e.defaultPrevented || (control && control !== area && area.contains(control))) return;
+    // The click that only takes a marking away is none either.
+    if (marked() || from?.marked) return;
+    if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 6) return;
+    const at = box.getBoundingClientRect();
+    if (e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom)
+      return;
+    toggle();
+  };
+  area.addEventListener("pointerdown", press);
+  area.addEventListener("click", click);
+  // An iPhone would flash the whole section grey under each tap.
+  area.style.setProperty("-webkit-tap-highlight-color", "transparent");
+  return () => {
+    area.removeEventListener("pointerdown", press);
+    area.removeEventListener("click", click);
+    area.style.removeProperty("-webkit-tap-highlight-color");
+  };
+}
+
+/**
+ * Stops and starts what moves in `box`: by a click on it, and by a button for keyboard and screen
+ * reader, seen only while the keyboard is on it. There only while there is something to stop.
+ */
 export function MovementButton({
+  box,
   paused,
   toggle,
   framed,
   label,
 }: {
+  box: RefObject<HTMLElement | null>;
   paused: boolean;
   toggle: () => void;
   framed?: boolean;
   label: string;
 }) {
+  useEffect(() => (box.current ? watchClicks(box.current, toggle) : undefined), [box, toggle]);
   return (
     <button
       type="button"
@@ -97,12 +142,12 @@ export function MovementButton({
       aria-label={label}
       onClick={toggle}
       className={cn(
-        "absolute bottom-3 z-30 flex size-10 items-center justify-center rounded-full bg-black/70 text-white focus-visible:outline-hidden hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
+        "absolute bottom-3 z-30 flex size-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black print:hidden",
         // Clear of the picture's mark (bottom right) and of the shortcuts over the hero's foot.
         framed ? "left-3" : "right-3 [[data-shortcuts]_&]:bottom-16",
       )}
     >
-      {paused ? <Play aria-hidden className="size-5" /> : <Pause aria-hidden className="size-5" />}
+      {paused ? <Play aria-hidden className="size-3" /> : <Pause aria-hidden className="size-3" />}
     </button>
   );
 }
