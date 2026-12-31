@@ -4,7 +4,7 @@
    (for example when a records section has nothing to show). */
 [data-band-edge],
 [data-band-edge] + * {
-  --join-depth: clamp(1.25rem, 5vw, 4.5rem);
+  --join-depth: clamp(2rem, 5vw, 4.5rem);
 }
 [data-band-edge="slant"] + * {
   --join-shape: polygon(0 0, 100% 95%, 100% 100%, 0 100%);
@@ -50,7 +50,7 @@
       bottom: calc(100% - 1px);
       height: calc(var(--join-depth) + 1px);
       background: var(--band-surface, var(--background));
-      clip-path: var(--join-shape, ellipse(65% 100% at 50% 100%));
+      clip-path: var(--join-shape, ellipse(52% 100% at 50% 100%));
     }
     [data-kit="landing"] &::before {
       inset-inline: calc(50% - 50vw);
