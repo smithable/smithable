@@ -155,7 +155,7 @@ export function reviewSections(
             title: "Renamed earlier",
             state: "suggestion" as const,
             summary: "some history stayed under an old name",
-            heading: "nothing to do",
+            heading: "old name kept",
           },
         ]
       : []),
@@ -273,7 +273,7 @@ export function reviewSections(
       title: "Maintenance",
       state: versionsMatch ? "fine" : "needs-look",
       summary: versionsMatch ? "recorded versions match this tool" : review.maintenance.status,
-      heading: versionsMatch ? "versions match" : "check the versions",
+      heading: versionsMatch ? "versions match" : "needs a look",
     },
     {
       id: "recovery",
