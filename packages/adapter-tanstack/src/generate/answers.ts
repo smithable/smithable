@@ -25,6 +25,7 @@ import {
   trashNames,
 } from "../data/server-names.js";
 import { importNames } from "../import-module.js";
+import { customPageSource } from "../pages/custom.js";
 import { type GenContext, type GeneratedFile, HEADER, names } from "../shared.js";
 import { generated } from "./file.js";
 import { importedPath, localImports } from "./imports.js";
@@ -67,7 +68,9 @@ function modelFunctions(model: ModelIR, { ir, auth, t }: GenContext) {
     for (const handler of handlers) result.set(handler, access);
   };
   add(read, n.list, n.get, n.options);
-  add(a.create, n.create, reserve.book, importNames(model).run);
+  add(a.create, n.create, reserve.book);
+  // importRows needs a viewer even when the ordinary form accepts a visitor's record.
+  add(a.create.public ? roles(...auth.roles.map((r) => r.name)) : a.create, importNames(model).run);
   add(a.write, n.update);
   add(roles(...a.write.roles), n.ownerOptions, n.userOptions, n.windowOptions);
   add(change, timesName(model), bookedName(model));
@@ -90,7 +93,7 @@ function modelFunctions(model: ModelIR, { ir, auth, t }: GenContext) {
 
 // Start registers every function in a module reached by the pages. A module only used
 // in a server handler (for instance an API import) gives the browser no function.
-function pageModules(files: GeneratedFile[]): Set<string> {
+function pageModules(files: GeneratedFile[], { ir, options }: GenContext): Set<string> {
   const sources = files.filter(
     (f) =>
       (f.zone === "kit" || f.zone === "generated") &&
@@ -99,6 +102,14 @@ function pageModules(files: GeneratedFile[]): Set<string> {
       !f.path.endsWith(".server.ts"),
   );
   const modules = new Map(sources.map((f) => [f.path.replace(/\.tsx?$/, ""), f]));
+  // Customize moves the generated view's imports into its own component. Follow the
+  // adapter's original component, without treating project code as a declaration.
+  for (const page of ir.pages) {
+    if (!options.customPages?.includes(page.id)) continue;
+    if (page.pattern.kind !== "crud" && page.pattern.kind !== "dashboard") continue;
+    const path = `src/custom/pages/${page.id}`;
+    modules.set(path, generated(`${path}.tsx`, customPageSource(ir, page.id, options)));
+  }
   const queue = sources.filter((f) => f.path.startsWith("src/routes/") && f.path.endsWith(".tsx"));
   const seen = new Set<string>();
   for (const file of queue) {
@@ -137,7 +148,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
   ) => {
     entries.push({ name: `${kind}:${name}`, kind, source, path, methods, access, ...more });
   };
-  const reached = pageModules(files);
+  const reached = pageModules(files, ctx);
   const models = new Map(ir.models.map((m) => [kebab(m.name), m]));
   const actions = new Map(ir.actions.map((a) => [kebab(a.name), a]));
 
@@ -324,7 +335,10 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
         rules?.get(handler) ??
         (handler === "askApp" || handler === "confirmApp"
           ? ask
-          : handler === "appCard" || handler === "makeApiKey" || handler === "revokeApiKey"
+          : handler === "appCard" ||
+              handler === "makeApiKey" ||
+              handler === "revokeApiKey" ||
+              handler === "getHistory"
             ? admin
             : handler === "listPayments" || handler === "refundPayment"
               ? payments
@@ -342,8 +356,8 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
   for (const folder of ["assets", "images", "media", "uploads"])
     add("file", `${folder}/$`, "kit", `/${folder}/$`, ["GET", "HEAD"], everyone);
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const list: Answers = { entries, hooks };
-  const json = JSON.stringify(list);
+  const rows = entries.map((entry) => JSON.stringify(entry)).join(",\n    ");
+  const json = `{\n  "entries": [\n    ${rows}\n  ],\n  "hooks": ${JSON.stringify(hooks)}\n}`;
   return [
     generated(".smithable/answers.json", `${json}\n`),
     generated("src/generated/app.answers.ts", `${HEADER}export const answers = ${json};\n`),

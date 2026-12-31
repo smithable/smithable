@@ -30,7 +30,11 @@ export async function load(caller: Caller | null) {
       (soonest, stop) => Math.min(soonest, Date.parse(stop.endsAt)),
       Infinity,
     );
-    return { stops, refreshAt: stops.length ? nextEnd : null };
+    return {
+      stops,
+      checkedAt: checkedAt.getTime(),
+      refreshAfter: stops.length ? nextEnd - checkedAt.getTime() : null,
+    };
   } catch {
     return null;
   }

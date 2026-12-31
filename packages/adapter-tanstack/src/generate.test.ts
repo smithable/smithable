@@ -1,8 +1,10 @@
 import { parse } from "@babel/parser";
 import {
+  type Allowed,
   type AuthIR,
   type ContentIR,
   LANGUAGES,
+  modelAccess,
   type SpecIR,
   validateAuth,
   validateContent,
@@ -115,6 +117,43 @@ const generatedExamples = Object.entries(examples)
     const spec = ir(path, text);
     return { path, text, auth, spec, files: generateApp(spec, { ...options, auth }) };
   });
+
+test("import and record history list the callers their handlers accept across the examples", () => {
+  let publicForms = 0;
+  let histories = 0;
+  for (const { files, auth, spec } of generatedExamples) {
+    const sources = new Map(files.map((file) => [file.path, file.content]));
+    const { entries } = JSON.parse(sources.get(".smithable/answers.json") ?? "");
+    for (const { handler, file, access, source } of entries as {
+      handler?: string;
+      file?: string;
+      access: Allowed;
+      source: string;
+    }[]) {
+      if (!file) continue;
+      if (handler === "getHistory") {
+        histories++;
+        expect(sources.get(file)).toContain('if (viewer?.role !== "admin") return null');
+        expect(access).toEqual({ public: false, roles: ["admin"], owner: false });
+      } else if (file.endsWith(".import.ts") && handler?.startsWith("import")) {
+        expect(sources.get("src/kit/import.server.ts")).toContain(
+          "!o.viewer || !allows(o.access, o.viewer)",
+        );
+        const model = spec.models.find((m) => source === `models.${m.name}`);
+        if (!model) throw new Error(source);
+        const { create } = modelAccess(model, auth);
+        if (create.public) publicForms++;
+        expect(access).toEqual({
+          public: false,
+          roles: create.public ? auth.roles.map((r) => r.name) : create.roles,
+          owner: false,
+        });
+      }
+    }
+  }
+  expect(publicForms).toBeGreaterThan(0);
+  expect(histories).toBeGreaterThan(0);
+});
 
 function kitReferences(files: GeneratedFile[], auth: AuthIR) {
   const contents = new Map(files.map(({ path, content }) => [path, content]));

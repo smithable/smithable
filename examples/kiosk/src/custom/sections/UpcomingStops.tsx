@@ -4,7 +4,6 @@ import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
 import { AppLink } from "#/kit/AppLink";
 import { Section } from "#/kit/Landing";
-import { now } from "#/kit/now";
 import { clockText, dateText, whenOf } from "#/kit/time-text";
 import { wallTime } from "#/kit/zoned";
 import type { load } from "./UpcomingStops.load.server";
@@ -74,18 +73,14 @@ export function UpcomingStops({
   data: schedule,
 }: CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }) {
   const router = useRouter();
-  const refreshAt = schedule?.refreshAt;
   useEffect(() => {
-    if (refreshAt == null) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = () => {
-      const remaining = refreshAt - now().getTime();
-      if (remaining <= 0) void router.invalidate();
-      else timer = setTimeout(refresh, Math.min(remaining, 2_147_483_647));
-    };
-    refresh();
+    if (schedule?.refreshAfter == null) return;
+    // The server measures the interval. Its checkedAt changes even if the same stop
+    // comes back on a refresh, so the next timer starts with the new answer.
+    const delay = Math.min(2_147_483_647, Math.max(5_000, schedule.refreshAfter));
+    const timer = setTimeout(() => void router.invalidate(), delay);
     return () => clearTimeout(timer);
-  }, [router, refreshAt]);
+  }, [router, schedule]);
   const stops = schedule?.stops;
 
   return (
