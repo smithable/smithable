@@ -46,6 +46,7 @@ const TEXT_LOOKS: Record<string, string> = {
   by: "The date field that places each record under its day in a week layout, or shows it at in a dates layout; unsaid, the model's first date field.",
   line: "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none.",
   highlight: "The name of the plan drawn forward.",
+  sort: "The order of the section's records: a stored field of its model, or \"-field\" for the largest or latest first; unsaid, their list page's. Not with a week or dates, which go by their date.",
 };
 
 const look = Object.fromEntries(
@@ -57,7 +58,7 @@ const look = Object.fromEntries(
       properties: Object.fromEntries(
         Object.entries(options ?? {}).map(([option, values]) => [
           option,
-          values === "text" || values === "unit"
+          values === "text" || values === "unit" || values === "sort"
             ? {
                 ...(values === "unit"
                   ? { anyOf: [{ type: "string" }, { enum: [false] }] }
@@ -94,27 +95,29 @@ const look = Object.fromEntries(
                           ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
                           : kind === "faq" && option === "columns"
                             ? `One of ${values.join(", ")}, for the list layout. ${UNSAID} 1.`
-                            : kind === "hero" && option === "overlay"
-                              ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
-                              : kind === "hero" && option === "height"
-                                ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
-                                : kind === "hero" && option === "phoneFocal"
-                                  ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
-                                  : kind === "hero" && option === "eyebrow"
-                                    ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
-                                    : option === "heading"
-                                      ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
-                                      : option === "band"
-                                        ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
-                                        : option === "measure"
-                                          ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
-                                          : option === "field"
-                                            ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
-                                            : option === "cards"
-                                              ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
-                                              : option === "mark" || kind === "footer"
-                                                ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
-                                                : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
+                            : kind === "records" && option === "image"
+                              ? `Where the picture the content file gives the section stands: beside the records, right or left (under them on a phone), or behind them, under a dark veil. ${UNSAID} right.`
+                              : kind === "hero" && option === "overlay"
+                                ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
+                                : kind === "hero" && option === "height"
+                                  ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
+                                  : kind === "hero" && option === "phoneFocal"
+                                    ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
+                                    : kind === "hero" && option === "eyebrow"
+                                      ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
+                                      : option === "heading"
+                                        ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
+                                        : option === "band"
+                                          ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
+                                          : option === "measure"
+                                            ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                            : option === "field"
+                                              ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
+                                              : option === "cards"
+                                                ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
+                                                : option === "mark" || kind === "footer"
+                                                  ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                                  : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),

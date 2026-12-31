@@ -15,6 +15,8 @@ export const BANDS = ["none", "muted", "inverse", "primary"] as const;
 export type Band = (typeof BANDS)[number];
 /** Where a section's heading stands from a wide screen: over its content, or beside it at the start. */
 const HEADING = ["above", "aside"] as const;
+/** A records section's own picture: beside the list, at either side, or behind it. */
+const RECORDS_PICTURE = ["right", "left", "behind"] as const;
 /** A field behind a section's text: none, or a field look of the registry (look-plugins.ts). */
 const FIELDS = FIELD_LOOKS;
 /** A section's cards: none (the theme's card, opaque), or a cards look of the registry. */
@@ -23,7 +25,8 @@ const CARDS = CARDS_LOOKS;
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
  * name), "unit" for text or false (a ledger's or dates' figure), "models" for a list of the spec's models
- * (a hero's facts), or "fields" for one or two of the section's model's fields (a card's line). The first value of a layout
+ * (a hero's facts), "fields" for one or two of the section's model's fields (a card's line), or
+ * "sort" for one its records are ordered by, "-field" the largest first. The first value of a layout
  * is the kind's own look, used when none is given.
  */
 export const SECTION_LOOKS: Partial<
@@ -31,7 +34,13 @@ export const SECTION_LOOKS: Partial<
     string,
     Record<
       string,
-      readonly (string | number | boolean)[] | "text" | "unit" | "models" | "page" | "fields"
+      | readonly (string | number | boolean)[]
+      | "text"
+      | "unit"
+      | "models"
+      | "page"
+      | "fields"
+      | "sort"
     >
   >
 > = {
@@ -68,11 +77,14 @@ export const SECTION_LOOKS: Partial<
     ...RHYTHM,
     layout: ["cards", "list", "grid", "ledger", "week", "dates"],
     columns: [3, 2, 4, 5, 6],
+    // Where the section's own picture stands, when the content file gives it one.
+    image: RECORDS_PICTURE,
     band: BANDS,
     heading: HEADING,
     by: "text",
     figure: "unit",
     line: "fields",
+    sort: "sort",
     cards: CARDS,
   },
   testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
@@ -86,6 +98,18 @@ export const SECTION_LOOKS: Partial<
   text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
   calculator: { ...RHYTHM, band: BANDS },
 };
+
+/**
+ * Where a records section's own picture stands: beside its list, on the right unsaid, or behind it.
+ * Nowhere with a table or a calendar, which take the section's width.
+ */
+export function recordsPicture(
+  section: { kind: string; view?: string },
+  look: { image?: string } | undefined,
+): (typeof RECORDS_PICTURE)[number] | undefined {
+  if (section.kind !== "records" || (section.view ?? "cards") !== "cards") return undefined;
+  return RECORDS_PICTURE.find((at) => at === look?.image) ?? "right";
+}
 
 /**
  * Whether a section draws cards as it is laid out, for its cards' look: a stage hero's preview,

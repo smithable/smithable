@@ -1063,6 +1063,13 @@
                     6
                   ]
                 },
+                "image": {
+                  "enum": [
+                    "right",
+                    "left",
+                    "behind"
+                  ]
+                },
                 "band": {
                   "enum": [
                     "none",

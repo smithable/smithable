@@ -225,7 +225,7 @@
                   },
                   "image": {
                     "type": "object",
-                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                     "additionalProperties": false,
                     "dependencies": {
                       "kept": {
@@ -759,7 +759,7 @@
                   },
                   "image": {
                     "type": "object",
-                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                     "additionalProperties": false,
                     "dependencies": {
                       "kept": {
@@ -1313,7 +1313,7 @@
                   },
                   "image": {
                     "type": "object",
-                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                     "additionalProperties": false,
                     "dependencies": {
                       "kept": {
@@ -1837,7 +1837,7 @@
               },
               "image": {
                 "type": "object",
-                "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                 "additionalProperties": false,
                 "dependencies": {
                   "kept": {
@@ -2405,7 +2405,7 @@
                   },
                   "image": {
                     "type": "object",
-                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                     "additionalProperties": false,
                     "dependencies": {
                       "kept": {
@@ -2947,7 +2947,7 @@
                   },
                   "image": {
                     "type": "object",
-                    "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+                    "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
                     "additionalProperties": false,
                     "dependencies": {
                       "kept": {
@@ -3482,7 +3482,7 @@
             },
             "image": {
               "type": "object",
-              "description": "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+              "description": "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
               "additionalProperties": false,
               "dependencies": {
                 "kept": {

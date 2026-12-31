@@ -308,10 +308,10 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; records also image for where their picture stands, right, left or behind, and sort; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: lookArgument(
-        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
+        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), a field or "-field" (largest or latest first) for its sort, or "default".',
       ),
     },
   },
@@ -451,6 +451,9 @@ export const setSectionLook: Operation<{
     // The figure belongs to the ledger and to dates. Other layouts have their own treatment of amounts.
     if (kind === "records" && key === "layout" && value !== "ledger" && value !== "dates")
       editors.ux.put(["pages", page, "sections", section, "figure"], undefined, { prune: 0 });
+    // A week and dates go by their date: an order of the section's own goes.
+    if (kind === "records" && key === "layout" && (value === "week" || value === "dates"))
+      editors.ux.put(["pages", page, "sections", section, "sort"], undefined, { prune: 0 });
     // A hero's wash goes with a picture under the text: a layout without one takes it away.
     if (
       kind === "hero" &&

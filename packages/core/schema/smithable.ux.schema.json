@@ -1128,6 +1128,14 @@
                       ],
                       "description": "One of 3, 2, 4, 5, 6, side by side on a wide screen; a list has none. Unsaid, the theme's, else 3 for cards and 4 for a grid."
                     },
+                    "image": {
+                      "enum": [
+                        "right",
+                        "left",
+                        "behind"
+                      ],
+                      "description": "Where the picture the content file gives the section stands: beside the records, right or left (under them on a phone), or behind them, under a dark veil. Unsaid, the theme's, else right."
+                    },
                     "band": {
                       "enum": [
                         "none",
@@ -1176,6 +1184,10 @@
                         }
                       ],
                       "description": "A field shown under each record's title, a second line (text, a number, an address, a choice, or a date with its label), or two dates or date-times, a start and an end: [startsAt, endsAt]; unsaid, none."
+                    },
+                    "sort": {
+                      "type": "string",
+                      "description": "The order of the section's records: a stored field of its model, or \"-field\" for the largest or latest first; unsaid, their list page's. Not with a week or dates, which go by their date."
                     },
                     "cards": {
                       "enum": [

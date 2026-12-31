@@ -90,7 +90,7 @@ const section: JsonSchema = {
       "A hero's second button's text (secondButton in smithable.yml); the page's title when not given.",
     ),
     image: picture(
-      "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+      "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
       {
         type: "object",
         description:

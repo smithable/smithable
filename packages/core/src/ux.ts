@@ -323,7 +323,8 @@ export interface SectionLook {
   /** On a phone, the point kept of a picture across a hero; unsaid, focal's. */
   phoneFocal?: "center" | "top" | "bottom" | "left" | "right";
   layout?: string;
-  image?: "left" | "right";
+  /** The side a picture stands at; a records section's may stand behind its list. */
+  image?: "left" | "right" | "behind";
   columns?: number;
   highlight?: string;
   /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
@@ -359,6 +360,11 @@ export interface SectionLook {
    * to the second; unsaid, none.
    */
   line?: string | string[];
+  /**
+   * A records section's own order: a stored field of its model, "-field" the largest or latest
+   * first; unsaid, its list page's.
+   */
+  sort?: string;
 }
 
 /**
