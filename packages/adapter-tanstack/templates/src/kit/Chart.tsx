@@ -12,13 +12,14 @@ import { w } from "./words";
 type Kind = "money" | "int" | "decimal";
 const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
 /** A series' second sign beside its color, one for each of the five a split bar may have: none
- * for the first, then lines rising, lines falling, dots and checks, each a square tile's strokes. */
+ * for the first, then lines rising, lines falling, dots and level lines, each a square tile's
+ * strokes. Thin, so that at least four fifths of a bar stays its color. */
 const SIGNS = [
   null,
-  { size: 4, width: 1.2, d: "M-1 1 1-1M0 4 4 0M3 5 5 3" },
-  { size: 4, width: 1.2, d: "M-1 3 1 5M0 0 4 4M3-1 5 1" },
-  { size: 6, width: 3.6, d: "M3 3h0", cap: "round" as const },
-  { size: 6, width: 3, d: "M1.5 0v3M4.5 3v3" },
+  { size: 8, width: 1, d: "M-1 1 1-1M0 8 8 0M7 9 9 7" },
+  { size: 8, width: 1, d: "M-1 7 1 9M0 0 8 8M7-1 9 1" },
+  { size: 6, width: 2, d: "M3 3h0", cap: "round" as const },
+  { size: 6, width: 1, d: "M0 3h6" },
 ];
 // The drawing's own units; the SVG scales to its box.
 const W = 320;
@@ -321,7 +322,11 @@ function SplitBars({
   const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
   const band = (W - 2 * PAD) / bars.length;
   const gap = band * 0.2;
-  const width = stacked ? band - gap : (band - gap) / parts.length;
+  const slot = stacked ? band - gap : (band - gap) / parts.length;
+  // Bars side by side have a unit of air, so a sign does not run into its neighbor's; less where
+  // the bars are thinner than a few units.
+  const air = stacked ? 0 : Math.min(1, slot / 4);
+  const width = slot - air;
   const slotOf = new Map(parts.map((p) => [p.key, p]));
   // Its own patterns, apart from another chart's on the page.
   const id = useId();
@@ -365,7 +370,8 @@ function SplitBars({
           {bars.map((b, i) =>
             (pieces[i] ?? []).map((piece) => {
               const part = slotOf.get(piece.key);
-              const x = PAD + i * band + gap / 2 + (stacked ? 0 : order.indexOf(piece.key) * width);
+              const at = stacked ? 0 : order.indexOf(piece.key) * slot + air / 2;
+              const x = PAD + i * band + gap / 2 + at;
               const top = Math.min(y(piece.from), y(piece.to));
               return (
                 <rect

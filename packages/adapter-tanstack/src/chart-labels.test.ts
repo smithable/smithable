@@ -343,6 +343,15 @@ test.each(["groupedBar", "stackedBar"])(
   },
 );
 
+test("bars side by side have a unit of air, so a sign never runs into its neighbour's", () => {
+  const bars = all(splitBy("groupedBar", ["a", "b", "c"], { a: 1, b: 2, c: 3 }), "rect")
+    .filter((r) => all(r, "title").length)
+    .map((r) => ({ x: Number(r.props.x), width: Number(r.props.width) }));
+  expect(bars).toHaveLength(3);
+  for (let i = 1; i < bars.length; i++)
+    expect((bars[i]?.x ?? 0) - (bars[i - 1]?.x ?? 0) - (bars[i - 1]?.width ?? 0)).toBeCloseTo(1);
+});
+
 test("two split charts on one page share no pattern ids", () => {
   const ids = () =>
     all(splitBy("groupedBar", ["b", "c"], { b: 1, c: 2 }), "pattern").map((p) => p.props.id);
