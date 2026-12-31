@@ -7,7 +7,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, type Making as MakingState, type PeopleState, type Project } from "./api";
+import {
+  api,
+  type Making as MakingState,
+  type PeopleState,
+  type Project,
+  StudioRequestError,
+} from "./api";
 import { keepNewerBeta } from "./beta-read";
 import { pageForPreviewPath } from "./builder/preview-follow";
 import { closerStore } from "./closer";
@@ -96,6 +102,8 @@ export function useProjectReads({
   const lastRead = useRef<ReadProject>(undefined);
   // Why the project could not be read the first time ("" when nothing said why).
   const [unread, setUnread] = useState<string>();
+  // What is asked before the project can be read at all (HalfWritten).
+  const [asks, setAsks] = useState<StudioRequestError["cutOff"]>();
   const projectReads = useRef({ asked: 0, accepted: 0 });
   const readProject = useCallback(async () => {
     // Sample before requesting the project: a late answer to an older read proves nothing.
@@ -132,7 +140,9 @@ export function useProjectReads({
       // While the daemon restarts, what is shown stays; the next event brings it up to date.
       // The first time nothing is shown yet, so a read that failed is said.
       const read = await readProject().catch((error) => {
-        if (!lastRead.current) setUnread(whyFailed(error));
+        if (lastRead.current) return;
+        setUnread(whyFailed(error));
+        setAsks(error instanceof StudioRequestError ? error.cutOff : undefined);
       });
       if (!read) return;
       const { newest: next, asked, dropped } = read;
@@ -322,6 +332,7 @@ export function useProjectReads({
     catchUp,
     unread,
     setUnread,
+    asks,
     /** The newest project read, shown or not. */
     lastRead,
     /** The caller keeps the shown spec here, for what a change touches. */
