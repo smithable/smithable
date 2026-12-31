@@ -39,12 +39,16 @@ import {
   addable,
   addressOwnedForm,
   appStart,
+  askedPage,
+  askPage,
   attr,
   composedName,
   creatorOwned,
   dataKey,
   dataRoute,
+  doorTo,
   fieldOrder,
+  firstOpen,
   guard,
   HEADER,
   hasChoices,
@@ -62,12 +66,15 @@ import {
   modelNamed,
   names,
   openArgs,
+  opensAsked,
   opensAt,
   optionsFor,
   ownerArg,
   ownerKey,
   quotedText,
+  recordPages,
   references,
+  severalPages,
   splitActions,
   standardActions,
   type Texts,
@@ -424,7 +431,7 @@ export function detailRoute(
   if (!read && reading) imports.set("#/kit/Reading", ["ReadFrom"]);
   const contact =
     page.contact && auth && hasSignIn(auth) && !within
-      ? contactParts(page, model, t, ir)
+      ? contactParts(page, model, t, ir, auth)
       : undefined;
   const adds = within
     ? []
@@ -476,15 +483,20 @@ export function detailRoute(
       .filter((f) => f.type.model === model.name)
       .map(dataKey);
     // A related record opens on its own page; inside a data page, in the data page.
-    const targetPage = within ? undefined : ir.pages.find((p) => pageModel(p) === target.name);
+    const door = within ? undefined : doorTo(target.name, ir, auth, page);
+    const targetPage = door === "asked" ? undefined : door;
     const targetRoute = within?.models.includes(target.name)
       ? dataRoute(within, target.name)
       : targetPage?.route;
-    const open = targetRoute
-      ? opensAt(targetRoute, "item", target, auth, targetPage && [page, targetPage])
-          .map((line) => `\n          ${line}`)
-          .join("")
-      : "";
+    const open = (
+      door === "asked"
+        ? opensAsked("item", target, Boolean(auth?.public.pages.includes(page.id)))
+        : targetRoute
+          ? opensAt(targetRoute, "item", target, auth, targetPage && [page, targetPage])
+          : []
+    )
+      .map((line) => `\n          ${line}`)
+      .join("");
     const label = t.field(model, field).label ?? humanize(field.name);
     // Closed by its record (closed-lines.md §5): one line where its button would be.
     const closedNote = closers.some((c) => c.list === field)
@@ -497,10 +509,12 @@ export function detailRoute(
     // Shown only to whoever may also open the page it links to: a visitor allowed to create
     // (public.create) is not sent to a form behind sign-in (T2587).
     const addPage = add?.route ? ir.pages.find((p) => p.route === add.route) : undefined;
-    const opens =
-      addPage && auth && hasSignIn(auth)
-        ? ` && allows(pageAccess[${JSON.stringify(addPage.id)}], viewer)`
-        : "";
+    // On several pages: the one of theirs, asked as the page is shown.
+    const several = severalPages(target.name, ir, auth);
+    const may = several
+      ? askedPage(target)
+      : `allows(pageAccess[${JSON.stringify(addPage?.id)}], viewer)`;
+    const opens = addPage && auth && hasSignIn(auth) ? ` && ${may}` : "";
     // Whoever may not open it, a visitor above all, goes to the public order page that adds the
     // same record from this one (order: { from: this model, into: the related one }), if any.
     const order = opens
@@ -512,15 +526,21 @@ export function detailRoute(
             auth?.public.pages.includes(p.id),
         )
       : undefined;
-    const addLink = add?.route
-      ? `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id }} className={buttonVariants({ variant: "outline" })}>
+    // The new form comes back to this page where the record opens on others too.
+    const from = severalPages(model.name, ir, auth) ? page.id : undefined;
+    const addLink = !add?.route
+      ? ""
+      : several
+        ? `<AppLink href={\`\${${askedPage(target)}}new?${add.ref.name}=\${row.id}${from ? `&_from=${from}` : ""}\`} className={buttonVariants({ variant: "outline" })}>
                 {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
-              </Link>`
-      : "";
+              </AppLink>`
+        : `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id${from ? `, _from: ${JSON.stringify(from)}` : ""} }} className={buttonVariants({ variant: "outline" })}>
+                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+              </Link>`;
     const button = !add?.route
       ? ""
       : order
-        ? `canAdd?.${field.name} && (allows(pageAccess[${JSON.stringify(addPage?.id)}], viewer) ? (
+        ? `canAdd?.${field.name} && (${may} ? (
               ${addLink}
             ) : (
               <Link to=${attr(order.route)} search={{ from: row.id }} className={buttonVariants({ variant: "outline" })}>
@@ -735,12 +755,17 @@ export function detailRoute(
   const visitors = Boolean(auth && hasSignIn(auth) && auth.public.pages.includes(page.id));
   // An "Add" link stands only where the list has one: rows edited in place do not (T5494).
   const gated = sections.some((s) => s.includes("allows(pageAccess["));
+  // The related records whose page depends on who is looking (doorTo).
+  const asked = ir.models.filter((m) =>
+    sections.some((s) => new RegExp(`\\b${askedPage(m)}\\b`).test(s)),
+  );
   const viewer =
     visitors ||
     contact ||
     favorite ||
     sided ||
     gated ||
+    asked.length > 0 ||
     offered.length > 0 ||
     merges.length > 0 ||
     splits.length > 0;
@@ -816,9 +841,9 @@ ${
         ' } from "#/db/schema";\n'
     : ""
 }${history ? 'import { did } from "#/generated/activity.server";\n' : ""}import { app } from "#/generated/app";
-import { pageAccess } from "#/generated/pages";
+import { ${asked.length || contact?.fn.includes("pageFor(") ? "pageAccess, pageFor" : "pageAccess"} } from "#/generated/pages";
 ${importLines.join("\n")}
-${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
+${options ? `${options.imports.join("\n")}\n` : ""}${offered.length || merges.length || splits.length || gated ? `import { ${[...(offered.length && model.ownerKind === "address" ? ["addressOwner"] : []), "allows"].join(", ")} } from "#/kit/access";\n` : ""}import { guardPage } from "#/kit/page-guard";${sections.some((s) => s.includes("<AppLink ")) ? '\nimport { AppLink } from "#/kit/AppLink";' : ""}${offered.length ? '\nimport { ActionButton } from "#/kit/ActionButton";' : ""}
 ${history ? 'import { ActivityLog } from "#/kit/ActivityLog";\n' : ""}import { ${within ? "" : "BackTo, "}LastChange, PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 ${paid ? `import { payRecord, refundPayment } from "#/generated/payments";\nimport { RecordPayments } from "#/kit/RecordPayments";\n` : ""}${buttons.length > 3 ? 'import { Overflow } from "#/kit/Overflow";\n' : ""}import { w } from "#/kit/words";
@@ -878,7 +903,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
 
 function ${component}() {
   const { row, canWrite, canDelete${paid ? ", paid" : ""}${fixed.length ? ", closed" : ""}${keeps ? ", closedAt" : ""}${unsaid.length ? ", saysEmpty" : ""}${sections.some((s) => s.includes("canAdd?.")) ? ", canAdd" : ""}${model.review ? ", review" : ""}${trash ? ", trashed" : ""}${closers.length ? ", listsClosed" : ""}${sections.some((s) => s.includes("closed={closedRows.")) ? ", closedRows" : ""}${inClosed ? ", closedIn" : ""}${options ? ", options" : ""}${favorite ? ", saved" : ""}${history ? ", history" : ""}${rowOptions.length ? ", rowOptions" : ""}${paid ? ", payments" : ""} } = Route.useLoaderData();${viewer ? "\n  const { viewer } = Route.useRouteContext();" : ""}
-  const navigate = useNavigate();${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
+  const navigate = useNavigate();${asked.map((m) => `\n  ${askPage(m)}`).join("")}${router ? "\n  const router = useRouter();" : ""}${inlines ? "\n  // What is written in the lines below, for the form to wait for.\n  const beside = useRows();" : ""}
   // A copy loaded on hover can be older than what is stored: Save and Delete wait for the fresh one.
   const fetching = useRouterState({ select: (s) => s.matches.some((m) => m.routeId === Route.id && Boolean(m.isFetching)) });
   const back = () => navigate({ to: ${JSON.stringify(page.route)} });${
@@ -1115,7 +1140,7 @@ function changeTells(model: ModelIR, t: Texts, ir: SpecIR) {
  * the copy's own fields and link. With `keep` alone it mails nobody: the kept record is made as any
  * other, so the app's own outgoing entries tell of it.
  */
-function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
+function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR, auth?: AuthIR) {
   const contact = page.contact as { to?: string; keep?: string; link?: string };
   const mails = contact.to !== undefined;
   const n = names(model, t);
@@ -1141,7 +1166,31 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
   // page, where it has one.
   const more =
     mails && keep && asks ? sendable(keep).filter((f) => asked(keep, contact.link)(f)) : [];
-  const keptRoute = keep && ir.pages.find((p) => pageModel(p) === keep.name)?.route;
+  // The address the mail gives: the copy's page, else this record's, that its recipient may open.
+  const ways: string[] = [];
+  let reading = false;
+  const others = recordPages(model.name, ir).filter((p) => p !== page);
+  const tried: [ModelIR, string, PageIR[]][] = [
+    ...(keep ? [[keep, "kept", recordPages(keep.name, ir)] as [ModelIR, string, PageIR[]]] : []),
+    [model, "row", [page, ...others]],
+  ];
+  for (const [of, record, pages] of tried) {
+    const found =
+      auth && hasSignIn(auth)
+        ? new Set(auth.roles.map((r) => firstOpen(pages, auth, r.name)))
+        : new Set(pages.slice(0, 1));
+    const [first] = found;
+    if (found.size > 1) {
+      const from = of === model ? `, ${JSON.stringify(page.id)}` : "";
+      ways.push(`at(pageFor(${JSON.stringify(of.name)}, reader${from}), ${record}.id)`);
+      reading = true;
+    } else if (first) {
+      ways.push(pathTo(first.route, record));
+      break;
+    }
+    if (found.size > 1 && !found.has(undefined)) break;
+  }
+  const way = reading || !ways.length ? [...ways, '"/"'].join(" ?? ") : ways[0];
   const kept = keep
     ? [
         ...(asks ? ["...fields"] : []),
@@ -1170,14 +1219,21 @@ function contactParts(page: PageIR, model: ModelIR, t: Texts, ir: SpecIR) {
     ? `${
         contact.to === "owner" && model.ownerKind === "address"
           ? `    // The owner is the address itself (support-portal-path.md §2).
-    const to = row.${key} ? { email: row.${key} } : undefined;`
+    const to = row.${key} ? { email: row.${key}${reading ? `, role: db.select({ role: user.role }).from(user).where(eq(user.email, row.${key}.trim().toLowerCase())).get()?.role` : ""} } : undefined;`
           : `    const recipient = ${contact.to === "owner" && creatorOwned(model) ? `${n.data}.ownerOf(viewer, row.id)` : `row.${key}`};
-    const to = recipient ? db.select({ email: user.email }).from(user).where(eq(user.id, recipient)).get() : undefined;`
+    const to = recipient ? db.select({ email: user.email${reading ? ", role: user.role" : ""} }).from(user).where(eq(user.id, recipient)).get() : undefined;`
       }
 ${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.stringify(recipient)}));\n`}`
     : "";
   const mail = mails
-    ? `    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
+    ? `${
+        reading
+          ? `    // The mail's link is on a page its reader may open.
+    const reader = to ? { id: "", name: "", email: to.email, role: to.role ?? ${JSON.stringify(auth?.defaultRole)} } : null;
+    const at = (page: string | undefined, id: number) => page && \`\${page}\${id}\`;
+`
+          : ""
+      }    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
     // The record's address, or that of the copy that is kept.
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,
@@ -1214,11 +1270,11 @@ ${mail}    await sendOnce(data._once, [${JSON.stringify(page.id)}, row.id, viewe
         mails
           ? `
       const about = { model: ${JSON.stringify(keep.name)}, record: kept.id };
-      await mailOwner(viewer, mail(${keptRoute ? pathTo(keptRoute, "kept") : pathTo(page.route, "row")}${more.length ? `, fieldLines(keptUi, ${JSON.stringify(more.map((f) => f.name))}, kept, app)` : ""}), about, queueContact);`
+      await mailOwner(viewer, mail(${way}${more.length ? `, fieldLines(keptUi, ${JSON.stringify(more.map((f) => f.name))}, kept, app)` : ""}), about, queueContact);`
           : ""
       }`
         : `
-      await mailOwner(viewer, mail(${pathTo(page.route, "row")}));`
+      await mailOwner(viewer, mail(${way}));`
     }
     });
     return { sent: true, kept: ${mails ? "!mailConfigured()" : "false"} };

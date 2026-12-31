@@ -13,7 +13,6 @@ import {
   kebab,
   type ModelIR,
   type OutgoingIR,
-  pageModel,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
@@ -40,14 +39,17 @@ import { documentReaderName } from "./pages/document.js";
 import {
   allOf,
   composedName,
+  firstOpen,
   groupsLateNotices,
   HEADER,
   inert,
+  join,
   keyOf,
   literal,
   modelNamed,
   names,
   ownerKey,
+  recordPages,
   relatedTitle,
   SCHEMA_IMPORT,
   shownTitle,
@@ -295,6 +297,7 @@ export function outgoingModule(
   t: Texts,
   ux: UxIR,
   content: ContentIR | undefined,
+  auth?: AuthIR,
 ): string {
   const entries = ir.outgoing.filter(onRecords);
   // A custom action's entries: no record, its input and output instead.
@@ -464,6 +467,23 @@ export function outgoingModule(
     }
     return undefined;
   };
+  // Where the record opens for whom an entry tells, by role, when that is not the page SHOWN links
+  // to for all of them: an owner's or an address's own page (`mine`) first; none, no link.
+  const pagesOf = (o: RecordOutgoing): Record<string, string> | undefined => {
+    const model = modelNamed(ir, o.list?.model ?? o.when.model);
+    if (!told(o) || !auth || !hasSignIn(auth) || threadOf(model)?.letter) return undefined;
+    const role = o.recipient?.kind === "role" ? o.recipient.role : undefined;
+    const pages = recordPages(model.name, ir, !role);
+    const [usual] = recordPages(model.name, ir);
+    const theirs = (role ? [role] : auth.roles.map((r) => r.name)).map(
+      (name) => [name, firstOpen(pages, auth, name)] as const,
+    );
+    if (theirs.every(([, page]) => page === usual)) return undefined;
+    return Object.fromEntries(
+      theirs.flatMap(([name, page]) => (page ? [[name, join(page.route, "")]] : [])),
+    );
+  };
+  const paged = entries.some((o) => !o.list && pagesOf(o));
   let threaded = false;
   // A change made from an incoming mail: its id joins the thread; an automatic one tells nobody.
   const threading = ir.incoming.some((i) => i.reply);
@@ -471,7 +491,7 @@ export function outgoingModule(
     const n = names(model, t);
     const lines = shown(model);
     const title = titleField(model);
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+    const [page] = recordPages(model.name, ir);
     const thread = threadOf(model);
     // The record's own title, as its page's heading.
     const own = composedName(model)
@@ -654,7 +674,7 @@ ${each.join("\n")}
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
     when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
-    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
+    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${!o.list && pagesOf(o) ? `\n    pages: ${JSON.stringify(pagesOf(o))},` : ""}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
   // A custom action's entries: the mail shows its input and output by their labels.
@@ -685,13 +705,17 @@ ${each.join("\n")}
     if (!o.list) return [];
     const words = names(modelNamed(ir, o.list.model), t);
     const fits = o.list.where ? conditions({ ...o, where: o.list.where }) : undefined;
+    // A list mail goes to one role: its records' page is that role's, or there is no link.
+    const pages = pagesOf(o);
+    const at = pages && `, at: ${JSON.stringify(Object.values(pages)[0] ?? null)}`;
     return [
-      `  ${JSON.stringify(o.name)}: { model: ${JSON.stringify(o.list.model)}, columns: ${literal(o.list.columns)}, send: ${o.empty === "send"}${o.list.limit ? `, limit: ${o.list.limit}` : ""}, subject: ${JSON.stringify(`${words.pluralLabel}: {date}`)}${fits ? `, fits: ${fits}` : ""} },`,
+      `  ${JSON.stringify(o.name)}: { model: ${JSON.stringify(o.list.model)}, columns: ${literal(o.list.columns)}, send: ${o.empty === "send"}${o.list.limit ? `, limit: ${o.list.limit}` : ""}, subject: ${JSON.stringify(`${words.pluralLabel}: {date}`)}${fits ? `, fits: ${fits}` : ""}${at ?? ""} },`,
     ];
   });
   const body = [...showers, ...senders, ...workers, ...list, ...afterList].join("\n");
   const replies = entries.some((o) => o.replyTo);
   const roles = mails.some(forRole);
+  const listsAt = listed.some((line) => line.includes(", at: "));
   const unsured = body.includes("\n    unsure: ");
   const ones = body.includes("one(tx,");
   const trashOne = body.includes(".deletedAt)");
@@ -700,7 +724,7 @@ ${each.join("\n")}
   const drizzle = [
     ...(live || threaded ? ["and"] : []),
     ...(threaded ? ["asc"] : []),
-    ...(ones || users || threaded || body.includes("eq(") ? ["eq"] : []),
+    ...(ones || users || threaded || paged || body.includes("eq(") ? ["eq"] : []),
     ...(body.includes("inArray(") ? ["inArray"] : []),
     ...(live ? ["isNull"] : []),
     ...(users ? ["type SQL"] : []),
@@ -756,11 +780,11 @@ ${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: e
     }
     const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
     const more = entry.more?.(tx, record);
-    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
+    ${paged ? `// Each told of it on a page of theirs: the same mail but for its link.\n    for (const [link, told] of entry.pages ? byPage(tx, entry.pages, record.id as number, to) : [[rest.link, to] as const]) {\n    ` : ""}// The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
     const fill = (text: string, oneLine = false) =>
-      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}
-    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, to, entry.when === "created");`
+      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(${paged ? "link" : "rest.link"}) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
+    const happening: Happening = { ...rest,${paged ? " link," : ""} subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}
+    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, ${paged ? "told" : "to"}, entry.when === "created");${paged ? "\n    }" : ""}`
       : ""
   }
 `;
@@ -823,7 +847,29 @@ function one(tx: Tx, table: SQLiteTable, id: SQLiteColumn, column: SQLiteColumn,
     ? `
 /** The users that fit, with their addresses. */
 function people(tx: Tx, where: SQL): Recipient[] {
-  return tx.select({ id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+  return tx.select({ ${paged ? "role: schema.user.role, " : ""}id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+}
+`
+    : ""
+}${
+  paged
+    ? `
+/**
+ * The people told, by where the record opens for each: on a page their role may open, else no link.
+ * An address that is no user's gets the page of whoever signs in with it for the first time.
+ */
+function byPage(tx: Tx, pages: Record<string, string>, record: number, to: (Recipient & { role?: string | null })[]): [string | undefined, Recipient[]][] {
+  const groups = new Map<string | undefined, Recipient[]>();
+  for (const person of to) {
+    const email = person.email?.trim().toLowerCase();
+    const role =
+      person.role ??
+      (email && tx.select({ role: schema.user.role }).from(schema.user).where(eq(schema.user.email, email)).get()?.role) ??
+      ${JSON.stringify(auth?.defaultRole)};
+    const link = Object.hasOwn(pages, role) ? \`\${pages[role]}\${record}\` : undefined;
+    groups.set(link, [...(groups.get(link) ?? []), person]);
+  }
+  return [...groups];
 }
 `
     : ""
@@ -940,7 +986,7 @@ const ENTRIES: {
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
   more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];\n  /** Those its texts name: one without a value refuses the change. */\n  said?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
-  to?: (tx: Tx, r: Row) => Recipient[];${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
+  to?: (tx: Tx, r: Row) => Recipient[];${paged ? "\n  /** Where the record opens for each role told, where that is not the same page for all. */\n  pages?: Record<string, string>;" : ""}${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
     pushes.length || texts.length
       ? `
   /** Pushed to the browsers of those who turned it on (notifications.md §4), texted (§5); not mailed when its mail is false. */
@@ -958,7 +1004,7 @@ ${list.join("\n")}
 ${
   listed.length
     ? `/** The list mails (docs/design/reports.md §2.2): what each shows, by entry. */
-const LISTS: Record<string, { model: string; columns: string[]; send: boolean; limit?: number; subject: string; fits?: (r: Row) => boolean }> = {
+const LISTS: Record<string, { model: string; columns: string[]; send: boolean; limit?: number; subject: string; fits?: (r: Row) => boolean${listsAt ? "; at?: string | null" : ""} }> = {
 ${listed.join("\n")}
 };
 
@@ -974,7 +1020,15 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   if (!fitting.length && !list.send) return;
   const shown = fitting
     .slice(0, list.limit)
-    .flatMap((r) => SHOWN[list.model]?.(tx, r) ?? []);
+    .flatMap((r) => ${
+      listsAt
+        ? `{
+      const row = SHOWN[list.model]?.(tx, r);
+      // On the page the role it goes to opens them on; none, no link.
+      return row ? [list.at === undefined ? row : { ...row, link: list.at ? \`\${list.at}\${r.id}\` : undefined }] : [];
+    }`
+        : "SHOWN[list.model]?.(tx, r) ?? []"
+    });
   const fill = (text: string, oneLine = false) =>
     fillText(text, { count: String(fitting.length), date: dayWords(day) }, oneLine);
   const table = listText(shown, list.columns, fitting.length);

@@ -111,11 +111,13 @@ import {
   ownerNamedBySome,
   ownerOf,
   parentRefs,
+  recordPages,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  severalPages,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -465,6 +467,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
+  // On several pages: the one this viewer may open, its address given with the places.
+  const formAsked = formPage !== undefined && severalPages(model.name, ir, auth);
   const reservation =
     capacity && perModel
       ? `
@@ -475,7 +479,7 @@ export const ${reserveNames(model).places} = createServerFn()
     const viewer = await currentViewer();
     if (!${perData}.canRead(viewer, id)) return null;
     const own = viewer ? await ${n.data}.ownFor(viewer, id) : [];
-    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);
+    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);${formAsked ? `\n    const at = pageFor(${JSON.stringify(model.name)}, viewer);` : ""}
     return {
       left: Math.max(0, max - taken),
       max,
@@ -485,7 +489,7 @@ export const ${reserveNames(model).places} = createServerFn()
       own,
       // The first of them, for an app's own copy of the block from before it had them all.
       mine: own[0]?.id,
-      canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
+      canBook: allows(${n.access}.create, viewer)${formAsked ? " && at !== undefined" : formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},${formAsked ? `\n      form: at && \`\${at}new?${capacity.per}=\${id}\`,` : ""}
       signedIn: viewer !== null,
     };
   });
@@ -532,7 +536,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
     ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
 }${paid ? 'import { paidAndKept } from "./paid.guard.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
-import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? `\nimport { ${formAsked ? "pageFor" : "pageAccess"} } from "./pages";` : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
@@ -818,7 +822,7 @@ const bookedInOneStep = (model: ModelIR) =>
 /** The form that books a place when the record needs more: its page, which fills in what it is on. */
 function bookingForm(model: ModelIR, ir: SpecIR): { page: PageIR; per: string } | undefined {
   const per = model.capacity?.per;
-  const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+  const [page] = recordPages(model.name, ir);
   return per && page && parentRefs(model, ir).some((p) => p.field.name === per)
     ? { page, per }
     : undefined;
@@ -842,7 +846,7 @@ export function reserveElement(
   const form = oneStep ? undefined : bookingForm(booked, ir);
   const book = oneStep
     ? ` book={${r.book}}`
-    : form
+    : form && !severalPages(booked.name, ir, auth)
       ? ` form={\`${join(form.page.route, "new")}?${form.per}=\${${id}}\`}`
       : "";
   add(bn.module, r.places, ...(oneStep ? [r.book] : []), bn.remove);
