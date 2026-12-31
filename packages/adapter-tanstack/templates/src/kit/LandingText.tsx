@@ -1,5 +1,5 @@
-// Smithable app kit: a landing page's text section, a heading and paragraphs. To change it, copy this file into
-// src/custom/components/ and edit the copy.
+// Smithable app kit: a landing page's text section, a heading and paragraphs. To change it, copy
+// this file into src/custom/components/ and edit the copy.
 import { cn } from "#/lib/utils";
 import {
   ALIGN,

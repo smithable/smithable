@@ -1,5 +1,5 @@
-// Smithable app kit: a landing page's text with a picture beside it. To change it, copy this file into
-// src/custom/components/ and edit the copy.
+// Smithable app kit: a landing page's text with a picture beside it. To change it, copy this file
+// into src/custom/components/ and edit the copy.
 import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { buttonVariants } from "#/components/ui/button";

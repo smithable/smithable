@@ -1,5 +1,5 @@
-// Smithable app kit: the frame of a landing page, its header, menus and footer. To change it, copy this file into
-// src/custom/components/ and edit the copy.
+// Smithable app kit: the frame of a landing page, its header, menus and footer. To change it, copy
+// this file into src/custom/components/ and edit the copy.
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, Menu, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

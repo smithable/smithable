@@ -1,4 +1,4 @@
-import { type SpecIR, validateSpec } from "@smithable/core";
+import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { generateApp } from "./generate.js";
 import { TEMPLATES } from "./templates.gen.js";
@@ -33,7 +33,14 @@ const app = (pages: string) => {
     path: "smithable.yml",
     text: `smithable: 0.1\napp: { name: Shop }\nmodels:\n  Item: { fields: { name: string! } }\npages:\n${pages}`,
   }).ir as SpecIR;
-  return generateApp(ir, { smithableVersion: "0.0.0" }).map(({ path }) => path);
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1\nsignIn: none\npublic: { pages: [${ir.pages.map((page) => page.id).join(", ")}] }\n`,
+    },
+    ir,
+  ).auth as AuthIR;
+  return generateApp(ir, { smithableVersion: "0.0.0", auth }).map(({ path }) => path);
 };
 
 test("an app with a landing page has every part of it, one without has none", () => {
