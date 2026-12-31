@@ -212,6 +212,10 @@ function page(
         observers.push(callback);
       }
       observe() {}
+      disconnect() {
+        const index = observers.indexOf(this.callback);
+        if (index >= 0) observers.splice(index, 1);
+      }
     },
     {
       getItem: (key: string) => storage[key] ?? null,
@@ -246,7 +250,11 @@ function page(
     /** The dev server puts up (or takes down) its error overlay. */
     overlay: (shown: boolean) => {
       overlay.shown = shown;
-      for (const o of observers) o();
+      for (const o of [...observers]) o();
+    },
+    hydrate: () => {
+      document.body.dataset.hydrated = "true";
+      for (const o of [...observers]) o();
     },
     /** The timers set so far run, once each. */
     later: () => {
@@ -815,6 +823,26 @@ test("select mode and highlighting only from Studio: another site that frames th
   // From Studio on this machine it answers as before.
   send({ type: "smithable:select-mode", on: true });
   expect(posted.length).toBeGreaterThan(before);
+});
+
+test("the preview confirms the latest Select mode after the app hydrates", () => {
+  const { body, hydrate, posted, root, send } = page();
+  delete body.dataset.hydrated;
+  const confirmations = () => posted.filter((message) => message.type === "select-mode-applied");
+
+  send({ type: "smithable:select-mode", on: false, request: 1 });
+  send({ type: "smithable:select-mode", on: true, request: 2 });
+  expect(root.attributes.has("data-sm-selecting")).toBe(true);
+  expect(confirmations()).toEqual([]);
+  hydrate();
+  expect(confirmations()).toEqual([expect.objectContaining({ request: 2 })]);
+
+  send({ type: "smithable:select-mode", on: false, request: 3 });
+  expect(root.attributes.has("data-sm-selecting")).toBe(false);
+  expect(confirmations()).toEqual([
+    expect.objectContaining({ request: 2 }),
+    expect.objectContaining({ request: 3 }),
+  ]);
 });
 
 test("a frame in one mode: the app's dark rules always apply, or never", () => {
