@@ -26,6 +26,7 @@ export function PictureKindCards({
   pictures,
   aiBadge,
   examples,
+  answered = false,
   selected,
   onSelect,
 }: {
@@ -34,11 +35,18 @@ export function PictureKindCards({
   aiBadge: boolean | undefined;
   /** Given when the question is asked. */
   examples?: LookChoices["examples"];
+  /** The question has an answer: until then nothing is marked, going without included. */
+  answered?: boolean;
   selected: string | undefined;
   /** A style's id, or none: the pictures stay as they are. */
   onSelect: (style: string | undefined) => void;
 }) {
-  const kinds = kindChoices(pictures.styles).filter((c) => !examples || c.kind !== "photograph");
+  // The kind in use first, as the app's own theme is among the themes.
+  const used = (c: { styles: PictureStyles["styles"] }) =>
+    c.styles.some((s) => s.id === pictures.current);
+  const kinds = kindChoices(pictures.styles)
+    .filter((c) => !examples || c.kind !== "photograph")
+    .sort((a, b) => Number(used(b)) - Number(used(a)));
   return (
     <ul aria-label={BADGE_WORDS.kindLabel} className="space-y-3">
       {kinds.map(({ kind, styles }) => {
@@ -127,12 +135,15 @@ export function PictureKindCards({
         <li>
           <button
             type="button"
-            aria-pressed={selected === undefined}
-            className={card(selected === undefined)}
+            aria-pressed={answered && selected === undefined}
+            className={card(answered && selected === undefined)}
             onClick={() => onSelect(undefined)}
           >
             <span
-              className={cx("block px-3 py-2 text-sm", selected === undefined && "bg-accent-soft")}
+              className={cx(
+                "block px-3 py-2 text-sm",
+                answered && selected === undefined && "bg-accent-soft",
+              )}
             >
               <span className="font-medium">No pictures for now</span>
               <span className="mt-0.5 block text-xs text-muted">

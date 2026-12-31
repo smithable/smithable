@@ -51,7 +51,7 @@ export function ThemeCards({
               ? "Trying on"
               : undefined;
         return (
-          <li key={t.name} className={cx(wide && i === 0 && "col-span-2")}>
+          <li key={t.name} className={cx(wide && i === 0 && "sm:col-span-2")}>
             <button
               type="button"
               aria-label={`Use ${humanize(t.name)} theme`}

@@ -450,7 +450,7 @@ export interface PictureStyles {
 }
 
 /**
- * What suits the app, as whoever runs Studio worked it out (looks-together.md §10). Studio only
+ * What suits the app, as whoever runs Studio worked it out. Studio only
  * shows it: without it the picker has every theme and asks nothing about pictures.
  */
 export interface LookChoices {

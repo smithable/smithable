@@ -92,6 +92,7 @@ export function FirstLook({
   // the looks window, which holds both and is opened from the line over the buttons.
   const asked = havePictures && choices.photographs === "missing";
   const [all, setAll] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const best = choices.themes ?? [...new Set(suggested.flatMap((look) => look.preset ?? []))];
   const subject = choices.subject ?? (area && humanize(area).toLowerCase());
   const current = pictures?.styles.find((s) => s.id === pictures.current);
@@ -279,7 +280,9 @@ export function FirstLook({
                 aiBadge={aiBadge}
                 {...(asked && !all ? { examples: choices.examples ?? [] } : {})}
                 selected={selectedStyle}
+                answered={answered}
                 onSelect={(style) => {
+                  setAnswered(true);
                   setSelectedStyle(style);
                   setPictureError(undefined);
                 }}
@@ -333,7 +336,7 @@ export function FirstLook({
         )}
       >
         <Button
-          disabled={closing}
+          disabled={closing || (asked && pictureStep && !all && !answered)}
           onClick={() => {
             if (asked && !pictureStep && !all) setPictureStep(true);
             else void finish(true);
