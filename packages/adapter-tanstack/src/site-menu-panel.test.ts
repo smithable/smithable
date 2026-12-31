@@ -38,3 +38,20 @@ test("the phone menu's sheet stands under the bar with room, inset and rounded a
   );
   expect(text).not.toContain("rounded-b-xl border border-t-0");
 });
+
+// T7021: the measuring allows half a pixel, so the row itself must never wrap once it is measured.
+test("the menu's row wraps only until it is measured", () => {
+  const text = landing();
+  expect(text).toContain('"flex h-11 content-start gap-x-6"');
+  expect(text).toMatch(/fits === undefined &&\s*"-mx-1 flex-wrap overflow-hidden/);
+});
+
+test("the filled button keeps its own colours where the bar over a hero takes its own surface", () => {
+  const css = TEMPLATES["src/styles.css"] ?? "";
+  expect(css).toMatch(
+    /:is\(a, button\):not\(\[data-part="site-button"\]\) \{\s*border-color: var\(--input\) !important;\s*color: inherit !important;/,
+  );
+  expect(css).toMatch(
+    /& \[data-part="site-button"\] \{\s*background-color: var\(--primary\) !important;\s*color: var\(--primary-foreground\) !important;/,
+  );
+});

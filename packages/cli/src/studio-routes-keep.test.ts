@@ -58,6 +58,7 @@ function studio() {
     const x = {
       req: { method: "POST" },
       res: {
+        on: vi.fn(),
         setHeader: vi.fn(),
         writeHead: vi.fn(),
         write: vi.fn(),

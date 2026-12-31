@@ -361,9 +361,13 @@
     & > [aria-hidden] {
       display: none;
     }
-    & :is(a, button) {
+    & :is(a, button):not([data-part="site-button"]) {
       border-color: var(--input) !important;
       color: inherit !important;
+    }
+    & [data-part="site-button"] {
+      background-color: var(--primary) !important;
+      color: var(--primary-foreground) !important;
     }
   }
   /* On a wide window over the picture, unless they do not fit there. */

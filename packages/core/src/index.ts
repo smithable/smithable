@@ -296,7 +296,7 @@ export {
 } from "./naming.js";
 export type { AnyOperation, ArgRef, Effect, OperationArgs } from "./operation.js";
 export { convertsField, forModels, OperationError, refusedArgs } from "./operation.js";
-export { pageModel, pageModels, partSections, patternInfo } from "./patterns.js";
+export { linkedSections, pageModel, pageModels, partSections, patternInfo } from "./patterns.js";
 export { PEOPLE_MAX, PEOPLE_PATH, type PersonIR, validatePeople } from "./people.js";
 export { type PersonalField, publicPersonal } from "./personal.js";
 export type { SpecPlugin } from "./plugin.js";
@@ -338,7 +338,7 @@ export { renamedPath } from "./sections/written-code.js";
 export { sensitiveKind } from "./sensitive.js";
 export { sha256Hex } from "./sha256.js";
 export { WINDOW_KEY, windowWords } from "./show-window.js";
-export { siteMenus } from "./site-menu.js";
+export { siteButton, siteMenus, siteTarget, writtenLink } from "./site-menu.js";
 export type { ValidateOptions } from "./spec.js";
 export { SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
 export type { StyleWhere } from "./style-rule.js";

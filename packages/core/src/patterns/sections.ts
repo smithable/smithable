@@ -352,6 +352,10 @@ function readTarget(
 const allSections = (page: PageIR) =>
   new Set([...page.sections, ...("sections" in page.pattern ? page.pattern.sections : [])]);
 
+/** The sections of a page a link can lead to: not the footer, nor the page's own part. */
+export const linkedSections = (page: PageIR): string[] =>
+  [...allSections(page)].filter((s) => s.kind !== "footer" && !s.own).map((s) => s.name);
+
 /**
  * A button's section must be one of its page's, with words or records of its own to show: not the
  * footer, which the page's frame draws, nor the page's own part. One with no page said is of the
@@ -366,9 +370,7 @@ export function checkButtonSections(ctx: ParseContext, pages: PageIR[]): void {
         section[key] ??= page.id;
         const target = pages.find((p) => p.id === section[key]);
         if (!target) continue;
-        const names = [...allSections(target)]
-          .filter((s) => s.kind !== "footer" && !s.own)
-          .map((s) => s.name);
+        const names = linkedSections(target);
         if (!names.includes(name))
           ctx.error(
             targetNodes.get(section)?.[key] ?? null,

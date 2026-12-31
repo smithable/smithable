@@ -24,6 +24,8 @@ export interface CompletionRequest {
    * the prompt. `route` takes it off where the policy does not allow that model.
    */
   repair?: boolean;
+  /** The hosted service's id of the change this call is part of: sent as `X-Smithable-Change`. */
+  change?: string;
   /** Output allowance for a first draft, which can contain many operations. */
   maxOutputTokens?: number;
   /** Reserve another attempt before a provider resends an HTTP request. */
@@ -476,10 +478,16 @@ export interface OpenAICompatibleOptions {
  */
 /** Why free building is paused, and until when (the hosted gateway's refusal, B's T745). */
 export interface Paused {
-  /** The account's own day or month, or the ceiling over every free account. */
-  reason: "day" | "month" | "shared";
+  /**
+   * The account's own day or month, the ceiling over every free account, or the most one change may
+   * use: that one stopped in the middle, and the next may start at once.
+   */
+  reason: "day" | "month" | "shared" | "change";
   /** When it lifts, as an exact UTC time. */
   until: string;
+  /** Said before a change that was not started: what it is expected to use and what is left, in euros. */
+  expected?: number;
+  left?: number;
   /** The service's page for inviting someone: an absolute address, shown as a link. */
   invite?: string;
 }
@@ -487,7 +495,11 @@ export interface Paused {
 /** A model call refused because free building is paused: not an error of the model's. */
 export class PausedError extends Error {
   constructor(readonly paused: Paused) {
-    super(`Free building is paused (${paused.reason}) until ${paused.until}.`);
+    super(
+      paused.reason === "change"
+        ? "The change used as much AI as one change may, so it was stopped."
+        : `Free building is paused (${paused.reason}) until ${paused.until}.`,
+    );
   }
 }
 
@@ -495,6 +507,8 @@ export class PausedError extends Error {
 export function pausedOf(text: string): Paused | undefined {
   try {
     const error = (JSON.parse(text) as { error?: Record<string, unknown> }).error;
+    if (error?.type === "change-stopped")
+      return { reason: "change", until: new Date().toISOString() };
     if (error?.type !== "paused") return undefined;
     const reason = error.reason;
     if (reason !== "day" && reason !== "month" && reason !== "shared") return undefined;
@@ -504,7 +518,15 @@ export function pausedOf(text: string): Paused | undefined {
       typeof error.invite === "string" && URL.parse(error.invite)?.protocol === "https:"
         ? error.invite
         : undefined;
-    return { reason, until: error.until, ...(invite ? { invite } : {}) };
+    const euros = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+    const [expected, left] = [euros(error.expected), euros(error.left)];
+    return {
+      reason,
+      until: error.until,
+      ...(invite ? { invite } : {}),
+      ...(expected !== undefined && left !== undefined ? { expected, left } : {}),
+    };
   } catch {
     return undefined;
   }
@@ -528,6 +550,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
       schema,
       fallbackSchema,
       repair,
+      change,
       maxOutputTokens,
       onProgress,
     }: CompletionRequest,
@@ -540,6 +563,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
           "Content-Type": "application/json",
           ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
           ...(repair ? { "X-Smithable-Repair": "1" } : {}),
+          ...(change ? { "X-Smithable-Change": change } : {}),
         },
         body: JSON.stringify({
           model: options.model,

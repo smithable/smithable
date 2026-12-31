@@ -54,7 +54,12 @@ function knownFailure(error: unknown): Error | undefined {
     const { reason, until } = error.paused;
     // A date may be written with words around it: only a plain time is passed on as it is.
     const plain = /^[\dTZ:.+-]+$/.test(until) ? until : new Date(until).toISOString();
-    return new PausedError({ reason, until: plain });
+    const { expected, left } = error.paused;
+    return new PausedError({
+      reason,
+      until: plain,
+      ...(expected !== undefined && left !== undefined ? { expected, left } : {}),
+    });
   }
   return undefined;
 }
