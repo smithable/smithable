@@ -13,3 +13,5 @@ roles:
   guest: { pages: [myRequests, myVisits, halls, notes, news, myPosts, overview, week], read: [Hall], create: [Request, Visit, Note, Post] }
   # Reads every request and opens none of its pages: told and shown of them without a link.
   auditor: { pages: [halls, overview, week, photos], read: all, review: all }
+  # Refunds, and reads no request: the Payments page names none for them.
+  cashier: { pages: [halls] }

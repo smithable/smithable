@@ -94,7 +94,8 @@ payments:
   and, optionally, a condition on the record. Without it the app offers no refund; the owner
   refunds in the provider's own dashboard, and the app learns of it (§4.4).
 - **`description`** is a text with the `{path}` placeholders outgoing mail has (a field of the
-  record, one reference away), shown on the provider's page and in the provider's receipt. Its
+  record, one reference away), each written as its page shows it (an amount with its currency, a
+  choice by its label), shown on the provider's page and in the provider's receipt. Its
   default is the record's title. Nothing sensitive and no list may be named, as for mail, and of a
   record one reference away only what names it: whoever pays reads it, with no role in the app.
 
@@ -157,7 +158,8 @@ or refused, and by whom.
 - **Who sees it:** the record page of `on` lists its Payments to whoever may read the record
   (amount, status, when; the provider's reference to admins and refund roles only). A Payments
   page lists them all, newest first, filtered by status, for admins and the roles `refund.by`
-  names. No one else reads them, and the API does not offer them in the first version.
+  names. Each line leads to its record by the record's title, for whoever may read the record and
+  open a page of it. No one else reads them, and the API does not offer them in the first version.
 - **No owner.** Payments are the app's, as an incoming call's record is.
 - Each change of a Payment's status has an audit line, as an action has.
 
