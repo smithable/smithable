@@ -240,10 +240,10 @@ export function dayWords(day: string): string {
 const hooks = globalThis as {
   /** Push's lane in the outbox, and its Send again (push.server.ts). */
   appPushLane?: (now: number) => Promise<number>;
-  appPushAgain?: (id: number) => boolean;
+  appPushAgain?: (id: number, viewer: Viewer) => boolean;
   /** Texts' lane and Send again (sms.server.ts). */
   appSmsLane?: (now: number) => Promise<number>;
-  appSmsAgain?: (id: number) => boolean;
+  appSmsAgain?: (id: number, viewer: Viewer) => boolean;
   appOnQueued?: (
     proof: { table: "mail" | "push"; id: number },
     to: { id?: string | null; email: string },
@@ -932,8 +932,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 }
 
 /**
- * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day. A mail's day starts with its createdAt, set again here and at its first failure; a call's
+ * "Send again" on a mail, call, push or text that was given up (administrators): tried again from
+ * now, for a day, with a line in Activity of who asked. A mail's day starts with its createdAt, set again here and at its first failure; a call's
  * createdAt is in its Idempotency-Key, so its day starts with the line in Activity.
  */
 export function sendAgain(
@@ -941,14 +941,8 @@ export function sendAgain(
   again: { mail: number } | { call: number } | { push: number } | { sms: number },
 ): void {
   if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
-  if ("push" in again) {
-    if (hooks.appPushAgain?.(again.push)) sendSoon();
-    return;
-  }
-  if ("sms" in again) {
-    if (hooks.appSmsAgain?.(again.sms)) sendSoon();
-    return;
-  }
+  if ("push" in again) return void (hooks.appPushAgain?.(again.push, viewer) && sendSoon());
+  if ("sms" in again) return void (hooks.appSmsAgain?.(again.sms, viewer) && sendSoon());
   const fresh = {
     failedAt: null,
     error: null,
@@ -957,11 +951,22 @@ export function sendAgain(
   };
   const changed =
     "mail" in again
-      ? db
-          .update(outgoingMail)
-          .set({ ...fresh, createdAt: new Date() })
-          .where(and(eq(outgoingMail.id, again.mail), isNull(outgoingMail.sentAt)))
-          .run().changes
+      ? db.transaction((tx) => {
+          const givenUp = and(eq(outgoingMail.id, again.mail), isNotNull(outgoingMail.failedAt));
+          const mail = tx.select().from(outgoingMail).where(givenUp).get();
+          if (!mail) return 0;
+          audit(tx, viewer, {
+            action: "mail sent again",
+            model: mail.model ?? undefined,
+            record: mail.recordId ?? undefined,
+            details: { outgoing: mail.entry, email: mail.to, mail: mail.id },
+          });
+          return tx
+            .update(outgoingMail)
+            .set({ ...fresh, createdAt: new Date() })
+            .where(givenUp)
+            .run().changes;
+        })
       : db.transaction((tx) => {
           // Only one given up: not sent, under way or waiting for its address.
           const givenUp = and(eq(outgoingCall.id, again.call), isNotNull(outgoingCall.failedAt));
@@ -975,7 +980,10 @@ export function sendAgain(
           });
           return tx.update(outgoingCall).set(fresh).where(givenUp).run().changes;
         });
-  if (changed) sendSoon();
+  if (!changed) return;
+  // One that went without its result being recorded is held back from a retry, not from a person.
+  outbox.unrecorded?.delete("mail" in again ? `mail:${again.mail}` : `call:${again.call}`);
+  sendSoon();
 }
 
 // What was queued before a restart goes out after it; then every minute, for the retries. A

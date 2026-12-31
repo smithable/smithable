@@ -26,8 +26,8 @@ export interface ActivityLine {
   details?: Record<string, string> | null;
   /** When the line is about a deleted record or a removed user: what Forget blanks. */
   forget?: Forgotten;
-  /** A mail or a call that was given up, for "Send again". */
-  resend?: { mail: number } | { call: number };
+  /** A mail, call, text or push that was given up, for "Send again". */
+  resend?: { mail: number } | { call: number } | { sms: number } | { push: number };
   resumeStep?: TimerStep;
   /** An import the viewer can undo, less than a day old (A 238). */
   undo?: { model: string; id: number };
@@ -71,7 +71,7 @@ export function ActivityLog({
   waiting?: number;
   onFilter?: (next: ActivityFilters) => void;
   onForget?: (target: Forgotten) => Promise<unknown>;
-  onResend?: (again: { mail: number } | { call: number }) => Promise<unknown>;
+  onResend?: (again: NonNullable<ActivityLine["resend"]>) => Promise<unknown>;
   onResumeStep?: (step: TimerStep) => Promise<unknown>;
   /** Takes an import back; says what was undone (or why not). */
   onUndoImport?: (line: { model: string; id: number }) => Promise<string>;

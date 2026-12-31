@@ -5,13 +5,14 @@ import { Column, type SQL, sql } from "./test-drizzle.js";
 const m = vi.hoisted(() => ({
   db: {},
   schema: {} as Record<string, Record<string, Column>>,
-  lines: [] as { action: string; details: { sms: number; error?: string } }[],
+  lines: [] as { action: string; by?: unknown; details: { sms: number; error?: string } }[],
 }));
 vi.mock("drizzle-orm", () => import("./test-drizzle.js"));
 vi.mock("#/db", () => ({ db: m.db }));
 vi.mock("#/db/schema", () => m.schema);
 vi.mock("../../adapter-tanstack/templates/src/kit/audit.server", () => ({
-  audit: (_tx: unknown, _viewer: unknown, line: (typeof m.lines)[number]) => m.lines.push(line),
+  audit: (_tx: unknown, by: unknown, line: (typeof m.lines)[number]) =>
+    m.lines.push(by ? { ...line, by } : line),
 }));
 // The outbox's timer: the tests call the lane themselves.
 vi.mock("../../adapter-tanstack/templates/src/kit/outgoing.server", () => ({
@@ -121,7 +122,7 @@ Object.assign(m.db, {
     where: (condition: SQL) =>
       run(`delete from "${nameOf(table)}" where ${condition.text}`, condition.args),
   }),
-  transaction: (work: (tx: unknown) => void) => work(m.db),
+  transaction: (work: (tx: unknown) => unknown) => work(m.db),
 });
 
 type Kit = {
@@ -132,7 +133,7 @@ type Kit = {
 };
 const lanes = globalThis as {
   appSmsLane?: (now: number) => Promise<number>;
-  appSmsAgain?: (id: number) => boolean;
+  appSmsAgain?: (id: number, viewer: object) => boolean;
   appSmsSending?: boolean;
 };
 // The kit's sms.server.ts, as the generated apps get it (a path the build does not follow).
@@ -162,6 +163,7 @@ const noAnswer = async () => {
 /** The numbers the provider was asked to text, one for each time. */
 const asked = () => provider.mock.calls.map(([, { body }]) => body.get("to"));
 
+const admin = { id: "u1", role: "admin" };
 /** Numbers set aside for fiction: nobody has them. */
 const phone = (n: number) => `+467017406${String(n + 5).padStart(2, "0")}`;
 /** Queues a text to a number on a record, as a change does. */
@@ -234,7 +236,7 @@ test("an app texts at most SMS_MAX_PER_DAY times a day; the rest are given up an
   later(DAY + 1);
   await send();
   expect(provider).toHaveBeenCalledTimes(3);
-  expect(lanes.appSmsAgain?.(over)).toBe(true);
+  expect(lanes.appSmsAgain?.(over, admin)).toBe(true);
   await send();
   expect(asked().slice(3)).toEqual([phone(3)]);
 });
@@ -374,9 +376,17 @@ test("a text the provider gave no answer to is not sent again by itself, only by
   expect(provider).toHaveBeenCalledTimes(1);
 
   // Send again is a new text beside the old one, which stays as it was.
-  expect(lanes.appSmsAgain?.(id)).toBe(true);
+  m.lines.length = 0;
+  expect(lanes.appSmsAgain?.(id, admin)).toBe(true);
+  // Activity names who asked, and a second press sends no second text.
+  expect(m.lines).toEqual([
+    { action: "text sent again", by: admin, details: { outgoing: "ready", sms: id } },
+  ]);
+  expect(lanes.appSmsAgain?.(id, admin)).toBe(false);
+  expect(m.lines).toHaveLength(1);
   await send();
   expect(asked()).toEqual([phone(0), phone(0)]);
+  expect(provider.mock.calls[1]?.[1].body.get("message")).toBe("It is ready");
   expect(text(id)).toMatchObject({ sentAt: null, unknown: true });
 });
 
@@ -429,7 +439,7 @@ test("a text on its way is not taken by a second round, nor sent again when it h
   expect(asked()).toEqual([phone(0), phone(1)]);
   for (const id of ids) {
     expect(text(id)).toMatchObject({ failedAt: null, unknown: false, error: null });
-    expect(lanes.appSmsAgain?.(id)).toBe(false);
+    expect(lanes.appSmsAgain?.(id, admin)).toBe(false);
   }
 });
 

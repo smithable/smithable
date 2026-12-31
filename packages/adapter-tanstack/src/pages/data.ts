@@ -349,7 +349,7 @@ ${
   mails
     ? `
 const resend = createServerFn({ method: "POST" })
-  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() })]))
+  .validator(z.union([z.object({ mail: z.number().int() }), z.object({ call: z.number().int() }), z.object({ sms: z.number().int() }), z.object({ push: z.number().int() })]))
   .handler(async ({ data }) => sendAgain(await currentViewer(), data));
 `
     : ""
@@ -584,13 +584,17 @@ ${
             : undefined,${
               mails
                 ? `
-      // A mail or call given up after a day of tries can be sent again.
+      // What was given up can be sent again; not a phone's code, which its person asks for anew.
       resend:
         r.action === "mail not sent" && typeof r.details?.mail === "number"
           ? { mail: r.details.mail }
           : r.action === "call not made" && typeof r.details?.call === "number"
             ? { call: r.details.call }
-            : undefined,`
+            : (r.action === "text not sent" || r.action === "text unknown") && typeof r.details?.sms === "number" && r.details.outgoing !== "phone code"
+              ? { sms: r.details.sms }
+              : r.action === "push not sent" && typeof r.details?.push === "number"
+                ? { push: r.details.push }
+                : undefined,`
                 : ""
             }
     };

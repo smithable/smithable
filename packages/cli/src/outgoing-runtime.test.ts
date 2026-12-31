@@ -207,7 +207,7 @@ function fixture() {
       queueMail(tx: unknown, viewer: null, happening: object, to: object[], own: boolean): number;
       queueContact(mail: object, kept?: object): void;
       queueReview(mail: object): void;
-      sendAgain(viewer: object, again: { call: number }): void;
+      sendAgain(viewer: object, again: { call: number } | { mail: number }): void;
       waitingCalls(target: string): number;
       workedOut(
         fields: [string, string, () => unknown, (v: unknown) => string][],
@@ -376,6 +376,29 @@ test("a call's key is the same on every try, Send again and its new day included
   const lines = audited.length;
   sendAgain({ role: "admin" }, { call: 1 });
   expect(audited).toHaveLength(lines);
+});
+
+test("Send again on a mail says who asked, and does nothing for one that is not given up", async () => {
+  const { rows, row, sendMail, load, audited } = fixture();
+  rows.mail.push({ ...row(1), entry: "welcome", to: "a@b.example", failedAt: new Date() } as never);
+  const { sendDue, sendAgain } = load();
+  sendAgain({ role: "admin" }, { mail: 1 });
+  const line = {
+    action: "mail sent again",
+    details: { outgoing: "welcome", email: "a@b.example", mail: 1 },
+  };
+  expect(audited).toMatchObject([line]);
+  // Waiting, and then sent: a second press changes and says nothing.
+  sendAgain({ role: "admin" }, { mail: 1 });
+  expect(audited).toHaveLength(1);
+  await sendDue();
+  expect(sendMail).toHaveBeenCalledTimes(1);
+  const lines = audited.length;
+  sendAgain({ role: "admin" }, { mail: 1 });
+  await sendDue();
+  expect(sendMail).toHaveBeenCalledTimes(1);
+  expect(audited).toHaveLength(lines);
+  expect(() => sendAgain({ role: "support" }, { mail: 1 })).toThrow();
 });
 
 test("only its own Send again gives an old call a new day (T5012)", async () => {
@@ -651,6 +674,11 @@ for (const kind of ["mail", "call"] as const) {
     f.rows[kind].push(f.row(2));
     expect(await f.load().sendDue()).toBe(1);
     expect(kind === "mail" ? f.sendMail : f.post).toHaveBeenCalledTimes(2);
+    // Held back from a retry, not from a person.
+    const { sendAgain, sendDue } = f.load();
+    sendAgain({ role: "admin" }, kind === "mail" ? { mail: 1 } : { call: 1 });
+    expect(await sendDue()).toBe(1);
+    expect(kind === "mail" ? f.sendMail : f.post).toHaveBeenCalledTimes(3);
   });
 
   test(`a ${kind} sent whose result and failure mark both cannot be recorded is still not sent again by this process`, async () => {

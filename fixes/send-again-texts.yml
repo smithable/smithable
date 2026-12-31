@@ -1,0 +1,9 @@
+id: send-again-texts
+title: Activity offers "Send again" for a text and a push that did not go, as it does for a mail and a call, and says who sent one again.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:outgoing]
+  kit: [src/kit/outgoing.server.ts]
+migration: none

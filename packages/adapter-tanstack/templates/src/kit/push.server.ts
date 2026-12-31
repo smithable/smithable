@@ -4,7 +4,7 @@
 // checking again that they may read the record, over https only, to an address that is not the
 // app's own or a private network, without following a redirect. A push service that says the
 // subscription is gone (404, 410) has it removed. The message is the title line and the link.
-import { and, asc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import { db } from "#/db";
 import { appKeys, notificationChoices, outgoingPush, pushSubscriptions, user } from "#/db/schema";
 import type { Viewer } from "./access";
@@ -30,7 +30,7 @@ export type PushReaders = Record<
 const state = globalThis as {
   appPushReaders?: PushReaders;
   appPushLane?: (now: number) => Promise<number>;
-  appPushAgain?: (id: number) => boolean;
+  appPushAgain?: (id: number, viewer: Viewer) => boolean;
   appPushSending?: boolean;
   appOnQueued?: (
     proof: { table: "mail" | "push"; id: number },
@@ -276,12 +276,26 @@ async function sendOne(row: typeof outgoingPush.$inferSelect, now: number): Prom
 }
 
 state.appPushLane = sendPushes;
-state.appPushAgain = (id) =>
-  db
-    .update(outgoingPush)
-    .set({ failedAt: null, error: null, tries: 0, createdAt: new Date(), nextAt: new Date() })
-    .where(and(eq(outgoingPush.id, id), isNull(outgoingPush.sentAt)))
-    .run().changes > 0;
+// Send again: only one given up, for a day more, with a line of who asked.
+state.appPushAgain = (id, viewer) =>
+  db.transaction((tx) => {
+    const row = tx
+      .update(outgoingPush)
+      .set({ failedAt: null, error: null, tries: 0, createdAt: new Date(), nextAt: new Date() })
+      .where(
+        and(eq(outgoingPush.id, id), isNull(outgoingPush.sentAt), isNotNull(outgoingPush.failedAt)),
+      )
+      .returning()
+      .get();
+    if (!row) return false;
+    audit(tx, viewer, {
+      action: "push sent again",
+      model: row.model ?? undefined,
+      record: row.recordId ?? undefined,
+      details: { outgoing: row.entry, push: row.id },
+    });
+    return true;
+  });
 
 // ── The person's own choices (the Notifications part under their name) ──────────────────────
 
