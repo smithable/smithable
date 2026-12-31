@@ -33,7 +33,7 @@ const auth = validateAuth(
     text: `smithableAuth: 0.1
 signIn: { providers: [email] }
 defaultAccess: shared
-public: { pages: [home, services], read: { Service: { state: open } } }
+public: { pages: [home, services], read: [{ Service: { where: { state: open } } }] }
 `,
   },
   ir,
@@ -93,7 +93,8 @@ test("beside a picture the heading stands over the list; behind it the heading m
 test("an app without such a picture has none of its code, whatever its look says or other sections show", () => {
   const without = app("{ layout: list }");
   expect(without("src/kit/LandingPicture.tsx")).toBeUndefined();
-  for (const path of KIT) expect(without(path) ?? "", path).not.toMatch(/section-picture|photo"\]/);
+  for (const path of KIT)
+    expect(without(path) ?? "", path).not.toMatch(/section-picture|data-band="photo"/);
   // A look with no picture to place, and a picture behind another kind of section.
   const others = [
     app("{ layout: list, image: behind }"),
@@ -120,12 +121,9 @@ test("the section's own order is the query's, before the limit, and only the vis
   // The page has the rows of that one call, and nothing is a prop of the kit's.
   expect(sorted(ROUTE)?.match(/serviceData\./g)).toHaveLength(1);
   expect(sorted(ROUTE)).not.toMatch(/\ssort=/);
-  // What the viewer may read is asked for by the list itself, in every order: a visitor the open ones.
-  const data = sorted("src/generated/service.server.ts") ?? "";
-  const list = data.slice(
-    data.indexOf("  async list("),
-    data.indexOf("\n  },", data.indexOf("  async list(")),
-  );
-  expect(list).toMatch(/readable\(viewer\)/);
-  expect(data).toBe(listed("src/generated/service.server.ts"));
+  // Who may read what is the same file's as without it; it is run on a table in the CLI's
+  // landing-order-runtime.test.ts.
+  const data = "src/generated/service.server.ts";
+  expect(sorted(data)).toBeDefined();
+  expect(sorted(data)).toBe(listed(data));
 });

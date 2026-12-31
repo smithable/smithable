@@ -101,12 +101,13 @@ test("the order is set by the operation, follows a renamed field and goes with a
     value: "-price",
   });
   expect(set).toMatchObject({ ux: expect.stringContaining("sort: -price") });
-  const args = { model: "Service", field: "level" };
   const files = shop("{ layout: list, sort: -level }");
-  expect(apply(files, "renameField", { ...args, name: "effort" })).toMatchObject({
+  expect(
+    apply(files, "renameField", { model: "Service", from: "level", to: "effort" }),
+  ).toMatchObject({
     ux: expect.stringContaining("sort: -effort"),
   });
-  const gone = apply(files, "removeField", args);
+  const gone = apply(files, "removeField", { model: "Service", field: "level" });
   expect(gone).toMatchObject({ ux: expect.stringContaining("layout: list") });
   expect(gone).not.toMatchObject({ ux: expect.stringContaining("sort") });
 });

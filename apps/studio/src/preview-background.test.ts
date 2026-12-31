@@ -142,3 +142,17 @@ test("background prediction allows plain hero shapes and retains refresh for str
     backgroundChange({ ...change, files: [...change.files, "smithable.yml"] }),
   ).toBeUndefined();
 });
+
+test("a list on a picture takes no background of its own, one beside a picture does", () => {
+  const spec = (image: string) =>
+    ({
+      ir: { pages: [{ id: "home", sections: [{ name: "story", kind: "records" }] }] },
+      ux: { pages: { home: { looks: { story: { image } } } } },
+      content: {
+        pages: { home: { sections: { story: { image: { src: "images/a.webp", alt: "A" } } } } },
+      },
+    }) as unknown as Spec;
+  const story = { page: "home", section: "story", key: "band" } as const;
+  expect(sectionBackground(spec("behind"), story, "primary")).toBeUndefined();
+  expect(sectionBackground(spec("left"), story, "primary")).toEqual(choice("primary"));
+});
