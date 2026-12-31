@@ -417,5 +417,10 @@ T5914 smithable.yml.payments.*.when= created
 T5914 smithable.yml.queries.*. custom|description|intent|returns|rules
 T5914 smithable.yml.queries.*.custom= true
 T5914 smithable.yml.queries.*.rules[]. id|rule
+T7021 smithable.yml.siteNavigation. button
+T7021 smithable.yml.siteNavigation.*[]. page|section
+T7021 smithable.yml.siteNavigation.button. page|section
+T7021 smithable.yml.siteNavigation.button[]. page|section
+T7021 smithable.yml.siteNavigation[]. page|section
 T5914 smithable.yml.smithable= 0.1
 T5914 smithable.yml.timers.*.every= friday|month|saturday|sunday|thursday|tuesday|wednesday|week|weekday
