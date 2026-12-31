@@ -2,10 +2,11 @@
 import { and, eq } from "drizzle-orm";
 import { beforeAll, expect, test, vi } from "vitest";
 import { db } from "#/db";
-import { halls, outgoingMail, outgoingPush } from "#/db/schema";
+import { fileReviews, halls, outgoingMail, outgoingPush } from "#/db/schema";
 import { listMail } from "#/generated/outgoing.server";
 import { pageFor } from "#/generated/pages";
 import { requestData } from "#/generated/request.server";
+import { reviewList } from "#/generated/review.server";
 import { caller } from "#/kit/testing";
 
 beforeAll(() => {
@@ -67,4 +68,21 @@ test("a list mail links its rows for the role it goes to, or not at all", async 
   });
   expect(linked("deskList", desk.email)).toEqual([at(`/requests/${made.id}`)]);
   expect(linked("auditList", auditor.email)).toEqual([[]]);
+});
+
+test("the review page links a waiting file's record for the reviewer who asks", async () => {
+  const made = await requestData.create(guest, { title: "Window", hallId, dueOn: null });
+  db.insert(fileReviews)
+    .values({
+      model: "Request",
+      recordId: made.id,
+      field: "photo",
+      file: "a.jpg",
+      state: "pending",
+    })
+    .run();
+  const seen = (viewer: typeof desk) =>
+    reviewList(viewer, ["Request"]).waiting.map((item) => [item.title, item.href]);
+  expect(seen(desk)).toEqual([["Window", `/requests/${made.id}`]]);
+  expect(seen(auditor)).toEqual([["Window", undefined]]);
 });

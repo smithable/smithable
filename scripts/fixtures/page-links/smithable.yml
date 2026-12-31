@@ -28,6 +28,11 @@ models:
       hall: Hall! unique
       guests: int!
     capacity: { per: hall, max: hall.seats }
+  Post:
+    fields:
+      title: string!
+      body: markdown!
+      day: date!
 timers:
   morning: { every: day, at: "06:30" }
 outgoing:
@@ -54,6 +59,9 @@ pages:
   myVisits: { crud: Visit, mine: true }
   visits: { crud: Visit }
   halls: { crud: Hall }
+  news: { articles: Post }
+  myPosts: { crud: Post, mine: true }
+  posts: { crud: Post }
   notes: { crud: Note }
   overview:
     dashboard:

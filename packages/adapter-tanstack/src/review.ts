@@ -143,7 +143,7 @@ ${fields
 import { type AnyColumn, and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-import { AccessDenied, type Viewer } from "#/kit/access";
+${models.some((m) => recordHref(ir, m, auth).includes("pageFor(")) ? 'import { pageFor } from "#/generated/pages";\n' : ""}import { AccessDenied, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import type { ReviewItem } from "#/kit/Review";
 import { keepsUpload } from "#/kit/receipts.server";

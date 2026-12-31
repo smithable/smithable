@@ -77,20 +77,33 @@ describe.each([
     expect(mails).not.toMatch(/"deskList": \{.*at:/);
   });
 
+  test("an article's Edit link is on the page its editor may open", () => {
+    const article = file("src/routes/news/$address.tsx");
+    expect(article).toMatch(/import \{[^}]*\bpageFor\b[^}]*\} from "#\/generated\/pages"/);
+    expect(article).toContain('(pageFor("Post", viewer))');
+  });
+
   test("the reviewers of a file open its record on their page", () => {
-    expect(file("src/generated/review.server.ts")).toContain("href: (id) => `/requests/${id}`,");
+    // One of their roles opens no page of the records, so the review page asks for each.
+    const review = file("src/generated/review.server.ts");
+    expect(review).toContain('(pageFor("Request", viewer))');
+    expect(review).toContain('import { pageFor } from "#/generated/pages";');
   });
 });
 
 test("an app whose readers all open the same page has nothing to ask", () => {
   const file = app(
-    SPEC.replace(OWN, "").replace("  myVisits: { crud: Visit, mine: true }\n", ""),
+    SPEC.replace(OWN, "")
+      .replace("  myVisits: { crud: Visit, mine: true }\n", "")
+      .replace("  myPosts: { crud: Post, mine: true }\n", ""),
     fixture("smithable.auth.yml")
       .replace("myRequests, myVisits", "requests, visits")
-      .replace("auditor: { pages: [", "auditor: { pages: [requests, visits, notes, "),
+      .replace("auditor: { pages: [", "auditor: { pages: [requests, visits, notes, posts, ")
+      .replace("news, myPosts", "news, posts"),
   );
   expect(file("src/generated/pages.ts")).toContain("pageAccess");
   expect(file("src/generated/pages.ts")).not.toContain("pageFor");
   expect(file("src/generated/outgoing.server.ts")).not.toMatch(/byPage|pages:/);
   expect(file("src/routes/halls/$id.tsx")).toContain('to: "/requests/$id"');
+  expect(file("src/generated/review.server.ts")).toContain("href: (id) => `/requests/${id}`,");
 });
