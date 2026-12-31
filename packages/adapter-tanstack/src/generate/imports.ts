@@ -80,3 +80,15 @@ export function localImports(content: string): string[] {
     readPath(content, token.index + token[0].length);
   return paths;
 }
+
+/** A local import relative to the project root, without adding an extension. */
+export function importedPath(path: string, module: string): string {
+  if (module.startsWith("#/")) return `src/${module.slice(2)}`;
+  const target = path.split("/");
+  target.pop();
+  for (const part of module.split("/")) {
+    if (part === "..") target.pop();
+    else if (part !== ".") target.push(part);
+  }
+  return target.join("/");
+}

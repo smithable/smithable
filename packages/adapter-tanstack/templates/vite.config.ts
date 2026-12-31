@@ -4,7 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { leaveOutUnusedSamples } from "./src/kit/unused-samples";
+import { answers } from "./src/generated/app.answers.ts";
+import { functionManifest } from "./src/kit/function-manifest.ts";
+import { leaveOutUnusedSamples } from "./src/kit/unused-samples.ts";
 
 // The validation library hands out its messages in every language on one object (`z.locales`), so
 // a build would send them all to whoever opens a form, and the app uses the English ones. An app
@@ -26,6 +28,9 @@ const englishValidation = {
   },
 };
 
+const functions = functionManifest(answers.entries);
+let compared = false;
+
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
@@ -33,6 +38,7 @@ export default defineConfig({
     // A route's loader is fetched with its page, like its component: what the loaders use (the
     // models' modules, their schemas) stays out of the first page every visitor downloads.
     tanstackStart({
+      serverFns: { generateFunctionId: functions.generateFunctionId },
       router: {
         codeSplittingOptions: {
           defaultBehavior: [
@@ -43,6 +49,24 @@ export default defineConfig({
         },
       },
     }),
+    {
+      name: "compare-server-functions",
+      apply: "build",
+      enforce: "pre",
+      transform(code, id) {
+        if (!id.endsWith("tanstack-start-server-fn-resolver")) return;
+        const differences = functions.compare(code, import.meta.dirname);
+        compared = true;
+        if (differences.length)
+          this.warn(`Server function differences:\n${differences.join("\n")}`);
+      },
+      buildApp: {
+        order: "post",
+        async handler() {
+          if (!compared) throw new Error("Missing server function manifest.");
+        },
+      },
+    },
     viteReact(),
     // A built app carries no sample picture nothing in it uses (src/kit/unused-samples.ts).
     leaveOutUnusedSamples(),

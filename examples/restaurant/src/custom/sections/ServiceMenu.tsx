@@ -1,16 +1,12 @@
-import { createServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
-import { currentCaller } from "#/generated/use/caller.server";
 import { dayText, moneyText } from "#/kit/format";
 import { Section } from "#/kit/Landing";
+import type { load } from "./ServiceMenu.load.server";
 import { dishSections, serviceLabel, services } from "./service";
-import { todaysMenu } from "./todays-menu.server";
 
-const loadMenu = createServerFn().handler(async () => todaysMenu(await currentCaller()));
-
-type Dish = NonNullable<Awaited<ReturnType<typeof loadMenu>>>["dishes"][number];
+type Dish = NonNullable<Awaited<ReturnType<typeof load>>>["dishes"][number];
 
 function DishList({ items, nested }: { items: Dish[]; nested?: boolean }) {
   const Heading = nested ? "h5" : "h4";
@@ -41,12 +37,13 @@ function DishList({ items, nested }: { items: Dish[]; nested?: boolean }) {
   );
 }
 
-export function ServiceMenu({ name, texts, title, text }: CustomSectionProps) {
-  const [menu, setMenu] = useState<Awaited<ReturnType<typeof loadMenu>>>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    loadMenu().then(setMenu, () => setFailed(true));
-  }, []);
+export function ServiceMenu({
+  name,
+  texts,
+  title,
+  text,
+  data: menu,
+}: CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }) {
   useEffect(() => {
     if (!menu || !window.location.hash.startsWith(`#${name}-`)) return;
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
@@ -123,13 +120,7 @@ export function ServiceMenu({ name, texts, title, text }: CustomSectionProps) {
             </div>
           </>
         ) : (
-          <p className="text-muted-foreground">
-            {failed
-              ? "The menu could not load. Please try again."
-              : menu === null
-                ? "No menu is published for today."
-                : "Loading menu…"}
-          </p>
+          <p className="text-muted-foreground">No menu is published for today.</p>
         )}
       </div>
     </Section>

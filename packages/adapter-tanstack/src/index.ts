@@ -3,6 +3,7 @@ export { earlierActionName } from "./actions.js";
 export { convertedValue, valueCheck } from "./convert-values.js";
 export { samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime } from "./fonts.js";
+export { explainAnswers } from "./generate/answers.js";
 export { appMark } from "./generate/app-files.js";
 export type { GeneratedFile, GenerateOptions } from "./generate.js";
 export {
