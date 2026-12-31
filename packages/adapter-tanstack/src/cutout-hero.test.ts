@@ -62,7 +62,7 @@ test("the hero is handed only the rendering flag, and the app is otherwise the p
 });
 
 test("the split hero draws a cut-out whole, on the theme's surface, on either side, at every width", () => {
-  const kit = file(app(stored(", cutout: true")), "src/kit/Landing.tsx");
+  const kit = file(app(stored(", cutout: true")), "src/kit/LandingHero.tsx");
   const branch = kit.slice(kit.indexOf("if (image.cutout)"));
   const at = branch.slice(0, branch.indexOf("// Beside the text on wide screens"));
   expect(at).toContain('data-layout="split"');

@@ -32,6 +32,14 @@ test("only a hosted daemon fetches from its configured gateway with its existing
   expect(options?.signal).toBeInstanceOf(AbortSignal);
 });
 
+test("the part of a change the service paid is passed on when there is one", () => {
+  const row = figures().recent[0];
+  const read = (ours: unknown) =>
+    readModelUsage({ ...figures(), recent: [{ ...row, ours }] })?.recent[0];
+  expect(read(0.02)).toEqual({ ...row, ours: 0.02 });
+  for (const none of [0, -1, "0.02", undefined]) expect(read(none)).toEqual(row);
+});
+
 test("the browser receives a strict copy of the contract, never extra service or credential fields", () => {
   const value = figures();
   const input = {

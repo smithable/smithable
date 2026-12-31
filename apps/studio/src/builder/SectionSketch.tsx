@@ -158,6 +158,35 @@ const HERO: Record<string, React.ReactNode> = {
   ),
 };
 
+/** A call to action's words and button, with what stands beside them. */
+const CALLS: Record<string, React.ReactNode> = {
+  standard: (
+    <>
+      <Lines x={6} y={10} w={34} n={2} />
+      <rect x={6} y={24} width={16} height={6} rx={1} fill={accent} />
+    </>
+  ),
+  picture: (
+    <>
+      <Lines x={6} y={10} w={24} n={2} />
+      <rect x={6} y={24} width={14} height={6} rx={1} fill={accent} />
+      <Picture x={36} y={6} w={23} h={28} />
+    </>
+  ),
+  contact: (
+    <>
+      <Lines x={6} y={14} w={24} n={3} />
+      <rect x={38} y={8} width={16} height={6} rx={1} fill={accent} />
+      {count(3).map((i) => (
+        <g key={i}>
+          <circle cx={40} cy={21 + i * 6} r={1.3} fill={ink} />
+          <rect x={44} y={20 + i * 6} width={15} height={2} rx={1} fill={ink} />
+        </g>
+      ))}
+    </>
+  ),
+};
+
 const LAYOUTS: Record<string, React.ReactNode> = {
   // Records, testimonials, a picture with text, an FAQ.
   cards: <Boxes n={3} />,
@@ -212,6 +241,18 @@ const LAYOUTS: Record<string, React.ReactNode> = {
     </>
   ),
   accordion: <Rows n={4} y={8} chevron />,
+  // An FAQ's answers beside their questions, a rule between them.
+  rows: (
+    <>
+      {count(3).map((i) => (
+        <g key={i}>
+          <rect x={5} y={7 + i * 10} width={16} height={3} rx={1} fill={ink} />
+          <Lines x={29} y={7 + i * 10} w={30} n={1} />
+        </g>
+      ))}
+      <path d="M25 5v30" stroke={pic} />
+    </>
+  ),
   stacked: (
     <>
       <Picture x={14} y={3} w={36} h={18} />
@@ -302,9 +343,17 @@ function drawing(kind: string, key: string, value: string): React.ReactNode {
   if (key === "layout") {
     if (kind === "hero") return HERO[value];
     if (kind === "mediaText" && value === "split") return HERO.split;
+    if (kind === "callToAction") return CALLS[value];
     return LAYOUTS[value];
   }
   if (key === "columns") return <Boxes n={Number(value)} />;
+  if (key === "image" && value === "behind")
+    return (
+      <>
+        <Picture x={5} y={5} w={54} h={30} />
+        <Lines x={14} y={12} w={24} />
+      </>
+    );
   if (key === "image")
     return value === "left" ? (
       <>
@@ -315,6 +364,10 @@ function drawing(kind: string, key: string, value: string): React.ReactNode {
       HERO.split
     );
   if (key === "height") return HEIGHTS[value];
+  if (key === "edge") {
+    const bottom = value === "curve" ? "Q32 5 0 24" : value === "slant" ? "L0 14" : "H0";
+    return <path fill={accent} d={`M0 0H64V24${bottom}Z`} />;
+  }
   if (key === "band" && BANDS[value])
     return (
       <>

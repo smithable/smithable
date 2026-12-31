@@ -118,7 +118,7 @@ test("a list whose end is applied once more has a code of its own, with a new mi
     ["a b b", "a b c", "Migration b is"],
     ["a b c b c", "a b c d", "Migrations b, c are"],
   ] as const) {
-    const why = `${says} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
+    const why = `${says} listed more than once as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
     expect(migrationProblem(list(applied), files(journal), false), applied).toBe(why);
   }
   // Lists that only look like one: refused as before.
@@ -442,12 +442,16 @@ test("the app's server and Studio migrating in the same moment apply a migration
   }
 }, 60_000);
 
-test("a list with a migration twice is refused as it is, wherever the copy stands (T5057)", async () => {
+test("a list with a repeated migration is refused as it is, wherever the copy stands (T5057)", async () => {
   // The same content and time do not say that a second run changed nothing.
   for (const [applied, says] of [
-    [["a", "b", "b"], "Migration b is listed twice as applied (RepeatedMigrationsError)"],
+    [["a", "b", "b"], "Migration b is listed more than once as applied (RepeatedMigrationsError)"],
+    [
+      ["a", "b", "b", "b"],
+      "Migration b is listed more than once as applied (RepeatedMigrationsError)",
+    ],
     [["a", "b", "a"], "#2 is applied in the database but not in the journal"],
-    [["a", "a", "x"], "Migration a is listed twice as applied"],
+    [["a", "a", "x"], "Migration a is listed more than once as applied"],
   ] as const) {
     const dir = app([
       ["a", 100],

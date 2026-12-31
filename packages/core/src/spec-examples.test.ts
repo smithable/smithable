@@ -53,6 +53,7 @@ models:
   Client: { fields: { name: string!, email: email } }
   Booking: { capacity: { per: session, max: session.seats }, fields: { number: string!, customer: string, wanted: date, session: Session! } }
   Session: { fields: { title: string!, seats: int!, bookings: "Booking[]" } }
+  Service: { fields: { name: string!, price: money } }
   Film: { window: true, fields: { title: string! } }
   Post: { fields: { title: string!, status: draft | published } }
   Incident: { fields: { title: string!, status: investigating | identified | monitoring | resolved } }
@@ -79,6 +80,8 @@ pages:
     landing:
       hero:
       classes: { records: Session }
+      story: { text: }
+      services: { records: Service }
       features:
       pricing:
       testimonials:

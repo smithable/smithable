@@ -57,7 +57,7 @@ test("the contact band takes its details from the existing site footer data", ()
   const adapted = generateApp(ir, { ...options, ux: desired });
   const changes = adapted.filter((file, index) => file.content !== baseline[index]?.content);
   expect(changes.map(({ path }) => path)).toEqual(["src/routes/index.tsx"]);
-  const kit = baseline.find(({ path }) => path === "src/kit/Landing.tsx")?.content;
+  const kit = baseline.find(({ path }) => path === "src/kit/LandingLayout.tsx")?.content;
   expect(kit).toContain("{w.openingHours}");
   expect(kit).toContain("whitespace-pre-line");
   expect(changes[0]?.content).toContain("contactBand: true");
@@ -72,7 +72,7 @@ test("the contact band takes its details from the existing site footer data", ()
 });
 
 test("the footer's last row stands level with and without a way in", () => {
-  expect(TEMPLATES["src/kit/Landing.tsx"]).toContain(
+  expect(TEMPLATES["src/kit/LandingLayout.tsx"]).toContain(
     'className="mt-10 flex flex-wrap items-center justify-between',
   );
 });

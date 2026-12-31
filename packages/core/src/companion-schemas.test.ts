@@ -44,7 +44,8 @@ const valuesOf = (values: NonNullable<(typeof SECTION_LOOKS)[string]>[string]): 
   if (values === "text" || values === "page") return ["aName"];
   if (values === "unit") return ["min", false];
   if (values === "models") return [["Customer", "Order"]];
-  if (values === "fields") return ["startsAt", ["startsAt", "endsAt"]];
+  if (values === "sort") return ["price", "-price"];
+  if (values === "fields") return ["startsAt", ["startsAt", "endsAt"], ["price", "place", "rooms"]];
   return [...values];
 };
 
@@ -69,6 +70,7 @@ test("the ux schema refuses a look no section kind has", () => {
     // Each is some kind's, but no kind has both.
     { overlay: "dark", columns: 3 },
     { line: ["startsAt"] },
+    { line: ["price", "place", "rooms", "state"] },
     { layout: "ledger", figure: true },
     "muted",
   ])

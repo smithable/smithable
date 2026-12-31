@@ -6,6 +6,7 @@ import {
   type ContentImage,
   camel,
   cardLine,
+  cardSpan,
   type DashboardItem,
   datesBy,
   type FieldIR,
@@ -24,12 +25,16 @@ import {
   partSections,
   pascal,
   pictureAt,
+  pictureBehind,
   pictureFile,
   plural,
+  recordsPicture,
   SECTION_LOOKS,
   SITE_HEADER_PARTS,
   type SpecIR,
+  siteButton,
   siteMenus,
+  siteTarget,
   stagePage,
   storesPictures,
   type UxIR,
@@ -90,6 +95,17 @@ export function onlyChoiceValue(where: Condition | undefined, field: string): st
   return typeof value === "string" && more === undefined ? value : undefined;
 }
 
+/** Whether a section of the app has a picture with a place of its own, beside its records or behind them. */
+export const placesPictures = ({ ir, ux, t }: { ir: SpecIR; ux: UxIR; t: Texts }): boolean =>
+  ir.pages.some((page) =>
+    page.sections.some(
+      (s) =>
+        !s.own &&
+        t.section(page.id, s.name).image &&
+        recordsPicture(s, ux.pages[page.id]?.looks?.[s.name]),
+    ),
+  );
+
 /** The presentation fields a records section's cards take from its model. */
 export function landingCardFields(
   model: ModelIR,
@@ -104,32 +120,43 @@ export function landingCardFields(
   const ledger = look?.layout === "ledger";
   const dates = look?.layout === "dates";
   const figure = ledger || dates ? look.figure : undefined;
+  const named = cardLine(model, look?.line);
+  const span = cardSpan(named);
+  // An amount, or one of several values, on the line is not said again on the card.
+  const said = (field: FieldIR) =>
+    !span &&
+    named?.includes(field) &&
+    (named.length > 1 || (field.type.kind === "scalar" && field.type.name === "money"));
   const money =
     figure === false
       ? undefined
-      : model.fields.find((field) => field.type.kind === "scalar" && field.type.name === "money");
+      : model.fields.find(
+          (field) => field.type.kind === "scalar" && field.type.name === "money" && !said(field),
+        );
   const count =
     // Among dates a bare number says nothing: it is shown with its unit, or not at all.
     !money && (ledger ? figure !== false : typeof figure === "string")
       ? model.fields.find(
           (field) =>
             field.type.kind === "scalar" &&
-            (field.type.name === "int" || field.type.name === "decimal"),
+            (field.type.name === "int" || field.type.name === "decimal") &&
+            !said(field),
         )
       : undefined;
   // Dates say when by themselves: a line of the same date (or its start and end) is not said twice.
   const when = dates ? datesBy(model, look) : undefined;
-  const named = cardLine(model, look?.line);
-  const lineFields = when && named?.[0] === when.starts ? undefined : named;
+  const lineFields =
+    when && span?.[0] === when.starts ? undefined : named?.filter((f) => f !== when?.starts);
   const text = model.fields.find(
     (field) => field.type.kind === "scalar" && field.type.name === "text",
   );
   const summary = text && !lineFields?.includes(text) ? text : undefined;
   return {
-    choice,
+    choice: choice && said(choice) ? undefined : choice,
     money,
     count,
     lineFields,
+    span,
     summary,
     picture: model.fields.find(storesPictures),
     figure,
@@ -336,6 +363,11 @@ function writeLanding(
       ]),
     ),
   );
+  // And one the site's menu or its header's button leads to.
+  for (const link of [...(ir.siteNavigation ?? []).flatMap((m) => m.pages), ir.siteButton ?? ""]) {
+    const { page: id, section } = siteTarget(link);
+    if (section) ledTo.add(`${id}/${section}`);
+  }
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
   // The hero's facts (look-gap §4): how many records of each model the viewer may read.
@@ -420,13 +452,15 @@ function writeLanding(
       const look = ux.pages[page.id]?.looks?.[s.name];
       const dates = look?.layout === "dates" ? datesBy(model, look) : undefined;
       const day = dates?.starts ?? (look?.layout === "week" ? weekBy(model, look.by) : undefined);
-      // Else in its list page's own order (T1945), as the list itself shows them.
+      // Else in an order of its own, or its list page's (T1945), as the list itself shows them.
       const listPage = listPageOf(s.model as string);
       const order = day
         ? day.formula
           ? { code: computedOrder(day.name, false) }
           : { sql: `dateOrder(${names(model, t).table}.${day.name}, false)` }
-        : listOrder(ux, listPage?.id, model, t);
+        : look?.sort
+          ? sortOrder(look.sort, model, t)
+          : listOrder(ux, listPage?.id, model, t);
       // Dates are those to come, asked for when the page is read: from this moment, or for a date
       // alone from today in the app's time zone. One with an end stays until it is over.
       const coming = [dates?.starts, dates?.ends].flatMap((f) =>
@@ -707,10 +741,20 @@ ${values.join("\n")}
     ];
   };
   const sectionParts = (section: LandingSection): string[] => {
+    const own = text(section.name);
     // A section's component, opened with where its texts are kept, so the preview can change
     // them in place.
     // Its look from smithable.ux.yml (layout, image, columns, highlight, band), checked by its kind.
-    const given = ux.pages[page.id]?.looks?.[section.name] ?? {};
+    const chosen = ux.pages[page.id]?.looks?.[section.name] ?? {};
+    // A call to action's layout is what stands beside its words: said only where there is something.
+    const call = section.kind === "callToAction" ? chosen.layout : undefined;
+    const contacts = call === "contact" && Object.keys(siteContact(ir, auth, t)).length > 0;
+    if (contacts) imports.add("#/generated/site", "site");
+    const { layout: _none, ...alone } = chosen;
+    const given: typeof chosen =
+      call && !contacts && !(call === "picture" && own.image) ? alone : chosen;
+    // A records section's picture has a place of its own; without one its look says nothing.
+    const pictureAt = own.image && recordsPicture(section, given);
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
@@ -724,9 +768,14 @@ ${values.join("\n")}
           key !== "by" &&
           key !== "figure" &&
           key !== "line" &&
+          key !== "sort" &&
+          key !== "edge" &&
           key !== "rhythm" &&
           key !== "measure" &&
-          key !== "mark",
+          key !== "mark" &&
+          !(key === "image" && section.kind === "records") &&
+          // Beside a picture the list has half the width, its heading over it.
+          !(key === "heading" && pictureAt && pictureAt !== "behind"),
       )
       // The hero's "image" (which side) is imageSide: its image is the picture itself; "cards"
       // is cardLook, beside a records section's cards (its records).
@@ -735,11 +784,12 @@ ${values.join("\n")}
           `\n          ${key === "image" ? "imageSide" : key === "cards" ? "cardLook" : key}=${typeof value === "number" ? `{${value}}` : attr(String(value))}`,
       )
       .join("");
-    const own = text(section.name);
     const background =
-      own.image && ["text", "callToAction", "features"].includes(section.kind)
+      own.image && pictureBehind(section.kind, given)
         ? `\n          background={${literal(picture(own.image))}}`
-        : "";
+        : own.image && pictureAt
+          ? `\n          picture={${literal({ ...picture(own.image), at: pictureAt })}}`
+          : "";
     // The short line over a section's title: the content file's, else (a hero) one read from the
     // page's contact section, its city or the first line of its hours (look-gap §4).
     const contact = sections.find((s) => s.kind === "contact");
@@ -862,12 +912,8 @@ ${values.join("\n")}
         // A name made of parts (record-names.md) by its function, as the record page has it (T2586).
         const named = composedName(model);
         if (named) imports.add(`${n.module}.name`, nameFunction(model));
-        const { choice, money, count, lineFields, summary, picture, figure } = landingCardFields(
-          model,
-          section.where,
-          given,
-          Boolean(own.title),
-        );
+        const { choice, money, count, lineFields, span, summary, picture, figure } =
+          landingCardFields(model, section.where, given, Boolean(own.title));
         // Every record visitors read has this value: said of the others only, which roles may see.
         const usual = choice && onlyChoiceValue(auth.public.readWhere[model.name], choice.name);
         // A week places each card under its day (A 215): `by`, else the model's first date.
@@ -886,7 +932,7 @@ ${values.join("\n")}
           const at = `wallTime(new Date(${value}), shownZone(app.timeZone))`;
           return f.required ? at : `${value} ? ${at} : undefined`;
         };
-        const line = lineCode(model, lineFields, n, imports);
+        const line = lineCode(model, lineFields, span, n, imports);
         if (dayField?.type.kind === "scalar" && dayField.type.name === "datetime")
           imports.add("#/kit/zoned", "wallTime").add("#/generated/app", "app");
         if (money) imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
@@ -1159,7 +1205,7 @@ ${values.join("\n")}
           text=${attr(own.text)}`
               : ""
           }
-          link=${heroLink(section, own.button)}
+          link=${heroLink(section, own.button)}${given.layout === "picture" && own.image ? `\n          image={${literal(picture(own.image))}}` : ""}${contacts ? "\n          contact={site.contact}" : ""}
         />`,
         ];
       default: {
@@ -1214,13 +1260,18 @@ ${values.join("\n")}
     if (!parts.length && ledTo.has(`${page.id}/${section.name}`))
       return [`<div id=${attr(sectionAnchor(partSections(page), section))} />`];
     const look = ux.pages[page.id]?.looks?.[section.name];
-    if (!parts.length || (!look?.rhythm && !look?.measure)) return parts;
-    imports.add("#/kit/Landing", "SectionPresentation");
-    return [
-      `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
-      ...parts,
-      "</SectionPresentation>",
-    ];
+    if (!parts.length || !look) return parts;
+    if (look.rhythm || look.measure) {
+      imports.add("#/kit/Landing", "SectionPresentation");
+      parts.unshift(
+        `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
+      );
+      parts.push("</SectionPresentation>");
+    }
+    // Keep the edge outside the presentation wrapper, next to the following section.
+    return look.edge && look.edge !== "straight"
+      ? [`<div className="contents" data-band-edge=${attr(look.edge)}>`, ...parts, "</div>"]
+      : parts;
   };
   const footerSection = sections.find((s) => s.kind === "footer");
   const footerTexts = footerSection ? text(footerSection.name) : undefined;
@@ -1457,21 +1508,32 @@ export function siteModule(ir: SpecIR, t: Texts, auth: AuthIR, ux: UxIR): string
   const home = homeForSite(ir, auth);
   // With the pages in the site frame (page-sections.md §4): one visitors may not open is in the
   // menu of those who may. The named groups each hold their links; main's stand alone.
-  const link = (id: string) => ({
-    to: ir.pages.find((p) => p.id === id)?.route ?? "/",
-    label: code(t.pageTitleOf(id)),
-    page: id,
-    ...(auth.public.pages.includes(id)
-      ? {}
-      : { access: code(`pageAccess[${JSON.stringify(id)}]`) }),
-  });
+  const link = (entry: string, said?: string) => {
+    const { page: id, section } = siteTarget(entry);
+    const page = ir.pages.find((p) => p.id === id);
+    const parts = page ? partSections(page) : [];
+    const part = parts.find((s) => s.name === section);
+    return {
+      to: page?.route ?? "/",
+      ...(part ? { hash: sectionAnchor(parts, part) } : {}),
+      label: said ?? (part ? t.sectionLinkLabel(id, part.name) : code(t.pageTitleOf(id))),
+      // The menu's place of a page, for Studio to find it: a part of one has none.
+      ...(part ? {} : { page: id }),
+      ...(auth.public.pages.includes(id)
+        ? {}
+        : { access: code(`pageAccess[${JSON.stringify(id)}]`) }),
+    };
+  };
   const menus = siteMenus(ir, auth, ux);
   const menu = menus.flatMap((m): object[] =>
     m.name === "main"
-      ? m.pages.map(link)
-      : [{ label: t.menuLabel(m.name) ?? m.name, items: m.pages.map(link) }],
+      ? m.pages.map((entry) => link(entry))
+      : [{ label: t.menuLabel(m.name) ?? m.name, items: m.pages.map((entry) => link(entry)) }],
   );
-  const guarded = menus.some((m) => m.pages.some((id) => !auth.public.pages.includes(id)));
+  const filled = siteButton(ir, auth, ux);
+  const guarded = [...menus.flatMap((m) => m.pages), ...(filled ? [filled] : [])].some(
+    (entry) => !auth.public.pages.includes(siteTarget(entry).page),
+  );
   // The privacy page: a footer line, beside the cookie settings.
   const legal = ir.pages
     .filter((p) => p.pattern.kind === "legal" && auth.public.pages.includes(p.id))
@@ -1485,6 +1547,7 @@ export const site: LandingSite = ${literal({
     ...(home ? { home: home.route } : {}),
     ...(hidden.length ? { hidden } : {}),
     menu,
+    ...(filled ? { button: link(filled, t.ownMenuLabel("button")) } : {}),
     ...(legal.length ? { legal } : {}),
     ...(Object.keys(contact).length ? { contact } : {}),
     ...(ux.builtWith ? { builtWith: { name: "Smithable", href: "https://smithable.ai" } } : {}),
@@ -1503,7 +1566,11 @@ const computedOrder = (key: string, down: boolean, date = true) =>
  * value come last, whichever way the list runs.
  */
 export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, t: Texts): Order {
-  const sort = pageId === undefined ? undefined : ux.pages[pageId]?.sort;
+  return sortOrder(pageId === undefined ? undefined : ux.pages[pageId]?.sort, model, t);
+}
+
+/** The order a sort names, a field or "-field", for a list page or a records section of its own. */
+function sortOrder(sort: string | undefined, model: ModelIR, t: Texts): Order {
   const field = model.fields.find((f) => f.name === sort?.replace(/^-/, ""));
   // A list of other records has nothing to order by, as on the list page.
   if (!sort || !field || (field.type.kind === "relation" && field.type.many)) return undefined;
@@ -1517,18 +1584,45 @@ export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, 
 }
 
 /**
- * A card's second line from its row: a choice by its label, a date or a number after its field's
- * label, a start and an end as a range, else the value as text. A whole number is not grouped: it
- * may be a year.
+ * A card's second line from its row: a start and an end as a range, one value, or several with
+ * " · " between. One the viewer may not read, or that is empty, goes with its mark.
  */
 function lineCode(
   model: ModelIR,
   fields: FieldIR[] | undefined,
+  span: [FieldIR, FieldIR] | undefined,
   n: ReturnType<typeof names>,
   imports: ReturnType<typeof importList>,
 ): string | undefined {
-  const [field, end] = fields ?? [];
+  const [field, ...more] = fields ?? [];
   if (!field) return undefined;
+  if (span) {
+    const days = isScalarOf(field, "date");
+    imports.add("#/kit/format", "spanText");
+    if (!days) imports.add("#/generated/app", "app");
+    const [from, until] = span.map((f) => `row.${keyOf(model, f.name)}`);
+    return `spanText(${from}, ${until}, ${days ? "true" : "false, app.timeZone"})`;
+  }
+  if (!more.length) return valueCode(model, field, n, imports);
+  const values = [field, ...more].map((f) => valueCode(model, f, n, imports, true));
+  return `[${values.join(", ")}].filter(Boolean).join(" · ")`;
+}
+
+const isScalarOf = (field: FieldIR, name: string) =>
+  field.type.kind === "scalar" && field.type.name === name;
+
+/**
+ * One value of a card's line: a choice by its label, an amount in the app's currency, a date or a
+ * number after its field's label, else the value as text. A whole number is not grouped: it may
+ * be a year. Among `several` a label and its value stay on one row when the line wraps.
+ */
+function valueCode(
+  model: ModelIR,
+  field: FieldIR,
+  n: ReturnType<typeof names>,
+  imports: ReturnType<typeof importList>,
+  several = false,
+): string {
   const value = `row.${keyOf(model, field.name)}`;
   const own = `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(field.name)})`;
   if (field.type.kind === "choice") {
@@ -1537,7 +1631,7 @@ function lineCode(
   }
   const type = field.type.kind === "scalar" ? field.type.name : undefined;
   const labelled = (said: string) =>
-    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
+    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join("${several ? "\\u00a0" : " "}")`;
   if (type === "int" || type === "decimal") {
     imports.add(n.module, n.ui);
     if (field.numberFormat !== undefined) {
@@ -1547,13 +1641,12 @@ function lineCode(
     if (type === "decimal") imports.add("#/kit/format", "numberText");
     return labelled(type === "int" ? `String(${value})` : `numberText(${value})`);
   }
+  if (type === "money") {
+    imports.add("#/generated/app", "app").add("#/kit/format", "moneyText");
+    return `${value} == null ? undefined : moneyText(${value}, app.currency)`;
+  }
   if (type !== "date" && type !== "datetime")
     return `${value} == null ? undefined : String(${value})`;
-  if (end) {
-    imports.add("#/kit/format", "spanText");
-    if (type === "datetime") imports.add("#/generated/app", "app");
-    return `spanText(${value}, row.${keyOf(model, end.name)}, ${type === "date" ? "true" : "false, app.timeZone"})`;
-  }
   imports.add(n.module, n.ui).add("#/kit/format", type === "date" ? "dayText" : "instantText");
   if (type === "datetime") imports.add("#/generated/app", "app");
   return labelled(type === "date" ? `dayText(${value})` : `instantText(${value}, app.timeZone)`);

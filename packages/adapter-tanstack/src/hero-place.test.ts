@@ -129,7 +129,7 @@ test("words that do not fit whole, and every narrow screen's, stand above the pi
 });
 
 test("a photo or cover hero is placed only where its look says no height", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingHero.tsx");
   expect(landing).toContain(
     'const placed = !!image && !height && (layout === "photo" || layout === "cover");',
   );

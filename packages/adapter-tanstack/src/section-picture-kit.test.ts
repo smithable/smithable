@@ -75,7 +75,7 @@ test("section backgrounds and feature card pictures are opt-in and use the same 
     value: "logo",
   });
   const logoApp = generate(logoOnly);
-  expect(logoApp.find(({ path }) => path === "src/kit/Landing.tsx")?.content).toContain(
+  expect(logoApp.find(({ path }) => path === "src/kit/LandingHero.tsx")?.content).toContain(
     '<span className="sr-only">',
   );
   expect(logoApp.some(({ content }) => content.includes('logoMark="/images/logo.svg"'))).toBe(true);
@@ -95,16 +95,16 @@ test("section backgrounds and feature card pictures are opt-in and use the same 
   });
   files = operation(files, "setSectionLook", { section: "hero", key: "mark", value: "logo" });
   const generated = generate(files);
-  const kit = generated.find(({ path }) => path === "src/kit/Landing.tsx")?.content ?? "";
+  const kit = (file: string) => generated.find(({ path }) => path === `src/kit/${file}`)?.content;
   const route =
     generated.find(({ content }) => content.includes('texts="pages.home.features"'))?.content ?? "";
   expect(route.match(/background=\{/g)).toHaveLength(3);
   expect(route).toContain('logoMark="/images/logo.svg"');
   expect(route).toContain('title="The workshop"');
   expect(route).toContain('src: "/images/card.webp"');
-  expect(kit).toContain('<span className="sr-only">{title}</span>');
-  expect(kit).toContain("from-black/90 via-black/75 to-black/70");
-  expect(kit).toContain("<AiMarked generated={item.image.generated}");
+  expect(kit("LandingHero.tsx")).toContain('<span className="sr-only">{title}</span>');
+  expect(kit("LandingSection.tsx")).toContain("from-black/90 via-black/75 to-black/70");
+  expect(kit("LandingFeatures.tsx")).toContain("<AiMarked generated={item.image.generated}");
 
   files = operation(files, "setSectionPicture", { section: "features", item: 1 });
   expect(files.content).toContain("Evening classes");
@@ -115,9 +115,10 @@ test("section backgrounds and feature card pictures are opt-in and use the same 
   const unchangedRoute = unchanged.find(({ path }) => path === "src/routes/index.tsx")?.content;
   expect(unchangedRoute).not.toContain("background={");
   expect(unchangedRoute).not.toContain("logoMark=");
-  expect(generated.find(({ path }) => path === "src/kit/Landing.tsx")?.content).toEqual(
-    unchanged.find(({ path }) => path === "src/kit/Landing.tsx")?.content,
-  );
+  const landing = (files: typeof generated) =>
+    files.filter(({ path }) => path.startsWith("src/kit/Landing"));
+  expect(landing(unchanged).length).toBeGreaterThan(1);
+  expect(landing(generated)).toEqual(landing(unchanged));
   const plainMark = operation(baseline, "setSectionLook", {
     section: "hero",
     key: "mark",

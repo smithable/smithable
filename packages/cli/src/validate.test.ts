@@ -501,6 +501,14 @@ pages:
   const example = join(examples, "status");
   expect(await run(["validate", example, "--explain"], status)).toBe(0);
   expect(status.stdout).toContain("second line startsAt to endsAt (line)");
+  // Several values that are no start and end (T7020).
+  writeFileSync(
+    join(dir, "smithable.ux.yml"),
+    "smithableUx: 0.1\npages:\n  home:\n    sections:\n      team: { line: [role, order] }\n",
+  );
+  const several = captureIo();
+  expect(await run(["validate", dir, "--explain"], several)).toBe(0);
+  expect(several.stdout).toContain("second line role, order (line)");
 });
 
 test.each([

@@ -76,15 +76,50 @@ test("a picked section offers the looks that arrange it, each with its current v
     ...spec,
     ux: {
       ...spec.ux,
-      pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } },
+      pages: {
+        home: {
+          looks: {
+            classes: { layout: "cards", cards: "glass-clear", band: "primary", edge: "curve" },
+          },
+        },
+      },
     },
   } as typeof spec);
+  expect(cards?.choices.find((choice) => choice.key === "edge")).toMatchObject({
+    current: "curve",
+    values: ["straight", "curve", "slant"],
+  });
   expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
     current: "glass-clear",
     values: ["none", "glass-frosted", "glass-clear"],
   });
   expect(selectedSection(picked("section:home.missing"), spec)).toBeUndefined();
   expect(selectedSection(picked("text:pages.home.hero.title"), spec)).toBeUndefined();
+});
+
+test("a list of records takes a picture, and offers its place once it has one; a table offers neither", () => {
+  const list = (section: object, image?: object) =>
+    selectedSection(picked("section:home.classes"), {
+      ir: {
+        navigation: [],
+        pages: [{ id: "home", sections: [{ name: "classes", kind: "records", ...section }] }],
+      },
+      ux: { pages: { home: { looks: { classes: { layout: "list" } } } } },
+      content: { pages: { home: { sections: { classes: { image } } } } },
+    } as unknown as Spec);
+  const image = { src: "images/room.webp", alt: "The room" };
+  const place = (found: ReturnType<typeof list>) => found?.choices.find((c) => c.key === "image");
+  expect(place(list({}))).toBeUndefined();
+  expect(list({})?.picture).toEqual({ image: undefined, caption: undefined });
+  expect(place(list({}, image))).toEqual({
+    key: "image",
+    values: ["right", "left", "behind"],
+    current: "right",
+  });
+  expect(list({ view: "table" })?.picture).toBeUndefined();
+  // One given to a table before can still be taken away; it has no place to choose.
+  expect(list({ view: "table" }, image)?.picture?.image).toEqual(image);
+  expect(place(list({ view: "table" }, image))).toBeUndefined();
 });
 
 test("a hero offers only the layouts it can take: tiles with two or three shortcuts, a stage with a list everyone sees", () => {
@@ -341,4 +376,36 @@ test("pictures tried one after another keep the caption each was given, and Canc
   // A place without captions is never given one, nor is a removal.
   expect(withCaption({ src: "images/b.webp" }, undefined)).toEqual({ src: "images/b.webp" });
   expect(withCaption({}, "Old")).toEqual({});
+});
+
+test("a call to action is offered a picture or contact details beside it only when it has them", () => {
+  const offered = (texts: Record<string, unknown>, layout?: string) => {
+    const pages = [
+      {
+        id: "home",
+        pattern: { kind: "landing" },
+        sections: [
+          { name: "contact", kind: "contact" },
+          { name: "close", kind: "callToAction" },
+        ],
+      },
+    ];
+    const shown = selectedSection(picked("section:home.close"), {
+      ir: { navigation: [], pages },
+      ux: { pages: { home: { looks: { close: layout ? { layout } : {} } } } },
+      content: { pages: { home: { sections: texts } } },
+    } as unknown as Spec);
+    return {
+      layouts: shown?.choices.find((c) => c.key === "layout")?.values,
+      behind: shown?.behind,
+    };
+  };
+  const image = { src: "images/a.webp", alt: "A" };
+  expect(offered({}).layouts).toBeUndefined();
+  expect(offered({ close: { image } }).layouts).toEqual(["standard", "picture"]);
+  expect(offered({ contact: { phone: "+358 18 1" } }).layouts).toEqual(["standard", "contact"]);
+  expect(offered({}, "contact").layouts).toEqual(["standard", "contact"]);
+  // Its picture is a background until it stands beside the words.
+  expect(offered({ close: { image } }).behind).toBe(true);
+  expect(offered({ close: { image } }, "picture").behind).toBe(false);
 });

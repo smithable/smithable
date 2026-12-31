@@ -8,6 +8,8 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  cardLine,
+  cardSpan,
   cardText,
   cardTexts,
   carriesExplained,
@@ -45,6 +47,7 @@ import {
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
+  siteButton,
   siteMenus,
   stagePage,
   type ThemeIR,
@@ -825,10 +828,13 @@ function specExplanation(
       );
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
-      const line = [look?.line ?? []].flat().join(" to ");
+      const model = ir.models.find((m) => m.name === section.model);
+      const span = model && cardSpan(cardLine(model, look?.line));
+      const line = [look?.line ?? []].flat().join(span ? " to " : ", ");
+      const own = look?.sort && `in an order of its own (sort ${look.sort})`;
       say(
-        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
-        look?.layout !== "week" && !sort,
+        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : own ? own : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+        look?.layout !== "week" && !own && !sort,
       );
     }
   }
@@ -1060,6 +1066,8 @@ function specExplanation(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
       !ir.siteNavigation,
     );
+  const filled = siteButton(ir, auth, ux);
+  if (filled) say(`site header's filled button: ${filled} (siteNavigation.button)`, false);
   for (const line of pluralsExplained(ir, source.content)) say(line, true);
   return { lines, rules };
 }

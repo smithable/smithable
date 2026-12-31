@@ -23,9 +23,9 @@ test("every picture and film of the kit says what the theme does to it (data-pho
   // The exceptions, by name: logos, a licensed cut-out, and a picture being uploaded or checked.
   expect(marked("plain").sort()).toEqual([
     "AppShell.tsx",
-    "Landing.tsx",
-    "Landing.tsx",
-    "Landing.tsx",
+    "LandingHero.tsx",
+    "LandingHero.tsx",
+    "LandingLayout.tsx",
     "PictureInput.tsx",
     "PictureInput.tsx",
     "Review.tsx",

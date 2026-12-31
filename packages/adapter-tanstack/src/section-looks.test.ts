@@ -302,16 +302,22 @@ test("a section's heading beside its content is one column on a phone, in the sa
   expect(route("{ heading: aside }").match(/heading="aside"/g)).toHaveLength(2);
   expect(route("{ band: none }")).not.toContain("heading=");
   // The kit draws one heading for both, before the content, and splits the columns from lg only.
-  const kit = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  const kit = TEMPLATES["src/kit/LandingSection.tsx"] ?? "";
   const view = kit.slice(
     kit.indexOf("function SectionView("),
-    kit.indexOf("function TextSectionView("),
+    kit.indexOf("export function Section("),
   );
   expect(view.match(/<h2/g)).toHaveLength(1);
-  const [aside = "", above = ""] = view.slice(view.indexOf('data-heading="aside"')).split(") : (");
-  for (const drawn of [aside, above])
+  expect(view).toContain("<HeadingAside head={head}");
+  const above = view.slice(view.indexOf(") : ("));
+  // The column a text section's heading takes too.
+  const aside = kit.slice(
+    kit.indexOf("export function HeadingAside("),
+    kit.indexOf("function SectionView("),
+  );
+  for (const drawn of [aside.slice(aside.indexOf('data-heading="aside"')), above]) {
+    expect(drawn).toContain("{head}");
     expect(drawn.indexOf("{head}")).toBeLessThan(drawn.indexOf("{children}"));
-  expect(aside).toContain("{head}");
-  expect(above).toContain("{head}");
+  }
   for (const [, columns] of aside.matchAll(/(\S*)grid-cols/g)) expect(columns).toMatch(/^lg:/);
 });

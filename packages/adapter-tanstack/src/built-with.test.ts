@@ -53,7 +53,7 @@ test.each(["crm", "booking", "restaurant"])(
 );
 
 test("the kit draws it only when the site says so, in both footers, as a plain link", () => {
-  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  const landing = TEMPLATES["src/kit/LandingLayout.tsx"] ?? "";
   expect(landing.match(/<BuiltWith by=\{site\?\.builtWith\} \/>/g)).toHaveLength(2);
   const link = landing.slice(landing.indexOf("function BuiltWith(")).split("\n}\n")[0] ?? "";
   expect(link).toContain("if (!by) return null;");
@@ -71,6 +71,6 @@ test("the kit draws it only when the site says so, in both footers, as a plain l
 
 test("the kit, the same in every app, names Smithable only where detaching takes it away", () => {
   for (const [path, text] of Object.entries(TEMPLATES))
-    if (/^src\/kit\/(Landing\.tsx|words\/(en|sv)\.ts)$/.test(path))
+    if (/^src\/kit\/(Landing\w*\.tsx|words\/(en|sv)\.ts)$/.test(path))
       expect(text.split("\n").slice(1).join("\n"), path).not.toMatch(/smithable/i);
 });

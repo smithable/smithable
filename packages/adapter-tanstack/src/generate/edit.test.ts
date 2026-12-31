@@ -45,7 +45,7 @@ const anchors: [string, string, () => unknown][] = [
   ["src/kit/words.ts", "const TEXTS: Record<string, Record<string, string>> = {};", english],
   ["src/kit/words/sv.ts", "import type { Words }", swedish],
   ["src/kit/words/sv.ts", "} satisfies Words;", swedish],
-  ["src/kit/Landing.tsx", "/* end-inverse-header */", app],
+  ["src/kit/LandingLayout.tsx", "/* end-inverse-header */", app],
   ["src/styles.css", "/* end-inverse-header */", app],
   ["src/start.ts", "Server functions are what", app],
   ["src/start.ts", "requestMiddleware: [trace,", app],

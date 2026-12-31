@@ -12,6 +12,7 @@ import {
   publishLabel,
   reviewNextLabel,
   reviewSections,
+  stuckHeading,
 } from "./release-review";
 import { type CheckedRule, type CheckedRules, mendRequest } from "./rules-checked";
 import { Button, Tabs, WindowCloseButton } from "./ui";
@@ -547,7 +548,8 @@ export function ReleaseReview({
                   className={`rounded-md border p-3 ${part.state === "needs-look" || part.state === "suggestion" ? "border-accent text-fg" : "border-line text-muted open:text-fg"}`}
                 >
                   <summary className="cursor-pointer text-sm">
-                    <span className="font-semibold">{part.title}:</span> {part.summary}
+                    <span className="font-semibold">{part.title}:</span>{" "}
+                    {part.heading ?? part.summary}
                   </summary>
                   <div className="mt-3 space-y-2 text-sm">{content?.[part.id]}</div>
                 </details>
@@ -561,10 +563,7 @@ export function ReleaseReview({
                   className="rounded-md border border-accent p-3 text-fg"
                 >
                   <summary className="cursor-pointer text-sm">
-                    <span className="font-semibold">A record can get stuck:</span>{" "}
-                    {blocked.length === 1
-                      ? "one rule to look at"
-                      : `${blocked.length} rules to look at`}
+                    <span className="font-semibold">{stuckHeading(blocked.length)}</span>
                   </summary>
                   <div className="mt-3 text-sm">
                     <BlockedRules rules={blocked} onMend={mend} />

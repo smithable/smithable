@@ -29,6 +29,15 @@ test("the gateway's paused refusal is read by its type, and only it", () => {
   expect(pausedOf(body({ type: "paused", reason: "week", until }))).toBeUndefined();
   expect(pausedOf(body({ type: "paused", reason: "day", until: "soon" }))).toBeUndefined();
   expect(pausedOf("not json")).toBeUndefined();
+  // A change that was not started says what it is expected to use and what is left: both or neither.
+  expect(
+    pausedOf(body({ type: "paused", reason: "day", until, expected: 0.04, left: 0.01 })),
+  ).toEqual({ reason: "day", until, expected: 0.04, left: 0.01 });
+  expect(
+    pausedOf(body({ type: "paused", reason: "day", until, expected: "0.04", left: 0.01 })),
+  ).toEqual({ reason: "day", until });
+  // One stopped at the most a change may use.
+  expect(pausedOf(body({ type: "change-stopped" }))).toMatchObject({ reason: "change" });
   // An invite that is not an https address is not shown.
   expect(
     pausedOf(body({ type: "paused", reason: "day", until, invite: "javascript:alert(1)" })),

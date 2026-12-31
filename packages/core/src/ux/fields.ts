@@ -163,38 +163,48 @@ export function controlUnfit(field: FieldIR, control: Control): string | undefin
   }
 }
 
+/** A field's type by name: a scalar's own, else its kind (choice, relation). */
+const typeName = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
+
+/** What reads as one short value on a card's line. */
+const SHORT = [
+  "choice",
+  "string",
+  "int",
+  "decimal",
+  "money",
+  "email",
+  "phone",
+  "url",
+  "date",
+  "datetime",
+];
+
 /**
  * The fields a records card shows as its second line (`line`): a stored field read as words, a
- * choice, a number or a date, never a picture, a file or a list; or two dates (or two date-times),
- * a start and an end.
+ * choice, a number, an amount or a date, never a picture, a file or a list; or, as a list, two or
+ * three short ones, each once, side by side. Two dates (or two date-times) are a start and an end
+ * (`cardSpan`).
  */
 export function cardLine(model: ModelIR, line?: string | string[]): FieldIR[] | undefined {
-  // A list is always the two: one field is written by its name alone, as the JSON Schema has it.
-  if (Array.isArray(line) && line.length !== 2) return undefined;
+  // One field is written by its name alone, as the JSON Schema has it.
+  if (Array.isArray(line) && (line.length < 2 || line.length > 3)) return undefined;
   const names = typeof line === "string" ? [line] : (line ?? []);
   const fields = names.flatMap((name) => model.fields.find((f) => f.name === name) ?? []);
-  const [first, second] = fields;
-  if (!first || fields.length !== names.length) return undefined;
-  const kind = (f: FieldIR) => (f.type.kind === "scalar" ? f.type.name : f.type.kind);
-  if (second)
-    return first !== second &&
-      kind(first) === kind(second) &&
-      ["date", "datetime"].includes(kind(first))
-      ? fields
-      : undefined;
-  return [
-    "choice",
-    "string",
-    "text",
-    "int",
-    "decimal",
-    "email",
-    "phone",
-    "url",
-    "date",
-    "datetime",
-  ].includes(kind(first))
-    ? fields
+  if (!fields.length || new Set(fields).size !== names.length) return undefined;
+  const fits = Array.isArray(line) ? SHORT : [...SHORT, "text"];
+  return fields.every((f) => fits.includes(typeName(f))) ? fields : undefined;
+}
+
+/** A line's start and end, when that is what its fields are: two dates, or two date-times. */
+export function cardSpan(fields: FieldIR[] | undefined): [FieldIR, FieldIR] | undefined {
+  const [first, second] = fields ?? [];
+  return first &&
+    second &&
+    fields?.length === 2 &&
+    typeName(first) === typeName(second) &&
+    ["date", "datetime"].includes(typeName(first))
+    ? [first, second]
     : undefined;
 }
 
@@ -222,7 +232,7 @@ export function datesBy(
   const stored = { ...model, fields: model.fields.filter((f) => !f.formula) };
   const starts = weekBy(stored, look.by);
   if (!starts) return undefined;
-  const [first, ends] = (Array.isArray(look.line) && cardLine(stored, look.line)) || [];
+  const [first, ends] = cardSpan(cardLine(stored, look.line)) ?? [];
   return first === starts && ends ? { starts, ends } : { starts };
 }
 

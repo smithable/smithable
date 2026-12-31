@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -31,10 +32,11 @@ function studio(answers: object[], paused?: { reason: "shared"; until: string })
     });
   });
   const ctx = { dir, log: () => {}, pending: {} } as unknown as StudioContext;
-  const post = async (path: string, data: object) => {
+  const post = async (path: string, data: object, res = new EventEmitter()) => {
     let answer: unknown;
     const x = {
       req: { method: "POST" },
+      res,
       url: new URL(`http://studio${path}`),
       json: (value: unknown) => {
         answer = value;
@@ -92,4 +94,23 @@ test("the search phrase model can report a building pause in one call", async ()
     paused,
   });
   expect(asked).toHaveLength(1);
+});
+
+test("a page closed while its change waits for another's turn asks no model (hosted service)", async () => {
+  const { post } = studio([]);
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  const page = new EventEmitter();
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(String(url));
+    // The page goes while the service says that another change is under way.
+    page.emit("close");
+    return Response.json(
+      { error: { type: "waiting" } },
+      { status: 409, headers: { "retry-after": "1" } },
+    );
+  });
+  const request = "Make the customers page friendlier somehow";
+  expect(await post("/api/ask", { request }, page)).toMatchObject({ kind: "failed" });
+  expect(urls).toEqual(["http://model.invalid/v1/changes"]);
 });

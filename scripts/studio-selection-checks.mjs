@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { failureNotes } from "./failure-notes.mjs";
 import { heldRoute } from "./held-route.mjs";
-import { openSmith } from "./studio-form-checks.mjs";
+import { livePreview, openSmith } from "./studio-form-checks.mjs";
 
 // Studio's answers to changes, kept in the page: each POST to /api/op or /api/undo, numbered as it
 // is sent, with its request and a copy of its body. Read back from the browser after the fact, a
@@ -235,7 +235,7 @@ export async function checkStudioSelection(browser, base, shot) {
       for (;;) {
         // Each wait takes what is left of the one deadline, read once.
         let ms = left();
-        const there = frame.locator(root).waitFor({ timeout: ms });
+        const there = livePreview(page).locator(root).waitFor({ timeout: ms });
         if (
           !(await or(
             there.then(() => true),
@@ -247,12 +247,19 @@ export async function checkStudioSelection(browser, base, shot) {
         const element = await or(target.elementHandle({ timeout: ms }), ms);
         if (!element || (await unless?.isVisible())) return null;
         const marked = await element
-          .evaluate((node, selector) => {
-            const html = node.ownerDocument.documentElement;
-            if (!html.matches(selector)) return false;
-            html.setAttribute("data-sm-clicked", "");
-            return true;
-          }, root)
+          .ownerFrame()
+          .then(async (owner) => {
+            // The locator may have resolved in a different frame since the wait.
+            const iframe = await owner?.frameElement();
+            if (!iframe || !(await iframe.evaluate((node) => node.isConnected && !node.inert)))
+              return false;
+            return element.evaluate((node, selector) => {
+              const html = node.ownerDocument.documentElement;
+              if (!node.isConnected || !html.matches(selector)) return false;
+              html.setAttribute("data-sm-clicked", "");
+              return true;
+            }, root);
+          })
           // Gone with its page: the next page is looked at.
           .catch(() => false);
         if (marked) return element;
@@ -336,7 +343,7 @@ export async function checkStudioSelection(browser, base, shot) {
         ({ element, failed } = await clickSelecting(target, options));
         if (await shown()) return;
       }
-      const fresh = frame.locator(UNCLICKED);
+      const fresh = livePreview(page).locator(UNCLICKED);
       // Whichever comes first: the form, late, or a new page to click again on.
       const next = await Promise.any([
         // The preview has opened before, so a reload takes the shorter wait.
@@ -365,7 +372,7 @@ export async function checkStudioSelection(browser, base, shot) {
       });
     };
     await selectOn();
-    await frame.locator("html[data-sm-selecting]").waitFor();
+    await livePreview(page).locator("html[data-sm-selecting]").waitFor();
     await link.click();
     await form.waitFor();
     assert.equal(await form.evaluate((element) => element.closest("[data-guide=change]")), null);
@@ -386,7 +393,7 @@ export async function checkStudioSelection(browser, base, shot) {
     await closeLinkSelection();
     // Closing the form leaves Select on: only Escape or Select again end it (T1684).
     assert.equal(await select.getAttribute("aria-pressed"), "true");
-    await frame.locator("html[data-sm-selecting]").waitFor();
+    await livePreview(page).locator("html[data-sm-selecting]").waitFor();
     // The page moves between the press and the release, as when its scroll is put back after a load
     // or a bar above the preview goes away (T6115): what was pressed is picked, not the section
     // around it. On a page that stays, or with a pointer that itself moves off, it is not.

@@ -507,7 +507,9 @@ export async function replaceProject(
       };
       const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
       const why = paused
-        ? "free building is paused"
+        ? paused.reason === "change"
+          ? "it used as much AI as one change may"
+          : "free building is paused"
         : to.interrupted
           ? "making the app was interrupted twice"
           : draftFailure(said);

@@ -13,6 +13,7 @@ import {
   pageAccess,
   pageModel,
   plural,
+  publicSitePages,
   type SpecIR,
 } from "@smithable/core";
 import { grantWords, pagesNamed, pageTitle, wordsFor } from "./summary.js";
@@ -251,7 +252,7 @@ export function brief(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConte
   const full = present(ir, auth, content);
   const app = full[0];
   if (!app) return [];
-  const who = whoUses(auth);
+  const who = whoUses(ir, auth);
   return [
     {
       part: "app",
@@ -264,7 +265,7 @@ export function brief(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConte
 }
 
 /** Who uses the app, in one sentence: the role names as they are (no plurals to get wrong). */
-function whoUses(auth?: AuthIR): string {
+function whoUses(ir: SpecIR, auth?: AuthIR): string {
   if (!auth) return "";
   if (auth.signIn === "none") return "Anyone can use it, without signing in.";
   const roles = auth.roles
@@ -273,7 +274,7 @@ function whoUses(auth?: AuthIR): string {
   const signers = roles.length
     ? `people sign in as ${listed(roles, "or")}`
     : "admins sign in to run it";
-  return auth.public.pages.length
+  return publicSitePages(ir, auth).length
     ? `Anyone can see its public pages; ${signers}.`
     : `${signers.charAt(0).toUpperCase()}${signers.slice(1)}.`;
 }

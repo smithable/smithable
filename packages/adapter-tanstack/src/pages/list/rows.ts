@@ -1,6 +1,8 @@
 // The rows a list returns: a page of them, an export's first records, or inside a data page the
 // newest.
 
+import type { ModelIR } from "@smithable/core";
+import { userFields } from "../../ir-queries.js";
 import { DATA_LIMIT, type names, type Within } from "../../shared.js";
 
 /** A list's page in the address (?page=3): a positive whole number, else the first. */
@@ -39,7 +41,17 @@ export const queryOf = (reads?: boolean) =>
     ? "(data: unknown) => Object.assign(listQuery(data), { around: (data as Search | null)?.around === true, at: count((data as Search | null)?.at) })"
     : "listQuery";
 
+/**
+ * A list's page as people see it: someone without a name by their address, to an administrator. An
+ * export (\`data.all\`) leaves the app, so it says only that they have no name yet.
+ */
+export const pageFor = (n: ReturnType<typeof names>, model: ModelIR, page: string): string =>
+  userFields(model).length
+    ? `${page}.then((found) => (data.all ? found : { ...found, rows: ${n.data}.addressed(viewer, found.rows) }))`
+    : page;
+
 export function listed(
+  model: ModelIR,
   n: ReturnType<typeof names>,
   where: string,
   within?: Within,
@@ -47,10 +59,10 @@ export function listed(
   reads?: boolean,
 ): string {
   if (!within)
-    return `return { ...(await ${n.data}.page(viewer, ${where}, ${pageOrder(order, reads)}, ${pagedArgs(reads)})), canCreate: allows(${n.access}.create, viewer)${reads ? `, ${readingOf(n, where, order ?? "undefined")}` : ""} };`;
+    return `return { ...(${pageFor(n, model, `await ${n.data}.page(viewer, ${where}, ${pageOrder(order, reads)}, ${pagedArgs(reads)})`)}), canCreate: allows(${n.access}.create, viewer)${reads ? `, ${readingOf(n, where, order ?? "undefined")}` : ""} };`;
   return `const rows = await ${n.data}.list(viewer, ${where}, ${DATA_LIMIT + 1});
     return {
-      rows: rows.slice(0, ${DATA_LIMIT}),
+      rows: ${userFields(model).length ? `${n.data}.addressed(viewer, rows.slice(0, ${DATA_LIMIT}))` : `rows.slice(0, ${DATA_LIMIT})`},
       more: rows.length > ${DATA_LIMIT},
       canCreate: allows(${n.access}.create, viewer),
     };`;

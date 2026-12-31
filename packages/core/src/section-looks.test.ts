@@ -3,7 +3,7 @@ import { applyOperation } from "./apply.js";
 import { contrast, gamutMap, hexToRgb, rgbToOklch } from "./color.js";
 import type { SpecIR } from "./ir.js";
 import { fieldEnvelope, fieldTurns, LOOK_PLUGINS } from "./look-plugins.js";
-import { MEDIA_LOOKS, SECTION_LOOKS } from "./section-looks.js";
+import { MEDIA_LOOKS, pictureBehind, SECTION_LOOKS } from "./section-looks.js";
 import { validateSpec } from "./spec.js";
 import { builtInThemes, fieldLowContrast, themeNamed, tokensOf, towards } from "./theme.js";
 import { validateUx } from "./ux.js";
@@ -51,7 +51,7 @@ test("each section kind takes its own looks, checked by name and value", () => {
     '"columns" of the look of items on page "home" is one of 3, 2, 4, 5, 6.',
   );
   expect(ux("{ faq: { columns: 3 } }").diagnostics.map((d) => d.message)).toContain(
-    '"columns" of the look of faq on page "home" is one of 1, 2.',
+    '"columns" of the look of faq on page "home" is one of 1, 2, 4.',
   );
   // An FAQ's columns are its list's: with the accordion they are a warning, not an error.
   const accordion = ux("{ faq: { columns: 2 } }").diagnostics;
@@ -213,6 +213,26 @@ test("a section's band is none, muted, inverse or primary, on every kind but the
   });
   if (!set.ok) throw new Error(set.message);
   expect(set.files.ux).toContain("band: inverse");
+});
+
+test("only band-capable sections take named edges, independently of band colour", () => {
+  for (const [kind, looks] of Object.entries(SECTION_LOOKS))
+    expect(looks?.edge, kind).toEqual(looks?.band ? ["straight", "curve", "slant"] : undefined);
+  const read = ux("{ features: { band: primary, edge: curve }, faq: { edge: slant } }");
+  expect(read.diagnostics).toEqual([]);
+  expect(read.ux?.pages.home?.looks).toEqual({
+    features: { band: "primary", edge: "curve" },
+    faq: { edge: "slant" },
+  });
+  const errors = ux('{ hero: { edge: curve }, faq: { edge: "polygon(0 0)" } }').diagnostics;
+  expect(errors.map((d) => d.code)).toEqual(["unknown-key", "invalid-value"]);
+  const choice = { page: "home", section: "features", key: "edge" };
+  const set = applyOperation({ spec }, "setSectionLook", { ...choice, value: "slant" });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("edge: slant");
+  const reset = applyOperation(set.files, "setSectionLook", { ...choice, value: "inherit" });
+  if (!reset.ok) throw new Error(reset.message);
+  expect(reset.files.ux ?? "").not.toContain("edge:");
 });
 
 test("a band whose text would not read on its surface is a warning, in the mode it fails in", () => {
@@ -870,10 +890,10 @@ test("soft-pools is set, replaced and removed through setSectionLook, and a spli
   expect(split.ok ? (split.files.ux ?? "") : "").not.toContain("field: soft-pools");
 });
 
-test("records and an FAQ may have their heading beside the content, no other section", () => {
+test("records, a text and an FAQ may have their heading beside the content, no other section", () => {
   const spec = validateSpec({
     path: "smithable.yml",
-    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Service: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n      prices: { records: Service }\n      faq:\n      gallery:\n",
+    text: "smithable: 0.1\napp: { name: Shop }\nmodels:\n  Service: { fields: { name: string! } }\npages:\n  home:\n    route: /\n    landing:\n      prices: { records: Service }\n      story: { text: }\n      faq:\n      gallery:\n",
   }).ir as SpecIR;
   const read = (section: string, heading: string) =>
     validateUx(
@@ -883,7 +903,7 @@ test("records and an FAQ may have their heading beside the content, no other sec
       },
       spec,
     );
-  for (const section of ["prices", "faq"])
+  for (const section of ["prices", "story", "faq"])
     for (const heading of ["aside", "above"]) {
       const { ux, diagnostics } = read(section, heading);
       expect(diagnostics, section).toEqual([]);
@@ -899,6 +919,12 @@ test("records and an FAQ may have their heading beside the content, no other sec
   ]);
   for (const look of ["aside, columns: 3", "above, columns: 5"])
     expect(read("prices", look).diagnostics, look).toEqual([]);
+  // Two of an FAQ's questions, whose texts are longer than a card's.
+  expect(read("faq", "aside, layout: list, columns: 4").diagnostics.map((d) => d.message)).toEqual([
+    '"columns" of the look of faq on page "home" is 2 at most beside its heading, which leaves two thirds of the width.',
+  ]);
+  for (const look of ["aside, layout: list, columns: 2", "above, layout: list, columns: 4"])
+    expect(read("faq", look).diagnostics, look).toEqual([]);
 });
 
 test("columns beside a heading are told when a theme gives the one and the owner the other", () => {
@@ -929,4 +955,71 @@ test("columns beside a heading are told when a theme gives the one and the owner
   // The theme's both: no line in the file to say it on.
   for (const own of [undefined, "{ layout: grid }"])
     expect(read({ columns: 5, heading: "aside" }, own).diagnostics, own).toEqual([]);
+});
+
+test("an FAQ's rows are one question wide, and a call to action says what stands beside its words", () => {
+  const files = {
+    spec: "smithable: 0.1\napp: { name: Shop }\npages:\n  home:\n    route: /\n    landing:\n      faq:\n      callToAction:\n",
+  };
+  const set = (section: string, key: string, value: string) =>
+    applyOperation(files, "setSectionLook", { page: "home", section, key, value });
+  const rows = set("faq", "layout", "rows");
+  expect(rows.ok && rows.files.ux).toContain("layout: rows");
+  for (const value of ["standard", "picture", "contact"]) {
+    const done = set("callToAction", "layout", value);
+    expect(done.ok && done.files.ux, value).toContain(`layout: ${value}`);
+  }
+  const other = set("callToAction", "layout", "split");
+  expect(other.ok ? "" : other.message).toContain("standard, picture, contact");
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as SpecIR;
+  const wide = validateUx(
+    {
+      path: "smithable.ux.yml",
+      text: "smithableUx: 0.1\npages:\n  home:\n    sections:\n      faq: { layout: rows, columns: 2 }\n",
+    },
+    ir,
+  );
+  expect(wide.diagnostics.map((d) => [d.severity, d.message])).toEqual([
+    [
+      "warning",
+      '"columns" of the look of faq on page "home" is for the list layout; rows have one question each.',
+    ],
+  ]);
+});
+
+test("only a picture behind a call to action's words covers its field", () => {
+  expect(pictureBehind("callToAction")).toBe(true);
+  expect(pictureBehind("callToAction", { layout: "contact" })).toBe(true);
+  expect(pictureBehind("callToAction", { layout: "picture" })).toBe(false);
+  for (const kind of ["text", "features"]) expect(pictureBehind(kind), kind).toBe(true);
+  for (const kind of ["hero", "mediaText", "gallery"])
+    expect(pictureBehind(kind), kind).toBe(false);
+  // The field check: text that does not read on the field is let through only where the picture hides it.
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Shop }\npages:\n  home:\n    route: /\n    landing:\n      callToAction:\n",
+  }).ir as SpecIR;
+  const modern = themeNamed("modern");
+  if (!modern) throw new Error("no modern");
+  // A grey text over a dark primary's rays, where they are strongest.
+  const grey = {
+    ...modern,
+    name: "grey",
+    light: { ...modern.light, primary: "#111827", foreground: "#5b6472" },
+  };
+  const codes = (layout: string, images: Record<string, string[]>) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\ntheme: { preset: grey }\npages:\n  home:\n    sections:\n      callToAction: { field: rays-bold, layout: ${layout} }\n`,
+      },
+      ir,
+      [grey],
+      undefined,
+      images,
+    ).diagnostics.map((d) => d.code);
+  const pictured = { home: ["callToAction"] };
+  expect(codes("standard", {})).toContain("field-contrast");
+  expect(codes("standard", pictured)).not.toContain("field-contrast");
+  expect(codes("picture", pictured)).toContain("field-contrast");
 });

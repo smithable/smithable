@@ -6,8 +6,9 @@ import type { ContentImage, FieldContent, PageContent, SectionContent } from "..
 import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
 import type { SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
-import { patternInfo } from "../patterns.js";
+import { linkedSections, patternInfo } from "../patterns.js";
 import { called, missingIn } from "../plain.js";
+import { recordsPicture } from "../section-looks.js";
 import { DOCUMENT_TEXTS } from "../sections/document.js";
 import { didYouMean, nearOrNames } from "../suggest.js";
 import { readImage } from "./pictures.js";
@@ -45,7 +46,8 @@ const SECTION_TEXTS: Record<
   },
   hero: { texts: ["eyebrow", "title", "subtitle", "button", "secondButton"], image: true },
   features: { texts: ["eyebrow", "title", "text"], items: ["title", "text", "image"], image: true },
-  records: { texts: ["eyebrow", "title", "text"] },
+  // A picture beside the records or behind them, as the ux file's `image` says.
+  records: { texts: ["eyebrow", "title", "text"], image: true },
   // A chart section: its heading (the chart's name) and a line under it.
   chart: { texts: ["eyebrow", "title", "text"] },
   pricing: {
@@ -90,6 +92,7 @@ export function readPage(
   const result: PageContent = {};
   const calculatorFields =
     page?.pattern.kind === "calculator" ? page.pattern.calculator.fields : undefined;
+  const linked = new Set(page ? linkedSections(page) : []);
   for (const entry of mapEntries(ctx, node, where) ?? []) {
     if (entry.key === "title" || entry.key === "subtitle" || entry.key === "description") {
       const text = readString(ctx, entry.value, `"${entry.key}" of ${where}`);
@@ -236,6 +239,8 @@ export function readPage(
         ...(rules.image ? ["image"] : []),
         ...(rules.fields ? ["fields"] : []),
         ...(kind === "hero" ? ["tiles"] : []),
+        // Its words in the site's menu, where a link there leads to it.
+        ...(linked.has(entry.key) ? ["menu"] : []),
       ],
     });
     const section: SectionContent = readTexts(
@@ -271,6 +276,14 @@ export function readPage(
     if (image) {
       const read = readImage(ctx, image.value, `the image of ${partWhere}`, kind === "hero");
       if (read) section.image = read;
+      const records = page?.sections.find((s) => s.name === entry.key && s.kind === "records");
+      if (read && records && !recordsPicture(records, undefined))
+        ctx.warning(
+          image.keyNode,
+          "invalid-value",
+          `The image of ${partWhere} is not shown: a ${records.view} takes the section's width.`,
+          `Take "image" out, or show the records as cards.`,
+        );
     }
     // A tiles hero's tiles, by its shortcuts' pages: each a label and a picture.
     const tiles = known.find((e) => e.key === "tiles");

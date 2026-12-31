@@ -286,6 +286,9 @@ export function texts(content: ContentIR) {
       (section
         ? content.pages[page]?.sections?.[section]?.fields?.[field]
         : content.pages[page]?.fields?.[field]) ?? {},
+    /** A link to a section in the site's menu: its own short words, else the section's name in words. */
+    sectionLinkLabel: (page: string, section: string) =>
+      content.pages[page]?.sections?.[section]?.menu ?? humanize(section),
     /** A menu's label as its author wrote it; menuLabel makes one of its name without. */
     ownMenuLabel: (name: string) => content.menus[name]?.label,
     menuLabel: (name: string) =>

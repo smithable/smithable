@@ -11,6 +11,7 @@ import {
   pageAccess,
   pageIcon,
   pageModel,
+  publicSitePages,
   roleMay,
   type SpecIR,
   type UxIR,
@@ -831,16 +832,47 @@ function HomePage() {
 `;
 }
 
+/** The public blogs whose articles visitors may read. */
+const publicBlogs = (ir: SpecIR, auth: AuthIR) =>
+  ir.pages.flatMap(({ id, route, pattern }) =>
+    pattern.kind === "articles" &&
+    auth.public.pages.includes(id) &&
+    auth.public.read.includes(pattern.model)
+      ? [{ route, model: pattern.model, address: pattern.address }]
+      : [],
+  );
+
+/** The addresses the app has itself, where no article of a blog at "/" is: known, and written in, once every route is made (generate.ts). */
+export const TAKEN = `/** The addresses the app has itself, where no article is. */
+const TAKEN: string[] = [];`;
+
+/**
+ * A public blog's articles as a visitor may read them, each at its address under the page, for the
+ * sitemap and robots.txt alike. A blog at "/" leaves out an address the app has itself (TAKEN), and
+ * writes "*", which robots.txt reads as "anything", by its code.
+ */
+function articleEntries(
+  ir: SpecIR,
+  t: Texts,
+  { route, model, address: field }: ReturnType<typeof publicBlogs>[number],
+): string {
+  const n = names(modelNamed(ir, model), t);
+  const address = field ? `String(row.${field} || row.id)` : "String(row.id)";
+  const root = route === "/";
+  return `(await ${n.data}.list(null)).map((row) => ({ loc: \`${root ? "" : route}/\${encodeURIComponent(${address})${root ? '.replace(/\\*/g, "%2A")' : ""}}\`, lastmod: row.updatedAt }))${root ? ".filter((e) => !TAKEN.includes(e.loc.toLowerCase()))" : ""}`;
+}
+
 /**
  * /robots.txt from `public`: search engines may read the public pages (and the records under
  * them), in every language, nothing else; with nothing public, no page at all.
  */
-export function robotsRoute(ir: SpecIR, auth: AuthIR, languages: string[] = []): string {
+export function robotsRoute(ir: SpecIR, auth: AuthIR, t: Texts, languages: string[] = []): string {
   // "/" is the start of every address: that page alone, and with a link's own marks ("/?from=mail").
   // Another language's pages stand under its code, as in the sitemap: "/sv", "/sv/items".
-  const allowed = ["", ...languages.map((code) => `/${code}`)].flatMap((under) =>
-    ir.pages
-      .filter((p) => auth.public.pages.includes(p.id))
+  const pages = publicSitePages(ir, auth);
+  const unders = ["", ...languages.map((code) => `/${code}`)];
+  const allowed = unders.flatMap((under) =>
+    pages
       .flatMap((p) =>
         p.route === "/"
           ? [
@@ -859,19 +891,43 @@ export function robotsRoute(ir: SpecIR, auth: AuthIR, languages: string[] = []):
     : [];
   // Google's servers read an Android app's proof of its site there (smithable android).
   const proof = "Allow: /.well-known/assetlinks.json";
-  const text = ["User-agent: *", ...allowed, ...parts, proof, "Disallow: /", ""].join("\n");
+  // The articles of a blog at "/" stand among the private pages: each is opened by its own address.
+  const blog = publicBlogs(ir, auth).find((p) => p.route === "/");
+  const closed = "Disallow: /\n";
+  const text = `${["User-agent: *", ...allowed, ...parts, proof].join("\n")}\n${blog ? "" : closed}`;
   // With public pages, the sitemap's address too, at the site's own origin.
   const sitemap = allowed.length
-    ? `\`\${ROBOTS}Sitemap: \${originOf(request)}/sitemap.xml\n\``
+    ? `\`\${ROBOTS}${blog ? `\${await articles()}${closed}` : ""}Sitemap: \${originOf(request)}/sitemap.xml\n\``
     : "ROBOTS";
-  return `${HEADER}import { createFileRoute } from "@tanstack/react-router";${allowed.length ? '\nimport { originOf } from "#/kit/origin";' : ""}
+  const n = blog && names(modelNamed(ir, blog.model), t);
+  const articles =
+    blog && n
+      ? `
+${TAKEN}
+
+/** Search engines read a robots.txt to 500 KiB: past this the oldest articles stay closed, so that its last lines are always read. */
+const MOST = 400_000;
+
+/** Each article at "/", in every language, by its own address alone: the private pages are at "/" too. */
+async function articles() {
+  let lines = "";
+  for (const { loc } of ${articleEntries(ir, t, blog)}) {
+    const more = ${JSON.stringify(unders)}.map((under) => \`Allow: \${under}\${loc}$\\nAllow: \${under}\${loc}?\\n\`).join("");
+    if (lines.length + more.length > MOST) break;
+    lines += more;
+  }
+  return lines;
+}
+`
+      : "";
+  return `${HEADER}import { createFileRoute } from "@tanstack/react-router";${allowed.length ? '\nimport { originOf } from "#/kit/origin";' : ""}${n ? `\nimport { ${n.data} } from "${n.module}.server";` : ""}
 
 const ROBOTS = ${JSON.stringify(text)};
-
+${articles}
 export const Route = createFileRoute("/robots.txt")({
   server: {
     handlers: {
-      GET: (${allowed.length ? "{ request }" : ""}) => new Response(${sitemap}, { headers: { "Content-Type": "text/plain; charset=utf-8" } }),
+      GET: ${blog ? "async " : ""}(${allowed.length ? "{ request }" : ""}) => new Response(${sitemap}, { headers: { "Content-Type": "text/plain; charset=utf-8" } }),
     },
   },
 });
@@ -883,27 +939,22 @@ export const Route = createFileRoute("/robots.txt")({
  * visitor, so only what visitors may read). Only made when something is public.
  */
 export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
-  const pages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
-  const blogs = pages.filter((p) => p.pattern.kind === "articles");
-  const imports = blogs.map((p) => {
-    const n = names(modelNamed(ir, (p.pattern as { model: string }).model), t);
-    return `import { ${n.data} } from "${n.module}.server";`;
-  });
-  const articles = blogs
-    .map((p) => {
-      const pattern = p.pattern as { model: string; address?: string };
-      const n = names(modelNamed(ir, pattern.model), t);
-      const address = pattern.address
-        ? `String(row.${pattern.address} || row.id)`
-        : "String(row.id)";
-      return `    ...(await ${n.data}.list(null)).map((row) => ({ loc: \`${p.route === "/" ? "" : p.route}/\${encodeURIComponent(${address})}\`, lastmod: row.updatedAt })),`;
-    })
-    .join("\n");
+  const pages = publicSitePages(ir, auth);
+  const blogs = publicBlogs(ir, auth);
+  const imports = [
+    ...new Set(
+      blogs.map((blog) => {
+        const n = names(modelNamed(ir, blog.model), t);
+        return `import { ${n.data} } from "${n.module}.server";`;
+      }),
+    ),
+  ];
+  const articles = blogs.map((p) => `    ...${articleEntries(ir, t, p)},`).join("\n");
   return `${HEADER}import { createFileRoute } from "@tanstack/react-router";
 import { originOf } from "#/kit/origin";${t.translated ? '\nimport { OFFERED } from "#/generated/languages";' : ""}
 ${imports.join("\n")}${imports.length ? "\n" : ""}
 const PAGES = ${JSON.stringify(pages.map((p) => (formForVisitors(p, auth) ? join(p.route, "new") : p.route)))};
-
+${blogs.some((p) => p.route === "/") ? `${TAKEN}\n` : ""}
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 

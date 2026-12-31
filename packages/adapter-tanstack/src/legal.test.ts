@@ -11,6 +11,53 @@ import { expect, test, vi } from "vitest";
 import { generateApp, privacyReviews } from "./generate.js";
 import { TEMPLATES as TEMPLATES_FOR_TEST } from "./templates.gen.js";
 
+test("a legal notice alone opens by address without advertising a public site", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Case: { fields: { subject: string! } }
+pages:
+  cases: { crud: Case }
+  notice: { route: /information, legal: privacy }
+  privacy: { route: /, landing: { hero: {} } }
+`,
+  }).ir as SpecIR;
+  const build = (pages: string[]) => {
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: all, member: { pages: all } }
+public: { pages: ${JSON.stringify(pages)} }
+`,
+      },
+      ir,
+    ).auth as AuthIR;
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+    return (path: string) => files.find((f) => f.path === path)?.content;
+  };
+  const closed = build([]);
+  const notice = build(["notice"]);
+  expect(notice("src/routes/information/index.tsx")).toContain('guardPage(pageAccess["notice"]');
+  expect(notice("src/generated/pages.ts")).toContain("notice: { public: true");
+  expect(notice("src/generated/pages.ts")).toContain("cases: { public: false");
+  expect(notice("src/routes/sitemap[.]xml.ts")).toBeUndefined();
+  for (const path of ["src/routes/robots[.]txt.ts", "src/lib/app-card.server.ts"]) {
+    expect(closed(path)).toBeDefined();
+    expect(notice(path)).toBe(closed(path));
+  }
+
+  // The page named privacy is a landing page. Publishing it lists both pages.
+  const site = build(["notice", "privacy"]);
+  expect(site("src/routes/robots[.]txt.ts")).toContain("Allow: /information");
+  expect(site("src/routes/sitemap[.]xml.ts")).toContain('const PAGES = ["/information","/"]');
+  expect(site("src/lib/app-card.server.ts")).toContain('pages: ["notice", "privacy"]');
+});
+
 test("the privacy page's facts are typed, so a public model with a personal field type-checks", () => {
   // The stranger walk of 2026-10-07: a phone on the public Instructor made `readers: "visitors"`,
   // which TypeScript widened to string against the kit's union, and the app no longer built.

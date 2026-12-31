@@ -48,7 +48,7 @@ function Case() {
         eyebrow={has("eyebrow") ? "For small companies" : undefined}
         title={has("long") ? long : has("short") ? "Rooms" : "Your numbers in order, every month"}
         logoMark={has("logo") ? "/images/slow-logo.svg" : undefined}
-        film={has("film") ? (framed) => <Film src="/films/test.webm" framed={framed} /> : undefined}
+        film={has("film") ? (framed) => <Film src="/films/test.webm" framed={framed} generated={has("made")} /> : undefined}
         subtitle={has("short") ? undefined : has("long") ? long + ". " + long : "Bookkeeping, payroll and annual accounts for owner-run companies, with advice when a decision depends on the numbers."}
         link={{ to: "/", hash: "a", label: "Contact us" }}
         secondLink={{ to: "/", hash: "b", label: "Our people" }}
@@ -123,11 +123,11 @@ let browser;
 test.before(async () => {
   const dir = newApp("business", "hero-place");
   writeFileSync(join(dir, "src/routes/index.tsx"), page);
-  // Only an app with a film has this one.
-  copyFileSync(
-    join(repo, "packages/adapter-tanstack/templates/src/kit/Film.tsx"),
-    join(dir, "src/kit/Film.tsx"),
-  );
+  for (const file of ["Film.tsx", "Movement.tsx"])
+    copyFileSync(
+      join(repo, "packages/adapter-tanstack/templates/src/kit", file),
+      join(dir, "src/kit", file),
+    );
   stop = await serveDev(dir, port);
   browser = await chromium.launch();
   // The server's first answer builds the page.
@@ -570,5 +570,181 @@ test("a film's pause button comes after the hero's own for the keyboard, down th
       );
       for (const [i, { y }] of upTo.entries())
         assert.ok(i === 0 || y >= upTo[i - 1].y - 1, `${at}: ${upTo[i].name} jumps up`);
+    }
+});
+
+test("the film stops at a third and stays paused after a trip down the page", async (t) => {
+  const body = await film();
+  for (const width of [1440, 320]) {
+    const tab = await browser.newPage({ viewport: { width, height: 900 } });
+    t.after(() => tab.close());
+    await tab.route("**/films/test.webm", (route) =>
+      route.fulfill({ contentType: "video/webm", body }),
+    );
+    await tab.goto(`${base}/?c=photo-over-film`, { waitUntil: "networkidle" });
+    const video = tab.locator("[data-part='film']");
+    const button = tab.locator("[data-part='film-pause']");
+    await video.scrollIntoViewIfNeeded();
+    await button.waitFor();
+    const scroll = async (fraction) => {
+      await video.evaluate((v, fraction) => {
+        const { bottom, height } = v.getBoundingClientRect();
+        window.scrollBy({ top: bottom - height * fraction, behavior: "instant" });
+      }, fraction);
+    };
+    const paused = (value) =>
+      tab.waitForFunction((value) => document.querySelector("video")?.paused === value, value, {
+        timeout: 5000,
+      });
+    await scroll(0.32);
+    await paused(true);
+    await scroll(0.34);
+    await paused(false);
+    await video.scrollIntoViewIfNeeded();
+    await button.click();
+    await paused(true);
+    assert.equal(await button.getAttribute("aria-label"), "Play the film");
+    await scroll(0);
+    await video.scrollIntoViewIfNeeded();
+    await tab.waitForTimeout(250);
+    assert.ok(await video.evaluate((v) => v.paused));
+    await button.click();
+    await paused(false);
+  }
+});
+
+test("a click or tap on the film stops and starts it, and its button shows for the keyboard alone", async (t) => {
+  const body = await film();
+  for (const [width, hasTouch] of [
+    [1440, false],
+    [320, true],
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch });
+    t.after(() => context.close());
+    const tab = await context.newPage();
+    await tab.route("**/films/test.webm", (route) =>
+      route.fulfill({ contentType: "video/webm", body }),
+    );
+    await tab.goto(`${base}/?c=photo-over-film`, { waitUntil: "networkidle" });
+    const video = tab.locator("[data-part='film']");
+    const button = tab.locator("[data-part='film-pause']");
+    await video.scrollIntoViewIfNeeded();
+    await button.waitFor();
+    const paused = (value) =>
+      tab.waitForFunction((value) => document.querySelector("video")?.paused === value, value, {
+        timeout: 5000,
+      });
+    const holds = async (value, why) => {
+      await tab.waitForTimeout(200);
+      assert.equal(await video.evaluate((v) => v.paused), value, `${why} at ${width}`);
+    };
+    const unseen = async () =>
+      assert.equal(await button.evaluate((b) => getComputedStyle(b).opacity), "0", `${width}`);
+    const box = await video.boundingBox();
+    // Clear of the words, which stand to the left over a wide picture.
+    const at = [box.x + box.width * 0.8, box.y + box.height * 0.6];
+    const press = () => (hasTouch ? tab.touchscreen.tap(...at) : tab.mouse.click(...at));
+    await paused(false);
+    await unseen();
+    await press();
+    await paused(true);
+    await unseen();
+    await press();
+    await paused(false);
+    if (hasTouch) {
+      // A swipe that begins on the film scrolls the page.
+      const from = await tab.evaluate(() => scrollY);
+      const session = await context.newCDPSession(tab);
+      const touch = (type, ...touchPoints) =>
+        session.send("Input.dispatchTouchEvent", { type, touchPoints });
+      const [x, y] = at;
+      await touch("touchStart", { x, y });
+      for (let up = 20; up <= 200; up += 20) await touch("touchMove", { x, y: y - up });
+      await touch("touchEnd");
+      await tab.waitForFunction((from) => scrollY > from + 100, from, { timeout: 5000 });
+      await holds(false, "a swipe");
+    } else {
+      await tab.locator("[data-part='hero-text'] a").first().click();
+      await tab.waitForURL(/#a$/);
+      await holds(false, "a link over the film");
+      // Marking the title, and the click that takes the marking away.
+      const title = await tab.locator("h1").boundingBox();
+      await tab.mouse.move(title.x + 4, title.y + 20);
+      await tab.mouse.down();
+      await tab.mouse.move(title.x + 200, title.y + 20, { steps: 5 });
+      await tab.mouse.up();
+      assert.notEqual(await tab.evaluate(() => String(getSelection())), "");
+      await holds(false, "marking the title");
+      await press();
+      await holds(false, "taking the marking away");
+      await press();
+      await paused(true);
+      await press();
+      await paused(false);
+    }
+    await tab.locator("[data-part='hero-text'] a").last().focus();
+    for (let i = 0; i < 4 && !(await button.evaluate((b) => b === document.activeElement)); i++)
+      await tab.keyboard.press("Tab");
+    assert.equal(await button.evaluate((b) => getComputedStyle(b).opacity), "1", `${width}`);
+    const { width: wide, height: high } = await button.boundingBox();
+    assert.ok(wide >= 24 && high >= 24, `a button of ${wide} by ${high}`);
+    if (process.env.HERO_SHOTS)
+      await tab.screenshot({ path: `${process.env.HERO_SHOTS}/focus-${width}.png` });
+    await tab.keyboard.press("Enter");
+    await paused(true);
+    await tab.keyboard.press("Enter");
+    await paused(false);
+    if (process.env.HERO_SHOTS) {
+      await button.evaluate((b) => b.blur());
+      await tab.screenshot({ path: `${process.env.HERO_SHOTS}/plays-${width}.png` });
+    }
+  }
+});
+
+test("a film's AI mark stands in the corner, and its button beside it, never on it", async (t) => {
+  const body = await film();
+  for (const name of ["photo-over-film-made", "cover-over-film-made"])
+    for (const width of [1440, 320]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      t.after(() => context.close());
+      const tab = await context.newPage();
+      await tab.route("**/films/test.webm", (route) =>
+        route.fulfill({ contentType: "video/webm", body }),
+      );
+      await tab.goto(`${base}/?c=${name}`, { waitUntil: "networkidle" });
+      await tab.locator("[data-part='film']").scrollIntoViewIfNeeded();
+      const button = tab.locator("[data-part='film-pause']");
+      await button.waitFor();
+      const mark = tab.locator("[data-part='ai-mark']:visible");
+      for (const state of ["plays", "stopped"]) {
+        assert.equal(await mark.count(), 1, `${name} at ${width}, ${state}`);
+        const [at, by] = [await mark.boundingBox(), await button.boundingBox()];
+        assert.equal(Math.round(width - at.x - at.width), 8, `${name} at ${width}, ${state}`);
+        const apart =
+          by.x + by.width + 4 <= at.x || by.y >= at.y + at.height || by.y + by.height <= at.y;
+        assert.ok(apart, `${name} at ${width}, ${state}: ${JSON.stringify([at, by])}`);
+        // Nor on the hero's links, the one down the page among them; its ring is 4 px.
+        const under = await button.evaluate((e) => {
+          const b = e.getBoundingClientRect();
+          return [...e.closest("[data-hero]").querySelectorAll("a")]
+            .filter((a) => {
+              const r = a.getBoundingClientRect();
+              const beside = r.right <= b.left - 4 || r.left >= b.right + 4;
+              return r.width && !beside && r.bottom > b.top - 4 && r.top < b.bottom + 4;
+            })
+            .map((a) => a.getAttribute("aria-label") ?? a.textContent);
+        });
+        assert.deepEqual(under, [], `${name} at ${width}, ${state}`);
+        await button.focus();
+        if (process.env.HERO_SHOTS)
+          await tab.screenshot({
+            path: `${process.env.HERO_SHOTS}/mark-${name}-${width}-${state}.png`,
+          });
+        await tab.keyboard.press("Enter");
+        await tab.waitForFunction(
+          (stopped) => document.querySelector("video")?.paused === stopped,
+          state === "plays",
+        );
+      }
     }
 });

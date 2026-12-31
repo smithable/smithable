@@ -43,6 +43,7 @@ export {
   type Control,
   cardCover,
   cardLine,
+  cardSpan,
   cardText,
   cardTexts,
   controlUnfit,
@@ -323,12 +324,15 @@ export interface SectionLook {
   /** On a phone, the point kept of a picture across a hero; unsaid, focal's. */
   phoneFocal?: "center" | "top" | "bottom" | "left" | "right";
   layout?: string;
-  image?: "left" | "right";
+  /** The side a picture stands at; a records section's may stand behind its list. */
+  image?: "left" | "right" | "behind";
   columns?: number;
   highlight?: string;
-  /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
+  /** Records', a text's and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
   heading?: "above" | "aside";
   band?: Band;
+  /** How this band meets the next section. */
+  edge?: "straight" | "curve" | "slant";
   /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
    * inverse mediaText, a call to action. */
   field?: string;
@@ -359,6 +363,11 @@ export interface SectionLook {
    * to the second; unsaid, none.
    */
   line?: string | string[];
+  /**
+   * A records section's own order: a stored field of its model, "-field" the largest or latest
+   * first; unsaid, its list page's.
+   */
+  sort?: string;
 }
 
 /**

@@ -82,6 +82,9 @@ const section: JsonSchema = {
   properties: {
     eyebrow: text("A short line over the heading, e.g. what the section is."),
     title: text("The section's heading."),
+    menu: text(
+      "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given.",
+    ),
     subtitle: text("A hero's line under the heading."),
     caption: text("A media/text section picture caption."),
     text: text("A paragraph under the heading."),
@@ -90,7 +93,7 @@ const section: JsonSchema = {
       "A hero's second button's text (secondButton in smithable.yml); the page's title when not given.",
     ),
     image: picture(
-      "A section picture, including a background behind text, an invitation or features: { src: images/hero.webp, alt: what it shows }.",
+      "A section picture, including a background behind text, an invitation or features, and one beside or behind records: { src: images/hero.webp, alt: what it shows }.",
       {
         type: "object",
         description:
@@ -477,7 +480,8 @@ export const CONTENT_SCHEMA: JsonSchema = {
     menus: {
       title: "Menu headings",
       type: "object",
-      description: "A named menu's heading: { admin: { label: Administration } }.",
+      description:
+        "A named menu's heading: { admin: { label: Administration } }; button is the words of the site header's filled button.",
       additionalProperties: {
         type: "object",
         additionalProperties: false,

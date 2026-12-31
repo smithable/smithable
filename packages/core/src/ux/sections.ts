@@ -10,11 +10,12 @@ import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
 import { missingIn, missingName } from "../plain.js";
 import { drawsCards, HERO_ACROSS, SECTION_LOOKS } from "../section-looks.js";
+import { sortableBy } from "../sections/list-keys.js";
 import type { HeaderLook, PageUx, SectionLook } from "../ux.js";
 import { HEADER_LOOKS } from "../ux-capabilities.js";
 import type { BandAt, FieldAt } from "./contrast.js";
 import { readFieldLook } from "./field-look.js";
-import { cardLine, datesBy, weekBy } from "./fields.js";
+import { cardLine, cardSpan, datesBy, weekBy } from "./fields.js";
 
 /**
  * The list page a stage hero shows (look-breadth §3): the one named, if it is a list everyone
@@ -236,7 +237,7 @@ export function readSectionLooks(
         continue;
       }
       if (values === "fields" && isSeq(option.value)) {
-        // Two of the model's fields; which ones go together is checked with the model below.
+        // Two or three of the model's fields; which ones go together is checked with the model below.
         const names = readNameList(ctx, option.value, `"${option.key}" of ${at}`);
         (look as Record<string, unknown>)[option.key] = names.map(({ name }) => name);
         continue;
@@ -251,7 +252,8 @@ export function readSectionLooks(
         );
         continue;
       }
-      const text = values === "text" || values === "fields" || values === "unit";
+      const text =
+        values === "text" || values === "fields" || values === "unit" || values === "sort";
       const valid = text
         ? (values === "unit" && value === false) || (typeof value === "string" && !!value.trim())
         : values?.includes(value as string | number | boolean);
@@ -376,7 +378,7 @@ export function readSectionLooks(
       ctx.warning(
         options.find((option) => option.key === "columns")?.value ?? entry.value,
         "invalid-value",
-        `"columns" of ${at} is for the list layout; the accordion is one column.`,
+        `"columns" of ${at} is for the list layout; ${look.layout === "rows" ? "rows have one question each" : "the accordion is one column"}.`,
         `Add layout: list (setSectionLook ${page.id} ${entry.key} layout list).`,
       );
     if (
@@ -389,15 +391,18 @@ export function readSectionLooks(
         "invalid-value",
         `"columns" of ${at} is for cards and a grid; a list, a ledger or a week is one row per record.`,
       );
+    // What stands side by side in the two thirds a heading beside it leaves.
+    const most = section.kind === "faq" ? 2 : 3;
     if (
-      section.kind === "records" &&
       look.heading === "aside" &&
-      (look.columns ?? 0) > 3 &&
-      ["cards", "grid", "dates"].includes(look.layout ?? "cards")
+      (look.columns ?? 0) > most &&
+      (section.kind === "faq"
+        ? look.layout === "list"
+        : section.kind === "records" && ["cards", "grid", "dates"].includes(look.layout ?? "cards"))
     ) {
       const columns = options.find((option) => option.key === "columns")?.value ?? entry.value;
       const heading = options.find((option) => option.key === "heading")?.value ?? null;
-      const message = `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`;
+      const message = `"columns" of ${at} is ${most} at most beside its heading, which leaves two thirds of the width.`;
       // On a theme's default this skips it, with the message as its reason.
       ctx.warning(columns, "invalid-value", message);
       // The theme's columns beside the owner's heading: said on the heading's line, theirs to
@@ -409,7 +414,7 @@ export function readSectionLooks(
           heading,
           "invalid-value",
           message,
-          `The theme gives ${look.columns} columns: setSectionLook ${page.id} ${entry.key} columns 3.`,
+          `The theme gives ${look.columns} columns: setSectionLook ${page.id} ${entry.key} columns ${most}.`,
         );
     }
     // A week and dates place each record by a date: the one `by` names, else the model's first.
@@ -438,20 +443,71 @@ export function readSectionLooks(
         );
         delete look.by;
       }
-      // A card's second line names a field of the model that reads as words, or a start and an end.
+      // An order of the section's own. Only a stored value is one: a reference or a file may be
+      // kept from a visitor who reads the record, and an order by it would tell them of it.
+      if (look.sort !== undefined && model) {
+        const at = options.find((option) => option.key === "sort")?.value ?? entry.value;
+        const name = look.sort.replace(/^-/, "");
+        const field = model.fields.find((f) => f.name === name);
+        const layoutAt = options.find((option) => option.key === "layout")?.value ?? null;
+        const byDate = look.layout === "week" || look.layout === "dates";
+        const calendar = section.view === "calendar";
+        if (!field || !sortableBy(field)) {
+          if (field)
+            ctx.error(
+              at,
+              "invalid-value",
+              `"sort" needs a stored field of ${model.name} with an order (a name, a number, a date, a choice): ${name} is not one.`,
+            );
+          else
+            ctx.error(
+              at,
+              "unknown-field",
+              `${model.name} has no field named "${name}" to sort by.`,
+              ...missingIn(
+                model.name,
+                "field",
+                name,
+                model.fields.filter(sortableBy).map((f) => f.name),
+              ),
+            );
+          delete look.sort;
+        } else if (
+          byDate &&
+          !calendar &&
+          ctx instanceof UxDefaultContext &&
+          ctx.inherited(layoutAt)
+        ) {
+          // The section's own order stands, and the theme's layout, which has another, is skipped.
+          ctx.error(
+            layoutAt,
+            "invalid-value",
+            `The theme's "layout: ${look.layout}" goes by a date, and ${entry.key} on ${where} has an order of its own.`,
+          );
+          delete look.layout;
+        } else if (byDate || calendar) {
+          ctx.error(
+            at,
+            "invalid-key",
+            `"sort" goes with cards, a list, a grid, a ledger or a table; a week, dates and a calendar go by their date.`,
+          );
+          delete look.sort;
+        }
+      }
+      // A card's second line names a field of the model that reads as words, a start and an end, or a few short ones.
       if (look.line !== undefined && model && !cardLine(model, look.line)) {
         ctx.error(
           options.find((option) => option.key === "line")?.value ?? entry.value,
           "invalid-value",
           Array.isArray(look.line)
-            ? `"line" as a list is a start and an end: two dates, or two date-times, of ${model.name}, not ${look.line.join(", ") || "none"}.`
-            : `"line" needs a field of ${model.name} shown as words, a number or a date: ${look.line} is not one.`,
+            ? `"line" as a list is two or three short fields of ${model.name}, each once (a line of text, a choice, a number, an amount, an address or a date), where two dates, or two date-times, are a start and an end: not ${look.line.join(", ") || "none"}.`
+            : `"line" needs a field of ${model.name} shown as words, a number, an amount or a date: ${look.line} is not one.`,
         );
         delete look.line;
       }
       // An end is asked for in the query, so a computed one would end the record at its start.
       if (look.layout === "dates" && model && Array.isArray(look.line)) {
-        const [first, end] = cardLine(model, look.line) ?? [];
+        const [first, end] = cardSpan(cardLine(model, look.line)) ?? [];
         if (end?.formula && first === datesBy(model, look)?.starts) {
           ctx.error(
             options.find((option) => option.key === "line")?.value ?? entry.value,

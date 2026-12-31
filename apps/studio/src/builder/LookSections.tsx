@@ -101,6 +101,9 @@ export function SectionAppearance({
           // Choices the check would refuse are not offered: a wash without a picture under the
           // text, a line from a contact section the page does not have.
           const heroLayout = ux.looks?.[section.name]?.layout;
+          // A week and dates go by their date.
+          if (values === "sort" && ["week", "dates"].includes(heroLayout ?? "") && !current)
+            return null;
           if (key === "overlay" && heroLayout !== "cover" && heroLayout !== "photo" && !current)
             return null;
           if (key === "phoneFocal" && !HERO_ACROSS.includes(heroLayout ?? "") && !current)
@@ -141,8 +144,8 @@ export function SectionAppearance({
               </label>
             );
           // A hero's facts: models by name, counted under its text. A records card's line: a field,
-          // or a start and an end.
-          if (values === "models" || values === "fields") {
+          // two or three, or a start and an end.
+          if (values === "models" || values === "fields" || values === "sort") {
             const named = [current ?? []].flat().join(" ");
             return (
               <label
@@ -157,7 +160,11 @@ export function SectionAppearance({
                   aria-label={label}
                   defaultValue={named}
                   placeholder={
-                    values === "models" ? "Kinds of record to count" : "A field, or start and end"
+                    values === "models"
+                      ? "Kinds of record to count"
+                      : values === "sort"
+                        ? "A field; -field: largest first"
+                        : "1 to 3 fields, or start and end"
                   }
                   onBlur={(e) => {
                     const value = e.target.value.trim() || "default";

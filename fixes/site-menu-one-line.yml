@@ -1,0 +1,8 @@
+id: site-menu-one-line
+title: At some widths the last link of the public site's menu stood below the header instead of in its row.
+severity: fix
+exposure: none
+introduced: c05ad6b74
+affects:
+  kit: [src/kit/LandingLayout.tsx]
+migration: none

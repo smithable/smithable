@@ -1,0 +1,8 @@
+id: robots-blog-at-start
+title: robots.txt closed the articles of a public blog that stands at the start of the site to search engines.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:articles]
+migration: none

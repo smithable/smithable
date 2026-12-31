@@ -58,6 +58,16 @@ const { SkipLink } = await kit("SkipLink.tsx");
 
 afterEach(() => vi.unstubAllGlobals());
 
+test("the menu's foot goes where there is no appearance to choose only if it holds nothing else", () => {
+  const foot = (props: Props) =>
+    draw(element(AppShell as never, { appName: "Salon", menus: [], children: null, ...props }))
+      .filter((e) => /border-t/.test(String(e.props.className)))
+      .map((e) => e.props["data-part"]);
+  // themes.ts hides data-part="appearance" in a theme of one mode.
+  expect(new Set(foot({}))).toEqual(new Set(["appearance"]));
+  expect(new Set(foot({ onSignOut: () => {} }))).toEqual(new Set([undefined]));
+});
+
 test("the menu's groups are labelled lists, a count is said and the skip link leads to main", () => {
   const item = { to: "/bookings", label: "Bookings", access: { roles: ["owner"] } };
   const drawn = draw(

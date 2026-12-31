@@ -416,7 +416,11 @@ function Navigation({
         })}
       </nav>
       <ConsentSettings className="mx-3 px-3 pb-2 text-left text-xs underline-offset-4 hover:underline" />
-      <div className="mx-3 border-t border-sidebar-foreground/30 px-3 py-4 text-sm">
+      <div
+        // Without sign-in it holds the gear alone, and goes with it in a theme of one mode.
+        data-part={onSignOut ? undefined : "appearance"}
+        className="mx-3 border-t border-sidebar-foreground/30 px-3 py-4 text-sm"
+      >
         {onSignOut && viewer && (
           <div className="mb-2">
             {onRename ? (

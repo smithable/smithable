@@ -371,7 +371,7 @@ const ux: Companion = {
           if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
           const named = editor.get(at);
           if (Array.isArray(named)) {
-            // A card's start and end: the one left is shown alone.
+            // A card's few values, or its start and end: one left is shown alone.
             if (!named.includes(from)) continue;
             const left = named.flatMap((name) => (name === from ? (to ?? []) : name));
             editor.set(at, left.length === 1 ? left[0] : left);
@@ -381,6 +381,16 @@ const ux: Companion = {
           if (to) editor.set(at, to);
           else editor.removeAndPrune(at, 0);
         }
+    // A records section's own order follows its field as a list's does.
+    for (const page of ir.pages)
+      for (const section of page.sections) {
+        const at = ["pages", page.id, "sections", section.name, "sort"];
+        if (section.kind !== "records" || section.model !== m || !editor.has(at)) continue;
+        const sort = String(editor.get(at));
+        if (sort.replace(/^-/, "") !== from) continue;
+        if (to) editor.set(at, sort.startsWith("-") ? `-${to}` : to);
+        else editor.removeAndPrune(at, 0);
+      }
     // A thread finds its message as the model's first long text: the last one cannot go while a
     // page shows the model as a thread (docs/design/conversation.md).
     if (effect.kind === "remove-field") {
