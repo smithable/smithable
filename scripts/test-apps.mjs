@@ -10223,8 +10223,12 @@ async function filmFlow(dir, base) {
         );
         const label = await labels.boundingBox();
         const button = await pause.boundingBox();
-        if (label.x + label.width > button.x && label.y < button.y + button.height)
-          throw new Error(`the film's label is over its pause button at ${width}`);
+        const over =
+          label.x < button.x + button.width &&
+          button.x < label.x + label.width &&
+          label.y < button.y + button.height &&
+          button.y < label.y + label.height;
+        if (over) throw new Error(`the film's label is over its pause button at ${width}`);
       }
       console.log("  ✓ browser: a film an AI made shows one label while it plays, beside Pause");
     } finally {
