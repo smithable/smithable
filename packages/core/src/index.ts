@@ -336,7 +336,7 @@ export { renamedPath } from "./sections/written-code.js";
 export { sensitiveKind } from "./sensitive.js";
 export { sha256Hex } from "./sha256.js";
 export { WINDOW_KEY, windowWords } from "./show-window.js";
-export { siteMenus } from "./site-menu.js";
+export { siteButton, siteMenus, siteTarget } from "./site-menu.js";
 export type { ValidateOptions } from "./spec.js";
 export { SECTIONS, SPEC_VERSION, validateSpec } from "./spec.js";
 export type { StyleWhere } from "./style-rule.js";

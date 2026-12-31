@@ -13,6 +13,12 @@ import type { UxIR } from "./ux.js";
 /** More entries than this side by side, and a group is suggested. */
 const MANY_SITE_LINKS = 6;
 
+/** A link of the public site, "page" or "page.section", in its two parts. */
+export function siteTarget(link: string): { page: string; section?: string } {
+  const [page = "", section] = link.split(".");
+  return section ? { page, section } : { page };
+}
+
 /** Whether someone can reach the page in the site's frame: public, or with `frame: site`. */
 function onSite(page: PageIR, auth: AuthIR, ux?: UxIR): boolean {
   const frame = ux?.pages[page.id]?.frame;
@@ -37,7 +43,7 @@ export function siteMenus(ir: SpecIR, auth: AuthIR, ux?: UxIR): MenuIR[] {
   const said = ir.siteNavigation ?? [];
   const menus = said.map((m) => ({
     name: m.name,
-    pages: m.pages.filter((id) => here.some((p) => p.id === id)),
+    pages: m.pages.filter((link) => here.some((p) => p.id === siteTarget(link).page)),
   }));
   if (!said.some((m) => m.name === "main")) {
     const grouped = new Set(said.flatMap((m) => m.pages));
@@ -47,11 +53,21 @@ export function siteMenus(ir: SpecIR, auth: AuthIR, ux?: UxIR): MenuIR[] {
   return menus.filter((m) => m.pages.length > 0);
 }
 
+/** Where the header's filled button leads, when that is on the site. */
+export function siteButton(ir: SpecIR, auth: AuthIR, ux?: UxIR): string | undefined {
+  const page = ir.siteButton && siteTarget(ir.siteButton).page;
+  return ir.pages.some((p) => p.id === page && onSite(p, auth, ux)) ? ir.siteButton : undefined;
+}
+
 /** Pages `siteNavigation` names that the site does not show: not public, or in another frame. */
 function offSite(ir: SpecIR, auth: AuthIR, ux: UxIR): { menu: string; page: PageIR }[] {
-  return (ir.siteNavigation ?? []).flatMap((m) =>
+  const said = [
+    ...(ir.siteNavigation ?? []),
+    ...(ir.siteButton ? [{ name: "button", pages: [ir.siteButton] }] : []),
+  ];
+  return said.flatMap((m) =>
     ir.pages
-      .filter((p) => m.pages.includes(p.id) && !onSite(p, auth, ux))
+      .filter((p) => m.pages.some((link) => siteTarget(link).page === p.id) && !onSite(p, auth, ux))
       .map((page) => ({ menu: m.name, page })),
   );
 }
