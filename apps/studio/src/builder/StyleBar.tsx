@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, type Result, type StyleProposal } from "../api";
 import { isPreviewMessage, showStyleInPreview } from "../preview";
+import {
+  openedWidths,
+  type PreviewCoverage,
+  type PreviewVisit,
+  previewWidths,
+  recordVisit,
+} from "../preview-coverage";
 import { plainRefusal } from "../refusal";
-import { keptWidth } from "../shared";
 import { Button } from "../ui";
 
 /** Where a style rule applies, in the bar's words. */
@@ -21,22 +27,34 @@ export const styleApplied = (style: StyleProposal, { change }: Pick<Result, "cha
   change,
 });
 
-/** What the preview has seen while the bar is open: pages, widths and the match count on this page. */
-export type StyleSeen = { pages: string[]; widths: string[]; count?: number | null };
-
 /** The bar's warnings, each a line: the host's contrast lines, then what the preview saw. */
-export function styleBarWarnings(style: StyleProposal, pages: string[], seen: StyleSeen): string[] {
+export function styleBarWarnings(
+  style: StyleProposal,
+  pages: string[],
+  coverage: PreviewCoverage,
+  count?: number | null,
+): string[] {
   const reaches =
     style.where.kind === "everywhere" ? pages : [style.where.page].filter((p) => pages.includes(p));
-  const unopened = reaches.filter((p) => !seen.pages.includes(p));
+  const widths = (page: string) => openedWidths(coverage, page, style.hash);
+  const unopened = reaches.filter((p) => !widths(p).length);
+  const shown = previewWidths.filter((width) =>
+    reaches.some((page) => widths(page).includes(width)),
+  );
   return [
     ...style.warnings,
-    ...(seen.count === 0 ? ["It reaches nothing on this page."] : []),
-    ...(seen.count === null ? ["What it reaches on this page is unknown."] : []),
+    ...(count === 0 ? ["It reaches nothing on this page."] : []),
+    ...(count === null ? ["What it reaches on this page is unknown."] : []),
     ...(unopened.length
       ? [`It also applies on pages not opened while this was shown: ${unopened.join(", ")}.`]
       : []),
-    `Shown at: ${seen.widths.join(", ")} width${seen.widths.length > 1 ? "s" : ""} only.`,
+    ...(shown.length ? [`Shown at: ${shown.join(", ")}.`] : []),
+    ...previewWidths.flatMap((width) => {
+      const missing = reaches.filter(
+        (page) => widths(page).length && !widths(page).includes(width),
+      );
+      return missing.length ? [`Not opened at ${width} width: ${missing.join(", ")}.`] : [];
+    }),
   ];
 }
 
@@ -50,6 +68,7 @@ export function StyleBar({
   style,
   request,
   pages,
+  visit,
   onClose,
 }: {
   style: StyleProposal;
@@ -57,12 +76,11 @@ export function StyleBar({
   request: string;
   /** Every page of the app, to say which the rule reaches and were not opened. */
   pages: string[];
+  visit?: PreviewVisit;
   onClose: (applied?: Result) => void;
 }) {
-  const [seen, setSeen] = useState<StyleSeen>({
-    pages: [],
-    widths: [keptWidth()],
-  });
+  const [coverage, setCoverage] = useState<PreviewCoverage>(() => new Map());
+  const [match, setMatch] = useState<{ page: string | null; count: number | null }>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
@@ -71,25 +89,20 @@ export function StyleBar({
       if (!isPreviewMessage(e) || e.data.type !== "style-matched") return;
       if (e.data.hash !== style.hash) return;
       const { page, count } = e.data;
-      setSeen((s) => ({
-        ...s,
-        count,
-        pages: page && !s.pages.includes(page) ? [...s.pages, page] : s.pages,
-      }));
+      setMatch({ page, count });
     };
     window.addEventListener("message", heard);
-    // The widths it was shown at, until the record of pages and widths seen (T3046).
-    const widths = setInterval(() => {
-      const now = keptWidth();
-      setSeen((s) => (s.widths.includes(now) ? s : { ...s, widths: [...s.widths, now] }));
-    }, 500);
     return () => {
       window.removeEventListener("message", heard);
-      clearInterval(widths);
       showStyleInPreview(undefined);
     };
   }, [style]);
-  const warnings = styleBarWarnings(style, pages, seen);
+  useEffect(() => {
+    if (visit && match?.page === visit.page)
+      setCoverage((previous) => recordVisit(previous, visit, style.hash));
+  }, [visit, match, style.hash]);
+  const count = match?.count;
+  const warnings = styleBarWarnings(style, pages, coverage, count);
   const apply = () => {
     setBusy(true);
     setProblem(undefined);
@@ -114,10 +127,10 @@ export function StyleBar({
       <p>
         {style.note ?? "A style rule"}{" "}
         <span className="text-muted">({styleWhereText(style.where)})</span>
-        {typeof seen.count === "number" && seen.count > 0 && (
+        {typeof count === "number" && count > 0 && (
           <span className="text-muted">
             {" "}
-            — it reaches {seen.count} part{seen.count > 1 ? "s" : ""} on this page.
+            — it reaches {count} part{count > 1 ? "s" : ""} on this page.
           </span>
         )}
       </p>
@@ -135,8 +148,8 @@ export function StyleBar({
       <div className="flex gap-2">
         {/* Only once the preview has answered that it shows the rule: nothing applied unseen. */}
         <Button
-          disabled={busy || seen.count === undefined}
-          title={seen.count === undefined ? "Waiting for the preview to show it" : undefined}
+          disabled={busy || count === undefined}
+          title={count === undefined ? "Waiting for the preview to show it" : undefined}
           onClick={apply}
         >
           Apply

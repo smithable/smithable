@@ -1,6 +1,7 @@
 import type { SpecIR } from "@smithable/core";
 import { expect, test } from "vitest";
 import type { StyleProposal } from "../api";
+import { recordVisit } from "../preview-coverage";
 import { styleBarWarnings, styleWhereText } from "./StyleBar";
 import { styleRuleApplies } from "./StyleRules";
 
@@ -19,36 +20,32 @@ test("each warning is its own line, and none stops the person (T3060)", () => {
   const low = "Low contrast in light mode: #777777 on the background.";
   const unknown = "Contrast unknown in dark mode: the text's background is not known.";
   const everywhere = style({ kind: "everywhere" }, [low, unknown]);
+  const desktop = recordVisit(new Map(), { page: "home", width: "desktop" }, "h");
+  const twoWidths = recordVisit(desktop, { page: "home", width: "phone" }, "h");
   // Shown on home only, at one width, reaching nothing there: every warning says so.
-  expect(
-    styleBarWarnings(everywhere, ["home", "shop"], {
-      pages: ["home"],
-      widths: ["Desktop"],
-      count: 0,
-    }),
-  ).toEqual([
+  expect(styleBarWarnings(everywhere, ["home", "shop"], desktop, 0)).toEqual([
     low,
     unknown,
     "It reaches nothing on this page.",
     "It also applies on pages not opened while this was shown: shop.",
-    "Shown at: Desktop width only.",
+    "Shown at: desktop.",
+    "Not opened at tablet width: home.",
+    "Not opened at phone width: home.",
   ]);
   // The preview could not count: said as unknown, not as nothing.
-  expect(
-    styleBarWarnings(style({ kind: "everywhere" }), ["home"], {
-      pages: ["home"],
-      widths: ["Desktop", "Phone"],
-      count: null,
-    }),
-  ).toEqual(["What it reaches on this page is unknown.", "Shown at: Desktop, Phone widths only."]);
+  expect(styleBarWarnings(style({ kind: "everywhere" }), ["home"], twoWidths, null)).toEqual([
+    "What it reaches on this page is unknown.",
+    "Shown at: desktop, phone.",
+    "Not opened at tablet width: home.",
+  ]);
   // A page rule reaches only its page: the other pages are not warned of.
   expect(
-    styleBarWarnings(style({ kind: "page", page: "home" }), ["home", "shop"], {
-      pages: ["home"],
-      widths: ["Desktop"],
-      count: 3,
-    }),
-  ).toEqual(["Shown at: Desktop width only."]);
+    styleBarWarnings(style({ kind: "page", page: "home" }), ["home", "shop"], desktop, 3),
+  ).toEqual([
+    "Shown at: desktop.",
+    "Not opened at tablet width: home.",
+    "Not opened at phone width: home.",
+  ]);
 });
 
 test("where it applies, in the bar's words", () => {

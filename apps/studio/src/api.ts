@@ -124,6 +124,8 @@ export interface ReleaseReview {
   baseline?: string;
   comparison: string;
   comparisonReason?: string;
+  /** Current page IDs with changes we can compare against the deployed version. */
+  previewChangedPages?: string[];
   /** An app with no sign-in: what anyone can use, and that nothing else works until it has sign-in (T769). */
   noSignIn?: string;
   access: string[];
