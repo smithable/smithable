@@ -22,10 +22,12 @@ import { payToCreate } from "../payments.js";
 import {
   addressOwned,
   dataKey,
+  firstOpen,
   HEADER,
   modelNamed,
   names,
   ownerKey,
+  recordPages,
   references,
   shownTitleKey,
   type Texts,
@@ -240,24 +242,20 @@ function toolsModule(
     .map((caller) => {
       const kinds = assistantOffer(ir, auth, caller, { scope, content }).kinds.map((k) => {
         const n = models.find((m) => m.model.name === k.model)?.n;
-        // The list page the kind is read on, where a row's record opens; a kind without one has no link.
-        const listPage = ir.pages.find(
-          (p) => p.pattern.kind === "crud" && p.pattern.model === k.model,
-        );
+        // The list page this caller reads the kind on, where a row's record opens; without one, no link:
+        // reading its records is not that (a role reads what the default access shares and opens only
+        // the pages its grant names), and Ask's first questions are about the pages the person can
+        // open (T4157).
+        const pages = recordPages(k.model, ir);
+        const listPage =
+          auth.signIn === "none"
+            ? pages[0]
+            : firstOpen(pages, auth, caller === "visitor" ? null : caller.role);
         const page = listPage?.route;
-        // Whether this caller may open that page: reading its records is not that (a role reads what
-        // the default access shares and opens only the pages its grant names), and Ask's first
-        // questions are about the pages the person can open (T4157).
-        const opens =
-          listPage &&
-          (auth.signIn === "none" ||
-            (caller === "visitor"
-              ? pageAccess(listPage, auth).public
-              : roleMay(pageAccess(listPage, auth), caller.role)));
         const filters = k.filters.map((f) => (f.by === "value" ? { ...f, labels: undefined } : f));
         if (!n) return JSON.stringify({ ...k, description: undefined });
         worded.add(`import { ${n.ui} } from "./${n.module.slice("#/generated/".length)}";`);
-        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}${opens ? ", true" : ""}` : ""})`;
+        return `kindWords(${n.ui}, ${JSON.stringify(k.fields.map((f) => f.name))}, ${JSON.stringify(filters)}, ${JSON.stringify(k.numbers)}, ${JSON.stringify(k.by)}${page ? `, ${JSON.stringify(page)}, true` : ""})`;
       });
       return `  ${JSON.stringify(caller === "visitor" ? "visitor" : caller.role)}: () => [${kinds.map((k) => `\n    ${k},`).join("")}\n  ],`;
     })

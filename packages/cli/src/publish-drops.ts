@@ -3,7 +3,7 @@
 // the project's own copy of the database holds.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { columnOf, plural } from "@smithable/adapter-tanstack";
+import { columnOf, NOTHING_LOST, plural } from "@smithable/adapter-tanstack";
 import { humanize, type SpecIR, storageOf, validateContent } from "@smithable/core";
 import { SPEC_FILES, showAt } from "./managed.js";
 import { treeText } from "./secrets.js";
@@ -195,9 +195,9 @@ export function publishLosses(
       if (!theirs.has(name)) drop(key);
     }
     for (const [, line = ""] of (files[i]?.sql ?? "").matchAll(/^-- Changes (\{.*\})$/gm)) {
-      const { column } = JSON.parse(line) as { column: string };
+      const { column, lost } = JSON.parse(line) as { column: string; lost?: string };
       const name = names.get(column.split(".").map(plain).join("."));
-      if (name) changed.add(name);
+      if (name && lost !== NOTHING_LOST) changed.add(name);
     }
   }
   const stays = new Set(names.values());

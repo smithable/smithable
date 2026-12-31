@@ -21,6 +21,8 @@ export interface Places {
   /** The viewer's own bookings, each with what tells it from the others (a guest's name). */
   own: { id: number; name: string }[];
   canBook: boolean;
+  /** The booking's own form, where its page depends on who books; else the block is given it. */
+  form?: string;
   signedIn: boolean;
   /** When booking closes and when cancelling does (ISO times), where the capacity says so. */
   closesAt?: string | null;
@@ -226,7 +228,7 @@ export function Reserve({
         <AppLink href={signIn} className={buttonVariants({ variant: "default" })}>
           {w.signInToBook}
         </AppLink>
-      ) : places.canBook && !full && (book || form) ? (
+      ) : places.canBook && !full && (book || places.form || form) ? (
         <>
           {book ? (
             <Button
@@ -246,7 +248,7 @@ export function Reserve({
           ) : (
             <AppLink
               id={bookId}
-              href={form as string}
+              href={places.form ?? form}
               className={buttonVariants({ variant: "default" })}
             >
               <span {...mark("book")}>{bookLabel}</span>

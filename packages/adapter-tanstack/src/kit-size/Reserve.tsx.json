@@ -1,4 +1,4 @@
 {
-  "limit": 266,
-  "reason": "Keeps the keyboard's place on a refused booking and after a cancelled one."
+  "limit": 268,
+  "reason": "Takes the booking form's address from the places, where its page depends on who books. Keeps the keyboard's place on a refused booking and after a cancelled one."
 }

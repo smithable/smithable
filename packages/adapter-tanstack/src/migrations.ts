@@ -311,7 +311,35 @@ const mergedLists = (lists: string[], which: string, into: string) =>
       `UPDATE \`audit_log\` SET \`details\` = json_set(\`details\`, '$.${list}', json((SELECT json_group_array(json(CASE WHEN ${which} THEN ${into} ELSE \`value\` END)) FROM json_each(\`audit_log\`.\`details\`, '$.${list}')))) WHERE \`action\` = 'merged' AND EXISTS (SELECT 1 FROM json_each(\`audit_log\`.\`details\`, '$.${list}') WHERE ${which});`,
   );
 
-/** The statements that give the kit's rows about the kind `from` the name `to`. */
+/** What a `-- Changes` line has as `lost` where every value stays what it was, by another name. */
+export const NOTHING_LOST = "0";
+
+/** Whether the snapshot's table has a trash, and not a field of the owner's named as its column. */
+export const hasMarks = (
+  name: string,
+  table?: { columns: Record<string, unknown>; indexes?: Record<string, unknown> },
+) => Boolean(table?.columns.deleted_with && table.indexes?.[`${name}_deleted_with`]);
+
+/**
+ * The statements that give the marks of what went to the trash together ("Customer:12", in every
+ * table with a trash) the kind's name `to`. Each says of its column that nothing is lost: a
+ * published app compares what its records hold before and after, and would ask about them.
+ */
+export function carryMarksSql(snapshotJson: string, from: string, to: string): string[] {
+  const { tables } = JSON.parse(snapshotJson) as Snapshot;
+  const length = from.length + 1;
+  return Object.keys(tables)
+    .filter((name) => hasMarks(name, tables[name]))
+    .map(
+      (name) =>
+        `-- Changes ${JSON.stringify({ column: `${name}.deleted_with`, lost: NOTHING_LOST })}\nUPDATE \`${name}\` SET \`deleted_with\` = ${text(`${to}:`)} || substr(\`deleted_with\`, ${length + 1}) WHERE substr(\`deleted_with\`, 1, ${length}) = ${text(`${from}:`)};`,
+    );
+}
+
+/**
+ * The statements that give the kit's rows and marks about the kind `from` the name `to`, in the
+ * tables as the snapshot names them.
+ */
 export function carryModelSql(snapshotJson: string, from: string, to: string): string[] {
   const snapshot = JSON.parse(snapshotJson) as Snapshot;
   const lines = Object.keys(NAMING_TABLES)
@@ -335,7 +363,7 @@ export function carryModelSql(snapshotJson: string, from: string, to: string): s
         `json_set(\`value\`, '$.model', ${text(to)})`,
       ),
     );
-  return lines;
+  return [...lines, ...carryMarksSql(snapshotJson, from, to)];
 }
 
 /**
@@ -897,8 +925,8 @@ const inWhere = (where: string, from: string, to: string) =>
  * The statements of a custom migration that renames a model's tables (one each, since the
  * migrator runs them one at a time), keeping their rows: the table and
  * the kit's tables beside it, each index under its new name (SQLite cannot rename an index, and
- * the generated schema names them after the table), and the kit's rows about the model. Rows left
- * by an earlier kind of the new name are not this one's: they get a name no kind can have.
+ * the generated schema names them after the table), and the kit's rows and marks about the model.
+ * Those left by an earlier kind of the new name are not this one's: they get a name no kind can have.
  * Foreign keys in other tables follow a renamed table by themselves in SQLite.
  */
 export function renameModelSql(snapshotJson: string, from: string, to: string): string[] {
@@ -916,11 +944,13 @@ export function renameModelSql(snapshotJson: string, from: string, to: string): 
       );
     }
   }
+  // The tables have their new names by then.
+  const renamed = renameModelInSnapshot(snapshotJson, from, to);
   return [
     ...lines,
     ...carried([
-      ...carryModelSql(snapshotJson, to, `${to} (removed)`),
-      ...carryModelSql(snapshotJson, from, to),
+      ...carryModelSql(renamed, to, `${to} (removed)`),
+      ...carryModelSql(renamed, from, to),
     ]),
   ];
 }

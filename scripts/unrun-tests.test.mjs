@@ -79,6 +79,7 @@ test("the fixtures whose tests run are read from typecheck-app.sh", () => {
     "recipes",
     "access-rules",
     "parts-beside",
+    "page-links",
     "rings",
   ]);
   assert.throws(() => testedFixtures("pnpm typecheck"), /no longer says/);

@@ -70,12 +70,22 @@ export function references(
 }
 
 /**
+ * The pages a model's records open on, in the order they are tried: those of everyone's records
+ * before one of the viewer's own (`mine`), or after it for who is told of their own (`own`).
+ */
+export function recordPages(model: string, ir: SpecIR, own = false): PageIR[] {
+  const pages = ir.pages.filter((p) => p.pattern.kind === "crud" && pageModel(p) === model);
+  const rank = (p: PageIR) => (p.mine ? (own ? 0 : 3) : p.favorites === "only" ? 2 : 1);
+  return pages.sort((a, b) => rank(a) - rank(b));
+}
+
+/**
  * The models with a trash, each with its list page (the first crud page of it): the Team page's
  * Trash shows them all (docs/design/admin.md).
  */
 export function trashedLists(ir: SpecIR): { model: ModelIR; page: PageIR }[] {
   return ir.models.flatMap((model) => {
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === model.name);
+    const [page] = recordPages(model.name, ir);
     return model.trash && page ? [{ model, page }] : [];
   });
 }
@@ -94,9 +104,7 @@ export function adminPage(ir: SpecIR): PageIR | undefined {
 export function parentRefs(model: ModelIR, ir: SpecIR) {
   return references(model).flatMap((field) => {
     const parent = modelNamed(ir, field.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === parent.name,
-    )?.route;
+    const route = recordPages(parent.name, ir)[0]?.route;
     return route && lists(parent).some((l) => l.type.model === model.name)
       ? [{ field, route }]
       : [];
@@ -110,9 +118,7 @@ export function parentRefs(model: ModelIR, ir: SpecIR) {
 export function addable(model: ModelIR, ir: SpecIR, threads: string[] = []) {
   return lists(model).flatMap((list) => {
     const target = modelNamed(ir, list.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === target.name,
-    )?.route;
+    const route = recordPages(target.name, ir)[0]?.route;
     const ref = parentRefs(target, ir).find((p) => p.field.type.model === model.name)?.field;
     // A thread adds by its reply box, an inline list by its empty row: no page of the related
     // model needed.
