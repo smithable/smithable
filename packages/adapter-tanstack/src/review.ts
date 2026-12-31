@@ -37,11 +37,11 @@ const isMany = (f: FieldIR) => isPictures(f) || isFiles(f);
 /** The models with review, in spec order. */
 export const reviewed = (ir: SpecIR): ModelIR[] => ir.models.filter((m) => m.review);
 
-/** The link from a waiting file to its record, for the reviewers: on a page of theirs, or none. */
-function recordHref(ir: SpecIR, model: ModelIR, auth: AuthIR): string {
+/** The link to a record, as a function of its id, for people of these roles: on a page of theirs, or none. */
+export function recordHref(ir: SpecIR, model: ModelIR, auth: AuthIR, roles: string[]): string {
   const pages = recordPages(model.name, ir);
   const theirs = hasSignIn(auth)
-    ? new Set(reviewRoles(model.name, auth).map((role) => firstOpen(pages, auth, role)))
+    ? new Set(roles.map((role) => firstOpen(pages, auth, role)))
     : new Set(pages.slice(0, 1));
   const [page] = theirs;
   if (theirs.size > 1)
@@ -70,6 +70,7 @@ export const REVIEW_PAGE: string | undefined = ${page ? JSON.stringify(page.rout
 export function reviewServerModule(ir: SpecIR, t: Texts, auth: AuthIR): string {
   const models = reviewed(ir);
   const signedIn = hasSignIn(auth);
+  const hrefOf = (m: ModelIR) => recordHref(ir, m, auth, reviewRoles(m.name, auth));
   const fieldsOf = (m: ModelIR) =>
     (m.review ?? []).flatMap((f) => m.fields.find((x) => x.name === f) ?? []).filter(isUpload);
   const entry = (m: ModelIR) => {
@@ -88,7 +89,7 @@ export function reviewServerModule(ir: SpecIR, t: Texts, auth: AuthIR): string {
           .all()
           .map((r) => [r.id, String(r.title ?? r.id)]),
       ),
-    href: ${recordHref(ir, m, auth)},
+    href: ${hrefOf(m)},
     fields: {
 ${fields.map((f: FieldIR) => `      ${JSON.stringify(f.name)}: { label: ${JSON.stringify(t.field(m, f).label ?? humanize(f.name))}, kind: "${storesFiles(f) ? "file" : "picture"}" },`).join("\n")}
     },
@@ -143,7 +144,7 @@ ${fields
 import { type AnyColumn, and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 import { db } from "#/db";
 ${SCHEMA_IMPORT}
-${models.some((m) => recordHref(ir, m, auth).includes("pageFor(")) ? 'import { pageFor } from "#/generated/pages";\n' : ""}import { AccessDenied, type Viewer } from "#/kit/access";
+${models.some((m) => hrefOf(m).includes("pageFor(")) ? 'import { pageFor } from "#/generated/pages";\n' : ""}import { AccessDenied, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";
 import type { ReviewItem } from "#/kit/Review";
 import { keepsUpload } from "#/kit/receipts.server";

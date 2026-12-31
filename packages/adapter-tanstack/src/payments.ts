@@ -1,4 +1,5 @@
 import {
+  type AuthIR,
   type Condition,
   camel,
   type FieldIR,
@@ -10,8 +11,9 @@ import {
   type SpecIR,
   titleField,
   USER_MODEL,
+  type UxIR,
 } from "@smithable/core";
-import { liveListWith, windowedLists } from "./data.js";
+import { fieldUi, liveListWith, windowedLists } from "./data.js";
 import {
   emptyAsNone,
   formulaCompiler,
@@ -24,6 +26,7 @@ import {
 import { momentImports } from "./moments.js";
 import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
+import { recordHref } from "./review.js";
 import {
   dataKey,
   guard,
@@ -33,10 +36,12 @@ import {
   modelNamed,
   names,
   SCHEMA_IMPORT,
+  shownRowTitle,
   storedLiteral,
   type Texts,
   tableNames,
   tableRef,
+  templateText,
 } from "./shared.js";
 
 /**
@@ -247,19 +252,34 @@ export const payToCreate = (ir: SpecIR, model: ModelIR): PaymentIR | undefined =
  * src/generated/payments.ts: the server functions of the return page and the fake provider's
  * page. Each answers the browser that started the payment only (a cookie bound to the Payment).
  */
-export function paymentsFunctions(ir: SpecIR, t: Texts, links = false): string {
+export function paymentsFunctions(ir: SpecIR, t: Texts, auth: AuthIR, links = false): string {
   // Each entry's record, read as the viewer may (its access and its condition of reading).
   const readers = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
     const n = names(model, t);
     return `  ${p.name}: async (viewer, id) => (await import("${n.module}.server")).${n.data}.get(viewer, id),`;
   });
+  // What the Payments page calls the records, by model: read as the viewer may, with the first page of theirs.
+  const named = [...new Set(ir.payments.map((p) => p.on))].map((on) => {
+    const model = modelNamed(ir, on);
+    const n = names(model, t);
+    const staff = ir.payments.flatMap((p) => (p.on === on ? (p.refund?.by ?? []) : []));
+    const href = recordHref(ir, model, auth, [...new Set(["admin", ...staff])]);
+    return `  ${on}: {
+    read: async (viewer, id) => {
+      const row = await (await import("${n.module}.server")).${n.data}.get(viewer, id);
+      return row ? ${titleField(model) === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : shownRowTitle(model, "row")} : null;
+    },
+    href: ${href},
+  },`;
+  });
+  const asked = named.some((entry) => entry.includes("pageFor("));
   return `${HEADER}// Payments (payments.md §4.1–4.2, §4.4): Pay and Refund, the return page and the fake provider's page.
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { AccessDenied, type Viewer } from "#/kit/access";
-import { ${links ? "viewAllowed, viewMissed, " : ""}writeAllowed } from "#/kit/limit";${links ? '\nimport { w } from "#/kit/words";' : ""}
+import { ${links ? "viewAllowed, viewMissed, " : ""}writeAllowed } from "#/kit/limit";${links ? '\nimport { w } from "#/kit/words";' : ""}${asked ? '\nimport { pageFor } from "#/generated/pages";' : ""}${named.some((entry) => entry.includes("titleOf(")) ? '\nimport { titleOf } from "#/kit/format";' : ""}
 import { currentViewer } from "#/lib/viewer.server";
 
 const id = z.number().int().positive();
@@ -267,6 +287,17 @@ const id = z.number().int().positive();
 type Row = Record<string, unknown> & { id: number };
 const READ: Record<string, (viewer: Viewer | null, id: number) => Promise<Row | null>> = {
 ${readers.join("\n")}
+};
+
+/** Each model's records on the Payments page: the title, for who may read the record, and where it opens for them. */
+const NAMED: Record<
+  string,
+  {
+    read: (viewer: Viewer | null, id: number) => Promise<string | null>;
+    href: (id: number, viewer: Viewer | null) => string | undefined;
+  }
+> = {
+${named.join("\n")}
 };
 
 async function writer() {
@@ -332,7 +363,12 @@ export const listPayments = createServerFn()
     const viewer = await currentViewer();
     const rows = allPayments(viewer, status);
     if (!rows) throw new AccessDenied(viewer !== null);
-    return rows;
+    return Promise.all(
+      rows.map(async (p) => {
+        const title = (await NAMED[p.model]?.read(viewer, p.record)) ?? undefined;
+        return { ...p, title, href: title && NAMED[p.model]?.href(p.record, viewer) };
+      }),
+    );
   });
 
 /** Refund a paid payment in full (§4.4), for admins and the entry's refund roles. */
@@ -576,10 +612,11 @@ export const Route = createFileRoute("/incoming/payments-${name}")({
 
 /**
  * src/generated/payments.text.server.ts: what the payer sees at the provider, by payments entry: its
- * text with the record's fields and those of a record one reference away, or the record's title.
+ * text with the record's fields and those of a record one reference away, as their pages show them
+ * (money with its currency, a choice by its label, a day as the app writes it), or the record's title.
  * Literal text is escaped, so a description cannot break the code.
  */
-export function paymentTextModule(ir: SpecIR, t: Texts): string {
+export function paymentTextModule(ir: SpecIR, t: Texts, ux: UxIR): string {
   // The models read for a text, each with the fields it needs beside its title.
   const read = new Map<ModelIR, NamePartIR[]>();
   const rowOf = (model: ModelIR, id: string, part?: NamePartIR) => {
@@ -600,10 +637,20 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
     const ref = `${row}?.${field.name}`;
     return `${ref}${target.trash ? ` && !${ref}.deletedAt` : ""} ? ${title(target, `${row}.${field.name}`)} : ""`;
   };
-  const scalar = (field: FieldIR, at: string, own = true) =>
-    field.type.kind === "scalar" && field.type.name === "money"
-      ? `${own ? "" : `${at} == null ? "" : `}(Number(${at} ?? 0) / 100).toFixed(2)`
-      : `String(${at} ?? "")`;
+  const plain = ["string", "text", "markdown", "email", "url", "phone"];
+  const scalar = (model: ModelIR, field: FieldIR, at: string) => {
+    const { name, label, kind, choices, numberFormat } = fieldUi(model, field, t, ir, ux);
+    if (plain.includes(kind)) return `String(${at} ?? "")`;
+    const ui = {
+      name,
+      label,
+      kind,
+      required: false,
+      ...(choices ? { choices: choices.map((c) => ({ value: c.value, label: c.label })) } : {}),
+      ...(numberFormat === undefined ? {} : { numberFormat }),
+    };
+    return `shown(${literal(ui)}, ${at})`;
+  };
   const entries = ir.payments.map((p) => {
     const model = modelNamed(ir, p.on);
     // The records the text reads, each once: this one with its references, then those.
@@ -624,7 +671,7 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
       if (!second)
         return field.type.kind === "relation"
           ? refTitle(field, own({ field: first }))
-          : scalar(field, `row.${dataKey(field)}`);
+          : scalar(model, field, `row.${dataKey(field)}`);
       if (field.type.kind !== "relation" || field.type.many) return undefined;
       if (field.type.model === USER_MODEL)
         // Their name alone: a text never tells the payer somebody's address.
@@ -637,7 +684,7 @@ export function paymentTextModule(ir: SpecIR, t: Texts): string {
       own({ field: first });
       const at = `${first}Record`;
       lines.set(at, `const ${at} = ${rowOf(target, `own?.${first}?.id`, { field: second })};`);
-      return f.type.kind === "relation" ? refTitle(f, at) : scalar(f, `${at}?.${second}`, false);
+      return f.type.kind === "relation" ? refTitle(f, at) : scalar(target, f, `${at}?.${second}`);
     };
     const text = p.description
       ? `\`${p.description
@@ -665,11 +712,26 @@ function ${camel(model.name)}Row(tx: Tx, id: number | undefined) {
 }
 `;
   });
+  const formats = entries.some((entry) => entry.includes("shown({"));
   return `${HEADER}// What the payer sees at the provider (payments.md §3.1), by payments entry.
 import ${rows.length ? "" : "type "}{ db } from "#/db";
-${[...named].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}
+${
+  formats
+    ? `import { app } from "#/generated/app";
+import { formatValue, isEmpty } from "#/kit/format";
+import type { FieldUi } from "#/kit/model";
+`
+    : ""
+}${[...named].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}
 type Tx = Pick<typeof db, "query">;
-${rows.join("")}
+${rows.join("")}${
+  formats
+    ? `
+/** A value as its page shows it; nothing for an empty one. */
+const shown = (field: FieldUi, value: unknown) => (isEmpty(value) ? "" : formatValue(field, value, app));
+`
+    : ""
+}
 /** \`row\` is the record as its data module reads it; \`tx\` the transaction it was made in, if any. */
 // biome-ignore lint/suspicious/noExplicitAny: a record's fields, as its data module reads them
 export const describePayment: Record<string, (row: any, tx?: Tx) => string> = {

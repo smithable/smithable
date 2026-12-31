@@ -789,6 +789,27 @@ test("the payments page says which filter is chosen", async () => {
   expect(every.every((b) => typeof b.props["aria-pressed"] === "boolean")).toBe(true);
 });
 
+test("a payment's line names its record, once, and links it where it opens", async () => {
+  const { PaymentsPage } = await kit("PaymentsPage");
+  const shown = (row: object) => {
+    const rows = [
+      { id: 1, amount: 100, currency: "EUR", status: "paid", at: "2026-11-05", ...row },
+    ];
+    const page = render(PaymentsPage as Component, { rows, choose: vi.fn() });
+    const [link] = all(page).filter((e) => e.type === "a");
+    return [link?.props.href, text(link ?? all(page).filter((e) => e.type === "li")[0])];
+  };
+  const href = "/gifts/1";
+  expect(shown({ title: "Ann", href, description: "Gift" })).toEqual([href, "Ann · Gift"]);
+  expect(shown({ title: "Ann", href, description: "Gift of Ann" })).toEqual([href, "Gift of Ann"]);
+  expect(shown({ title: "Ann", href, description: "" })).toEqual([href, "Ann"]);
+  expect(shown({ title: "Ann", description: "Gift" })).toEqual([
+    undefined,
+    expect.stringContaining("Ann · Gift"),
+  ]);
+  expect(shown({ description: "Gift" })).toEqual([undefined, expect.stringContaining("Gift")]);
+});
+
 test("two questions about deleting together on a page are each named by their own title", async () => {
   const { TogetherDialog } = await kit("Together");
   const facts = { title: "Acme", together: true, with: [], loose: [], missing: [] };

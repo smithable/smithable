@@ -99,7 +99,8 @@ test("an app whose readers all open the same page has nothing to ask", () => {
     fixture("smithable.auth.yml")
       .replace("myRequests, myVisits", "requests, visits")
       .replace("auditor: { pages: [", "auditor: { pages: [requests, visits, notes, posts, ")
-      .replace("news, myPosts", "news, posts"),
+      .replace("news, myPosts", "news, posts")
+      .replace("cashier: { pages: [", "cashier: { pages: [requests, visits, notes, posts, "),
   );
   expect(file("src/generated/pages.ts")).toContain("pageAccess");
   expect(file("src/generated/pages.ts")).not.toContain("pageFor");

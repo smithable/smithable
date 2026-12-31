@@ -2,7 +2,7 @@
 # every link goes to the page its reader may open. Type-checked and tested by
 # scripts/typecheck-app.sh, and read in both page orders by page-links.test.ts.
 smithable: 0.1
-app: { name: Hall Desk, timezone: Europe/Mariehamn }
+app: { name: Hall Desk, currency: EUR, timezone: Europe/Mariehamn }
 models:
   Hall:
     fields:
@@ -18,6 +18,8 @@ models:
       email: email
       photo: picture
       notes: Note[]
+      fee: money
+      charged: bool = false
     review: [photo]
   Note:
     fields:
@@ -33,6 +35,8 @@ models:
       title: string!
       body: markdown!
       day: date!
+payments:
+  requestFee: { on: Request, amount: fee, when: { charged: true }, refund: { by: [desk, auditor, cashier] }, description: Hall fee }
 timers:
   morning: { every: day, at: "06:30" }
 outgoing:
