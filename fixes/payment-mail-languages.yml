@@ -1,0 +1,8 @@
+id: payment-mail-languages
+title: An app in several languages with payments and mails about the paid records did not build.
+severity: fix
+exposure: none
+introduced: 4ca092a69541c9a9528a7b768a7160ba49e86d54
+affects:
+  features: [section:payments]
+migration: none

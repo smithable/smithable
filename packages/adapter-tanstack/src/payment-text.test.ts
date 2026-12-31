@@ -45,7 +45,7 @@ function texts(models: string, payments: string, rows: Record<string, Row[]> = {
   const describe = new Function(
     "db",
     "format",
-    `const { formatValue, nameOf, titleOf } = format;\nconst app = {};\n${names.map(bare).join("\n")}\n${bare(code)}\nreturn describePayment;`,
+    `const { formatValue, isEmpty, nameOf, titleOf } = format;\nconst app = { currency: "EUR", timeZone: "Europe/Mariehamn" };\n${names.map(bare).join("\n")}\n${bare(code)}\nreturn describePayment;`,
   )({ query }, format) as Record<string, (row: Row, tx?: unknown) => string>;
   return { describe, code, asked, query };
 }
@@ -71,9 +71,9 @@ test("a reference shows its record's title, and what names it one by one", () =>
       ],
     },
   );
-  expect(describe.one?.({ id: 1, fundId: 5, amount: 2500 })).toBe("Roof (2500.00, Ann): 25.00");
+  expect(describe.one?.({ id: 1, fundId: 5, amount: 2500 })).toBe("Roof (€2,500.00, Ann): €25.00");
   // One in the trash tells the payer nothing.
-  expect(describe.one?.({ id: 2, fundId: 6, amount: 100 })).toBe(" (, ): 1.00");
+  expect(describe.one?.({ id: 2, fundId: 6, amount: 100 })).toBe(" (, ): €1.00");
   // Read in the transaction it is given, and each record once.
   asked.length = 0;
   expect(describe.one?.({ id: 1, fundId: 5, amount: 1 }, { query })).toContain("Roof");
@@ -102,4 +102,17 @@ test("a text is shown as written, its placeholders filled", () => {
   expect(texts(FEE, pay("Fee", `${written}{ name }`)).describe.one?.({ name: "Entry" })).toBe(
     `${written}Entry`,
   );
+});
+
+test("a value reads as its page shows it, and an empty one as nothing", () => {
+  const { describe } = texts(
+    `${FEE}  Gift: { fields: { kind: { type: oneTime | monthly }, on: date, at: datetime, thanks: bool, seats: int, year: { type: int, numberFormat: plain }, amount: { type: money!, min: 1, max: 10000 } } }
+`,
+    pay("Gift", "{kind}|{on}|{at}|{thanks}|{seats}|{year}|{amount}"),
+  );
+  const gift = { id: 1, kind: "oneTime", on: "2026-11-05", at: new Date("2026-11-05T10:00:00Z") };
+  expect(
+    describe.one?.({ ...gift, thanks: true, seats: 1200, year: 2026, amount: 123450 }).split("|"),
+  ).toEqual(["One time", "5 Nov 2026", "5 Nov 2026, 12:00", "Yes", "1,200", "2026", "€1,234.50"]);
+  expect(describe.one?.({ id: 1, amount: 100 })).toBe("||||||€1.00");
 });

@@ -786,6 +786,18 @@ test("in an app of several languages each person's own is kept, and their mails 
   expect(inside).not.toMatch(/\bcontinue\b/);
   // Nobody in the role is no language to send in: the line in Activity comes before the loop.
   expect(opened[0]).toContain("if (!groups.size && entry.role) mailedNobody(");
+  // With payments the lines stand in tellOne, for one entry: opened and closed there as well.
+  const booking = (examples[path] as string).replace(
+    "      session: Session!  unique",
+    "      fee: money\n      due: bool\n      session: Session!  unique",
+  );
+  const paid = `${booking}\npayments:\n  fee: { on: Booking, amount: fee, when: { due: true } }\n`;
+  const paying = generateApp(ir(path, paid), { ...options, auth, content });
+  const told = paying.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  const tellOne = /function tellOne\([\s\S]*?\n}\n/.exec(told)?.[0] ?? "";
+  expect(tellOne.split("speaking(spoken, () => {")).toHaveLength(2);
+  expect(tellOne.split("\n      });")).toHaveLength(2);
+  expect(tellOne).not.toMatch(/\bcontinue\b|\bconst to = /);
   // An app in one language is as it was: no column, no switch to keep.
   const one = generateApp(ir(path, examples[path] as string), { ...options, auth });
   expect(one.find((f) => f.path === "src/db/schema.ts")?.content).not.toContain("language: text()");

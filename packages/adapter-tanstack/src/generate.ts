@@ -551,15 +551,16 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
       ],
     ]);
   }
-  // A mail to a user is in their language; one to an address that is no one's in the page's.
+  // A mail to a user is in their language; one to an address that is no one's in the page's. The
+  // lines stand in outgoing's loop, or with payments in tellOne, which returns where the loop goes on.
   swap("src/generated/outgoing.server.ts", [
     [
       "id: schema.user.id, email: schema.user.email })",
       "id: schema.user.id, email: schema.user.email, language: schema.user.language })",
     ],
     [
-      "    const shown = SHOWN[model]?.(tx, record);\n    if (!shown || !entry.to) continue;\n",
-      `    if (!entry.to) continue;
+      / {4}const shown = SHOWN\[model\]\?\.\(tx, record\);\n {4}if \(!shown \|\| !entry\.to\) (continue|return);\n/,
+      `    if (!entry.to) $1;
     const groups = new Map<string, Recipient[]>();
     for (const person of entry.to(tx, record)) {
       const spoken = person.language || language();
@@ -574,11 +575,11 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
     // The recipients are the group's (above), never none; the mail and the push are sent inside
     // its language. A `continue` would now be inside the callback.
     [
-      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) continue;\n/,
+      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) (?:continue|return);\n/,
       "    if (!groups.size && $2$1",
     ],
     [
-      "    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.\n    const to = entry.to(tx, record);\n    if (!to.length) continue;\n",
+      / {4}\/\/ Whom it goes to, first: .*\n {4}const to = entry\.to\(tx, record\);\n {4}if \(!to\.length\) (?:continue|return);\n/,
       "",
     ],
     [
