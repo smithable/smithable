@@ -318,7 +318,7 @@ export {
 } from "./samples.js";
 export { buildJsonSchema } from "./schema.js";
 export type { JsonSchema } from "./section.js";
-export { drawsCards, HERO_ACROSS, recordsPicture } from "./section-looks.js";
+export { drawsCards, HERO_ACROSS, pictureBehind, recordsPicture } from "./section-looks.js";
 export { parseFieldShorthand } from "./sections/field-type.js";
 export { incomingText } from "./sections/incoming.js";
 export { filterable, filterThrough, sortableBy } from "./sections/list-keys.js";

@@ -1336,16 +1336,18 @@
                     "layout": {
                       "enum": [
                         "accordion",
-                        "list"
+                        "list",
+                        "rows"
                       ],
-                      "description": "One of accordion, list. Unsaid, the theme's, else the section's own."
+                      "description": "accordion: an answer opens on a click; list: every answer under its question; rows: every answer beside its question. Unsaid, the theme's, else the section's own."
                     },
                     "columns": {
                       "enum": [
                         1,
-                        2
+                        2,
+                        4
                       ],
-                      "description": "One of 1, 2, for the list layout. Unsaid, the theme's, else 1."
+                      "description": "One of 1, 2, 4, for the list layout; four have a thin rule between them. Unsaid, the theme's, else 1."
                     },
                     "heading": {
                       "enum": [
@@ -1450,6 +1452,14 @@
                         "slant"
                       ],
                       "description": "The lower edge of a band where it meets the next section. Unsaid, straight."
+                    },
+                    "layout": {
+                      "enum": [
+                        "standard",
+                        "picture",
+                        "contact"
+                      ],
+                      "description": "What stands beside the words on a wide screen, under them on a phone. standard: nothing; picture: the section's picture, which otherwise lies behind them; contact: the button with the site's contact details under it. Without a picture or details, as standard. Unsaid, the theme's, else the section's own."
                     },
                     "band": {
                       "enum": [
@@ -1593,6 +1603,13 @@
                         "wide"
                       ],
                       "description": "The width of the body text: reading (66ch) or wide (80ch). Unsaid, the theme's, else the section's own width, as before."
+                    },
+                    "heading": {
+                      "enum": [
+                        "above",
+                        "aside"
+                      ],
+                      "description": "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
                     },
                     "band": {
                       "enum": [

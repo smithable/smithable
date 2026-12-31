@@ -25,6 +25,7 @@ import {
   partSections,
   pascal,
   pictureAt,
+  pictureBehind,
   pictureFile,
   plural,
   recordsPicture,
@@ -733,12 +734,20 @@ ${values.join("\n")}
     ];
   };
   const sectionParts = (section: LandingSection): string[] => {
+    const own = text(section.name);
     // A section's component, opened with where its texts are kept, so the preview can change
     // them in place.
     // Its look from smithable.ux.yml (layout, image, columns, highlight, band), checked by its kind.
-    const given = ux.pages[page.id]?.looks?.[section.name] ?? {};
+    const chosen = ux.pages[page.id]?.looks?.[section.name] ?? {};
+    // A call to action's layout is what stands beside its words: said only where there is something.
+    const call = section.kind === "callToAction" ? chosen.layout : undefined;
+    const contacts = call === "contact" && Object.keys(siteContact(ir, auth, t)).length > 0;
+    if (contacts) imports.add("#/generated/site", "site");
+    const { layout: _none, ...alone } = chosen;
+    const given: typeof chosen =
+      call && !contacts && !(call === "picture" && own.image) ? alone : chosen;
     // A records section's picture has a place of its own; without one its look says nothing.
-    const pictureAt = t.section(page.id, section.name).image && recordsPicture(section, given);
+    const pictureAt = own.image && recordsPicture(section, given);
     const look = Object.entries(
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
@@ -768,9 +777,8 @@ ${values.join("\n")}
           `\n          ${key === "image" ? "imageSide" : key === "cards" ? "cardLook" : key}=${typeof value === "number" ? `{${value}}` : attr(String(value))}`,
       )
       .join("");
-    const own = text(section.name);
     const background =
-      own.image && ["text", "callToAction", "features"].includes(section.kind)
+      own.image && pictureBehind(section.kind, given)
         ? `\n          background={${literal(picture(own.image))}}`
         : own.image && pictureAt
           ? `\n          picture={${literal({ ...picture(own.image), at: pictureAt })}}`
@@ -1190,7 +1198,7 @@ ${values.join("\n")}
           text=${attr(own.text)}`
               : ""
           }
-          link=${heroLink(section, own.button)}
+          link=${heroLink(section, own.button)}${given.layout === "picture" && own.image ? `\n          image={${literal(picture(own.image))}}` : ""}${contacts ? "\n          contact={site.contact}" : ""}
         />`,
         ];
       default: {

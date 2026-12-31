@@ -103,6 +103,7 @@ import {
   TooLarge,
 } from "./studio-http.js";
 import { StudioInkWash } from "./studio-ink-wash.js";
+import { askToOpen } from "./studio-open-question.js";
 import { oldAppEcho } from "./studio-preview-log.js";
 import { askRoutes } from "./studio-routes-ask.js";
 import { changesRoutes } from "./studio-routes-changes.js";
@@ -158,6 +159,34 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
+
+/** The Studio app itself; unknown paths get index.html (a single-page app). */
+function sendPage(url: URL, res: ServerResponse): void {
+  const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
+  let file = join(STUDIO, path);
+  // The voice detector's files are not here (a local Studio fetches them from the docs site,
+  // smith-speech.md §4.2): a plain 404 sends the page on to the next place at once.
+  if (url.pathname.startsWith("/vad/") && !existsSync(file)) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not here.");
+    return;
+  }
+  const page = join(STUDIO, "index.html");
+  if (!existsSync(file) || !statSync(file).isFile()) file = page;
+  // A built file's name carries a hash of its content, so the browser keeps it for good; the
+  // page names the files of the version that runs, so it is asked for each time. Decided on the
+  // file that is sent: a name from another version gets the page, which must not be kept.
+  const keep = file.startsWith(join(STUDIO, "assets/"))
+    ? "public, max-age=31536000, immutable"
+    : file === page
+      ? "no-cache"
+      : undefined;
+  res.writeHead(200, {
+    "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+    ...(keep ? { "Cache-Control": keep } : {}),
+  });
+  res.end(readFileSync(file));
+}
 
 /**
  * Why a request may not reach Studio, if it may not. On this machine only this machine's own
@@ -283,18 +312,26 @@ export async function studio(
   const interrupted: Outcome = {};
   await goBackAtStart(dir, io, { outcome: interrupted, cutOffApart: true });
   const { ir, path } = loadSpec(dir, io);
-  if (!ir) {
+  if (!ir && !interrupted.cutOff) {
     if (!existsSync(path))
       io.err(
         "To create a project, run `smithable new my-app`, then run `smithable studio` inside `my-app`.\n",
       );
-    else if (interrupted.cutOff)
-      io.err("Run `smithable generate` first: it asks about the interrupted change.\n");
     return 1;
   }
   if (!existsSync(join(STUDIO, "index.html"))) {
     io.err("The Studio app is not built: run `pnpm build` in the Smithable repository.\n");
     return 1;
+  }
+  // Half written, the project cannot be shown until the change has gone back: that is asked alone.
+  if (!ir) {
+    const answered = await askToOpen(dir, io, interrupted, {
+      port,
+      host: options.host,
+      refused: (req, path) => refusal(req.headers, options.host, studioToken(), req.method, path),
+      page: sendPage,
+    });
+    if (answered !== "open") return answered === "stopped" ? 0 : 1;
   }
   // Before anything is started. The preview of a Studio that was just stopped may still be ending.
   const taken =
@@ -1436,30 +1473,7 @@ export async function studio(
       if (await fixRoute(ctx, exchange)) return;
       if (await undoRoute(ctx, exchange)) return;
       if (await updateRoute(ctx, exchange)) return;
-      // The Studio app itself; unknown paths get index.html (a single-page app).
-      const path = normalize(url.pathname).replace(/^(\.\.[/\\])+/, "");
-      let file = join(STUDIO, path);
-      // The voice detector's files are not here (a local Studio fetches them from the docs site,
-      // smith-speech.md §4.2): a plain 404 sends the page on to the next place at once.
-      if (url.pathname.startsWith("/vad/") && !existsSync(file)) {
-        res.writeHead(404, { "Content-Type": "text/plain" });
-        return res.end("Not here.");
-      }
-      const page = join(STUDIO, "index.html");
-      if (!existsSync(file) || !statSync(file).isFile()) file = page;
-      // A built file's name carries a hash of its content, so the browser keeps it for good; the
-      // page names the files of the version that runs, so it is asked for each time. Decided on the
-      // file that is sent: a name from another version gets the page, which must not be kept.
-      const keep = file.startsWith(join(STUDIO, "assets/"))
-        ? "public, max-age=31536000, immutable"
-        : file === page
-          ? "no-cache"
-          : undefined;
-      res.writeHead(200, {
-        "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
-        ...(keep ? { "Cache-Control": keep } : {}),
-      });
-      res.end(readFileSync(file));
+      sendPage(url, res);
     } catch (error) {
       // A body too large was not read to its end: the connection closes, so no unread bytes meet the next request.
       if (error instanceof TooLarge) res.setHeader("Connection", "close");

@@ -328,7 +328,7 @@ export interface SectionLook {
   image?: "left" | "right" | "behind";
   columns?: number;
   highlight?: string;
-  /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
+  /** Records', a text's and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
   heading?: "above" | "aside";
   band?: Band;
   /** How this band meets the next section. */

@@ -74,7 +74,6 @@
 [data-kit="landing"] main [data-kit="section"][data-band="inverse"] {
   /* From the border's edge, so that a boxed theme's line does not show the fade's other end. */
   background-origin: border-box;
-  border-radius: 0;
   --chapter-fade: linear-gradient(
     to bottom in oklab,
     var(--fade-start, var(--background)),

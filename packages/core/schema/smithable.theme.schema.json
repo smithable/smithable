@@ -1212,13 +1212,15 @@
                 "layout": {
                   "enum": [
                     "accordion",
-                    "list"
+                    "list",
+                    "rows"
                   ]
                 },
                 "columns": {
                   "enum": [
                     1,
-                    2
+                    2,
+                    4
                   ]
                 },
                 "heading": {
@@ -1314,6 +1316,13 @@
                     "slant"
                   ]
                 },
+                "layout": {
+                  "enum": [
+                    "standard",
+                    "picture",
+                    "contact"
+                  ]
+                },
                 "band": {
                   "enum": [
                     "none",
@@ -1393,6 +1402,12 @@
                   "enum": [
                     "reading",
                     "wide"
+                  ]
+                },
+                "heading": {
+                  "enum": [
+                    "above",
+                    "aside"
                   ]
                 },
                 "band": {

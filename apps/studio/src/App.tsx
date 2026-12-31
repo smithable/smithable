@@ -77,6 +77,7 @@ import {
 } from "./followed";
 import type { GuideLine, ShownChange } from "./GuideTour";
 import { guideOff, TOURS } from "./guide";
+import { HalfWritten } from "./HalfWritten";
 import { grouped, line } from "./history";
 import { InkWashNotice } from "./InkWashNotice";
 import { LookPanel } from "./LookPanel";
@@ -831,6 +832,7 @@ export function App() {
     catchUp: readAfterChange,
     unread,
     setUnread,
+    asks,
     lastRead,
     shownSpec,
     checkingRuntime,
@@ -1750,6 +1752,7 @@ export function App() {
       project.beta?.release?.staging === "failed" ||
       document.querySelector("dialog[open]") !== null,
   });
+  if (!project && asks) return <HalfWritten asked={asks} />;
   if (!project)
     return (
       <Opening

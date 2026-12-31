@@ -378,7 +378,7 @@ export function readSectionLooks(
       ctx.warning(
         options.find((option) => option.key === "columns")?.value ?? entry.value,
         "invalid-value",
-        `"columns" of ${at} is for the list layout; the accordion is one column.`,
+        `"columns" of ${at} is for the list layout; ${look.layout === "rows" ? "rows have one question each" : "the accordion is one column"}.`,
         `Add layout: list (setSectionLook ${page.id} ${entry.key} layout list).`,
       );
     if (
@@ -391,15 +391,18 @@ export function readSectionLooks(
         "invalid-value",
         `"columns" of ${at} is for cards and a grid; a list, a ledger or a week is one row per record.`,
       );
+    // What stands side by side in the two thirds a heading beside it leaves.
+    const most = section.kind === "faq" ? 2 : 3;
     if (
-      section.kind === "records" &&
       look.heading === "aside" &&
-      (look.columns ?? 0) > 3 &&
-      ["cards", "grid", "dates"].includes(look.layout ?? "cards")
+      (look.columns ?? 0) > most &&
+      (section.kind === "faq"
+        ? look.layout === "list"
+        : section.kind === "records" && ["cards", "grid", "dates"].includes(look.layout ?? "cards"))
     ) {
       const columns = options.find((option) => option.key === "columns")?.value ?? entry.value;
       const heading = options.find((option) => option.key === "heading")?.value ?? null;
-      const message = `"columns" of ${at} is 3 at most beside its heading, which leaves two thirds of the width.`;
+      const message = `"columns" of ${at} is ${most} at most beside its heading, which leaves two thirds of the width.`;
       // On a theme's default this skips it, with the message as its reason.
       ctx.warning(columns, "invalid-value", message);
       // The theme's columns beside the owner's heading: said on the heading's line, theirs to
@@ -411,7 +414,7 @@ export function readSectionLooks(
           heading,
           "invalid-value",
           message,
-          `The theme gives ${look.columns} columns: setSectionLook ${page.id} ${entry.key} columns 3.`,
+          `The theme gives ${look.columns} columns: setSectionLook ${page.id} ${entry.key} columns ${most}.`,
         );
     }
     // A week and dates place each record by a date: the one `by` names, else the model's first.

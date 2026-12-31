@@ -77,7 +77,8 @@ models:
 ## 3. Where the language comes from
 
 1. **Public pages: the path.** The app's language has no prefix (`/`, `/menu`, `/blog/x`); each
-   other language has its code first (`/sv/`, `/sv/menu`, `/sv/blog/x`). `/sv/` is a real page,
+   other language has its code first (`/sv/`, `/sv/menu`, `/sv/blog/x`; `/sv/x` for an article of
+   a blog at `/`, whose addresses are all but the app's own). `/sv/` is a real page,
    not a redirect: search engines index it, with `<link rel="alternate" hreflang="sv">` on each
    version naming the others and `x-default` naming the app's language, `<html lang>` right,
    and the sitemap listing every version. The browser's language never redirects (a crawler and

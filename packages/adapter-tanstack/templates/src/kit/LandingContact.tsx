@@ -1,12 +1,10 @@
 // Smithable app kit: a landing page's contact details. To change it, copy this file into
 // src/custom/components/ and edit the copy.
-import { Clock, Mail, MapPin, Phone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
-import { contactHref } from "./contact-href";
 import { focusTarget } from "./focus";
-import { type Banded, mark, Section, translated } from "./LandingSection";
+import { type Banded, ContactDetails, mark, Section, translated } from "./LandingSection";
 import { w } from "./words";
 
 /**
@@ -58,80 +56,8 @@ function ContactView({
     focusTarget(thanksRef.current, { preventScroll: true });
   }, [sent]);
   const hasDetails = Boolean(address || phone || email || hours);
-  const details = Boolean(address || phone || email || hours) && (
-    <dl className="space-y-5">
-      {address && (
-        <div className="flex gap-3">
-          <dt>
-            <MapPin aria-hidden className="mt-0.5 size-5 text-primary-text" />
-            <span className="sr-only">{w.address}</span>
-          </dt>
-          <dd>
-            <p className="whitespace-pre-line" {...mark(texts, "address")}>
-              {address}
-            </p>
-            {/* A plain link to Google Maps' search: nothing loads from
-                Google before the click, so it needs no consent and no CSP entry. */}
-            <a
-              href={contactHref(
-                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`,
-                address,
-              )}
-              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-sm text-primary-text underline-offset-4 hover:underline"
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {w.openInGoogleMaps}
-            </a>
-          </dd>
-        </div>
-      )}
-      {phone && (
-        <div className="flex gap-3">
-          <dt>
-            <Phone aria-hidden className="mt-0.5 size-5 text-primary-text" />
-            <span className="sr-only">{w.phone}</span>
-          </dt>
-          <dd>
-            <a
-              href={contactHref(`tel:${phone.replace(/[^+\d]/g, "")}`, phone)}
-              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0"
-              {...mark(texts, "phone")}
-            >
-              {phone}
-            </a>
-          </dd>
-        </div>
-      )}
-      {email && (
-        <div className="flex gap-3">
-          <dt>
-            <Mail aria-hidden className="mt-0.5 size-5 text-primary-text" />
-            <span className="sr-only">{w.email}</span>
-          </dt>
-          <dd>
-            <a
-              href={contactHref(`mailto:${email}`, email)}
-              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0"
-              {...mark(texts, "email")}
-            >
-              {email}
-            </a>
-          </dd>
-        </div>
-      )}
-      {hours && (
-        <div className="flex gap-3">
-          <dt>
-            <Clock aria-hidden className="mt-0.5 size-5 text-primary-text" />
-            <span className="sr-only">{w.openingHours}</span>
-          </dt>
-          <dd className="whitespace-pre-line" {...mark(texts, "hours")}>
-            {hours}
-          </dd>
-        </div>
-      )}
-    </dl>
+  const details = hasDetails && (
+    <ContactDetails texts={texts} address={address} phone={phone} email={email} hours={hours} />
   );
   return (
     // A form without a heading of its own still says what it is.
