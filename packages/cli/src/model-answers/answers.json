@@ -1,0 +1,196 @@
+{
+  "change": {
+    "good": [
+      {
+        "request": "aec3a640fc0b4ae41172eabb0ce8681cdb80991ad43fa86070b9170ad1ec7f1c",
+        "text": "{\"kind\":\"operations\",\"operations\":[{\"op\":\"addField\",\"args\":{\"model\":\"Equipment\",\"field\":\"intervalDays\",\"type\":\"int\"}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "aec3a640fc0b4ae41172eabb0ce8681cdb80991ad43fa86070b9170ad1ec7f1c",
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "request": "6902e5532015676f9cb5ff5fc616e624a7c9d5c7f46004468672f6c731141fc6",
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "question": {
+    "good": [
+      {
+        "request": "6db7b3f884329e48c54e81e022680e281be45bd85907006a7444d67de0f0c71f",
+        "text": "{\"kind\":\"answer\",\"text\":\"In Studio, choose Review and publish.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "6db7b3f884329e48c54e81e022680e281be45bd85907006a7444d67de0f0c71f",
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      },
+      {
+        "request": "5c9effd9f78785c1bff147d56d41a535aa34f7bb1ff9d85f04f93842bbfd5f75",
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      }
+    ]
+  },
+  "phrases": {
+    "good": [
+      {
+        "request": "d453a5d1875429f17b589eef1e4be1cd3c5f8547a3334965e3b9fc9c087d6fa8",
+        "text": "{\"phrases\":[\"publish an app\",\"app hosting\"]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "d453a5d1875429f17b589eef1e4be1cd3c5f8547a3334965e3b9fc9c087d6fa8",
+        "text": "{\"phrases\":[false,null]}"
+      }
+    ]
+  },
+  "clarification": {
+    "good": [
+      {
+        "request": "2299bf99af39163cdeb5f75cf87dcaa9dcf341e5626832aab12a2c9e5e2b98a7",
+        "text": "{\"starter\":\"inventory\",\"questions\":[{\"question\":\"Who can loan equipment?\",\"options\":[\"The team\",\"Visitors\"]}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "2299bf99af39163cdeb5f75cf87dcaa9dcf341e5626832aab12a2c9e5e2b98a7",
+        "text": "{\"starter\":\"other\",\"questions\":[]}"
+      }
+    ]
+  },
+  "draftOperations": {
+    "good": [
+      {
+        "request": "0ba3ea90ad747644f09e5b4f2d5ac531803d3d3397e79d188ab414dcbc0275c9",
+        "text": "{\"operations\":[{\"op\":\"setApp\",\"args\":{\"name\":\"Equipment Log\"}},{\"op\":\"addModel\",\"args\":{\"model\":\"Equipment\",\"fields\":{\"label\":\"string!\"}}},{\"op\":\"addPage\",\"args\":{\"page\":\"equipment\",\"model\":\"Equipment\"}}]}"
+      },
+      {
+        "request": "286ed288b9910130c6d675050bf4c870855870b4ee3918e59f15e75e3a4ee927",
+        "text": "{\"operations\":[{\"op\":\"setApp\",\"args\":{\"name\":\"Equipment Log\"}},{\"op\":\"addModel\",\"args\":{\"model\":\"Equipment\",\"fields\":{\"label\":\"string!\"}}},{\"op\":\"addPage\",\"args\":{\"page\":\"equipment\",\"model\":\"Equipment\"}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "0ba3ea90ad747644f09e5b4f2d5ac531803d3d3397e79d188ab414dcbc0275c9",
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "request": "1fa9e35a4548ae0e20dc2ad4795c95ba4c89c60ff3ee2e3732c8de4766d3b27f",
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "draftFiles": {
+    "good": [
+      {
+        "request": "da8a666bf858047f57057b9facea5c66026b9bbf0c897d9e0bffa19f86899709",
+        "text": "{\"smithable.yml\":\"smithable: 0.1\\napp: { name: Equipment Log }\\nmodels:\\n  Equipment:\\n    fields: { label: 'string!' }\\npages:\\n  equipment: { crud: Equipment }\\n\",\"smithable.auth.yml\":\"smithableAuth: 0.1\\nsignIn: none\\n\"}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "da8a666bf858047f57057b9facea5c66026b9bbf0c897d9e0bffa19f86899709",
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "request": "c8bd78469599c1d4937560bad32e1c925fa673178373c6acc5d11909c366ca1f",
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "websiteReading": {
+    "good": [
+      {
+        "request": "1d98cdcca64c65a0ba4d360c0950f8c8972016f692f9820b758288ed1541df97",
+        "text": "{\"interpretations\":[{\"imageId\":\"cd1d55300f6dbc557045b855cfccd9bb00ebd229c8eeb7b14c923047673e7b38\",\"role\":\"gallery\",\"subject\":\"Hand tools on a workbench\",\"attributes\":[],\"basis\":\"inferred\",\"evidence\":[{\"field\":\"alt\",\"text\":\"Hand tools arranged on a workbench\"}],\"needsVisualCheck\":true}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "1d98cdcca64c65a0ba4d360c0950f8c8972016f692f9820b758288ed1541df97",
+        "text": "{\"interpretations\":[]}"
+      }
+    ]
+  },
+  "websiteCopy": {
+    "good": [
+      {
+        "request": "4f01328a744dc506c4bb3fa19fcb5a01728b8985e118a86f81caa2f560d6906e",
+        "text": "{\"0\":\"Browse hand tools and inspection supplies.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "4f01328a744dc506c4bb3fa19fcb5a01728b8985e118a86f81caa2f560d6906e",
+        "text": "{\"0\":\"Find practical workshop tools and inspection supplies for every routine maintenance job.\"}"
+      }
+    ]
+  },
+  "translation": {
+    "good": [
+      {
+        "request": "a0de6e607e3d8af674e54b6366eed930fed2ab90f0d628aa3e61d8a164f7968d",
+        "text": "{\"texts\":[{\"path\":\"title\",\"text\":\"Inspektera {equipment}\"}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "a0de6e607e3d8af674e54b6366eed930fed2ab90f0d628aa3e61d8a164f7968d",
+        "text": "{\"texts\":[{\"path\":\"title\",\"text\":\"Inspektera utrustning\"}]}"
+      }
+    ]
+  },
+  "sampleRecords": {
+    "good": [
+      {
+        "request": "fa1087e01ef5d9bca2fe5db140033ad04b980cf908b429611444e3590fb0fbbd",
+        "text": "{\"Equipment\":[{\"label\":\"Bench vise\"},{\"label\":\"Torque wrench\"}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "fa1087e01ef5d9bca2fe5db140033ad04b980cf908b429611444e3590fb0fbbd",
+        "text": "{\"Equipment\":[]}"
+      }
+    ]
+  },
+  "newTexts": {
+    "good": [
+      {
+        "request": "1789d0a9044c9a7ed3d2a31a8d183bf6c24d43970d4ab1e13ca0bd4c55c45264",
+        "text": "{\"kind\":\"operations\",\"operations\":[{\"op\":\"setTexts\",\"args\":{\"texts\":{\"pages.home.hero.title\":\"Keep track of workshop equipment\"}}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "1789d0a9044c9a7ed3d2a31a8d183bf6c24d43970d4ab1e13ca0bd4c55c45264",
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      }
+    ]
+  },
+  "sampleMove": {
+    "good": [
+      {
+        "request": "0fdad8224ff7c0a119f79b8f3b19fc631afaa1e702eb386e332855a89587f234",
+        "text": "{\"move\":\"open-equipment\",\"values\":{},\"why\":\"Checks the equipment list.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "request": "0fdad8224ff7c0a119f79b8f3b19fc631afaa1e702eb386e332855a89587f234",
+        "text": "{\"move\":\"delete-equipment\",\"values\":{},\"why\":\"None\"}"
+      }
+    ]
+  }
+}
