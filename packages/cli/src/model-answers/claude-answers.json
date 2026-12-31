@@ -1,0 +1,56 @@
+{
+  "assistant": {
+    "good": {
+      "code": 0,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "structured_output": {
+          "status": "ready"
+        }
+      }
+    },
+    "bad": {
+      "code": 1,
+      "result": {
+        "type": "result",
+        "subtype": "error_max_structured_output_retries",
+        "is_error": true,
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        }
+      }
+    }
+  },
+  "coder": {
+    "good": {
+      "code": 0,
+      "result": {
+        "type": "result",
+        "subtype": "success",
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        },
+        "result": "Ready"
+      }
+    },
+    "bad": {
+      "code": 1,
+      "result": {
+        "type": "result",
+        "subtype": "error_max_turns",
+        "is_error": true,
+        "usage": {
+          "input_tokens": 12,
+          "output_tokens": 5
+        }
+      }
+    }
+  }
+}

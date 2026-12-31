@@ -1,0 +1,167 @@
+{
+  "change": {
+    "good": [
+      {
+        "text": "{\"kind\":\"operations\",\"operations\":[{\"op\":\"addField\",\"args\":{\"model\":\"Equipment\",\"field\":\"intervalDays\",\"type\":\"int\"}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "question": {
+    "good": [
+      {
+        "text": "{\"kind\":\"answer\",\"text\":\"In Studio, choose Review and publish.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      },
+      {
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      }
+    ]
+  },
+  "phrases": {
+    "good": [
+      {
+        "text": "{\"phrases\":[\"publish an app\",\"app hosting\"]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"phrases\":[false,null]}"
+      }
+    ]
+  },
+  "clarification": {
+    "good": [
+      {
+        "text": "{\"starter\":\"inventory\",\"questions\":[{\"question\":\"Who can loan equipment?\",\"options\":[\"The team\",\"Visitors\"]}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"starter\":\"other\",\"questions\":[]}"
+      }
+    ]
+  },
+  "draftOperations": {
+    "good": [
+      {
+        "text": "{\"operations\":[{\"op\":\"setApp\",\"args\":{\"name\":\"Equipment Log\"}},{\"op\":\"addModel\",\"args\":{\"model\":\"Equipment\",\"fields\":{\"label\":\"string!\"}}},{\"op\":\"addPage\",\"args\":{\"page\":\"equipment\",\"model\":\"Equipment\"}}]}"
+      },
+      {
+        "text": "{\"operations\":[{\"op\":\"setApp\",\"args\":{\"name\":\"Equipment Log\"}},{\"op\":\"addModel\",\"args\":{\"model\":\"Equipment\",\"fields\":{\"label\":\"string!\"}}},{\"op\":\"addPage\",\"args\":{\"page\":\"equipment\",\"model\":\"Equipment\"}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "draftFiles": {
+    "good": [
+      {
+        "text": "{\"smithable.yml\":\"smithable: 0.1\\napp: { name: Equipment Log }\\nmodels:\\n  Equipment:\\n    fields: { label: 'string!' }\\npages:\\n  equipment: { crud: Equipment }\\n\",\"smithable.auth.yml\":\"smithableAuth: 0.1\\nsignIn: none\\n\"}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"op",
+        "cutOff": true
+      },
+      {
+        "text": "{\"op",
+        "cutOff": true
+      }
+    ]
+  },
+  "websiteReading": {
+    "good": [
+      {
+        "text": "{\"interpretations\":[{\"imageId\":\"cd1d55300f6dbc557045b855cfccd9bb00ebd229c8eeb7b14c923047673e7b38\",\"role\":\"gallery\",\"subject\":\"Hand tools on a workbench\",\"attributes\":[],\"basis\":\"inferred\",\"evidence\":[{\"field\":\"alt\",\"text\":\"Hand tools arranged on a workbench\"}],\"needsVisualCheck\":true}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"interpretations\":[]}"
+      }
+    ]
+  },
+  "websiteCopy": {
+    "good": [
+      {
+        "text": "{\"0\":\"Browse hand tools and inspection supplies.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"0\":\"Find practical workshop tools and inspection supplies for every routine maintenance job.\"}"
+      }
+    ]
+  },
+  "translation": {
+    "good": [
+      {
+        "text": "{\"texts\":[{\"path\":\"title\",\"text\":\"Inspektera {equipment}\"}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"texts\":[{\"path\":\"title\",\"text\":\"Inspektera utrustning\"}]}"
+      }
+    ]
+  },
+  "sampleRecords": {
+    "good": [
+      {
+        "text": "{\"Equipment\":[{\"label\":\"Bench vise\"},{\"label\":\"Torque wrench\"}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"Equipment\":[]}"
+      }
+    ]
+  },
+  "newTexts": {
+    "good": [
+      {
+        "text": "{\"kind\":\"operations\",\"operations\":[{\"op\":\"setTexts\",\"args\":{\"texts\":{\"pages.home.hero.title\":\"Keep track of workshop equipment\"}}}]}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"kind\":\"none\",\"reason\":\"I could not find a supported change.\"}"
+      }
+    ]
+  },
+  "sampleMove": {
+    "good": [
+      {
+        "text": "{\"move\":\"open-equipment\",\"values\":{},\"why\":\"Checks the equipment list.\"}"
+      }
+    ],
+    "bad": [
+      {
+        "text": "{\"move\":\"delete-equipment\",\"values\":{},\"why\":\"None\"}"
+      }
+    ]
+  }
+}
