@@ -168,8 +168,13 @@ const SHOTS = {
       "list",
       "visitor",
       false,
-      async (page) => {
-        await page.getByRole("heading", { name: /House menu|Winter holiday menu/ }).waitFor();
+      // The house menu, whatever the day: a seasonal one takes its place only within its dates.
+      async (page, dir) => {
+        const db = appDb(dir);
+        db.prepare("UPDATE menus SET status = 'draft' WHERE kind = 'seasonal'").run();
+        db.close();
+        await page.reload();
+        await page.getByRole("heading", { name: "House menu" }).waitFor();
       },
     ],
   ],
