@@ -10131,10 +10131,7 @@ async function filmFlow(dir, base) {
     const tap = await phone.newPage();
     await open(tap, `${base}/`);
     await tap.locator("[data-hero] video[data-playing]").waitFor({ timeout: 20000 * P });
-    await tap
-      .locator("[data-hero]")
-      .getByRole("button", { name: "Pause the film", exact: true })
-      .tap();
+    await tap.locator("[data-hero] video").tap();
     await tap
       .locator("[data-hero]")
       .getByRole("button", { name: "Play the film", exact: true })
@@ -10173,7 +10170,7 @@ async function filmFlow(dir, base) {
       await context.close();
     }
     console.log(
-      "  ✓ browser: a film pauses by touch; for less motion, or when it cannot play, the picture shows with its mark, and less motion fetches nothing",
+      "  ✓ browser: a tap on a film pauses it; for less motion, or when it cannot play, the picture shows with its mark, and less motion fetches nothing",
     );
 
     // Across the width: the film under the wash, the text over both.

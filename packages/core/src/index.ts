@@ -38,6 +38,7 @@ export {
   GRANT_KEYS,
   PROVIDERS,
   reservedDomain,
+  rolesWithoutPages,
   unreachedCreates,
   validateAuth,
 } from "./auth.js";
