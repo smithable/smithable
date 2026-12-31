@@ -27,7 +27,13 @@ export interface ReviewSection {
   title: string;
   state: ReviewState;
   summary: string;
+  /** What Review's heading says where its box says the rest: short enough for a phone's line. */
+  heading?: string;
 }
+
+/** The heading over the rules no one can meet: a number only when there are several. */
+export const stuckHeading = (rules: number) =>
+  `A record can get stuck${rules > 1 ? ` (${rules})` : ""}`;
 
 export type PreviewReviewItem = { title: string; path: string; width: PreviewWidth; says: string };
 
@@ -123,6 +129,7 @@ export function reviewSections(
             title: "Your own code",
             state: "needs-look" as const,
             summary: "uses what it may not; this stops publishing",
+            heading: "stops publishing",
           },
         ]
       : []),
@@ -136,6 +143,7 @@ export function reviewSections(
               review.ownFiles.length === 1
                 ? "1 file is outside the check by your choice"
                 : `${review.ownFiles.length} files are outside the check by your choice`,
+            heading: `${review.ownFiles.length} outside the check`,
           },
         ]
       : []),
@@ -147,6 +155,7 @@ export function reviewSections(
             title: "Renamed earlier",
             state: "suggestion" as const,
             summary: "some history stayed under an old name",
+            heading: "old name kept",
           },
         ]
       : []),
@@ -182,6 +191,7 @@ export function reviewSections(
               review.pictures.length === 1
                 ? "one made by an image model may pass for your work"
                 : `${review.pictures.length} made by an image model may pass for your work`,
+            heading: `${review.pictures.length === 1 ? "one" : review.pictures.length} may pass for yours`,
           },
         ]
       : []),
@@ -192,6 +202,7 @@ export function reviewSections(
             title: "Pages to open",
             state: "suggestion" as const,
             summary: "take another look in the preview",
+            heading: "look again",
           },
         ]
       : []),
@@ -212,6 +223,11 @@ export function reviewSections(
             : compared
               ? "review changed access settings"
               : "comparison unavailable; review current access",
+      heading: accessSame
+        ? "unchanged"
+        : review.opens || compared || hosted
+          ? undefined
+          : "comparison unavailable",
     },
     {
       id: "privacy",
@@ -222,6 +238,11 @@ export function reviewSections(
         : review.privacy?.length
           ? "needs your review"
           : "no privacy review is recorded",
+      heading: privacyFine
+        ? "reviewed, unchanged"
+        : review.privacy?.length
+          ? undefined
+          : "not reviewed yet",
     },
     {
       id: "migrations",
@@ -232,6 +253,11 @@ export function reviewSections(
         : !compared
           ? "comparison unavailable; check what you changed in your records"
           : "no change to your kinds of record or their fields",
+      heading: review.migrations.length
+        ? "check what changes"
+        : !compared
+          ? "cannot be compared"
+          : "unchanged",
     },
     {
       id: "checks",
@@ -240,12 +266,14 @@ export function reviewSections(
       summary: checksPassed(review)
         ? "passed for the current project files"
         : "not verified for the current project files",
+      heading: checksPassed(review) ? "passed" : "not verified",
     },
     {
       id: "maintenance",
       title: "Maintenance",
       state: versionsMatch ? "fine" : "needs-look",
       summary: versionsMatch ? "recorded versions match this tool" : review.maintenance.status,
+      heading: versionsMatch ? "versions match" : "needs a look",
     },
     {
       id: "recovery",
@@ -256,6 +284,11 @@ export function reviewSections(
         : first
           ? "no local release recorded; check your hosting recovery setup"
           : "no verified restore is recorded by this tool",
+      heading: review.verifiedRestore
+        ? "restore verified"
+        : first
+          ? "no local release recorded"
+          : "no verified restore",
     },
   ];
   // On the hosted service, only what the owner can check here (Johan, 2026-11-18): publishing runs
