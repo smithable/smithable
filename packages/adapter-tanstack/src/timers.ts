@@ -1107,6 +1107,10 @@ function recordRun(
   const n = names(model, t);
   const actor = `as(${JSON.stringify(timer.name)})`;
   const steps: string[] = [];
+  const tells = `const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
+    if (now${beforeNotice ? " && canTell()" : ""}) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now${afterNotice ? `, undefined, late && claimLateNotice(tx, ${JSON.stringify(timer.name)}, late)` : ""});`;
+  // A custom action has no one write of its own: what the timer tells of it comes after, in a step of its own.
+  const apart = told && (!run || run.custom);
   if (run) {
     const a = actionNames(run);
     use(n.module.replace("#/generated/", "./").concat(".server"), n.data);
@@ -1123,16 +1127,22 @@ function recordRun(
     return "skipped";
   }
   // The claim and the due time checked again inside the action's own write (T2245).
-  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned);`);
+  await ${a.ownRun}(${actor}, id, ${!run.custom && askedFields(run).length ? "null, " : ""}owned${
+    told && !run.custom
+      ? `, (tx) => {
+    // What it tells is queued in that same write: with the change, or neither.
+    ${tells}
+  }`
+      : ""
+  });`);
   }
-  if (told)
+  if (apart)
     steps.push(`  db.transaction((tx) => {
     ${run ? "claim" : "owned"}(tx);
-    const now = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
-    if (now${beforeNotice ? " && canTell()" : ""}) outgoing(tx, ${actor}, ${JSON.stringify(model.name)}, ${JSON.stringify(`timer:${timer.name}`)}, now${afterNotice ? `, undefined, late && claimLateNotice(tx, ${JSON.stringify(timer.name)}, late)` : ""});
+    ${tells}
   });`);
   return `
-async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && told ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}${beforeNotice ? ", canTell = () => true" : ""}${afterNotice ? ', late?: Pick<Scheduled, "at" | "now">' : ""}): Promise<string> {
+async function ${camel(timer.name)}Record(${steps.length ? "id" : "_id"}: number, ${steps.length ? "owned" : "_owned"}: Owned, ${run && apart ? "claim" : "_claim"}: Owned = ${steps.length ? "owned" : "_owned"}${beforeNotice ? ", canTell = () => true" : ""}${afterNotice ? ', late?: Pick<Scheduled, "at" | "now">' : ""}): Promise<string> {
 ${steps.join("\n")}
   return "done";
 }

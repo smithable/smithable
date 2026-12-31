@@ -189,7 +189,9 @@ export function nameModule(ir: SpecIR, model: ModelIR, t: Texts, ux?: UxIR): str
         ["./app", "app"],
         ["#/kit/model", "type FieldUi"],
       );
-      const shown = `formatValue({ kind: ${JSON.stringify(kind)} } as FieldUi, ${expr}, app)`;
+      const format =
+        f.numberFormat === undefined ? "" : `, numberFormat: ${JSON.stringify(f.numberFormat)}`;
+      const shown = `formatValue({ kind: ${JSON.stringify(kind)}${format} } as FieldUi, ${expr}, app)`;
       // Under the name a plain number stands with its label: "Seats 6". An amount says what it is.
       if (!labelled || kind === "money") return `${expr} == null ? "" : ${shown}`;
       const ui = names(owner, t).ui;

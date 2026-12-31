@@ -4,6 +4,7 @@
 // project's code in src/custom/incoming/.
 import {
   type FieldIR,
+  humanize,
   type IncomingIR,
   type IncomingMailIR,
   type IncomingValueIR,
@@ -12,7 +13,6 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { emptyAsNone, formulaCompiler } from "./formulas.js";
-import { momentImports } from "./moments.js";
 import {
   dataKey,
   HEADER,
@@ -78,6 +78,16 @@ const COERCES = {
   moment: "new Date(text)",
 };
 
+/** One thing wrong with a call's values, as code on the check's issue `i`. */
+const wrong = (missed: Missed) => {
+  const plain = '`${i.path.join(".")}: ${i.message}`';
+  if (!missed.size) return plain;
+  const said = [...missed].map(
+    ([key, label]) => `${key}: w.requiredValue(${JSON.stringify(label)})`,
+  );
+  return `(i.message.endsWith("null") && ({ ${said.join(", ")} } as Record<string, string>)[String(i.path[0])]) || ${plain}`;
+};
+
 /** A template's text as the field's stored value: numbers, cents, yes/no, a date and time. */
 function coerced(field: FieldIR, text: string, used: Set<string>): string {
   const by = (name: keyof typeof COERCES) => {
@@ -101,13 +111,29 @@ function coerced(field: FieldIR, text: string, used: Set<string>): string {
   }
 }
 
+/** The required fields whose formula may have no value, with the label its refusal names. */
+type Missed = Map<string, string>;
+
 /** A value an entry sets, as code: a literal, a formula on `row`, or a filled-in template. */
-function valueCode(model: ModelIR, ir: SpecIR, v: IncomingValueIR, used: Set<string>): string {
+function valueCode(
+  model: ModelIR,
+  ir: SpecIR,
+  v: IncomingValueIR,
+  used: Set<string>,
+  t: Texts,
+  missed?: Missed,
+): string {
   const field = model.fields.find((f) => f.name === v.field) as FieldIR;
   if ("template" in v)
     return `${field.name}: ${coerced(field, `fill(${JSON.stringify(v.template)}, body)`, used)},`;
   if ("value" in v) return `${field.name}: ${storedLiteral(field, v.value, ir.app.timezone)},`;
-  return `${field.name}: ${formulaCompiler(model, ir).given(field, v.formula, "row", true)},`;
+  const { given, mayMiss } = formulaCompiler(model, ir);
+  const value = given(field, v.formula, "row", true);
+  if (!mayMiss(field, v.formula)) return `${field.name}: ${value},`;
+  const label = t.field(model, field).label ?? humanize(field.name);
+  // Said by the call's own check of its values, or, with none, where it is worked out.
+  missed?.set(field.name, label);
+  return `${field.name}: ${missed ? value : `filled(${value}, ${JSON.stringify(label)})`},`;
 }
 
 /** Where a mail's parts go in a record of `model`: the address, the subject, the text, the files. */
@@ -177,8 +203,9 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
   const checks = n && model && (fillsApp(model, given) ? n.settable : n.schema);
   // The parts a template's text is made a value with (COERCES), in the entry and in a reply.
   const used = new Set<string>();
+  const missed: Missed = new Map();
   const lines = [
-    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used)),
+    ...incoming.set.map((v) => valueCode(model as ModelIR, ir, v, used, t, missed)),
     ...mailLines,
   ];
   // A mail of one of its records' threads (mail-threads.md §3): a record of the reply model.
@@ -200,9 +227,10 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
+import { and, ${reply ? "desc, " : ""}eq, gte${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
+import { ZodError } from "zod";
 import { db } from "#/db";
-import { incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
+import { auditLog, incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
 import { AccessDenied, Conflict, type Viewer } from "#/kit/access";
 import { boundedBody, BodyLimit } from "#/kit/bounded-body";${n ? "" : '\nimport { asCaller, type Caller } from "#/kit/caller.server";\nimport { type Claim, claimOf } from "#/kit/together.server";'}${n ? '\nimport { committed } from "#/generated/hooks";' : ""}
 ${
@@ -210,8 +238,12 @@ ${
     ? `import { ${n.data} } from "#/generated/${kebab(model.name)}.server";
 import { ${[...new Set([checks, ...(reply?.checks ?? [])])].join(", ")} } from "#/generated/${kebab(model.name)}.schema";`
     : `import { handle } from "#/custom/incoming/${kebab(incoming.name)}";`
-}${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
-${momentImports([...lines, reply?.code ?? ""].join("\n"))}
+}${reply?.imports ?? ""}${usesF ? '\nimport { F } from "#/kit/formula";' : ""}${missed.size || reply?.missed.size ? '\nimport { w } from "#/kit/words";' : ""}${saves ? '\nimport { discardUploads, storeUpload } from "#/kit/receipts.server";\nimport { BadFile, FILE_MAX_BYTES, release, reserveUpload, saveFile, scanned, type StoredFile } from "#/kit/uploads";' : ""}
+import { app } from "#/generated/app";
+import { log } from "#/kit/log.server";
+import { BadInput, ${reply?.code.includes(": filled(") ? "filled, " : ""}Gone, NotFound } from "#/kit/refusal";
+import { instantOf, wallTime } from "#/kit/zoned";
+
 const NAME = ${JSON.stringify(incoming.name)};
 const DAY = 86_400_000;
 /** A first call still pending after this long was left by a process that stopped: its id may be taken again. */
@@ -229,8 +261,43 @@ const BODY_MAX = 1_000_000;`
 /** The call acts as this role; nothing it adds is anyone's own (a "key:" id owns nothing, as a key's). */
 const caller: Viewer = { id: "key:incoming-${incoming.name}", name: NAME, email: "", role: ${JSON.stringify(incoming.as)} };
 
-const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+// Only fixed reasons reach the logs. The caller's headers, body and thrown errors can all hold private data.
+const reported = new Map<string, string>();
+function report(reason: string, failed = false) {
+  const action = failed ? "failed to handle incoming calls" : "refused incoming calls";
+  const details = { incoming: NAME, error: reason };
+  if (failed) log.error(action, details);
+  else log.warn(action, details);
+  try {
+    const at = new Date();
+    const day = wallTime(at, app.timeZone).slice(0, 10);
+    if (reported.get(reason) === day) return;
+    const start = instantOf(day + "T00:00", app.timeZone);
+    // Remember across restarts. Write directly so even the request's address and browser stay out.
+    db.transaction((tx) => {
+      const prior = tx.select({ id: auditLog.id }).from(auditLog)
+        .where(and(gte(auditLog.at, start), eq(auditLog.action, action), eq(auditLog.details, details))).get();
+      if (!prior) tx.insert(auditLog).values({ at, who: "the app", action, details }).run();
+    }, { behavior: "immediate" });
+    reported.set(reason, day);
+  } catch {
+    // A database fault must not change the answer or prevent a later attempt to report it.
+    log.error("Could not record an incoming call in Activity", { incoming: NAME });
+  }
+}
+
+const reasons: Record<number, string> = {
+  400: "the body is not JSON",
+  401: "wrong secret or signature",
+  403: "the role is not allowed",
+  413: "the body or its attachments could not be accepted",
+  422: "the app refused the values",
+  500: "the app could not handle the call",
+};
+function answer(status: number, body: unknown, headers: Record<string, string> = {}, reason = reasons[status]) {
+  if (reason) report(reason, status >= 500);
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+}
 /** A repeat while the first call is still being handled: asked to come back, never told it is done. */
 const pending = () => answer(409, { error: "This call is still being handled. Send it again shortly.", pending: true }, { "retry-after": "30" });
 /** This call's id taken over by a later one (it was pending too long): what this call would write is refused.
@@ -376,15 +443,27 @@ async function saved(mail: Mail, model: string, field: string, uses: (file: stri
   )
   .join("")}
 
+const refused = (error: unknown) =>
+  error instanceof BadInput || error instanceof Conflict || error instanceof NotFound || error instanceof Gone || error instanceof ZodError;
+
+async function respond(run: () => Promise<Response>) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ClaimLost) return pending();
+    if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not ${n ? "add one" : "do that"}." });
+    if (refused(error))
+      return answer(422, { error: !(error instanceof ZodError) && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
+    return answer(500, { error: "The call was refused." });
+  }
+}
+
 export const Route = createFileRoute("/incoming/${incoming.name}")({
   server: {
     handlers: {
-      POST: async ({ request }) => {
+      POST: ({ request }) => respond(async () => {
         const secret = process.env.${incomingSecret(incoming)};
-        if (!secret) {
-          console.error("Incoming call failed: ${incomingSecret(incoming)} is not set.");
-          return answer(401, { error: "Wrong secret or signature." });
-        }
+        if (!secret) return answer(401, { error: "Wrong secret or signature." }, {}, "the secret is not set");
         const given = request.headers.get(${JSON.stringify(header)}) ?? "";
         if (!given) return answer(401, { error: "Wrong secret or signature." });
 ${
@@ -399,7 +478,8 @@ ${
         // The call's time, seconds since 1970 (ten digits) or milliseconds (thirteen): over five minutes off is a replay or a wrong clock.
         // A header alone: checked before the body is read.
         const sent = /^\\d{10}$|^\\d{13}$/.test(stamp) ? Number(stamp) * (stamp.length === 10 ? 1000 : 1) : Number.NaN;
-        if (Number.isNaN(sent) || Math.abs(Date.now() - sent) > 300_000) return answer(401, { error: "Wrong secret or signature." });
+        if (Number.isNaN(sent)) return answer(401, { error: "Wrong secret or signature." }, {}, "missing or invalid timestamp");
+        if (Math.abs(Date.now() - sent) > 300_000) return answer(401, { error: "Wrong secret or signature." }, {}, "the timestamp is over five minutes off the app's clock");
 `
     : ""
 }        // The body, bounded while it is read (BODY_MAX).
@@ -468,8 +548,9 @@ ${
         if (key) {
           // Ids older than a month have no retry coming: the table stays small.
           db.delete(incomingSeen).where(and(eq(incomingSeen.name, NAME), lt(incomingSeen.at, new Date(claimedAt.getTime() - 30 * DAY)))).run();
-          // Taken again when a day old, or when its first call has been pending past PENDING (its process stopped).
-          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, new Date(claimedAt.getTime() - PENDING)))) }).run();
+          // One process per data folder. A pending claim from before startup cannot still be running.
+          const stale = new Date(Math.max(Math.floor(performance.timeOrigin), claimedAt.getTime() - PENDING));
+          const taken = db.insert(incomingSeen).values({ name: NAME, key, at: claimedAt, done: false }).onConflictDoUpdate({ target: [incomingSeen.name, incomingSeen.key], set: { at: claimedAt, done: false }, setWhere: or(lt(incomingSeen.at, new Date(claimedAt.getTime() - ${incoming.signed ? "30 * DAY" : "DAY"})), and(eq(incomingSeen.done, false), lt(incomingSeen.at, stale))) }).run();
           if (taken.changes === 0) {
             // The first call still being handled: not done yet, so the service is asked to send it again later (T2187).
             const seen = db.select({ done: incomingSeen.done }).from(incomingSeen).where(and(eq(incomingSeen.name, NAME), eq(incomingSeen.key, key))).get();
@@ -499,7 +580,7 @@ ${reply?.block ?? ""}${
 ${lines.map((l) => `          ${l}`).join("\n")}
         });
         if (!parsed.success) {
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          return answer(422, { error: parsed.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          return answer(422, { error: parsed.error.issues.map((i) => ${wrong(missed)}).join("; ") });
         }
         try {
           const made = ${
@@ -513,22 +594,11 @@ ${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""} 
         } catch (error) {
           // Made, then the app's hook failed: the record stands, so a retry would make it twice (T2187).
           if (committed(error)) acted = true;
-${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          if (error instanceof ClaimLost) return pending();
-          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
-          console.error("Incoming call failed:", error);
-          return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
+${attachmentsField ? `          discardUploads(files, ${n.data}.uses);\n` : ""}          throw error;
         }`
-      : `        try {
-          await asCaller(caller, (given) => handled(body, given, claimOf(claim)));
-          acted = true;
-          return answer(200, { received: true });
-        } catch (error) {
-          // Taken over by a later delivery while this one ran: what it wrote with claim(tx) is undone.
-          if (error instanceof ClaimLost) return pending();
-          if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not do that." });
-          console.error("Incoming call failed:", error);
-          return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
-        }`
+      : `        await asCaller(caller, (given) => handled(body, given, claimOf(claim)));
+        acted = true;
+        return answer(200, { received: true });`
   }`,
   2,
 )}
@@ -544,7 +614,7 @@ ${
           else if (mine) db.delete(incomingSeen).where(and(mine, eq(incomingSeen.done, false))).run();`
 }
         }
-      },
+      }),
     },
   },
 });
@@ -566,12 +636,13 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, 
   const files = reply.mail.attachments
     ? model.fields.find((f) => f.name === reply.mail.attachments)
     : undefined;
+  const missed: Missed = new Map();
   const lines = [
     `${dataKey(ref)}: thread,`,
-    ...reply.set.map((v) => valueCode(model, ir, v, used)),
+    ...reply.set.map((v) => valueCode(model, ir, v, used, t, missed)),
     ...mailLinesOf(reply.mail, model),
   ];
-  const update = reply.update.map((v) => valueCode(owner, ir, v, used));
+  const update = reply.update.map((v) => valueCode(owner, ir, v, used, t));
   const given = [reply.ref, ...reply.set.map((v) => v.field), ...Object.values(reply.mail)];
   const joins = fillsApp(model, given) ? rn.settable : rn.schema;
   const updatesApp = fillsApp(
@@ -624,59 +695,57 @@ ${files ? "          const files = replyFiles;\n" : ""}${lines.some((l) => /\bro
 ${lines.map((l) => `            ${l}`).join("\n")}
           });
           if (!joining.success) {
-${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => \`\${i.path.join(".")}: \${i.message}\`).join("; ") });
+${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            return answer(422, { error: joining.error.issues.map((i) => ${wrong(missed)}).join("; ") });
           }
           const to = thread;
-          let madeId: number | undefined;
-          // Whether the sender was known before this reply joined: the reply itself would count.
-          let fromKnown = false;
           try {
+            // The reply, what it changes on its record (then) and the mail's id in the thread are one
+            // step: a stop leaves none of them, and the mail sent again makes them all (T5599).
             const made = await fromMail({ messageId: mailId || undefined, quiet: automatic }, async () => {
-              // The thread once more inside the reply's own insert: a change to the record since
-              // (its owner, its address) refuses the reply instead of letting it join (T2244).
-              const added = await ${rn.data}.createGuarded(caller, joining.data, (tx) => {
+              const { reply, after } = db.transaction((tx) => {
                 claim(tx);
+                // The thread once more in the reply's own step: a change to the record since
+                // (its owner, its address) refuses the reply instead of letting it join (T2244).
                 const now = tx.select().from(${tableRef(owner)}).where(and(eq(${tableRef(owner)}.id, to), ${on.data}.readable(caller))).get();
-                fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
+                const fromKnown = !!now && known(address(mail.from), now as Record<string, unknown>, to, tx);
                 if (!now || (byTag && !fromKnown)) throw new ThreadMoved();
+                const added = ${rn.data}.createNow(caller, joining.data);
+                const after = [added.after];${
+                  update.length
+                    ? `
+                // What a reply changes on its record (then), unless it is an automatic one or from an
+                // address the record does not know: a matching Message-ID may have been passed on, so it
+                // joins the thread but changes nothing. A change that is refused leaves the reply, and
+                // Activity says so on the record.
+                const row = automatic || !fromKnown ? null : ${on.data}.getIn(tx, caller, to);
+                if (row)
+                  try {
+                    after.push(${on.data}.updateNow(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                      ...row,"}
+${update.map((l) => `                      ${l}`).join("\n")}
+                    })).after);
+                  } catch (error) {
+                    // An app fault rolls the step back so the sender can retry the same id.
+                    if (!(error instanceof AccessDenied) && !refused(error)) throw error;
+                    const reason = error instanceof AccessDenied ? "the role is not allowed" : "the app refused the values";
+                    log.warn("A reply's change was refused", { incoming: NAME, error: reason });
+                    audit(tx, caller, { action: "reply changed nothing", model: ${JSON.stringify(owner.name)}, record: to, details: { error: reason } });
+                  }`
+                    : ""
+                }
+                keep(to, fromKnown ? address(mail.from) : "");
+                return { reply: added.row, after };
               });
-              // The reply is made: from here the id is kept whatever else fails (T2187).
-              madeId = added.id;
-              acted = true;${
-                update.length
-                  ? `
-              // What a reply changes on its record (then), unless it is an automatic one or from an
-              // address the record does not know: a matching Message-ID may have been passed on, so it
-              // joins the thread but changes nothing.
-              const row = automatic ? null : await ${on.data}.get(caller, to);
-              if (row && fromKnown)
-                await ${on.data}.update(caller, to, ${updatesApp ? `${on.settable}.partial()` : on.schema}.parse({${updatesApp ? "" : "\n                  ...row,"}
-${update.map((l) => `                  ${l}`).join("\n")}
-                }));`
-                  : ""
-              }
-              return added;
+              // Saved: from here the id is kept whatever else fails, and the reply is not made twice (T2187).
+              acted = true;
+              for (const follow of after)
+                await follow().catch(() => report("a reply was kept but what followed it failed", true));
+              return reply;
             });
-            keep(to, fromKnown ? address(mail.from) : "");
             return answer(201, { id: made.id, thread: to });
           } catch (error) {
-            // Made, then a hook or the change to its record failed: the reply stands and is not made twice.
-            const kept = committed(error);
-            if (kept) {
-              madeId ??= kept.id as number | undefined;
-              acted = true;
-            }
-            if (acted) {
-              console.error("A reply was kept, but what followed it failed:", error);
-              keep(to, fromKnown ? address(mail.from) : "");
-              return answer(201, { id: madeId, thread: to });
-            }
 ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}            // Its id given back: the service's retry reads the thread afresh and makes a new record if it is no longer one.
-            if (error instanceof ClaimLost) return pending();
-            if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." });
-            if (error instanceof AccessDenied) return answer(403, { error: "This call's role may not add one." });
-            console.error("Incoming call failed:", error);
-            return answer(422, { error: error instanceof Error && !/SQLITE_|Drizzle|Failed query/i.test(error.message) ? error.message : "The call was refused." });
+            if (error instanceof ThreadMoved) return answer(409, { error: "The record this mail answers changed; send it again." }, {}, "the mail thread changed");
+            throw error;
           }
         }
 `;
@@ -684,7 +753,7 @@ ${files ? `            discardUploads(files, ${rn.data}.uses);\n` : ""}         
   const replyFrom = reply.mail.from;
   const imports = `\n${SCHEMA_IMPORT}
 import { ${rn.data} } from "#/generated/${kebab(model.name)}.server";
-import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
+import { ${joins} } from "#/generated/${kebab(model.name)}.schema";${update.length ? '\nimport { audit } from "#/kit/audit.server";' : ""}${outgoing ? '\nimport { fromMail } from "#/generated/outgoing.server";' : ""}`;
   const helpers = `
 /** A reply's thread that changed between its check and its insert (T2244); a Conflict, so the data
  * layer's refusal passes it on as it is (T2408). */
@@ -730,7 +799,7 @@ function keeper(mailId: string) {
   };
 }${outgoing ? "" : "\n/** No mail goes out from this app: a change from a mail is just the change. */\nconst fromMail = <T,>(_mail: unknown, run: () => Promise<T>): Promise<T> => run();"}`;
   const checks = update.length ? [updatesApp ? on.settable : on.schema] : [];
-  return { imports, helpers, block, files, code, checks };
+  return { imports, helpers, block, files, code, checks, missed };
 }
 
 /** src/custom/incoming/<name>.ts, written once: the project's code for a custom call. */

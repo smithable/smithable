@@ -40,6 +40,32 @@ const auth = validateAuth(
 const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
 const file = (end: string) => files.find((f) => f.path.endsWith(end))?.content ?? "";
 
+test("a list offers selection for the merge grant and passes picks in click order", () => {
+  const role = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+roles:
+  merger: { pages: [vendors], read: [Vendor], actions: [mergeVendors] }
+`,
+    },
+    ir,
+  );
+  expect(role.auth).toBeDefined();
+  const app = generateApp(ir, { smithableVersion: "0.0.0", auth: role.auth as AuthIR });
+  const list = app.find((f) => f.path === "src/routes/vendors/index.tsx")?.content;
+  expect(list).toMatch(/const selectable = .*allows\(mergeVendors_access, viewer\)/);
+  expect(list).toContain("const mergeRows = [...selected]");
+  expect(list).toContain("sides={mergeRows.slice");
+  const server = app.find(
+    (f) => f.path === "src/generated/actions/merge-vendors.server.ts",
+  )?.content;
+  expect(server).toContain("check(mergeVendors_access, viewer)");
+  expect(server).toContain("vendorData.get(viewer, id)");
+});
+
 test("a record page imports no name twice: a merge's choices, and those of rows edited in place", () => {
   const twice = validateSpec({
     path: "smithable.yml",

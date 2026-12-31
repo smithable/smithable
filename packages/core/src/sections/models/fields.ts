@@ -33,6 +33,7 @@ import {
   typeMeant,
 } from "../field-type.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
+import { isNumberFormat, NUMBER_FORMAT_SCHEMA, supportsNumberFormat } from "../number-format.js";
 import { readSemanticText, TEXT_KEYS } from "../text.js";
 import { readExamples, readFormula } from "./formulas.js";
 import { readUniqueScope } from "./unique.js";
@@ -104,6 +105,7 @@ function readLongField(
       "default",
       "min",
       "max",
+      "numberFormat",
       "formula",
       "examples",
       "by",
@@ -148,6 +150,13 @@ function readLongField(
   if (unique !== undefined) shorthand.unique = unique;
 
   const field = buildField(ctx, name, shorthand, typeEntry.value, where, byKey.get("default"));
+  const format = byKey.get("numberFormat");
+  if (format) {
+    const value = isScalar(format.value) ? format.value.value : undefined;
+    if (!supportsNumberFormat(field.type) || !isNumberFormat(value))
+      ctx.error(format.value, "invalid-number-format", NUMBER_FORMAT_SCHEMA.description);
+    else field.numberFormat = value;
+  }
   if (field.type.kind === "choice") {
     // A choice with a default always has a value; without one, only "required: true" makes it required.
     field.required = field.default !== undefined || required === true;

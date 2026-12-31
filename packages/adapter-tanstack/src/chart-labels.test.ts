@@ -1,4 +1,6 @@
+import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { generateApp } from "./generate.js";
 
 // A tiny JSX runtime: the kit's chart, rendered to a tree of plain elements, with no React here.
 type El = { type: string; props: Record<string, unknown> };
@@ -604,4 +606,41 @@ test("a long name in a pie's key breaks, and its number keeps its width", () => 
   const [, name, number] = all(all(drawn, "li")[0] as El, "span");
   expect(name?.props.className).toBe("min-w-0 wrap-anywhere");
   expect(number?.props.className).toContain("shrink-0");
+});
+
+test("a due list uses the displayed name and falls back when a title is empty", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Workshop }
+models:
+  Loan:
+    namedBy: [number, item]
+    fields: { note: text, number: int!, item: string!, due: date! }
+  Visit:
+    fields: { description: text, due: date! }
+pages:
+  overview:
+    route: /
+    dashboard:
+      loans: { list: Loan, when: due }
+      visits: { list: Visit, when: due }
+`,
+  });
+  expect(diagnostics).toEqual([]);
+  const spec = ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [overview], read: [Loan, Visit] }\n",
+    },
+    spec,
+  ).auth as AuthIR;
+  const route = generateApp(spec, { smithableVersion: "0.0.0", auth }).find(
+    (f) => f.path === "src/routes/index.tsx",
+  )?.content;
+  expect(route).toContain(
+    'title: ("$name" in row && typeof row.$name === "string" ? row.$name.trim() : "") || String(row.id)',
+  );
+  expect(route).toContain("title: titleOf(row.description) || String(row.id)");
 });

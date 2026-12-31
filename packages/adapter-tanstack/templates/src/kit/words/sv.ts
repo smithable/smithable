@@ -126,6 +126,8 @@ export const w = {
     "mail not sent": "mejl inte skickat",
     "mail not sent yet": "mejl inte skickat ännu",
     "mail to nobody": "mejl inte skickat: ingen har rollen det är till för",
+    "message without a value":
+      "meddelande inte skickat: ett värde det beror på gick inte att räkna ut",
     mailed: "mejlade",
     merged: "slog ihop",
     "merged, kept": "slog ihop, behöll",
@@ -139,10 +141,15 @@ export const w = {
     "records cleared": "tog bort användaren ur poster",
     "records reassigned": "gav poster till någon annan",
     "refund asked": "bad om återbetalning",
+    "refund not answered": "betaltjänsten svarade inte om återbetalningen",
+    "refund refused": "betaltjänsten nekade återbetalningen",
     refunded: "återbetalade",
     removed: "tog bort för gott",
+    "reply changed nothing": "svaret sparades, men ändrade inget",
     restored: "återställde",
     "role changed": "ändrade rollen",
+    "refused incoming calls": "avvisade inkommande anrop",
+    "failed to handle incoming calls": "kunde inte hantera inkommande anrop",
     "sign-in refused": "inloggning nekad",
     "signed in": "loggade in",
     "signed out": "loggade ut",
@@ -180,9 +187,11 @@ export const w = {
     entry: "utskick",
     error: "fel",
     expired: "påminnelser som inte längre var aktuella",
+    field: "fält",
     file: "fil",
     from: "från",
     import: "import",
+    incoming: "inkommande anrop",
     into: "till",
     kept: "behållna",
     late: "missade",
@@ -221,6 +230,8 @@ export const w = {
       "Beloppet eller valutan stämde inte. Kontrollera om pengarna behöver betalas tillbaka.",
     "the record no longer asks":
       "Posten kräver inte längre betalning. Kontrollera om pengarna behöver betalas tillbaka.",
+    "a value could not be worked out":
+      "Ett värde som betalningen sätter gick inte att räkna ut, så det fältet lämnades som det var.",
     "the record is gone":
       "Posten finns inte kvar. Kontrollera om pengarna behöver betalas tillbaka.",
     "left unfinished":
@@ -230,6 +241,8 @@ export const w = {
     declined: "Betalningen nekades. Be betalaren kontakta sin bank.",
     disputed: "Betalaren har bestridit betalningen. Följ upp ärendet hos betaltjänsten.",
     "the provider could not be reached": "Det gick inte att nå betaltjänsten. Försök igen senare.",
+    "no answer about the refund":
+      "Betaltjänsten har inte svarat om återbetalningen. Begär den igen: den görs inte två gånger.",
     "the fake provider refuses refunds":
       "Testtjänsten nekade återbetalningen. Kontrollera testinställningarna.",
     "the payment has no charge to refund":
@@ -284,6 +297,19 @@ export const w = {
   detailSaid: {
     because: { "the list of administrators": "listan över administratörer" },
     error: {
+      "the body is not JSON": "innehållet är inte JSON",
+      "wrong secret or signature": "fel hemlighet eller signatur",
+      "the role is not allowed": "rollen saknar behörighet",
+      "the body or its attachments could not be accepted":
+        "innehållet eller bilagorna kunde inte tas emot",
+      "the app refused the values": "appen avvisade värdena",
+      "the app could not handle the call": "appen kunde inte hantera anropet",
+      "the secret is not set": "hemligheten är inte angiven",
+      "missing or invalid timestamp": "tidsstämpeln saknas eller är ogiltig",
+      "the timestamp is over five minutes off the app's clock":
+        "tidsstämpeln skiljer sig mer än fem minuter från appens klocka",
+      "a reply was kept but what followed it failed": "svaret sparades men nästa steg misslyckades",
+      "the mail thread changed": "mejltråden ändrades",
       "left running by a process that stopped": "avbröts när appen stannade",
       "started, but the app stopped: it may not have finished":
         "startade, men appen stannade: den blev kanske inte klar",
@@ -1271,6 +1297,7 @@ export const w = {
   payments: "Betalningar",
   allPayments: "Alla betalningar",
   refund: "Återbetala",
+  refundAgain: "Begär återbetalningen igen",
   refundAsk: (amount: string) => `Återbetala ${amount} till betalaren?`,
   paymentStatus: (status: string) =>
     (
@@ -1301,6 +1328,8 @@ export const w = {
     `Några poster av typen ${plural.toLowerCase()} som hänvisar till den får du inte ändra, så inget slogs ihop.`,
   mergeOverlaps: (n: number) =>
     `${n} ${n === 1 ? "bokning" : "bokningar"} skulle hamna på tid som redan är upptagen där. Flytta ${n === 1 ? "den" : "dem"} först.`,
+  mergeOwnerAddress: (record: string) =>
+    `Ägaradressen på ${record} flyttas inte till den post som behålls.`,
   mergeSentence: (
     kept: string,
     moves: string[],

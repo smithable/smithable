@@ -9,6 +9,7 @@ import {
   isLongText,
   isUpload,
   type ModelIR,
+  type NumberFormat,
   storageOf,
   typeKey,
   USER_MODEL,
@@ -20,6 +21,7 @@ import { plainMissingIn, plainNoChoice, taken, takenIn } from "../../plain.js";
 import { convertValue } from "../../values.js";
 import { needsType, parseFieldShorthand } from "../field-type.js";
 import { isOwnColumn, MODEL_NAME_PATTERN, nameRule } from "../names.js";
+import { NUMBER_FORMAT_SCHEMA, supportsNumberFormat } from "../number-format.js";
 import { renameInCalculator } from "./formulas.js";
 import {
   checkFieldName,
@@ -42,6 +44,7 @@ export type FieldArg =
       min?: number;
       max?: number;
       default?: FieldValue;
+      numberFormat?: NumberFormat;
       /** Its rules on the record (record-rules.md), as the long form writes them. */
       by?: "app";
       locked?: true | Record<string, string | boolean | string[]>;
@@ -76,6 +79,7 @@ export const FIELD_ARG = {
         type: { type: "string" },
         formula: { type: "string", minLength: 1 },
         ...FIELD_BOUNDS,
+        numberFormat: NUMBER_FORMAT_SCHEMA,
         by: { enum: ["app"] },
         locked: { anyOf: [{ const: true }, { type: "object" }] },
         required: { anyOf: [{ type: "boolean" }, { type: "object" }] },
@@ -83,7 +87,7 @@ export const FIELD_ARG = {
     },
   ],
   description:
-    'Field shorthand, e.g. "string!", or the long form for a computed field, e.g. { "type": "money", "formula": "quantity * unitPrice" }, for a number within bounds, e.g. { "type": "int!", "min": 1, "max": 5, "default": 3 }, or with its rules on the record, e.g. { "type": "User", "by": "app", "default": "ME()" }, { "type": "int!", "locked": { "status": "closed" } }, { "type": "User", "required": { "status": "inProgress" } }.',
+    'Field shorthand, e.g. "string!", or the long form for a computed field, e.g. { "type": "money", "formula": "quantity * unitPrice" }, for a number within bounds, e.g. { "type": "int!", "min": 1, "max": 5, "default": 3 }, for numeric display, e.g. { "type": "int", "numberFormat": "plain" } for a year, or with its rules on the record, e.g. { "type": "User", "by": "app", "default": "ME()" }, { "type": "int!", "locked": { "status": "closed" } }, { "type": "User", "required": { "status": "inProgress" } }.',
 };
 
 /** Checks a field given to an operation; a computed one's formula is checked with the spec. */
@@ -98,9 +102,15 @@ export function checkFieldArg(name: string, value: FieldArg): void {
   if (typeof value === "string") return;
   const ruled =
     value.by !== undefined || value.locked !== undefined || value.required !== undefined;
-  if (value.formula === undefined && value.min === undefined && value.max === undefined && !ruled)
+  if (
+    value.formula === undefined &&
+    value.min === undefined &&
+    value.max === undefined &&
+    value.numberFormat === undefined &&
+    !ruled
+  )
     throw new OperationError(
-      `Field "${name}": the long form is for a formula, bounds (min, max) or rules (by, locked, required); otherwise write the shorthand, like "int! = 3".`,
+      `Field "${name}": the long form is for a formula, bounds (min, max), numberFormat or rules (by, locked, required); otherwise write the shorthand, like "int! = 3".`,
     );
   if (value.formula !== undefined && (value.min !== undefined || value.max !== undefined))
     throw new OperationError(
@@ -375,6 +385,12 @@ const changeField: Operation<{
         );
       }
       spec.set([...path, "type"], type);
+      if (
+        before.numberFormat !== undefined &&
+        parsed.ok &&
+        !supportsNumberFormat(parsed.value.type)
+      )
+        spec.remove([...path, "numberFormat"]);
       // Its default follows a renamed value.
       const byDefault = renamed[String(long.default)];
       if (byDefault) spec.set([...path, "default"], byDefault);

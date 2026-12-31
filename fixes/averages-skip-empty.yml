@@ -1,0 +1,14 @@
+id: averages-skip-empty
+title: >-
+  An average, a smallest or a largest over a record's list (AVG, MIN, MAX in a formula) counted an
+  empty number as 0, so it could differ from the dashboard's figure. An empty number is now skipped,
+  a real 0 still counts, and with no number at all the figure is empty instead of 0.
+severity: fix
+exposure: none
+owner_action: >-
+  Look over the figures your app works out with AVG, MIN or MAX over a list: those over records with
+  an empty number change.
+introduced: unknown
+affects:
+  kit: [src/kit/formula.ts]
+migration: none

@@ -364,7 +364,7 @@
                   "properties": {
                     "type": {
                       "type": "string",
-                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?|[A-Z][A-Za-z0-9]*!?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
+                      "pattern": "^\\s*(?:(?:string|text|markdown|int|decimal|money|bool|date|datetime|email|phone|url|picture|pictures|file|files|sound)!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*!?(?:\\s+unique)?|[A-Z][A-Za-z0-9]*\\[\\]|[a-z][A-Za-z0-9]*(?:\\s*\\|\\s*[a-z][A-Za-z0-9]*)+)\\s*$",
                       "description": "What the field holds: a type (string, money, date, …), another model (Customer, or Order[] for all that refer here), or choices (\"draft | sent | paid\")."
                     },
                     "required": {
@@ -454,6 +454,22 @@
                     "max": {
                       "type": "number",
                       "description": "The largest number allowed; for a text, its longest length."
+                    },
+                    "numberFormat": {
+                      "description": "Display for an int or decimal field: \"plain\" (no grouping), \"percent\" (25 reads as 25 %), or a decimal place count from 0 to 20.",
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "plain",
+                            "percent"
+                          ]
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 20
+                        }
+                      ]
                     },
                     "formula": {
                       "type": "string",

@@ -19,6 +19,11 @@ export function valueGiven(values: object, labels: Record<string, string>, befor
     if (had ? given[key] === null && had[key] != null : given[key] == null)
       throw new BadInput(w.requiredValue(label));
 }
+/** A worked-out value for a required field: refused in the same words where its formula has none. */
+export function filled<T>(value: T | null, label: string): T {
+  if (value === null) throw new BadInput(w.requiredValue(label));
+  return value;
+}
 /** A record that is not there, or not one the caller may read: never which of the two. */
 export class NotFound extends Error {}
 

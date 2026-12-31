@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -17,7 +18,7 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fold } from "#/kit/people-match";
+import { fold, sortKey } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import {
   type Column,
@@ -39,6 +40,9 @@ function connect(file: string): Database.Database {
   handle.pragma("foreign_keys = ON");
   handle.function("fold", { deterministic: true }, (value) =>
     value === null ? null : fold(String(value)),
+  );
+  handle.function("sort_key", { deterministic: true }, (value, language) =>
+    value === null ? null : sortKey(String(value), String(language)),
   );
   return handle;
 }
@@ -139,16 +143,27 @@ function checkReferences() {
   if (broken.length > 0) throw new Error(`A migration left ${broken.length} broken references.`);
 }
 
+// Keeps the copy a start took the place of; an empty file says that there was none.
+function setAside(earlier: string) {
+  try {
+    if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, OLDER);
+    else rmSync(earlier, { force: true });
+  } catch (error) {
+    console.error(`The app could not keep or remove ${earlier}, a copy of its database.`, error);
+  }
+}
+
 // The earlier copy waits under the number of migrations the database had. Still that many: the start
-// that put it there did not get through, so it is put back. What else a start left goes.
+// that put it there did not get through, so it is put back. Fewer: it did, and was stopped after.
 function putBack(applied: number) {
   const folder = dirname(AGREED);
   const copy = join(folder, "before-migration.db");
   const earlier = `${copy}.${applied}`;
   if (existsSync(earlier) && statSync(earlier).size > 0) renameSync(earlier, copy);
   else if (existsSync(earlier)) rmSync(copy, { force: true }); // There was none.
+  rmSync(`${copy}.new`, { force: true });
   for (const name of readdirSync(folder))
-    if (/^before-migration\.db\.(\d+|new)$/.test(name)) rmSync(join(folder, name));
+    if (/^before-migration\.db\.\d+$/.test(name)) setAside(join(folder, name));
 }
 
 // Applies what is to come, in one transaction that holds off every other writer: what is checked and
@@ -218,7 +233,8 @@ function applyPending() {
     // The copy last: whatever fails before it leaves the earlier one. The yes on a line of its own,
     // also after one that a stop cut short.
     if (agreed) appendFileSync(AGREED, `\n${agreed}\n`, { flush: true });
-    if (!fresh) keepCopy(earlier);
+    // Nothing run, nothing changed: the last copy is still the one from before the last change.
+    if (!fresh && files.some((_, i) => i >= applied && !skipped.has(i))) keepCopy(earlier);
   });
   const used = existsSync(AGREED) ? statSync(AGREED).size : 0;
   try {
@@ -229,7 +245,7 @@ function applyPending() {
     putBack(applied);
     throw error;
   }
-  rmSync(earlier, { force: true });
+  setAside(earlier);
 }
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -459,19 +475,40 @@ function checkColumns(last: number) {
   }
 }
 
+// The copy before the last one: kept for 30 days from when it was made, since it holds what people
+// have deleted since. Looked at when the app starts and once a day.
+const OLDER = join(dirname(AGREED), "before-migration-older.db");
+const DAY = 24 * 60 * 60_000;
+function dropOlder() {
+  try {
+    // Its time can lie ahead, when the clock was put back.
+    if (existsSync(OLDER) && Math.abs(Date.now() - statSync(OLDER).mtimeMs) >= 30 * DAY)
+      rmSync(OLDER, { force: true });
+  } catch (error) {
+    console.error(
+      `The app could not remove ${OLDER}, a copy of its database kept too long.`,
+      error,
+    );
+  }
+}
+
 // A new version with a migration to apply first keeps a copy of the database as it is
-// (db/before-migration.db, the last one only): whoever deploys the app puts it back if this
-// version then fails to come up, so a rollback never runs old code on a changed schema.
+// (db/before-migration.db): whoever deploys the app puts it back if this version then fails to come
+// up, so a rollback never runs old code on a changed schema. The one before it is kept as OLDER.
 function keepCopy(earlier: string) {
   const copy = join(dirname(AGREED), "before-migration.db");
   rmSync(`${copy}.new`, { force: true });
   // On a connection of its own: SQLite makes no copy inside a transaction.
-  const reader = connect(join(dataDir, "db", "app.db"));
+  const file = join(dataDir, "db", "app.db");
+  const reader = connect(file);
   try {
     reader.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}.new'`);
   } finally {
     reader.close();
   }
+  // Read by those who may read the database.
+  const { mode } = statSync(file);
+  if (statSync(`${copy}.new`).mode !== mode) chmodSync(`${copy}.new`, mode & 0o777);
   if (existsSync(copy)) renameSync(copy, earlier);
   else writeFileSync(earlier, "");
   renameSync(`${copy}.new`, copy);
@@ -500,6 +537,9 @@ try {
   sqlite.pragma("foreign_keys = ON");
   turn.close();
 }
+
+dropOlder();
+setInterval(dropOlder, DAY).unref();
 
 /** Open visitor databases at once, the least recently used closed first. */
 const OPEN = 100;

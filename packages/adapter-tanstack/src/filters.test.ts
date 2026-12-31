@@ -498,7 +498,7 @@ test("a period's order comes after the viewer's own and before the page's (T3903
     `${filters}, sortable: [title], defaultFilter: { startsAt: upcoming }`,
   );
   expect(server(sortable)).toBe(
-    `orderOf({ title: schema.sessions.title }, data.sort) ?? ${byPeriod}`,
+    `orderOf({ title: schema.sessions.title }, data.sort, "en") ?? ${byPeriod}`,
   );
   expect(sortable).toContain(
     'const byPeriod = periodSort(["startsAt"], values, { startsAt: "upcoming" });',
@@ -507,12 +507,13 @@ test("a period's order comes after the viewer's own and before the page's (T3903
   // The ux file's sort on the same date gives way, in the query and in the page.
   const same = listRoute(filters, {}, "{ table: { sort: startsAt } }");
   expect(server(same)).toBe(byPeriod);
-  expect(same).toContain("order ?? asc(schema.sessions.startsAt)");
-  expect(same).toContain('rows={byPeriod ? rows : sortRows(rows, "startsAt")}');
+  expect(same).toContain('order ?? orderOf({ field: schema.sessions.startsAt }, "field", "en")');
+  expect(same).toContain("rows={rows}");
+  expect(same).not.toContain("sortRows");
   // One on another field was set on purpose, and stays.
   const other = listRoute(filters, {}, "{ table: { sort: title } }");
   expect(other).not.toContain("periodSort");
-  expect(other).toContain('rows={sortRows(rows, "title")}');
+  expect(other).toContain('orderOf({ field: schema.sessions.title }, "field", "en")');
   // Two dates: the first on the page decides.
   expect(listRoute(", filters: [endsAt, startsAt]")).toContain(
     'periodSort(["endsAt", "startsAt"], data.f)',

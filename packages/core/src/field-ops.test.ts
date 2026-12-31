@@ -1,6 +1,7 @@
 // A field's default, its bounds and its numbering in turn, each through its own operation (T727).
 import { expect, test } from "vitest";
-import { applyOperation } from "./apply.js";
+import { applyOperation, findOperation, parseOperationArgs } from "./apply.js";
+import { validateSpec } from "./spec.js";
 
 const spec = `smithable: 0.1
 app: { name: Shop }
@@ -24,6 +25,51 @@ const refused = (op: string, args: Record<string, unknown>) => {
   const result = applyOperation({ spec }, op, args);
   return result.ok ? undefined : result.message;
 };
+
+test("number format changes and clears independently of a field's type and default", () => {
+  const text = spec.replace("number: int!", "number: int! unique = 2026");
+  const target = { model: "Order", field: "number" };
+  const plain = apply("setNumberFormat", { ...target, format: "plain" }, text);
+  const number = (text: string) =>
+    validateSpec({ path: "smithable.yml", text }).ir?.models[0]?.fields[0];
+  expect(number(plain)).toMatchObject({
+    type: { kind: "scalar", name: "int" },
+    required: true,
+    unique: true,
+    default: 2026,
+    numberFormat: "plain",
+  });
+  const op = findOperation("setNumberFormat");
+  if (!op) throw new Error("Missing setNumberFormat");
+  const args = parseOperationArgs(op, ["Order", "number", "--decimals", "0"]);
+  const fixed = apply("setNumberFormat", args, plain);
+  expect(number(fixed)?.numberFormat).toBe(0);
+  expect(apply("setNumberFormat", { ...target, format: "default" }, fixed)).toBe(text);
+  expect(refused("setNumberFormat", { ...target, field: "note", format: "plain" })).toMatch(
+    /int or decimal/,
+  );
+  expect(refused("setNumberFormat", { ...target, format: "plain", decimals: 2 })).toMatch(
+    /Say either/,
+  );
+});
+
+test.each(["unknown", "-1", "1.5", "21", '"2"'])("rejects numberFormat: %s", (numberFormat) => {
+  const text = spec.replace(
+    "number: int!",
+    `number: { type: int!, numberFormat: ${numberFormat} }`,
+  );
+  expect(validateSpec({ path: "smithable.yml", text }).diagnostics).toEqual(
+    expect.arrayContaining([expect.objectContaining({ code: "invalid-number-format" })]),
+  );
+});
+
+test("a draft can set the format when it adds a numeric field in a model", () => {
+  const text = apply("addModel", {
+    model: "Survey",
+    fields: { rate: { type: "decimal", numberFormat: "percent" } },
+  });
+  expect(text).toContain("numberFormat: percent");
+});
 
 test("setFieldDefault writes the default as the spec does, and takes it away", () => {
   expect(apply("setFieldDefault", { model: "Order", field: "minutes", value: "60" })).toContain(

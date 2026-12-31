@@ -63,6 +63,7 @@ import { report } from "./report.js";
 import { restore as applyVersion } from "./restore.js";
 import { capabilityFault, holdSecrets, holdSecretsFromJson, projectUser } from "./secrets.js";
 import { type Level, security, updateSecurity } from "./security.js";
+import { sweepSavedAnswers } from "./stale-work.js";
 import { staticPages } from "./static.js";
 import { styleRules } from "./style-rules.js";
 import { teach } from "./teach.js";
@@ -159,6 +160,9 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
     return 2;
   }
   const { values, positionals } = parsed;
+  // Expired saved answers of a stopped website build go at any command. A retry sweeps itself,
+  // after telling its own expired run apart from none.
+  if (values["retry-saved"] !== true) sweepSavedAnswers();
   if (values.version) {
     io.out(`smithable ${VERSION} (spec ${SPEC_VERSION})\n`);
     return 0;
@@ -614,7 +618,24 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
           ...(values.admin ? { admin: values.admin } : {}),
         });
       }
+      const retrySaved = values["retry-saved"] === true;
+      const noSavedAnswers = values["saved-answers"] === false;
+      if (
+        (retrySaved || noSavedAnswers) &&
+        (!values.from || values.content === "full" || (retrySaved && noSavedAnswers))
+      ) {
+        io.err(
+          "--retry-saved and --no-saved-answers go with --from <website> and sample content, one of them at a time.\n",
+        );
+        return 2;
+      }
+      if (retrySaved && hostedLevel()) {
+        io.err("--retry-saved works on your own machine only.\n");
+        return 2;
+      }
       return (await import("./new.js")).create(dir, io, values.starter, {
+        ...(retrySaved ? { retrySaved } : {}),
+        ...(noSavedAnswers ? { noSavedAnswers } : {}),
         ...(values.describe ? { describe: values.describe } : {}),
         keepPreview: true,
         ...(values.answers ? { answers: values.answers } : {}),

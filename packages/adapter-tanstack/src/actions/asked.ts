@@ -70,6 +70,14 @@ export function askedFields(
 export const timed = (action: StandardActionIR, ir: SpecIR) =>
   ir.timers.some((timer) => timer.run === action.name);
 
+/** Whether a timer that runs the action also tells of it: its mail is queued in the action's own transaction. */
+export const tellsAfter = (action: StandardActionIR, ir: SpecIR) =>
+  ir.timers.some(
+    (timer) =>
+      timer.run === action.name &&
+      ir.outgoing.some((o) => "timer" in o.when && o.when.timer === timer.name),
+  );
+
 /**
  * The asked values under the keys their forms and schemas use: a reference's is its stored key
  * (assigneeId), a plain field's its name; an added record's keeps its model in front.

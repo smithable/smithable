@@ -252,13 +252,18 @@ test("a search's words are its letters and digits", () => {
 });
 
 test("a sum, average, smallest and largest count only the numbers", () => {
-  const values = [4, null, 1, "9", Number.NaN, 7];
+  const values = [4, 1, "9", Number.NaN, 7];
   expect(kit.aggregate(values, "count")).toBe(3);
   expect(kit.aggregate(values, "sum")).toBe(12);
   expect(kit.aggregate(values, "average")).toBe(4);
   expect(kit.aggregate(values, "smallest")).toBe(1);
   expect(kit.aggregate(values, "largest")).toBe(7);
   expect(kit.aggregate([null], "sum")).toBeNull();
+  // One without a value leaves the sum and the average without one; the rest look at the others.
+  expect(kit.aggregate([...values, null], "sum")).toBeNull();
+  expect(kit.aggregate([...values, null], "average")).toBeNull();
+  expect(kit.aggregate([...values, null], "largest")).toBe(7);
+  expect(kit.aggregate([...values, null], "count")).toBe(3);
   expect(kit.aggregate([null], "count")).toBe(0);
 });
 

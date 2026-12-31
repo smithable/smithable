@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   audited: [] as unknown[],
   logged: [] as unknown[],
   refuse: false,
+  closed: false,
 }));
 vi.mock("#/db", () => ({ db: {} }));
 vi.mock("../templates/src/kit/audit.server", () => ({
@@ -37,6 +38,7 @@ vi.mock("../templates/src/kit/mail", () => ({
   },
 }));
 const kitPath: string = "../templates/src/kit/contact.server.ts";
+const numberDisplayPath: string = "../templates/src/kit/number-display.ts";
 
 function app(contact: string, more = "", fields = "", less = "") {
   const ir = validateSpec({
@@ -71,13 +73,19 @@ async function contactOf(
   page: string,
   viewer: object | null = null,
   owner: string | undefined = "owner@shop.example",
+  headers = new Headers(),
 ) {
-  // Run as JavaScript: the types of its one inner function are left out.
+  // Run as JavaScript: the types of its inner functions are left out.
   const source = (/const contactProject = [\s\S]*?\n {2}\}\);\n/.exec(page)?.[0] ?? "").replace(
-    /\b(path|more): string\b/g,
+    /\b(path|more|page|id): (?:string \| undefined|string|number)\b/g,
     "$1",
   );
   const kit = (await import(kitPath)) as Record<string, unknown>;
+  const { numberLocaleFrom, requestNumberLocale } = (await import(numberDisplayPath)) as {
+    numberLocaleFrom(source: () => string): void;
+    requestNumberLocale(headers: Headers): string;
+  };
+  numberLocaleFrom(() => requestNumberLocale(headers));
   const z = { object: () => z, int: () => z, email: () => z } as Record<string, () => unknown>;
   for (const k of ["string", "trim", "min", "max", "optional"]) z[k] = () => z;
   const chain = { validator: () => chain, handler: (run: unknown) => run };
@@ -91,7 +99,7 @@ async function contactOf(
     createServerFn: () => chain,
     currentViewer: async () => viewer,
     writeAllowed: () => {},
-    getRequestHeaders: () => ({}),
+    getRequestHeaders: () => headers,
     mailConfigured: () => true,
     user: { email: 0, id: 0 },
     eq: () => 0,
@@ -100,6 +108,9 @@ async function contactOf(
         from: () => ({ where: () => ({ get: () => (owner ? { email: owner } : undefined) }) }),
       }),
     },
+    // Where the owner opens the records: on both pages, or on neither.
+    pageFor: (model: string) =>
+      m.closed ? undefined : { Project: "/projects/", Enquiry: "/enquiries/" }[model],
     projectData: { get: async () => row, ownerOf: () => "u1" },
     enquiryData: {
       create: async (_viewer: unknown, values: Record<string, unknown>) => {
@@ -118,6 +129,7 @@ async function contactOf(
       fields: [
         { name: "phone", label: "Phone", kind: "string" },
         { name: "visits", label: "Home visit", kind: "bool" },
+        { name: "area", label: "Area", kind: "decimal", numberFormat: 2 },
       ],
     },
     app: { name: "Joinery", currency: "EUR" },
@@ -137,7 +149,15 @@ const data = {
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(m, { did: [], texts: [], kept: [], audited: [], logged: [], refuse: false });
+  Object.assign(m, {
+    did: [],
+    texts: [],
+    kept: [],
+    audited: [],
+    logged: [],
+    refuse: false,
+    closed: false,
+  });
 });
 
 test("a kept message is kept before its mail is sent, once however often it is pressed", async () => {
@@ -152,6 +172,18 @@ test("a kept message is kept before its mail is sent, once however often it is p
   // Changed and sent again, it is another message.
   await contact({ data: { ...data, message: "And the door?" } });
   expect(m.did).toHaveLength(4);
+});
+
+test("the owner sees the fallback number format when the contact form names the visitor's region", async () => {
+  const page = pageOf(
+    app("{ to: owner, keep: Enquiry }", "", ", area: { type: decimal, numberFormat: 2 }"),
+  );
+  const headers = new Headers({ "Accept-Language": "sv-SE" });
+  const contact = await contactOf(page, null, "owner@shop.example", headers);
+  await contact({ data: { ...data, area: 1234.5 } });
+  expect(m.kept[0]?.area).toBe(1234.5);
+  expect(m.did).toContain("queued owner@shop.example");
+  expect(m.texts[0]).toContain("Area: 1,234.50");
 });
 
 test("with keep alone the message is only kept, once, and the app's outgoing entries tell of it", async () => {
@@ -245,6 +277,10 @@ test("a kept message is mailed with its own fields and page, and one nobody can 
   const paged = pageOf(app("{ to: owner, keep: Enquiry }", "  enquiries: { crud: Enquiry }\n"));
   await (await contactOf(paged))({ data: { ...data, _once: "three" } });
   expect(m.texts[2]).toContain("\n\n/enquiries/40\n");
+  // An owner whose role opens neither page gets the app's own address.
+  m.closed = true;
+  await (await contactOf(paged))({ data: { ...data, _once: "none" } });
+  expect(m.texts[3]).toContain("Paint our porch?\n\n/\n");
   Object.assign(m, { did: [], audited: [] });
   const contact = await contactOf(page, null, "");
   expect(await contact({ data: { ...data, _once: "four" } })).toEqual({ sent: true, kept: false });

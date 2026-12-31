@@ -1,5 +1,5 @@
 // Paying for an existing record, on a real database, with a stand-in for the provider's answers.
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { db } from "#/db";
 import { auditLog, customers, orders, payments } from "#/db/schema";
@@ -77,15 +77,21 @@ async function asking() {
   const url = await startPayment("orderPayment", order, `Order ${order.number}`);
   return { order, url, reference: url.split("/").at(-1) as string };
 }
+/** The order's own: the test files share a database, and another model's record may have its number. */
 const paymentsOf = (order: number) =>
-  db.select().from(payments).where(eq(payments.record, order)).orderBy(desc(payments.id)).all();
+  db
+    .select()
+    .from(payments)
+    .where(and(eq(payments.entry, "orderPayment"), eq(payments.record, order)))
+    .orderBy(desc(payments.id))
+    .all();
 const isPaid = (order: number) =>
   db.select().from(orders).where(eq(orders.id, order)).get()?.paid === true;
 const paidLines = (order: number) =>
   db
     .select()
     .from(auditLog)
-    .where(eq(auditLog.action, "paid"))
+    .where(and(eq(auditLog.action, "paid"), eq(auditLog.model, "Order")))
     .all()
     .filter((line) => line.recordId === order).length;
 /** The provider's own call, as it comes later. */

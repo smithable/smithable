@@ -100,6 +100,10 @@ const db = {
           raw
             .prepare(`select ${Object.keys(columns).join(", ")} from "${t.$}" where ${column} = ?`)
             .all(value as string),
+        get: () =>
+          raw
+            .prepare(`select ${Object.keys(columns).join(", ")} from "${t.$}" where ${column} = ?`)
+            .get(value as string),
       }),
     }),
   }),

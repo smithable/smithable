@@ -1,5 +1,5 @@
 import { lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git } from "./git.js";
 import { BUILDING, copyable, MOVING, PREPARED } from "./new-build-files.js";
@@ -44,6 +44,46 @@ export function sweepScratch(root = tmpdir(), now = Date.now()): void {
         rmSync(path, { recursive: true, force: true });
     } catch {}
   }
+}
+
+/** How long a stopped website build's model answers can be used (website-answers.ts). */
+export const SAVED_ANSWERS_LIFE_MS = oneDay;
+
+export const savedAnswersRoot = () =>
+  join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "smithable", "website-answers");
+
+/** A file's text, only when it is an ordinary file of this user's. */
+export function privateText(path: string): string {
+  const stat = lstatSync(path);
+  if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid()) || stat.size > 4 << 20)
+    throw new Error("Not a saved answer.");
+  return readFileSync(path, "utf8");
+}
+
+/** Removes every saved run past its life, whatever else is wrong with it, but the one being retried. */
+export function sweepSavedAnswers(now = Date.now(), retried?: string): void {
+  try {
+    const dir = savedAnswersRoot();
+    const top = lstatSync(dir);
+    // A link or another user's folder is not ours to delete from.
+    if (!top.isDirectory() || (process.getuid && top.uid !== process.getuid())) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === retried) continue;
+      const run = join(dir, entry.name);
+      try {
+        let made: number;
+        try {
+          made = Number(JSON.parse(privateText(join(run, "run.json"))).createdAt);
+        } catch {
+          made = lstatSync(run).mtimeMs;
+        }
+        if (!(now - made < SAVED_ANSWERS_LIFE_MS && made <= now + 60_000))
+          rmSync(run, { recursive: true, force: true });
+      } catch {
+        // Another command may have removed it; the rest are still looked at.
+      }
+    }
+  } catch {}
 }
 
 /** Record which prepared entries may have moved before the build could be interrupted. */

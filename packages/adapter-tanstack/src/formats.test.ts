@@ -28,6 +28,7 @@ const formatsPath: string = "../templates/src/kit/formats.ts";
 const formatPath: string = "../templates/src/kit/format.ts";
 const timePath: string = "../templates/src/kit/time-text.ts";
 const wordsPath: string = "../templates/src/kit/words.ts";
+const numberDisplayPath: string = "../templates/src/kit/number-display.ts";
 const { FORMATS } = (await import(formatsPath)) as { FORMATS: Formats };
 const kit = (await import(formatPath)) as {
   numberText(n: number, digits?: { min?: number; max?: number }): string;
@@ -36,6 +37,15 @@ const kit = (await import(formatPath)) as {
   readNumber(text: string): number;
   inputNumber(n: number, digits?: number): string;
   compactText(n: number): string;
+  formatValue(
+    field: { kind: "int" | "decimal"; numberFormat?: "plain" | "percent" | number },
+    value: unknown,
+    app: object,
+  ): string;
+};
+const { numberLocaleOf, numberLocaleFrom } = (await import(numberDisplayPath)) as {
+  numberLocaleOf(header: string): string;
+  numberLocaleFrom(source: () => string | undefined): void;
 };
 const time = (await import(timePath)) as {
   whenOf(text: string): When;
@@ -59,6 +69,64 @@ afterEach(() => {
   Object.assign(FORMATS, { date: "day-month", week: "monday", numbers: "point" });
   time.clockFrom(() => "24h");
   languageFrom(() => "en");
+  numberLocaleFrom(() => undefined);
+});
+
+test("opt-in field formats use the reader's region with an English fallback", () => {
+  const show = (value: number | null, numberFormat?: "plain" | "percent" | number) =>
+    kit.formatValue(
+      { kind: "decimal", ...(numberFormat !== undefined ? { numberFormat } : {}) },
+      value,
+      {},
+    );
+  const locale = numberLocaleOf("en;q=1, sv-SE;q=0.6, de-DE;q=0.9, en-US;q=0");
+  expect(locale).toBe("de-DE");
+  numberLocaleFrom(() => locale);
+  expect(show(2026, "plain")).toBe("2026");
+  expect(show(25, "percent")).toBe(`25${NBSP}%`);
+  expect(show(-1234.5, "percent")).toBe(`-1.234,5${NBSP}%`);
+  expect(show(1234.5, 2)).toBe("1.234,50");
+  expect(show(0, 0)).toBe("0");
+  expect(show(null, 2)).toBe("—");
+  expect(show(1234.5)).toBe("1,234.5");
+  const unknown = numberLocaleOf("sv, zz-ZZ;q=0.8, *;q=0.5");
+  expect(unknown).toBe("en-US");
+  numberLocaleFrom(() => unknown);
+  expect(show(1234.5, 2)).toBe("1,234.50");
+});
+
+test("generated views carry numeric display metadata and hydrate with the server's locale", () => {
+  const generate = (fields: string) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1\napp: { name: Books }\nmodels:\n  Book: { fields: { ${fields} } }\npages:\n  books: { crud: Book }\n`,
+    });
+    expect(diagnostics).toEqual([]);
+    if (!ir) throw new Error("Expected a valid spec");
+    const { auth } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: shared\n",
+      },
+      ir,
+    );
+    if (!auth) throw new Error("Expected valid access rules");
+    const files = generateApp(ir, { smithableVersion: "0.0.0", auth });
+    return (path: string) => files.find((f) => f.path === path)?.content;
+  };
+  const old = generate("title: string!, year: int, rate: decimal");
+  const formatted = generate(
+    "title: string!, year: { type: int, numberFormat: plain }, rate: { type: decimal, numberFormat: 0 }",
+  );
+  expect(formatted("src/generated/book.ts")).toMatch(/numberFormat:\s*"plain"/);
+  expect(formatted("src/generated/book.ts")).toMatch(/numberFormat:\s*0/);
+  expect(formatted("src/routes/__root.tsx")).toContain("requestNumberLocale(getRequestHeaders())");
+  expect(formatted("src/routes/__root.tsx")).toContain("data-number-locale={numberLocale()}");
+  expect(formatted("src/routes/__root.tsx")).toContain(
+    "document.documentElement.dataset.numberLocale",
+  );
+  expect(old("src/routes/__root.tsx")).not.toContain("numberLocale");
+  expect(formatted("src/db/schema.ts")).toBe(old("src/db/schema.ts"));
 });
 
 test("numbers by the app's convention, the same on the server and in every browser", () => {
