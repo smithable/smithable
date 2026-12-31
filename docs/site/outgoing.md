@@ -37,7 +37,7 @@ outgoing:
 ```
 
 - **`{startsAt}`** is a field of the record, as its page shows it; **`{session}`** a reference's record by its title, and **`{session.startsAt}`** a field of that record, one reference away at most.
-- **`{title}`** is the record's title, **`{link}`** its page's address, **`{by}`** the name of the person who made the change, and, on `<Model> changed` only, **`{before.startsAt}`** what a field was.
+- **`{title}`** is the record's title, **`{link}`** its page's address, on a page the one who gets the mail may open, **`{by}`** the name of the person who made the change, and, on `<Model> changed` only, **`{before.startsAt}`** what a field was.
 - An empty value is an empty text. There are no conditions or formats: the value is written as the record page shows it.
 - The texts are checked with the rest of the app: a placeholder that is not a field, holds files or something sensitive, lists records, or names what the recipient may not read is refused, with the reason.
 
@@ -124,7 +124,7 @@ The record is as the API shows it. The mark stands for the entry as it is now ([
 
 - **`X-Event`**: the entry's name.
 - **`X-Signature-256`**: `sha256=` and the HMAC-SHA256 of the body with the target's secret, so the receiver can check the call came from the app.
-- **`Idempotency-Key`**: the same on every try of one call, so a receiver that got it once can tell a repeat.
+- **`Idempotency-Key`**: the same on every try of one call, **Send again** included, so a receiver that got it once can tell a repeat.
 
 A receiver checks the signature like this:
 
@@ -134,6 +134,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const expected = `sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`;
 const ok = expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 ```
+
+**Repeats and old calls.** A call is tried for a day, and an administrator can send it again later, always with the body of the first try. So a receiver:
+
+- keeps the `Idempotency-Key` of each call it has handled, and answers a repeat with success without acting on it twice;
+- does not refuse a call because its `at` is a few minutes old, or it would refuse the calls it missed while it was down;
+- keeps the signature too, if it guards against someone capturing a call and sending it again: the signature covers the body, not the `Idempotency-Key`, and the same body always has the same signature.
+
+If you want an age limit as well, set it above a day. Then keys and signatures need to be kept only that long, but a call sent again by hand after that is refused. The body of a call from [your own code](code.md) is what the code gives, so put a time and an id of its own in it if its receiver checks either.
 
 **Settings.** A target's address and secret are two settings named after it: `OUTGOING_STATUSFEED_URL` and `OUTGOING_STATUSFEED_SECRET`.
 - On your own server, they are environment variables.
@@ -161,10 +169,10 @@ An entry can change after you have agreed what the other system gets: *created* 
 ## 3. Delivery and its history
 
 - **The outbox:** a mail or call is written in the same step as the change, and sent right after. So a change never waits for another system, and nothing is sent for a change that didn't happen.
-- **Retries:** a failed one is tried again after 1, 2, 4… minutes, at most three hours apart, for a day. Then it is given up and shown as failed in Activity.
-- **Activity** (Admin → Activity, for administrators) has a line for every mail and call. A call's line says when it was sent, which entry it was and the answer's status.
+- **Retries:** a failed one is tried again after 1, 2, 4… minutes, at most three hours apart, for a day from the first try. Then it is given up and shown as failed in Activity. A mail to an address the mail server says does not exist is given up at once.
+- **Activity** (Admin → Activity, for administrators) has a line for every mail and call, and one when the first try of it fails. A call's line says when it was sent, which entry it was and the answer's status.
   - **A target's delivery history is Activity filtered to it:** choose it under *Sent to*, or open `/team/activity?target=statusFeed`. The page then starts with "Calls to statusFeed" and the last call's time and answer, so you see at once whether deliveries work.
-  - **Send again:** a mail or call that was given up has a *Send again* button.
+  - **Send again:** a mail, call, text or push that was given up has a *Send again* button, and a line says who pressed it. A code for a phone has none: its person asks for a new one.
 - **On smithable.ai,** a call the service refuses says why in its line. An address you haven't connected yet waits until you add it on the Connections page.
 
 ## 4. In the preview

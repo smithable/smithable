@@ -20,7 +20,7 @@ vi.mock("drizzle-orm", () => {
   const none = () => undefined;
   return { and: none, count: none, eq: none, gt: none, isNotNull: none, isNull: none, lte: none };
 });
-vi.mock("../templates/src/kit/mail", () => ({}));
+vi.mock("../templates/src/kit/mail", () => ({ mailAddress: () => "app@acme.example" }));
 vi.mock("#/db/schema", () => ({
   auditLog: {},
   outgoingCall: {},

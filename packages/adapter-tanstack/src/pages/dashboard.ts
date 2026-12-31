@@ -6,8 +6,8 @@ import {
   DUE_WITHIN,
   humanize,
   kebab,
+  type ModelIR,
   type PageIR,
-  pageModel,
   pascal,
   plural,
   type SpecIR,
@@ -16,10 +16,13 @@ import {
 import { listArguments } from "../data.js";
 import {
   adminPage,
+  askedPage,
+  askPage,
   attr,
   type Called,
   closedToVisitors,
   composedName,
+  doorTo,
   guard,
   HEADER,
   importedAs,
@@ -28,12 +31,15 @@ import {
   join,
   keyOf,
   kindOfDate,
+  leadsTo,
   literal,
   longTitle,
   makesNone,
   modelNamed,
   names,
+  opensAsked,
   opensAt,
+  recordPages,
   shownRowTitle,
   type Texts,
   withOwnNames,
@@ -148,6 +154,17 @@ function writeDashboard(
       .add("#/kit/words", "w")
       .add("@tanstack/react-router", "useNavigate");
   const values: string[] = [];
+  // Where a model's records open from here; where that depends on who is looking, pageFor says.
+  const asked = new Map<string, ModelIR>();
+  const visited = Boolean(auth?.public.pages.includes(page.id));
+  const opening = (model: ModelIR) => {
+    const to = doorTo(model.name, ir, auth, page);
+    if (to === "asked") {
+      asked.set(model.name, model);
+      view.add("#/generated/pages", "pageFor");
+    }
+    return to;
+  };
   const tileOf = (item: DashboardItem) => {
     if (item.kind === "activity") {
       // The app's latest changes, described as the Activity page does, for administrators;
@@ -198,13 +215,13 @@ function writeDashboard(
         ? filtered
         : first(allOf([where, `isNotNull(${column})`]), item.limit ?? 5, `asc(${column})`);
       if (!composedName(model) && longTitle(model)) route.add("#/kit/format", "titleOf");
-      const target = ir.pages.find((p) => pageModel(p) === model.name);
+      const target = opening(model);
       values.push(
         `${item.name}: due(${found}, (row) => row.${item.when}, ${span}).slice(0, ${item.limit ?? 5}).map(({ row, day, overdue }) => ({ id: row.id, title: ${shownRowTitle(model, "row")}, day, overdue }))`,
       );
       return {
         block: "panel",
-        code: `<DueList label=${attr(label)} rows={data.${item.name}}${target ? ` href=${attr(join(target.route, "${id}"))}` : ""} />`,
+        code: `<DueList label=${attr(label)} rows={data.${item.name}}${target === "asked" ? ` href={${askedPage(model)} && \`\${${askedPage(model)}}\\\${id}\`}` : target ? ` href=${attr(join(target.route, "${id}"))}` : ""} />`,
       };
     }
     if (item.kind === "list") {
@@ -221,9 +238,10 @@ function writeDashboard(
           ? `${item.name}: (await ${refusable(item.model) ? `Promise.resolve().then(() => asCaller(viewer, ${called(item.query)})).catch(unlessRefused))?` : `asCaller(viewer, ${called(item.query)}))`}.slice(0, ${item.limit ?? 5})`
           : `${item.name}: ${first(where, item.limit ?? 5)}`,
       );
-      const target = ir.pages.find((p) => pageModel(p) === model.name);
+      const target = opening(model);
       // The same columns as the model's own list page.
-      const columns = target && ux.pages[target.id]?.columns?.map((name) => keyOf(model, name));
+      const own = target === "asked" ? recordPages(model.name, ir)[0] : target;
+      const columns = own && ux.pages[own.id]?.columns?.map((name) => keyOf(model, name));
       return {
         block: "list",
         code: `<section aria-labelledby=${attr(`${item.name}-title`)} className="space-y-3">
@@ -234,7 +252,7 @@ function writeDashboard(
           rows={data.${item.name}}${
             target
               ? `
-          ${opensAt(target.route, "row", model, auth, [page, target]).join("\n          ")}`
+          ${(target === "asked" ? opensAsked("row", model, visited) : opensAt(target.route, "row", model, auth, [page, target])).join("\n          ")}`
               : ""
           }
         />
@@ -342,12 +360,20 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
 });`;
 
   // Over no records at all (records a visitor may not read are not none), a quiet page: a sentence and the way to the first list (look-gap §4).
-  const first = ir.pages.find(
+  const ways = ir.pages.filter(
     (p) => p.pattern.kind === "crud" && ir.navigation.some((m) => m.pages.includes(p.id)),
   );
-  if (models.length && first) view.add("#/kit/Dashboard", "QuietDashboard");
+  const way = models.length ? leadsTo(ways, auth, page) : undefined;
+  if (way) view.add("#/kit/Dashboard", "QuietDashboard");
+  if (way === "asked") view.add("#/kit/access", "allows").add("#/generated/pages", "pageAccess");
+  const looking =
+    asked.size || way === "asked" ? "\n  const { viewer } = Route.useRouteContext();" : "";
   const body = `function ${component}() {
-  const data = Route.useLoaderData();${navigate ? "\n  const navigate = useNavigate();" : ""}${period ? "\n  const { period } = Route.useSearch();" : ""}
+  const data = Route.useLoaderData();${looking}${navigate ? "\n  const navigate = useNavigate();" : ""}${period ? "\n  const { period } = Route.useSearch();" : ""}${[...asked.values()].map((m) => `\n  ${askPage(m)}`).join("")}${
+    way === "asked"
+      ? `\n  // The first list the viewer may open.\n  const way = ([${ways.map((p) => `{ page: ${JSON.stringify(p.id)}, to: ${JSON.stringify(p.route)} }`).join(", ")}] as const).find((p) => allows(pageAccess[p.page], viewer));`
+      : ""
+  }
   return (
     <>
       <PageHeader page=${attr(page.id)} ${t.pageHeader(page.id)} />${
@@ -362,16 +388,21 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`, closed)}${t.head(page)}${
       />`
           : ""
       }${
-        models.length && first
+        way === "asked"
           ? `
-      {data.empty ? (
-        <QuietDashboard href=${attr(first.route)} label={pageUi[${JSON.stringify(first.id)}]?.title ?? ${attr(humanize(first.id))}} />
+      {data.empty && way ? (
+        <QuietDashboard href={way.to} label={pageUi[way.page].title} />
       ) : (`
-          : ""
+          : way
+            ? `
+      {data.empty ? (
+        <QuietDashboard href=${attr(way.route)} label={pageUi[${JSON.stringify(way.id)}]?.title ?? ${attr(humanize(way.id))}} />
+      ) : (`
+            : ""
       }
       <div data-kit="dashboard" className="space-y-6">
       ${blocks.join("\n      ")}
-      </div>${models.length && first ? "\n      )}" : ""}
+      </div>${way ? "\n      )}" : ""}
     </>
   );
 }`;

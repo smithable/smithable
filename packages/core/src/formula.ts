@@ -26,6 +26,7 @@ const FUNCTIONS = [
   "AND",
   "OR",
   "NOT",
+  "ISBLANK",
   "ROUND",
   "ABS",
   "PMT",
@@ -510,6 +511,9 @@ export function checkFormula(expr: Expr, model: ModelIR, models: ModelIR[]): Val
       case "NOT":
         count(1);
         need(types[0] as ValueType, "bool", "NOT");
+        return "bool";
+      case "ISBLANK":
+        count(1);
         return "bool";
       case "ROUND":
         count(1, 2);

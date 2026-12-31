@@ -56,6 +56,7 @@ export {
   mergeActions,
   modelNamed,
   parentRefs,
+  recordPages,
   references,
   relatedTitle,
   scalarField,
@@ -74,11 +75,17 @@ export {
   addressFrom,
   addressOwned,
   addressOwnedForm,
+  askedPage,
+  askPage,
   closedToVisitors,
   creatorOwned,
+  doorTo,
+  firstOpen,
   guard,
+  leadsTo,
   makesNone,
   mineCondition,
+  opensAsked,
   ownCondition,
   ownerArg,
   ownerExpr,
@@ -87,6 +94,7 @@ export {
   ownerNamed,
   ownerNamedBySome,
   ownerOf,
+  severalPages,
   withOwner,
 } from "./owners.js";
 export {
@@ -303,6 +311,10 @@ export function tableNames(model: ModelIR) {
  * called (a model named Row has the table rows).
  */
 export const tableRef = (model: ModelIR) => `schema.${tableNames(model).table}`;
+
+/** Whether a field holds a calendar date or an instant. */
+export const isDated = (field: FieldIR) =>
+  field.type.kind === "scalar" && (field.type.name === "date" || field.type.name === "datetime");
 
 /** The namespace import that tableRef needs. */
 export const SCHEMA_IMPORT = 'import * as schema from "#/db/schema";';

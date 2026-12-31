@@ -113,8 +113,11 @@ test("the parts are in their order: equal ones as added, those without a value l
     { id: 1, on: new Date("2026-02-01") },
     { id: 2, on: new Date("2026-01-01") },
     { id: 3, on: new Date("2026-02-01") },
+    { id: 4, on: "" },
+    { id: 5, on: null },
   ];
-  expect(ids(inOrder(days, "on", true))).toEqual([1, 3, 2]);
+  expect(ids(inOrder(days, "on"))).toEqual([2, 1, 3, 4, 5]);
+  expect(ids(inOrder(days, "on", true))).toEqual([1, 3, 2, 4, 5]);
 });
 
 test("the app's own pace stands among the ones a reader may choose", () => {

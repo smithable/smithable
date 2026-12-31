@@ -7049,7 +7049,7 @@ export const invoiceData = {
   ) {
     if (readScope(invoiceAccess.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const condition = invoiceData.fitting(viewer, options.where, options.search);
-    const order = sortOf(SORTABLE, options.sort);
+    const order = sortOf(SORTABLE, options.sort, ["issuedOn", "dueOn", "deliveryDate", "sentAt"]);
     const total = db.select({ n: count() }).from(schema.invoices).where(condition).get()?.n ?? 0;
     const found = invoiceData.shownRefs(viewer, await db.query.invoices.findMany({
       where: condition,
@@ -11324,7 +11324,7 @@ function queueReviews(
     }
   }
   // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
-  if (queued) setTimeout(() => void tellReviewers("Market", "Listing"), 0);
+  if (queued) setTimeout(() => tellReviewers("Market", "Listing"), 0);
 }
 
 /** Who may read, create, change and delete listings. */
@@ -11880,7 +11880,7 @@ function queueReviews(
     }
   }
   // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
-  if (queued) setTimeout(() => void tellReviewers("Market", "Tenant"), 0);
+  if (queued) setTimeout(() => tellReviewers("Market", "Tenant"), 0);
 }
 
 /**

@@ -43,7 +43,7 @@ roles:
 
 ## 4. Telling the reviewers
 
-Through the outgoing mail that exists ([integrations.md](integrations.md) §4.1b), as a built-in event, no spec line needed: when a file starts waiting, each reviewer who may review it gets at most one mail every fifteen minutes, "3 files await review in Acme Market", with a link to the page. Texts in the content file under `review: { subject, text }` with defaults. Without mail configured, the badge alone.
+Through the outgoing mail that exists ([integrations.md](integrations.md) §4.1b), as a built-in event, no spec line needed: when a file starts waiting, each reviewer who may review it gets at most one mail every fifteen minutes, "3 files await review in Acme Market", with a link to the page. Texts in the content file under `review: { subject, text }` with defaults. The mail goes by the outbox, so an app with review has one also without an outgoing entry: a mail that cannot go is tried again for a day and shown in Activity. Without mail configured, the badge alone.
 
 ## 5. Virus scanning: a hook, no scanner
 

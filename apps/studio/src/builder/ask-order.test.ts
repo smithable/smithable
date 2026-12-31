@@ -12,15 +12,17 @@ const index: DocsIndex = {
 
 /** What was asked of Studio's server, in order; the rules settle only what is in `ruled`. */
 let sent: { path: string; body: Record<string, unknown> }[];
+let phrases: object | Promise<object>;
 const ruled = "Who can delete customers?";
 
 beforeEach(() => {
   sent = [];
+  phrases = { phrases: ["database bucket"] };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (String(url).endsWith("/search.json")) return Response.json(index);
     const body = JSON.parse(String(init?.body));
     sent.push({ path: url, body });
-    if (url === "/api/docs-phrases") return Response.json({ phrases: ["database bucket"] });
+    if (url === "/api/docs-phrases") return Response.json(await phrases);
     if (body.rulesOnly && body.request !== ruled) return Response.json({ kind: "unsettled" });
     return Response.json({ kind: "answer", text: "So.", concepts: [], usage: "", id: "1" });
   });
@@ -61,4 +63,46 @@ test("a change is asked once, with the docs' parts and no search phrases", async
   expect(sent.map(({ path }) => path)).toEqual(["/api/ask"]);
   expect(sent[0]?.body.docs).toHaveLength(1);
   expect(onDocs).not.toHaveBeenCalled();
+});
+
+test("a building pause from the phrase model within the deadline ends the request", async () => {
+  vi.useFakeTimers();
+  try {
+    let resolvePhrases: (value: object) => void = () => {};
+    phrases = new Promise((resolve) => {
+      resolvePhrases = resolve;
+    });
+    const onDocs = vi.fn();
+    const result = askInOrder("How do I make backups?", {}, onDocs);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases"]);
+    const refusal = {
+      kind: "paused",
+      id: "paused",
+      usage: "",
+      paused: { reason: "shared", until: "2027-01-01T00:00:00Z" },
+    };
+    resolvePhrases(refusal);
+    expect(await result).toEqual(refusal);
+    expect(sent).toHaveLength(2);
+    expect(onDocs).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a slow phrase model does not hold the answer past the docs deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    phrases = new Promise(() => {});
+    const result = askInOrder("How do I make backups?", {}, vi.fn());
+    await vi.advanceTimersByTimeAsync(2499);
+    expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ kind: "answer" });
+    expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases", "/api/ask"]);
+    expect(sent[2]?.body.docs).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

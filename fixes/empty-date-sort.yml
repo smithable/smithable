@@ -1,0 +1,9 @@
+id: empty-date-sort
+title: Empty dates sort after dated records in both directions.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/condition.ts, src/kit/filter.ts, src/kit/turning.ts]
+  features: [field:date, field:datetime]
+migration: none

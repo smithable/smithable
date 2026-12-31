@@ -100,6 +100,10 @@ const db = {
           raw
             .prepare(`select ${Object.keys(columns).join(", ")} from "${t.$}" where ${column} = ?`)
             .all(value as string),
+        get: () =>
+          raw
+            .prepare(`select ${Object.keys(columns).join(", ")} from "${t.$}" where ${column} = ?`)
+            .get(value as string),
       }),
     }),
   }),
@@ -191,7 +195,7 @@ beforeEach(() => {
   raw.exec(`create table user (id text, email text, role text, language text);
     create table auditLog (trace text, who text, role text, address text, browser text, action text,
       model text, recordId integer, title text, fields text, details text);
-    create table outgoingMail (id integer primary key, entry text, model text, recordId integer,
+    create table outgoingMail (id integer primary key, messageId text, entry text, model text, recordId integer,
       "to" text, subject text, text text, replyTo text);`);
 });
 

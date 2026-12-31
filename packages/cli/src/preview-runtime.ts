@@ -963,6 +963,20 @@ if (typeof window !== "undefined" && window.parent !== window) {
   let leaving = false;
   const sampleUser = new URLSearchParams(location.search).has("as");
   const AGAIN = "smithable:signed-in-again";
+  const SIGN_IN_WAIT = 20000;
+  const SIGN_IN_RELOADED = "smithable:sign-in-hydration-reloaded";
+  const reserveSignInAttempt = () => {
+    try {
+      if (sessionStorage.getItem(SIGNED_OUT)) return false;
+      const now = Date.now();
+      const lately = JSON.parse(sessionStorage.getItem(AGAIN) || "[]").filter((at) => now - at < 60000);
+      if (lately.length >= 3) return false;
+      sessionStorage.setItem(AGAIN, JSON.stringify([...lately, now]));
+      return true;
+    } catch {
+      return false;
+    }
+  };
   let again;
   function signInAgain() {
     clearInterval(again);
@@ -975,18 +989,9 @@ if (typeof window !== "undefined" && window.parent !== window) {
       // keeps its buttons off as it leaves: sent back before it had left, it is loaded again.
       const button = document.querySelector('[data-dev-role="admin"]');
       const waited = Date.now() - since;
-      if (waited < (button ? 3000 : 20000) && (!button || button.disabled)) return;
+      if (waited < (button ? 3000 : SIGN_IN_WAIT) && (!button || button.disabled)) return;
       clearInterval(again);
-      if (!button) return;
-      try {
-        if (sessionStorage.getItem(SIGNED_OUT)) return;
-        const now = Date.now();
-        const lately = JSON.parse(sessionStorage.getItem(AGAIN) || "[]").filter((at) => now - at < 60000);
-        if (lately.length >= 3) return;
-        sessionStorage.setItem(AGAIN, JSON.stringify([...lately, now]));
-      } catch {
-        return;
-      }
+      if (!button || !reserveSignInAttempt()) return;
       if (button.disabled) location.reload();
       else button.click();
     }, 100);
@@ -996,24 +1001,38 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // 12 more, three times in all (T5056).
   let pressed = 0;
   let pressedAt = 0;
+  const signInStarted = Date.now();
   const signIn = setInterval(() => {
     if (designOnly()) return clearInterval(signIn);
     // Any later arrival is signInAgain's, with its limits, also one before this first looked.
     if (!loadedThere || location.pathname !== "/sign-in" || leaving || sampleUser) return clearInterval(signIn);
-    if (document.body.dataset.hydrated !== "true") return;
     if (pressed && Date.now() - pressedAt < 3000 * pressed ** 2) return;
     // Studio's Follow asks for a sample user (?as=, sampleUser above too): the page signs in as them,
     // never as admin (T1752).
     if (new URLSearchParams(location.search).has("as")) return clearInterval(signIn);
+    const button = document.querySelector('[data-dev-role="admin"]');
+    const hydrated = document.body.dataset.hydrated === "true";
     try {
       if (sessionStorage.getItem(SIGNED_OUT)) return clearInterval(signIn);
+      if (hydrated && sessionStorage.getItem(SIGN_IN_RELOADED))
+        sessionStorage.setItem(SIGN_IN_RELOADED, "");
+      // The control may be drawn after hydration. Only a document that never hydrates is
+      // reloaded, once across page loads and within the same budget as sign-in attempts.
+      if (!hydrated || !button) {
+        if (Date.now() - signInStarted < SIGN_IN_WAIT) return;
+        clearInterval(signIn);
+        if (!hydrated && !sessionStorage.getItem(SIGN_IN_RELOADED) && reserveSignInAttempt()) {
+          sessionStorage.setItem(SIGN_IN_RELOADED, "1");
+          location.reload();
+        }
+        return;
+      }
     } catch {
       return clearInterval(signIn);
     }
-    const button = document.querySelector('[data-dev-role="admin"]');
-    if (!button) return clearInterval(signIn);
     // Off while a sign-in is under way, this one or another the person chose.
     if (button.disabled) return;
+    if (!reserveSignInAttempt()) return clearInterval(signIn);
     pressedAt = Date.now();
     if (++pressed === 3) clearInterval(signIn);
     button.click();

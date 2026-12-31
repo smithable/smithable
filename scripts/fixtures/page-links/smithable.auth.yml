@@ -1,0 +1,15 @@
+smithableAuth: 0.1
+signIn: { providers: [email] }
+admins: [owner@acme.dev]
+defaultAccess: private
+defaultRole: guest
+roles:
+  desk:
+    pages: [requests, visits, halls, notes, news, posts, overview, week, photos]
+    read: all
+    create: all
+    write: all
+    review: all
+  guest: { pages: [myRequests, myVisits, halls, notes, news, myPosts, overview, week], read: [Hall], create: [Request, Visit, Note, Post] }
+  # Reads every request and opens none of its pages: told and shown of them without a link.
+  auditor: { pages: [halls, overview, week, photos], read: all, review: all }

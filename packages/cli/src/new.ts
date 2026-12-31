@@ -27,6 +27,7 @@ import {
   LANGUAGE_NAMES,
   nameFrom,
   ownWords,
+  type Paused,
   readDescription,
   readEdit,
   STARTER_TEXTS,
@@ -98,6 +99,7 @@ import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-p
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { formAsAnswered } from "./new-visitor-form.js";
+import { pausedText } from "./paused.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
 import { withBuildSetup } from "./project-mutation.js";
@@ -305,6 +307,7 @@ export async function create(
     onModelProgress?: (progress?: ModelProgress) => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
+    onPaused?: (paused: Paused) => void;
     onDiagnostic?: (message: string) => void;
     /** `smithable content`: stop once the files are drafted, with what was picked (T2340). */
     stopAt?: "content";
@@ -631,6 +634,11 @@ async function createApp(
     io.err(`${refused.message}\n`);
     return true;
   };
+  const buildingPaused = (paused: Paused) => {
+    options.onPaused?.(paused);
+    io.err(`${pausedText(paused, { firstBuild: true })}\n`);
+    return 1;
+  };
   options.onStage?.("preparing");
   if (options.websiteInput) {
     website = await prepareWebsiteContext(
@@ -684,6 +692,7 @@ async function createApp(
       providers,
       askIn: askIn(description),
     });
+    if (asked.paused) return buildingPaused(asked.paused);
     if (budgetFailed()) return 1;
     // A model that failed is said, so a slow local model is not mistaken for no questions.
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
@@ -831,6 +840,7 @@ async function createApp(
           });
     // A draft no model answered says why below, not "No model was used".
     if (outcome.usage.length || outcome.kind !== "failed") io.out(`${usageLine(outcome.usage)}\n`);
+    if (outcome.kind === "failed" && outcome.paused) return buildingPaused(outcome.paused);
     if (budgetFailed()) return 1;
     if (outcome.kind === "failed") {
       const next = nextModelHint(providers, process.env, policyDir);
@@ -1771,6 +1781,11 @@ export async function clarify(
         providers: providersFor(process.env, dir),
         askIn: askIn(description),
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
+  if (asked.paused) {
+    if (json) io.out(`${JSON.stringify({ questions: [], paused: asked.paused })}\n`);
+    else io.err(`${pausedText(asked.paused, { firstBuild: true })}\n`);
+    return 1;
+  }
   // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.
   const questions =
     known?.edit.kind === "same"
@@ -1893,6 +1908,7 @@ export async function openQuestions(
   questions: { about?: string; question: string; options: string[] }[];
   /** The forms the description names are the team's own to send, as the model read it. */
   teamSendsForm?: true;
+  paused?: Paused;
   /** Whether a model was asked: its call takes a few seconds. */
   asked: boolean;
 }> {
@@ -1930,6 +1946,7 @@ export async function openQuestions(
     ),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
+  if (answer.paused) return { asked: true, questions: [], paused: answer.paused };
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
   return {
     ...(chosen ? { starter: chosen.name, ...(chosen.note ? { note: chosen.note } : {}) } : {}),

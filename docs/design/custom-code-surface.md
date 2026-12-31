@@ -76,6 +76,7 @@ It has no Drizzle type in it. That is what lets the database under it change wit
 **A caller is handed out, not made up.** Access rests on the first argument, so a type is not enough: an object can be built, copied or changed.
 
 - `currentCaller`, an action, a hook, an incoming call and a daily job give a `Caller`: a frozen copy of who it is. `null` is a visitor, as today.
+- In a timer, a daily job or a hook that follows one, `currentCaller` gives whom that runs as (the app itself, or `null` where nobody is named), never a request's person.
 - The module that makes them remembers each one it made. A use module refuses any other object, at run time: one written by hand, a copy with another role, one from a test helper outside a test.
 - A caller counts only in the request, the incoming call or the job that it was made for, with the hooks that follow from it. One kept in a variable and used in another is refused, also while the first still runs. So neither an administrator's nor the app's own can be saved for later. A timer that a request starts still belongs to that request, as what a page streams after its first answer does: such work keeps its caller.
 - In types, `Caller` is a `Viewer` with a mark that a copy loses, so the mistake shows in the type check first. A function that takes a `Viewer` still accepts it: code written before does not change.

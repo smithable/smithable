@@ -1,4 +1,10 @@
 import type { ReleaseReview as Review } from "./api";
+import {
+  openedWidths,
+  type PreviewCoverage,
+  type PreviewWidth,
+  previewWidths,
+} from "./preview-coverage";
 
 /** A suggestion is shown open but is not an open item: it never holds up publishing. */
 export type ReviewState = "needs-look" | "suggestion" | "fine" | "unchanged" | "not-applicable";
@@ -9,6 +15,7 @@ export type ReviewPart =
   | "left-names"
   | "kept"
   | "pictures"
+  | "preview"
   | "access"
   | "privacy"
   | "migrations"
@@ -20,6 +27,34 @@ export interface ReviewSection {
   title: string;
   state: ReviewState;
   summary: string;
+}
+
+export type PreviewReviewItem = { title: string; path: string; width: PreviewWidth; says: string };
+
+export function previewReviewItems(
+  pages: { id: string; title: string; path: string }[],
+  changed: string[],
+  versions: Map<string, string>,
+  coverage: PreviewCoverage,
+): PreviewReviewItem[] {
+  const widthName: Record<PreviewWidth, string> = {
+    desktop: "at desktop width",
+    tablet: "on a tablet",
+    phone: "on a phone",
+  };
+  return pages.flatMap(({ id, path, title }) => {
+    const version = versions.get(id);
+    if (!version || path.includes("$")) return [];
+    const widths = openedWidths(coverage, id, version);
+    if (!widths.length)
+      return changed.includes(id)
+        ? [{ title, path, width: "desktop", says: "Changed and not opened in the preview" }]
+        : [];
+    if (widths.length !== 1) return [];
+    return previewWidths
+      .filter((width) => !widths.includes(width))
+      .map((width) => ({ title, path, width, says: `Not opened ${widthName[width]}` }));
+  });
 }
 
 export function checksPassed(review: Review): boolean {
@@ -61,7 +96,7 @@ const KEPT_WORDS = {
 /** Quiet states describe the evidence we have; missing evidence never means a check passed. */
 export function reviewSections(
   review: Review,
-  { hosted = false }: { hosted?: boolean } = {},
+  { hosted = false, previewItems = 0 }: { hosted?: boolean; previewItems?: number } = {},
 ): ReviewSection[] {
   const first = review.baselineState === "none";
   const compared = review.comparison === "available";
@@ -147,6 +182,16 @@ export function reviewSections(
               review.pictures.length === 1
                 ? "one made by an image model may pass for your work"
                 : `${review.pictures.length} made by an image model may pass for your work`,
+          },
+        ]
+      : []),
+    ...(previewItems
+      ? [
+          {
+            id: "preview" as const,
+            title: "Pages to open",
+            state: "suggestion" as const,
+            summary: "take another look in the preview",
           },
         ]
       : []),

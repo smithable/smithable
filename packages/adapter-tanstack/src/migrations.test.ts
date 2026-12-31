@@ -381,6 +381,38 @@ test("a model's rename renames its tables and their indexes, and the audit log's
   ]);
 });
 
+test("a model's rename carries the marks of what went to the trash together, in every table with a trash", () => {
+  const trash = (name: string) => ({
+    name,
+    columns: { id: {}, deleted_at: {}, deleted_with: {}, updated_at: {} },
+    indexes: {
+      [`${name}_deleted_with`]: {
+        name: `${name}_deleted_with`,
+        columns: ["deleted_with"],
+        isUnique: false,
+        where: `"${name}"."deleted_with" is not null`,
+      },
+    },
+  });
+  const tables = {
+    items: trash("items"),
+    loans: trash("loans"),
+    // A field of the owner's own, on a kind without a trash.
+    notes: { name: "notes", columns: { deleted_with: {}, updated_at: {} }, indexes: {} },
+  };
+  const marks = (table: string, to: string, from: string) =>
+    `-- Changes {"column":"${table}.deleted_with","lost":"0"}\nUPDATE \`${table}\` SET \`deleted_with\` = '${to}:' || substr(\`deleted_with\`, ${from.length + 2}) WHERE substr(\`deleted_with\`, 1, ${from.length + 1}) = '${from}:';`;
+  expect(renameModelSql(JSON.stringify({ tables }), "Item", "Thing")).toEqual([
+    "ALTER TABLE `items` RENAME TO `things`;",
+    "DROP INDEX IF EXISTS `items_deleted_with`;",
+    'CREATE INDEX `things_deleted_with` ON `things` (`deleted_with`) WHERE "things"."deleted_with" is not null;',
+    `-- The rows the app keeps about it follow.\n${marks("things", "Thing (removed)", "Thing")}`,
+    marks("loans", "Thing (removed)", "Thing"),
+    marks("things", "Thing", "Item"),
+    marks("loans", "Thing", "Item"),
+  ]);
+});
+
 test("a model's rename moves its tables in the snapshot and every foreign key follows", () => {
   const after = JSON.parse(renameModelInSnapshot(renameFixture(), "Customer", "Client"));
   expect(Object.keys(after.tables)).toEqual([

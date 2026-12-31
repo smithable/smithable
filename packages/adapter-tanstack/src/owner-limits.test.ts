@@ -660,7 +660,7 @@ pages:
     "src/db": { db },
     "src/db/schema": new Proxy({}, { get: (_, name) => table(String(name)) }),
     "src/kit/audit.server": { audit: () => undefined },
-    "src/kit/mail": { mailConfigured: () => false },
+    "src/kit/mail": { mailConfigured: () => false, mailAddress: () => undefined },
     "src/kit/Document": {},
     "src/generated/invoice": {},
     "src/generated/invoice.document.server": {

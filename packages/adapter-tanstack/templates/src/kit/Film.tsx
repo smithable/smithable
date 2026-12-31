@@ -64,8 +64,8 @@ function FilmPlayer({
         v.play().catch((error: Error) => error.name !== "AbortError" && setFailed(true));
       } else v.pause();
     };
-    const seen = new IntersectionObserver(([entry]) => {
-      inView = entry?.isIntersecting ?? false;
+    const seen = new IntersectionObserver((entries) => {
+      inView = entries.at(-1)?.isIntersecting ?? false;
       update();
     });
     seen.observe(v);

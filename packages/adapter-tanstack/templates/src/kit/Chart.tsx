@@ -2,6 +2,7 @@
 // Drawn as plain SVG, as the bars are (docs/design/dashboard-and-section-charts.md): no chart library.
 // To change one, copy this file into src/custom/components/ and edit the copy.
 
+import { useId } from "react";
 import { Card } from "#/components/ui/card";
 import { type Bucket, stack } from "./aggregate";
 import { bucketName, ChartValues, chartTitle, formatNumber } from "./Dashboard";
@@ -10,6 +11,16 @@ import { w } from "./words";
 
 type Kind = "money" | "int" | "decimal";
 const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
+/** A series' second sign beside its color, one for each of the five a split bar may have: none
+ * for the first, then lines rising, lines falling, dots and level lines, each a square tile's
+ * strokes. Thin, so that at least four fifths of a bar stays its color. */
+const SIGNS = [
+  null,
+  { size: 8, width: 1, d: "M-1 1 1-1M0 8 8 0M7 9 9 7" },
+  { size: 8, width: 1, d: "M-1 7 1 9M0 0 8 8M7-1 9 1" },
+  { size: 6, width: 2, d: "M3 3h0", cap: "round" as const },
+  { size: 6, width: 1, d: "M0 3h6" },
+];
 // The drawing's own units; the SVG scales to its box.
 const W = 320;
 const H = 160;
@@ -70,8 +81,8 @@ const scale = (value: number, max: number, span: number) => (max > 0 ? (value / 
  * A line over periods, or the shares of a choice's values as a pie or a donut. Each mark names
  * its number on hover (its title), and the exact numbers are always in a table under it, so the
  * chart reads without a pointer or color. Grouped or stacked bars split each bar by a series:
- * each series keeps its color slot from the choice's order, is named in a legend, and has its own
- * column in the table.
+ * each series keeps its color and its sign from the choice's order, is named in a legend, and has
+ * its own column in the table.
  */
 export function Chart({
   view,
@@ -132,18 +143,6 @@ export function Chart({
         ) : (
           <>
             <SplitBars bars={bars} parts={parts} stacked={view === "stackedBar"} shown={shown} />
-            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {parts.map((p) => (
-                <li key={p.key} className="flex items-center gap-2">
-                  <span
-                    aria-hidden
-                    className="size-3 shrink-0 rounded-sm"
-                    style={{ background: color(p.slot) }}
-                  />
-                  {p.name}
-                </li>
-              ))}
-            </ul>
             <details className="mt-4 text-sm">
               <summary className="cursor-pointer text-muted-foreground">{w.showValues}</summary>
               <div className="mt-2 overflow-x-auto">
@@ -293,7 +292,8 @@ type SplitBar = Named & { parts: Record<string, number | null> };
 /**
  * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
  * leaves its place empty), or stacked, the positive parts above zero and the negative ones below, with the
- * zero line drawn. Each part names its bucket, series and number on hover.
+ * zero line drawn. Each part names its bucket, series and number on hover. A series is told by its
+ * color and by its sign, the same on its bars and in the legend.
  */
 function SplitBars({
   bars,
@@ -322,46 +322,88 @@ function SplitBars({
   const y = (v: number) => H - PAD - scale(v - low, high - low, H - 2 * PAD);
   const band = (W - 2 * PAD) / bars.length;
   const gap = band * 0.2;
-  const width = stacked ? band - gap : (band - gap) / parts.length;
+  const slot = stacked ? band - gap : (band - gap) / parts.length;
+  // Bars side by side have a unit of air, so a sign does not run into its neighbor's; less where
+  // the bars are thinner than a few units.
+  const air = stacked ? 0 : Math.min(1, slot / 4);
+  const width = slot - air;
   const slotOf = new Map(parts.map((p) => [p.key, p]));
+  // Its own patterns, apart from another chart's on the page.
+  const id = useId();
+  const fill = (slot: number) => (SIGNS[slot] ? `url(#${id}-${slot})` : color(slot));
   return (
-    <div className="mt-6">
-      <svg
-        viewBox={`0 0 ${W} ${H + LABELS + (bars.some((b) => b.year) ? YEARS : 0)}`}
-        className="w-full"
-        role="img"
-        aria-label={bars
-          .map(
-            (b) =>
-              `${b.name}: ${parts.map((p) => `${p.name} ${shown(b.parts[p.key] ?? null)}`).join(", ")}`,
-          )
-          .join("; ")}
-      >
-        {bars.map((b, i) =>
-          (pieces[i] ?? []).map((piece) => {
-            const part = slotOf.get(piece.key);
-            const x = PAD + i * band + gap / 2 + (stacked ? 0 : order.indexOf(piece.key) * width);
-            const top = Math.min(y(piece.from), y(piece.to));
-            return (
-              <rect
-                key={`${b.key}-${piece.key}`}
-                x={x}
-                y={top}
-                width={width}
-                height={Math.abs(y(piece.to) - y(piece.from))}
-                fill={color(part?.slot ?? 0)}
-                className="stroke-background"
-                strokeWidth={stacked ? 1 : 0}
-              >
-                <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
-              </rect>
-            );
-          }),
-        )}
-        <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
-        <AxisNames names={bars} x={(i) => PAD + i * band + band / 2} space={band} />
-      </svg>
-    </div>
+    <>
+      <div className="mt-6">
+        <svg
+          viewBox={`0 0 ${W} ${H + LABELS + (bars.some((b) => b.year) ? YEARS : 0)}`}
+          className="w-full"
+          role="img"
+          aria-label={bars
+            .map(
+              (b) =>
+                `${b.name}: ${parts.map((p) => `${p.name} ${shown(b.parts[p.key] ?? null)}`).join(", ")}`,
+            )
+            .join("; ")}
+        >
+          <defs>
+            {parts.map((p) => {
+              const sign = SIGNS[p.slot];
+              return sign ? (
+                <pattern
+                  key={p.key}
+                  id={`${id}-${p.slot}`}
+                  width={sign.size}
+                  height={sign.size}
+                  patternUnits="userSpaceOnUse"
+                >
+                  <rect width={sign.size} height={sign.size} fill={color(p.slot)} />
+                  <path
+                    d={sign.d}
+                    className="stroke-card"
+                    strokeWidth={sign.width}
+                    strokeLinecap={sign.cap}
+                  />
+                </pattern>
+              ) : null;
+            })}
+          </defs>
+          {bars.map((b, i) =>
+            (pieces[i] ?? []).map((piece) => {
+              const part = slotOf.get(piece.key);
+              const at = stacked ? 0 : order.indexOf(piece.key) * slot + air / 2;
+              const x = PAD + i * band + gap / 2 + at;
+              const top = Math.min(y(piece.from), y(piece.to));
+              return (
+                <rect
+                  key={`${b.key}-${piece.key}`}
+                  x={x}
+                  y={top}
+                  width={width}
+                  height={Math.abs(y(piece.to) - y(piece.from))}
+                  fill={fill(part?.slot ?? 0)}
+                  className="stroke-background"
+                  strokeWidth={stacked ? 1 : 0}
+                >
+                  <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
+                </rect>
+              );
+            }),
+          )}
+          <line x1={PAD} x2={W - PAD} y1={y(0)} y2={y(0)} className="stroke-border" />
+          <AxisNames names={bars} x={(i) => PAD + i * band + band / 2} space={band} />
+        </svg>
+      </div>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {parts.map((p) => (
+          <li key={p.key} className="flex items-center gap-2">
+            <svg aria-hidden className="size-3 shrink-0">
+              <rect width="100%" height="100%" rx={2} fill={fill(p.slot)} />
+            </svg>
+            {p.name}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

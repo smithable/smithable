@@ -8,6 +8,7 @@ import {
   checksPassed,
   needsLook,
   type OpenItem,
+  type PreviewReviewItem,
   publishLabel,
   reviewNextLabel,
   reviewSections,
@@ -86,6 +87,8 @@ export function ReleaseReview({
   map,
   onContinue,
   onClose,
+  previewItems = [],
+  onOpenPreview,
 }: {
   review?: Review;
   error?: string;
@@ -109,6 +112,8 @@ export function ReleaseReview({
   /** On the hosted service: on to publishing, open items or not. */
   onContinue?: () => void;
   onClose: () => void;
+  previewItems?: PreviewReviewItem[];
+  onOpenPreview?: (item: PreviewReviewItem) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<"items" | "summary" | "map">("items");
@@ -136,6 +141,21 @@ export function ReleaseReview({
     setReviewingPrivacy(false);
   };
   const content = review && {
+    preview: (
+      <ul className="space-y-2">
+        {previewItems.map((item) => (
+          <li key={`${item.path}:${item.width}`}>
+            <button
+              type="button"
+              className="text-left text-accent underline"
+              onClick={() => onOpenPreview?.(item)}
+            >
+              {item.title}. {item.says}
+            </button>
+          </li>
+        ))}
+      </ul>
+    ),
     noting: (
       <ul className="list-disc space-y-1 pl-5" data-review-warnings>
         {review.warnings?.map((line) => (
@@ -181,9 +201,9 @@ export function ReleaseReview({
       <>
         <p>
           What the app keeps beside the records from before a rename (activity, reviews, mail
-          threads, number series) stays under the old name, because that name has stood for
-          something else too. The records themselves are complete, and there is nothing you need to
-          do.
+          threads, number series, what went to the trash together) stays under the old name, because
+          that name has stood for something else too. The records themselves are complete, and there
+          is nothing you need to do.
         </p>
         <ul className="list-disc space-y-1 pl-5 break-words" data-review-left-names>
           {review.leftNames?.map((name) => (
@@ -514,7 +534,7 @@ export function ReleaseReview({
                   page and whether the checks are current.
                 </p>
               )}
-              {reviewSections(review, { hosted }).map((part) => (
+              {reviewSections(review, { hosted, previewItems: previewItems.length }).map((part) => (
                 <details
                   key={`${part.id}:${part.state}:${part.summary}`}
                   data-review-part={part.id}

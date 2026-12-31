@@ -3,14 +3,18 @@
 import {
   type ActionValueIR,
   type AuthIR,
+  camel,
   type FieldIR,
   type ModelIR,
   modelAccess,
   type PageIR,
   pageAccess,
   readingRoles,
+  roleMay,
   type SpecIR,
 } from "@smithable/core";
+import { hasSignIn } from "./auth.js";
+import { recordPages } from "./ir-queries.js";
 import type { names } from "./shared.js";
 
 type Names = ReturnType<typeof names>;
@@ -203,4 +207,61 @@ export function makesNone(
         !reads.includes(r) &&
         !create.roles.includes(r),
     );
+}
+
+/** The first of the pages that a role, or a visitor (null), may open. */
+export function firstOpen(pages: PageIR[], auth: AuthIR, who: string | null): PageIR | undefined {
+  return pages.find((p) => {
+    const rule = pageAccess(p, auth);
+    return who === null ? rule.public : roleMay(rule, who);
+  });
+}
+
+/** Whether a model's records open on several pages of an app with sign-in, so who asks decides. */
+export const severalPages = (model: string, ir: SpecIR, auth: AuthIR | undefined): boolean =>
+  auth !== undefined && hasSignIn(auth) && recordPages(model, ir).length > 1;
+
+/**
+ * Where a link on `from` to a model's records leads: the page itself when everyone who opens
+ * `from` gets the same one (none: no link), or "asked" when it depends on who they are, which the
+ * generated pageFor answers when the page is shown.
+ */
+export function doorTo(
+  model: string,
+  ir: SpecIR,
+  auth: AuthIR | undefined,
+  from: PageIR,
+): PageIR | "asked" | undefined {
+  return leadsTo(recordPages(model, ir), auth, from);
+}
+
+/** doorTo's answer for any pages, in the order they are tried. */
+export function leadsTo(
+  pages: PageIR[],
+  auth: AuthIR | undefined,
+  from: PageIR,
+): PageIR | "asked" | undefined {
+  if (!auth || !hasSignIn(auth)) return pages[0];
+  const rule = pageAccess(from, auth);
+  const found = new Set(
+    [...rule.roles, ...(rule.public ? [null] : [])].map((who) => firstOpen(pages, auth, who)),
+  );
+  return found.size > 1 ? "asked" : [...found][0];
+}
+
+/** The name generated code keeps pageFor's answer for a model under, where a page asks it. */
+export const askedPage = (model: ModelIR): string => `${camel(model.name)}Page`;
+
+/** The line that asks where a model's records open for this viewer (src/generated/pages.ts). */
+export const askPage = (model: ModelIR): string =>
+  `const ${askedPage(model)} = pageFor(${JSON.stringify(model.name)}, viewer);`;
+
+/** opensAt, where the page depends on who is looking (doorTo): no page of theirs, no link. */
+export function opensAsked(row: string, model: ModelIR, link: boolean): string[] {
+  const at = askedPage(model);
+  const href = `\`\${${at}}\${${row}.id}\``;
+  return [
+    `onOpen={${at} ? (${row}) => navigate({ href: ${href} }) : undefined}`,
+    ...(link ? [`href={${at} ? (${row}) => ${href} : undefined}`] : []),
+  ];
 }

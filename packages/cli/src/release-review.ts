@@ -44,6 +44,7 @@ import { loadPlugins } from "./plugins.js";
 import { privacyStates } from "./privacy-review.js";
 import { projectRevision } from "./project-revision.js";
 import { type Dropped, journalOf, publishLosses, sayDrops } from "./publish-drops.js";
+import { changedPreviewPages, deployedPreviewPages } from "./release-preview.js";
 import { treeText } from "./secrets.js";
 import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
@@ -72,6 +73,8 @@ type Deployment = {
   migrations?: string[];
   /** The fixes it was generated with, when its lock listed them. */
   fixes?: string[];
+  /** Optional page fingerprints for Studio's preview suggestion. */
+  previewPages?: [string, string][];
 };
 const files = (dir: string): Files => ({
   spec: treeText(join(dir, "smithable.yml")),
@@ -164,6 +167,17 @@ function deploymentRecord(dir: string): Deployment | undefined {
     },
     ...(Array.isArray(value.fixes)
       ? { fixes: value.fixes.filter((id) => typeof id === "string") }
+      : {}),
+    ...(Array.isArray(value.previewPages) &&
+    value.previewPages.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.length === 2 &&
+        typeof row[0] === "string" &&
+        typeof row[1] === "string" &&
+        /^[0-9a-f]{16}$/.test(row[1]),
+    )
+      ? { previewPages: value.previewPages }
       : {}),
   };
 }
@@ -318,13 +332,16 @@ export function recordChecks(
 }
 export function deploymentSnapshot(dir: string): Deployment {
   const fixes = recordedFixes(dir);
+  const revision = releaseRevision(dir);
+  const previewPages = revision ? deployedPreviewPages(dir) : undefined;
   return {
     version: 1,
     at: new Date().toISOString(),
-    revision: releaseRevision(dir),
+    revision,
     files: files(dir),
     migrations: journalOf(dir).map((e) => e.tag),
     ...(fixes ? { fixes: [...fixes] } : {}),
+    ...(previewPages ? { previewPages } : {}),
   };
 }
 /**
@@ -785,6 +802,10 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
     assets: assetReview(dir),
     // Generated pictures that would present the owner's work, each with a choice (§6 of picture-kinds.md).
     pictures: current.ir ? picturesToReview(current.ir, current.content, current.ux) : [],
+    previewChangedPages:
+      !busy && !baselineChanged
+        ? changedPreviewPages(dir, current, live, before, baseline?.previewPages)
+        : [],
     // The source revision the review was read at: its pictures' Keep and Remove send it, so a
     // change that came between refuses them rather than hitting another place (T1231).
     revision: sourceRevision,

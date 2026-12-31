@@ -46,6 +46,12 @@ The `confirm-change` check covers both `assistant.may` and its `change` value by
 - Status runs a production build for each counter. The browser intercepts external requests. The Plausible script request covers both `analytics` and `analytics.plausible`. Umami and Fathom must load their own scripts with the configured IDs. Google must wait for consent and stay silent after a refusal.
 - Ultra runs the generated checkout code with a local replacement for fetch. Fake checkout stays in the app. Stripe and Mollie must each call the expected endpoint and return the destination from its response. The Stripe request covers `payments`, `payments.provider` and the selected `stripe` value. No money changes hands.
 
+## Action, timer and message checks
+
+The schedules (`every`, `at`, `cron`) are checked by ticking the app’s own timers over set days in its test database: `smithable timers run` runs a timer whatever its schedule says.
+
+`actions.*.rules` stays on the list. The rules are prose that a custom action’s stub repeats as a comment; nothing in a running app changes with them.
+
 ### Outstanding context checks (T5947)
 
 - `adapter` and `database` appear on Ultra’s app card. Checking the labels cannot establish whether the configured adapter runs or the selected database stores the records.

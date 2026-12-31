@@ -48,15 +48,18 @@ import {
   code,
   composedName,
   dataKey,
+  firstOpen,
   guard,
   HEADER,
   importedAs,
   importList,
   indexPath,
+  isDated,
   keyOf,
   literal,
   modelNamed,
   names,
+  recordPages,
   said,
   type Texts,
   titleField,
@@ -254,6 +257,11 @@ function writeLanding(
       .add("#/kit/words", "w")
       .add("#/generated/site", "site");
   const routeOf = (id: string | undefined) => ir.pages.find((p) => p.id === id)?.route;
+  /** A model's list page: the first that visitors may open, else its first. */
+  const listPageOf = (model: string): PageIR | undefined => {
+    const pages = recordPages(model, ir);
+    return firstOpen(pages, auth, null) ?? pages[0];
+  };
   // Into the app: the first page in the navigation that is not a landing page.
   const appPage = ir.navigation
     .flatMap((m) => m.pages)
@@ -366,6 +374,7 @@ function writeLanding(
     const model = modelNamed(ir, name);
     const n = names(model, t);
     imports.add(`${n.module}.server`, n.data);
+    if (order?.sql?.startsWith("dateOrder(")) imports.add("#/kit/date-order", "dateOrder");
     const condition = allOf([
       narrowed(name),
       more,
@@ -412,15 +421,11 @@ function writeLanding(
       const dates = look?.layout === "dates" ? datesBy(model, look) : undefined;
       const day = dates?.starts ?? (look?.layout === "week" ? weekBy(model, look.by) : undefined);
       // Else in its list page's own order (T1945), as the list itself shows them.
-      const listPage = ir.pages.find(
-        (p) => p.pattern.kind === "crud" && p.pattern.model === s.model,
-      );
+      const listPage = listPageOf(s.model as string);
       const order = day
         ? day.formula
-          ? {
-              code: `(a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0))`,
-            }
-          : { sql: `asc(${names(model, t).table}.${day.name})` }
+          ? { code: computedOrder(day.name, false) }
+          : { sql: `dateOrder(${names(model, t).table}.${day.name}, false)` }
         : listOrder(ux, listPage?.id, model, t);
       // Dates are those to come, asked for when the page is read: from this moment, or for a date
       // alone from today in the app's time zone. One with an end stays until it is over.
@@ -595,7 +600,10 @@ ${values.join("\n")}
   /** Where a visitor opens a record: its article, else its record on a list page visitors may open. */
   const opensAt = (model: ModelIR, listPage: PageIR | undefined): string | undefined => {
     const article = ir.pages.find(
-      (p) => p.pattern.kind === "articles" && p.pattern.model === model.name,
+      (p) =>
+        p.pattern.kind === "articles" &&
+        p.pattern.model === model.name &&
+        auth.public.pages.includes(p.id),
     );
     const address = article?.pattern.kind === "articles" ? article.pattern.address : undefined;
     const under = (route: string) => (route === "/" ? "" : route);
@@ -621,7 +629,8 @@ ${values.join("\n")}
       view === "days" || view === "agenda" ? `from=\${${day}}` : `month=\${${day}.slice(0, 7)}`;
     return `\`${shown.route}?${at}&open=\${row.id}\``;
   };
-  const doorOf = (section: LandingSection, model: ModelIR, listPage: PageIR | undefined) => {
+  const doorOf = (section: LandingSection, model: ModelIR, listed: PageIR | undefined) => {
+    const listPage = listed && auth.public.pages.includes(listed.id) ? listed : undefined;
     const n = names(model, t);
     // A catalog's door (marketplace.md §2.5): the box and chips open the list page with the
     // same address state, offering only what that page reads (its search, its choice filters).
@@ -845,9 +854,7 @@ ${values.join("\n")}
       case "records": {
         const model = modelNamed(ir, section.model as string);
         const n = names(model, t);
-        const listPage = ir.pages.find(
-          (p) => p.pattern.kind === "crud" && p.pattern.model === model.name,
-        );
+        const listPage = listPageOf(model.name);
         imports.add("#/kit/Landing", "RecordCards");
         if (section.view === "table" || dated.has(section.name))
           return drawnRecords(section, model, listPage, open("RecordCards"), own);
@@ -1488,6 +1495,9 @@ export const site: LandingSite = ${literal({
 /** An order in the query, or, by a computed field, which is no column, as a comparator of its rows. */
 type Order = { sql: string; code?: undefined } | { code: string; sql?: undefined } | undefined;
 
+const computedOrder = (key: string, down: boolean, date = true) =>
+  `(a, b) => { const x = a.${key}; const y = b.${key}; const aEmpty = x == null${date ? ' || x === ""' : ""}; const bEmpty = y == null${date ? ' || y === ""' : ""}; if (aEmpty || bEmpty) return Number(aEmpty) - Number(bEmpty); return (x < y ? -1 : x > y ? 1 : 0) * ${down ? -1 : 1}; }`;
+
 /**
  * A list page's own order: the ux file's sort, else none, the newest first. Records without a
  * value come last, whichever way the list runs.
@@ -1499,10 +1509,9 @@ export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, 
   if (!sort || !field || (field.type.kind === "relation" && field.type.many)) return undefined;
   const key = dataKey(field);
   const down = sort.startsWith("-");
-  if (field.formula)
-    return {
-      code: `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${down ? -1 : 1}; }`,
-    };
+  const dated = isDated(field);
+  if (field.formula) return { code: computedOrder(key, down, dated) };
+  if (dated) return { sql: `dateOrder(${names(model, t).table}.${key}, ${down})` };
   const column = `\${${names(model, t).table}.${key}}`;
   return { sql: `sql\`${column} is null, ${column}${down ? " desc" : ""}\`` };
 }
