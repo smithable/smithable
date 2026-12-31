@@ -43,13 +43,7 @@ export function ThemeCards({
       {shown.map((t, i) => {
         const current = t.name === preset;
         const said =
-          t.name === inUse
-            ? wide
-              ? "Chosen"
-              : "In use"
-            : current
-              ? "Trying on"
-              : undefined;
+          t.name === inUse ? (wide ? "Chosen" : "In use") : current ? "Trying on" : undefined;
         return (
           <li key={t.name} className={cx(wide && i === 0 && "sm:col-span-2")}>
             <button

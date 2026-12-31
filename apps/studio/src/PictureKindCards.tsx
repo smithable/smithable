@@ -68,7 +68,7 @@ export function PictureKindCards({
                   <img
                     src={example.src}
                     alt={example.alt}
-                    className="block h-32 w-full object-cover max-sm:h-full"
+                    className="block h-32 w-full object-cover max-sm:h-20"
                   />
                   {kind === "ai-realistic" && (
                     <AiLabel

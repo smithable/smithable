@@ -272,7 +272,7 @@ export function FirstLook({
         ) : (
           <fieldset disabled={closing}>
             {asked && !all && (
-              <p className="mb-3 text-sm text-muted">The same yoga class, made in both ways:</p>
+              <p className="mb-3 text-sm text-muted">The same subject, made in both ways:</p>
             )}
             {pictures && (
               <PictureKindCards
