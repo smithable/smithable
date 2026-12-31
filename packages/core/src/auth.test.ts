@@ -94,20 +94,23 @@ describe("the examples", () => {
   });
 
   test.each([
-    ["crm", ["admin", "sales"]],
-    ["support", ["admin", "agent"]],
-  ])("%s's privacy page: every role reads it, no visitor", (name, roles) => {
-    const { ir, auth } = load(
-      examples[`../../../examples/${name}/smithable.yml`] as string,
-      examples[`../../../examples/${name}/smithable.auth.yml`] as string,
-    );
-    const page = ir?.pages.find((p) => p.id === "privacy");
-    expect(page && auth.auth && pageAccess(page, auth.auth)).toEqual({
-      public: false,
-      roles,
-      owner: false,
-    });
-  });
+    ["crm", ["admin", "sales"], false],
+    ["support", ["admin", "agent"], true],
+  ])(
+    "%s's privacy page opens to every role and only to the intended visitors",
+    (name, roles, visitors) => {
+      const { ir, auth } = load(
+        examples[`../../../examples/${name}/smithable.yml`] as string,
+        examples[`../../../examples/${name}/smithable.auth.yml`] as string,
+      );
+      const page = ir?.pages.find((p) => p.id === "privacy");
+      expect(page && auth.auth && pageAccess(page, auth.auth)).toEqual({
+        public: visitors,
+        roles,
+        owner: false,
+      });
+    },
+  );
 
   test("CRM: sales edit anyone's customers and orders, delete their own, and only admins merge", () => {
     const { ir, auth } = load(

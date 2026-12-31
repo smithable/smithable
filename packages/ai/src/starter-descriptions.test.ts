@@ -1,4 +1,4 @@
-import { type ProjectFiles, validateAuth, validateSpec } from "@smithable/core";
+import { type ProjectFiles, publicSitePages, validateAuth, validateSpec } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { readDescription } from "./read-description.js";
 import { readEdit, STARTER_TEXTS } from "./starter-descriptions.js";
@@ -39,15 +39,16 @@ describe("each starter's description", () => {
       expect(reading.questions).toEqual([]);
       // Words left over are only what the app is about, never a wish.
       expect(reading.leftover.every((w) => ["yoga", "neighborhood"].includes(w))).toBe(true);
-      // What it says visitors see is what the starter opens.
+      // A privacy notice alone does not make the starter a public site.
       const files = filesOf(starter);
       const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
       const auth =
         ir && validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).auth;
-      expect(reading.visitors).toBe(auth?.public.pages.length ? "read" : "nothing");
+      if (!ir || !auth) throw Error(`Invalid starter ${starter}`);
+      expect(reading.visitors).toBe(publicSitePages(ir, auth).length ? "read" : "nothing");
       // And every page it names for a thing is a page of the starter.
       for (const page of Object.values(STARTER_TEXTS[starter]?.pages ?? {}))
-        expect(ir?.pages.map((p) => p.id)).toContain(page);
+        expect(ir.pages.map((p) => p.id)).toContain(page);
     },
   );
 });
