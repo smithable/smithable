@@ -141,6 +141,7 @@ function studio(dir: string, path: string) {
     { dir, pending: {}, log: vi.fn() } as unknown as Parameters<typeof askRoutes>[0],
     {
       req: { method: "POST" },
+      res: { on: vi.fn() },
       url: { pathname: path },
       body: async () => ({ text: description, request: description }),
       json: () => true,

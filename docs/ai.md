@@ -47,6 +47,8 @@ export SMITHABLE_MODEL_LOCATION=eu          # or elsewhere, if the endpoint is n
 
 `SMITHABLE_MODEL_LOCATION` is `eu` or `elsewhere`. Not set, or any other word, means unknown, and a model whose location is unknown is used only under `best-available` ([Policy](#policy)); otherwise the refusal names the setting. One address needs no word: `https://api.eu.mistral.ai`, Mistral's [regional endpoint](https://docs.mistral.ai/studio-api/regional-inference) for processing in the EU, at a somewhat higher price. For its global endpoint, `api.mistral.ai`, Mistral commits to no location, so that one is `elsewhere`.
 
+On the hosted service, the model calls of one change carry the header `X-Smithable-Change`, so that a change that has begun can be finished when the credit runs out on the way; the service is asked once before the first call. Anywhere else no such header is sent and nothing is asked.
+
 A gateway of your own may have a stronger model behind the same address: Smithable sends the header `X-Smithable-Repair: 1` when an answer could not be used. Say which model that is and where it runs, and a request the first model gives up on is asked there once more:
 
 ```bash

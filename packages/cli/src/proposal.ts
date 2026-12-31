@@ -12,6 +12,7 @@ import {
 } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { changeRefusal, historyReady } from "./git.js";
+import { oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import { runFilesChange, updateTold } from "./op.js";
@@ -363,9 +364,10 @@ export async function reloadSamples(
     io.err("The spec does not load: fix it before reloading records.\n");
     return 1;
   }
+  const one = oneChange("change");
   const providers = deps.providers
     ? route(deps.providers, projectPolicy(dir))
-    : providersFor(process.env, dir);
+    : one.providers(providersFor(process.env, dir));
   if (!providers.length) {
     const unsaid = unsaidLocations(process.env, dir);
     io.err(
@@ -384,7 +386,7 @@ export async function reloadSamples(
         .filter((name) => name !== model)
         .map((name) => [name, refsOf(titlesOf(ir, samples, name))]),
     ),
-  });
+  }).finally(one.end);
   if (drafted.paused) {
     io.err(`${pausedText(drafted.paused)}\n`);
     return 1;

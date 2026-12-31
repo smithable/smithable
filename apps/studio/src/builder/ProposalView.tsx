@@ -334,10 +334,14 @@ export function PlanView({
  * continues in the person's own time, and that changes made by rule still work.
  */
 export function pausedWords(paused: {
-  reason: "day" | "month" | "shared";
+  reason: "day" | "month" | "shared" | "change";
   until: string;
   invite?: string;
+  expected?: number;
+  left?: number;
 }): string {
+  if (paused.reason === "change")
+    return "This change used as much AI as one change may, so it was stopped before it was done. Your app is as it was before. Try it in smaller steps.";
   // The date in full: a month's pause may lift weeks away.
   const until = new Date(paused.until).toLocaleString([], {
     weekday: "long",
@@ -346,11 +350,15 @@ export function pausedWords(paused: {
     hour: "2-digit",
     minute: "2-digit",
   });
+  const { expected, left } = paused;
+  const euros = (n: number) => (n < 0.01 ? "less than €0.01" : `€${n.toFixed(2)}`);
   const why =
     paused.reason === "shared"
-      ? "Free building with a model is paused for everyone for a while"
-      : `You have used this ${paused.reason}'s free building with a model`;
-  return `${why}. It continues ${until}. Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
+      ? `Free building with a model is paused for everyone for a while. It continues ${until}.`
+      : expected !== undefined && left !== undefined
+        ? `This change is expected to use about ${euros(expected)} of your AI credit, and ${left ? euros(left) : "nothing"} is left. Nothing was started. Your credit is filled again ${until}.`
+        : `You have used this ${paused.reason}'s free building with a model. It continues ${until}.`;
+  return `${why} Changes I can make by rule, without a model, still work: try a plain one, like adding a field.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
 }
 
 /** What a proposed change does beside itself: what else it touches, and the kept rules it changes. */
