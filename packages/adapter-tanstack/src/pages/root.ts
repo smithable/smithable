@@ -11,7 +11,6 @@ import {
   pageAccess,
   pageIcon,
   pageModel,
-  patternInfo,
   roleMay,
   type SpecIR,
   type UxIR,
@@ -842,18 +841,9 @@ const publicBlogs = (ir: SpecIR, auth: AuthIR) =>
       : [],
   );
 
-/** The addresses right under "/" that are the app's own, so no article of a blog at "/" is there. */
-const takenAddresses = (ir: SpecIR, auth: AuthIR, languages: string[]) => [
-  ...new Set([
-    ...["/sign-in", "/app-card", "/health"],
-    ...(auth.api?.assistants ? ["/mcp"] : []),
-    ...(ir.payments.length ? ["/payments"] : []),
-    ...languages.map((code) => `/${code}`),
-    ...ir.pages
-      .flatMap((p) => [p.route, ...patternInfo(p).routes(p.route)])
-      .filter((route) => /^\/[^/]+$/.test(route)),
-  ]),
-];
+/** The addresses the app has itself, where no article of a blog at "/" is: known, and written in, once every route is made (generate.ts). */
+export const TAKEN = `/** The addresses the app has itself, where no article is. */
+const TAKEN: string[] = [];`;
 
 /**
  * A public blog's articles as a visitor may read them, each at its address under the page, for the
@@ -912,8 +902,7 @@ export function robotsRoute(ir: SpecIR, auth: AuthIR, t: Texts, languages: strin
   const articles =
     blog && n
       ? `
-/** The addresses the app has itself, where no article is. */
-const TAKEN = ${JSON.stringify(takenAddresses(ir, auth, languages))};
+${TAKEN}
 
 /** Search engines read a robots.txt to 500 KiB: past this the oldest articles stay closed, so that its last lines are always read. */
 const MOST = 400_000;
@@ -948,7 +937,7 @@ export const Route = createFileRoute("/robots.txt")({
  * /sitemap.xml: the public pages, and every article of a public blog by its address (read as a
  * visitor, so only what visitors may read). Only made when something is public.
  */
-export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts, languages: string[] = []): string {
+export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
   const pages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
   const blogs = publicBlogs(ir, auth);
   const imports = [
@@ -964,7 +953,7 @@ export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts, languages: stri
 import { originOf } from "#/kit/origin";${t.translated ? '\nimport { OFFERED } from "#/generated/languages";' : ""}
 ${imports.join("\n")}${imports.length ? "\n" : ""}
 const PAGES = ${JSON.stringify(pages.map((p) => (formForVisitors(p, auth) ? join(p.route, "new") : p.route)))};
-${blogs.some((p) => p.route === "/") ? `/** The addresses the app has itself, where no article is. */\nconst TAKEN = ${JSON.stringify(takenAddresses(ir, auth, languages))};\n` : ""}
+${blogs.some((p) => p.route === "/") ? `${TAKEN}\n` : ""}
 const escape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 

@@ -328,7 +328,7 @@ test("a companion file is helped from its own schema, with the spec's names", ()
   ).toEqual(["cards", "list", "grid", "ledger", "week", "dates"]);
   expect(
     home("smithableUx: 0.1\npages:\n  home:\n    sections:\n      faq:\n        layout: ‸"),
-  ).toEqual(["accordion", "list"]);
+  ).toEqual(["accordion", "list", "rows"]);
   expect(
     home("smithableUx: 0.1\npages:\n  home:\n    sections:\n      footer:\n        layout: ‸"),
   ).toEqual(["standard", "contactBand"]);

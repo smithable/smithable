@@ -11,7 +11,7 @@ import { databasePath, snapshotDatabase } from "./database.js";
 import { prepareDevApp } from "./dev.js";
 import { generate } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
-import { beginOp, stillCutOff } from "./op-recovery.js";
+import { beginOp, goBack, stillCutOff } from "./op-recovery.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -94,7 +94,7 @@ function cutOff({ record = false, text = HALF } = {}) {
 const SHED = SPEC.replace("Shop", "Shed");
 
 /** The change goes on in another process, which has the project's turn until `ms` have passed. */
-async function live(ms: number) {
+async function live(ms: number, text = "") {
   const child = spawn(
     process.execPath,
     [
@@ -105,9 +105,11 @@ const { endOp } = await import(${JSON.stringify(new URL("../dist/op-recovery.js"
 await withProjectMutation(process.argv[1], async (dir) => {
   console.log("holds");
   await new Promise((done) => setTimeout(done, ${ms}));
+  if (process.argv[2]) (await import("node:fs")).writeFileSync(dir + "/smithable.yml", process.argv[2]);
   endOp(dir);
 });`,
       dir,
+      text,
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
@@ -220,6 +222,53 @@ test("run and preview: without installed packages nothing is made of half a chan
   expect(names()).toEqual(["Ada", "Bo"]);
 });
 
+interface Asks {
+  ok?: boolean;
+  output: string;
+  notice?: string;
+  cutOff?: { digest: string; question: string };
+}
+
+/** Studio as a person starts it, at a port, with what it says and its requests. */
+function opened() {
+  const port = 20000 + Math.floor(Math.random() * 6000) * 2;
+  const child = spawn(process.execPath, [bin, "studio", "--port", String(port), "--dir", dir], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  const said: string[] = [];
+  for (const stream of [child.stdout, child.stderr])
+    stream.on("data", (data) => said.push(String(data)));
+  const at = `http://127.0.0.1:${port}`;
+  const ask = (path: string, body?: object, headers = { "X-Smithable": "1" }) =>
+    fetch(at + path, {
+      ...(body && {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      }),
+    });
+  /** Its answer about the project, once it is as wanted. */
+  const project = async (wanted: (answer: Asks) => boolean) => {
+    for (let i = 0; i < 300 && child.exitCode === null; i++) {
+      const answer = await ask("/api/project")
+        .then((r) => r.json() as Promise<Asks>)
+        .catch(() => undefined);
+      if (answer && wanted(answer)) return answer;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    throw new Error(`Not answered as wanted: ${said.join("")}`);
+  };
+  return {
+    port,
+    child,
+    ask,
+    said: () => said.join(""),
+    question: async () => (await project((a) => Boolean(a.cutOff))).cutOff as { digest: string },
+    open: () => project((a) => a.ok !== false),
+  };
+}
+
 /** Studio as a person starts it, once it answers: its first read of the project, and what it said. */
 async function studio() {
   const port = 20000 + Math.floor(Math.random() * 6000) * 2;
@@ -258,12 +307,66 @@ test("Studio keeps records entered since, and its first read says what waits", a
   expect(stillCutOff(dir)).toBe(true);
 }, 60_000);
 
-test("Studio that cannot read half a change says what asks about it", async () => {
+test("Studio that cannot read half a change asks at its address, and nothing else is there", async () => {
   cutOff({ record: true });
-  const { said, project } = await studio();
-  expect(project).toBeUndefined();
-  expect(said).toContain("Run `smithable generate` first");
-  expect(names()).toEqual(["Ada", "Bo"]);
+  const asks = opened();
+  expect(await asks.question()).toMatchObject({ question: expect.stringContaining(QUESTION) });
+  // The page comes, and no other part of Studio, nor a change, nor the preview.
+  const page = await asks.ask("/");
+  expect([page.status, await page.text()]).toEqual([200, expect.stringContaining('id="root"')]);
+  for (const path of ["/api/op", "/api/undo", "/mcp"])
+    expect((await asks.ask(path, {})).status, path).toBe(409);
+  expect((await asks.ask("/api/logs")).status).toBe(409);
+  await expect(fetch(`http://127.0.0.1:${asks.port + 1}/`)).rejects.toThrow();
+  // Only Studio's own page may answer, and only what was asked.
+  const { digest } = await asks.question();
+  expect((await asks.ask("/api/recover", { digest }, { "X-Smithable": "0" })).status).toBe(403);
+  const other = (await (await asks.ask("/api/recover", { digest: "none" })).json()) as Asks;
+  expect(other).toMatchObject({ ok: false, cutOff: { digest } });
+  expect([names(), spec(), stillCutOff(dir)]).toEqual([["Ada", "Bo"], HALF, true]);
+  // Kept as it is: Studio ends as asked, and nothing was touched.
+  const ended = new Promise((done) => asks.child.once("exit", done));
+  asks.child.kill("SIGTERM");
+  expect(await ended, asks.said()).toBe(0);
+  expect([names(), spec(), stillCutOff(dir)]).toEqual([["Ada", "Bo"], HALF, true]);
+}, 60_000);
+
+test("answered in two tabs at once the change goes back once, and Studio opens at the same address", async () => {
+  cutOff({ record: true });
+  const asks = opened();
+  const { digest } = await asks.question();
+  const answer = async () => (await asks.ask("/api/recover", { digest })).json() as Promise<Asks>;
+  // One may come just as the question's server ends: its page looks whether Studio opens (untilOpen).
+  const answers = await Promise.allSettled([answer(), answer()]);
+  const heard = answers.flatMap((a) => (a.status === "fulfilled" ? [a.value.ok] : []));
+  expect(heard.length, asks.said()).toBeGreaterThan(0);
+  expect(heard).not.toContain(false);
+  const project = await asks.open();
+  // A tab that answers only now, which the open Studio takes, does no harm: nothing is left to put back.
+  expect(await goBack(dir, captureIo(), digest, {})).toBe(0);
+  expect(project.notice).toContain("An earlier change was interrupted");
+  expect(project.notice).toContain("are kept in the copy");
+  expect([names(), spec(), stillCutOff(dir)]).toEqual([["Ada"], SPEC, false]);
+}, 60_000);
+
+test("a change that goes on in another process is waited for, not asked about, and Studio opens on it", async () => {
+  cutOff({ record: true });
+  const asks = opened();
+  await asks.question();
+  await live(1500, SHED);
+  const during = (await (await asks.ask("/api/project")).json()) as Asks;
+  expect(during, asks.said()).toEqual({ ok: false, output: "Studio is opening." });
+  expect((await asks.open()).notice).toBeUndefined();
+  expect([names(), spec(), stillCutOff(dir)]).toEqual([["Ada", "Bo"], SHED, false]);
+}, 60_000);
+
+test("the question answered in a terminal opens Studio too", async () => {
+  cutOff({ record: true });
+  const asks = opened();
+  await asks.question();
+  expect(await run(["generate", "--yes", "--dir", dir], captureIo())).toBe(0);
+  await asks.open();
+  expect([names(), spec()]).toEqual([["Ada"], SPEC]);
 }, 60_000);
 
 test("Studio starts, and nothing goes back, with a history that cannot be read", async () => {

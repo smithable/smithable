@@ -130,6 +130,8 @@ test.each<{ languages: Language[] }>([{ languages: [] }, { languages: ["sv"] }])
       { id: 4, address: "staff" },
       { id: 3, address: "Desk" },
       { id: 2, address: "sign-in" },
+      { id: 8, address: "robots.txt" },
+      { id: 9, address: "sv" },
       // A sign that robots.txt reads as "anything".
       { id: 1, address: "*" },
     ]);
@@ -143,6 +145,8 @@ test.each<{ languages: Language[] }>([{ languages: [] }, { languages: ["sv"] }])
           `${under}/${encodeURIComponent("a day/at the café & more?")}`,
           `${under}/spring`,
           `${under}/%2A`,
+          // "sv" is an article's address until the app is offered in Swedish.
+          ...(languages.length ? [] : ["/sv"]),
         ])
         .sort(),
     );
