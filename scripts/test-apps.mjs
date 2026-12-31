@@ -16088,7 +16088,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
-    // In a copy, which shares the packages: the app itself stays as the flows below expect it.
+    // In a copy so the app itself stays as the flows below expect it.
     if (example === "support")
       step(
         "removing a member and merging records keep what a record requires as it is, in an app with a few kinds more",
@@ -16101,7 +16101,9 @@ test("a key adding a posting names its poster, or is told to", async () => {
               filter: (path) =>
                 !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
             });
-            symlinkSync(join(dir, "node_modules"), join(more, "node_modules"));
+            // With a link, pnpm can refresh the original app's packages to point into this
+            // copy, leaving the app without Vite when the copy is removed.
+            run("pnpm", ["install", "--prefer-offline"], more);
             const spec = join(more, "smithable.yml");
             const kinds = readFileSync(join(own, "models.yml"), "utf8");
             const asked = readFileSync(spec, "utf8")
@@ -16117,7 +16119,6 @@ test("a key adding a posting names its poster, or is told to", async () => {
               join(own, "members-and-merge.app-test.ts"),
               join(more, "src/generated/members-and-merge.test.ts"),
             );
-            // A pnpm run must never refresh the installation through the link to the original app.
             const env = { PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false" };
             run("pnpm", ["typecheck"], more, env);
             run(
