@@ -1134,8 +1134,16 @@ async function rolePagesFlow(dir, base) {
         .evaluateAll((all) => [...new Set(all.map((a) => a.getAttribute("href").split("?")[0]))]);
     const any = await seen(admin.locator('main a[href="/admin/sessions"]').first());
     const found = any ? await links() : [];
-    if (specFailed("data-models", found.length < models.length))
-      throw new Error(`the data page lists ${found.length} of ${models.length} models`);
+    const missing = models
+      .map((m) =>
+        m
+          .trim()
+          .replace(/([a-z])([A-Z])/g, "$1-$2")
+          .toLowerCase(),
+      )
+      .filter((m) => !found.includes(`/admin/${m}s`));
+    if (specFailed("data-models", !any || missing.length > 0))
+      throw new Error(`the data page has no list of ${missing.join(", ")}`);
     await admin.locator('main a[href="/admin/sessions"]').first().click();
     const rows = await seen(admin.locator("main tbody tr").first());
     if (specFailed("data-records", !rows)) throw new Error("the data page shows no sessions");
@@ -1151,18 +1159,19 @@ async function rolePagesFlow(dir, base) {
       return member.locator("main tbody tr").count();
     };
     const before = await mine();
-    const [session] = query(
+    const [own, others] = query(
       dir,
-      `select max(id) as id from sessions where id not in (select session_id from bookings where attendee_id = '${me.id}')`,
+      `select id from sessions where id not in (select session_id from bookings where attendee_id in ('${me.id}', '${user.id}')) order by id desc limit 2`,
     );
     write(
       dir,
-      `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${session.id}, '${me.id}', 1, 1)`,
+      `insert into bookings (session_id, attendee_id, created_at, updated_at) values (${own.id}, '${me.id}', 1, 1);
+       insert into bookings (session_id, attendee_id, created_at, updated_at) values (${others.id}, '${user.id}', 1, 1)`,
     );
     const after = await mine();
     write(
       dir,
-      `delete from bookings where session_id = ${session.id} and attendee_id = '${me.id}'`,
+      `delete from bookings where (session_id = ${own.id} and attendee_id = '${me.id}') or (session_id = ${others.id} and attendee_id = '${user.id}')`,
     );
     if (specFailed("owned-by", after !== before + 1))
       throw new Error(`the attendee's bookings go from ${before} to ${after}`);
@@ -6057,6 +6066,26 @@ async function reviewFlow(dir, base) {
     await seller.getByRole("button", { name: "Create item" }).click();
     await seller.waitForURL(`${base}/`);
     await open(seller, `${base}/my-items`);
+    const lamp = await seller
+      .locator('[data-part="row"]', { hasText: "Reviewed lamp" })
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 10000 * P })
+      .then(
+        () => true,
+        () => false,
+      );
+    const [{ n: others }] = query(
+      dir,
+      "select count(*) as n from items where title = 'Wooden sideboard'",
+    );
+    if (
+      specFailed(
+        "own-list",
+        !lamp || !others || (await seller.getByText("Wooden sideboard").count()) !== 0,
+      )
+    )
+      throw new Error("the seller's own list is not only their items");
     await seller
       .locator('[data-part="row"]', { hasText: "Reviewed lamp" })
       .filter({ visible: true })
@@ -6085,13 +6114,6 @@ async function reviewFlow(dir, base) {
       (await (await fetch(`${base}/?q=Reviewed`)).text()).includes("Reviewed lamp");
     if (specFailed("model-review", !told || (await photo(id)) !== 404 || (await listed())))
       throw new Error("the new photo does not wait for its review");
-    await open(admin, `${base}/my-items`);
-    await admin
-      .locator("main h1")
-      .first()
-      .waitFor({ timeout: 10000 * P });
-    if (specFailed("own-list", (await admin.getByText("Reviewed lamp").count()) !== 0))
-      throw new Error("another's item is on the administrator's own list");
     const page = await fetch(`${base}/${id}`);
     if ((await page.text()).includes("A lamp whose photo is reviewed."))
       throw new Error("a visitor opens the item whose photo waits");
