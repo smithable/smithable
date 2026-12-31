@@ -144,7 +144,15 @@ A record that visitors may add and no page they open has a form for is said the 
 
 **A button leads where a visitor may go.** Once the records are closed (T4951), a button of a public page to a page visitors cannot open leads to the form they can send, or is left out when there is none, with the call to action that is nothing without it. Who may open the page decides, never its name. Where anyone may make an account the button stays, since the page opens for them.
 
-**Whoever changes records sees them.** Closing the records also takes the reading from staff who were left to read them as visitors do, and a list they may change but not see is no use. A role that may change or delete everyone's records of a kind is given the reading of it, said with the assumptions. The default role is everyone who signs in: it gets back only the kinds the draft had let visitors read in full, and only where people join by invitation. Where the person said who sees whose records, nothing is added. A role that still opens no page is asked about, and nothing is opened by guessing. An app that is already made is never changed by this (T7180).
+**Whoever changes records sees them.** Closing the records also takes the reading from staff who were left to read them as visitors do, and a list they may change but not see is no use. So, last of the closing steps (T7180, `settledRoles`):
+
+- A role that is given to someone, beside a default role, and that may change or delete everyone's records of a kind, gets the reading of it.
+- The default role is everyone who signs in. It gets back only the kinds the draft had let visitors read in full. Of every other kind it cannot see, it also loses changing, deleting and the buttons for others' records; each person keeps their own. The question about whose records people see says so, and its answer "everyone" names what the draft had granted and comes back with it.
+- Where anyone may sign up as a default role that still changes everyone's records, people join by invitation, and "Who may join as staff?" is asked. One answer opens it.
+- Where the person said who sees whose records, no reading is added; where they said it depends on the role, the roles stay as they were told.
+- A role that still opens no page is asked about. Nothing is opened by guessing.
+
+A grant the draft writes before the page, model or action it names waits for it, and goes through the same steps; one whose name never comes is said among what was left out. An app that is already made is never changed by this.
 
 What is still missing is said by Smith with the draft's assumptions ("A first version without …"), by name, with one press to add what can be added. What only the owner knows is asked for, never made up: a phone number that the description does not give. Photos that have a place and no picture are said once the library's pictures are chosen, a gallery with none among them, and a record that only those who sign in see, when no other has a place.
 

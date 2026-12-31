@@ -8,6 +8,7 @@ export {
   ownedThrough,
   pageAccess,
   publicSitePages,
+  readAccess,
   readingRoles,
   reviewRoles,
   roleMay,

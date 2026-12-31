@@ -1,7 +1,7 @@
 import { generateApp } from "@smithable/adapter-tanstack";
 import { actionAccess, modelAccess, pageAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { draftOffers, keptPrivate, publicExports, publicReading } from "./new-access.js";
+import { draftOffers, publicExports } from "./new-access.js";
 import { STARTERS } from "./starters.gen.js";
 
 const spec = `smithable: 0.1
@@ -154,7 +154,11 @@ api: { models: [Request] }
   expect(generated.find((f) => f.path === "src/generated/pages.ts")?.content).toContain(
     'guides: { public: false, roles: ["admin", "staff"]',
   );
-  expect(draftOffers(result.files)).toEqual({ files: result.files, assumptions: [] });
+  // A role no list can be given to is asked about, and a second pass opens nothing more.
+  expect(result.assumptions.map((a) => `${a.question} ${a.chosen}`)).toContain(
+    "Which pages can writer open? None yet, so writer sees nothing after signing in. Choose them in Who can, under No code.",
+  );
+  expect(draftOffers(result.files).files).toEqual(result.files);
 });
 
 test("under shared access only a list for a role's own grant is added, never team management", () => {
@@ -193,98 +197,4 @@ defaultRole: editor
     review: ["Guide"],
   });
   expect(result.assumptions[0]?.chosen).toContain("editor can open requests");
-});
-
-/** A boat hire's draft (T7180): visitors read the fleet, so the model grants staff no "read". */
-const fleet = `smithable: 0.1
-app: { name: Boats }
-models:
-  Boat: { fields: { name: string! } }
-  Hire: { fields: { boat: Boat!, day: date! } }
-pages:
-  boats: { crud: Boat }
-  hires: { crud: Hire }
-  people: { users: manage }
-`;
-const crew = (roles: string, join = "false", open = "read: [Boat]") => `smithableAuth: 0.1
-signIn: { providers: [email], selfSignUp: ${join} }
-defaultAccess: private
-roles:
-  admin: all
-${roles}
-admins: [owner@example.com]
-public: { pages: [boats], ${open} }
-`;
-/** The draft through the closing it meets in a first build, and what each role then reads. */
-const closed = (rules: string, answered = false) => {
-  const files = { "smithable.yml": fleet, "smithable.auth.yml": rules };
-  const kept = keptPrivate(files, "Boat hire for our team").files;
-  const result = draftOffers(kept, answered ? undefined : publicReading(files));
-  const ir = validateSpec({ path: "smithable.yml", text: result.files["smithable.yml"] ?? "" }).ir;
-  const { auth, diagnostics } = validateAuth(
-    { path: "smithable.auth.yml", text: result.files["smithable.auth.yml"] ?? "" },
-    ir,
-  );
-  if (!ir || !auth) throw Error("not valid");
-  const reads = (role: string) =>
-    ir.models
-      .filter((m) => modelAccess(m, auth).read.roles.includes(role))
-      .map((m) => m.name)
-      .join();
-  const opens = (role: string) =>
-    ir.pages
-      .filter((p) => pageAccess(p, auth).roles.includes(role))
-      .map((p) => p.id)
-      .join();
-  const codes = diagnostics.map((d) => d.code);
-  const said = result.assumptions.map((a) => `${a.question} ${a.chosen}`);
-  return { auth, reads, opens, codes, said };
-};
-const STAFF = "  staff: { pages: [boats], create: [Boat], write: [Boat], delete: [Boat] }";
-
-test("staff who may change records that were closed to visitors see them, and it is said", () => {
-  const app = closed(crew(`${STAFF}\n  member: {}\ndefaultRole: member`));
-  expect(app.reads("staff")).toBe("Boat");
-  expect(app.codes).not.toContain("write-without-read");
-  expect(app.said).toContain(
-    "May staff see everyone's Boat records? Yes: staff may change or delete them, so they see them too.",
-  );
-  // Nobody else sees more: visitors none, and the role with no grants none.
-  expect(app.auth.public.read).toEqual([]);
-  expect(app.reads("member")).toBe("");
-});
-
-test("a role that may change every kind of record sees every kind", () => {
-  const app = closed(crew("  staff: { pages: all, write: all }\n  member: {}\ndefaultRole: member"));
-  expect(app.auth.roles.find((r) => r.name === "staff")?.grants).toMatchObject({ read: "all" });
-  expect(app.codes).not.toContain("write-without-read");
-});
-
-test("the role everyone who signs in has gets back only what visitors could read, by invitation", () => {
-  const all = "  staff: { pages: [boats], write: [Boat, Hire] }\ndefaultRole: staff";
-  expect(closed(crew(all)).reads("staff")).toBe("Boat");
-  // "All" is never written for it: a kind added later would open to everyone who signs in.
-  const every = closed(crew("  staff: { pages: all, write: all }\ndefaultRole: staff"));
-  expect(every.reads("staff")).toBe("Boat");
-  // Where anyone may sign up, nothing; nor for a kind visitors read only in part, or not at all.
-  expect(closed(crew(all, "true")).reads("staff")).toBe("");
-  const some = "read: [{ Boat: { where: { name: Ella } } }]";
-  expect(closed(crew(all, "false", some)).reads("staff")).toBe("");
-  expect(closed(crew(all, "false", "read: []")).reads("staff")).toBe("");
-});
-
-test("no reading is added where the person said who sees whose records", () => {
-  const rules = crew(`${STAFF}\n  member: {}\ndefaultRole: member`);
-  expect(closed(rules, true).reads("staff")).toBe("");
-});
-
-test("a role no list can be given to is asked about, and opens nothing", () => {
-  const app = closed(crew(`${STAFF}\n  member: {}\ndefaultRole: member`));
-  expect(app.opens("member")).toBe("");
-  expect(app.said).toContain(
-    "Which pages can member open? None yet, so member sees nothing after signing in. Choose them in Who can, under No code.",
-  );
-  // Staff whose list was public had no page of their own: they get it with the reading.
-  const bare = closed(crew("  staff: { write: [Boat] }\n  member: {}\ndefaultRole: member"));
-  expect(bare.opens("staff")).toBe("boats");
 });

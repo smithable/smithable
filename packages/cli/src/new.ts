@@ -70,7 +70,6 @@ import {
   noSignInAssumption,
   publicExports,
   publicNote,
-  publicReading,
   publicRecords,
   starterFor,
   withOpenButtons,
@@ -99,6 +98,7 @@ import {
 import { previewPaths, readPreview, removePreviews, writePreview } from "./new-preview.js";
 import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-promises.js";
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
+import { publicReading, settledRoles } from "./new-roles.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { formAsAnswered } from "./new-visitor-form.js";
 import { pausedText } from "./paused.js";
@@ -925,16 +925,25 @@ async function createApp(
         io.err(`${own.refused}\n`);
         return 1;
       }
-      files = own.files;
+      // And no role left to change records it cannot see (T7180).
+      const roles = starterOnly
+        ? { ...own, sharing: own.assumption, assumptions: [] }
+        : settledRoles(own.files, shown, accessAnswer, own.assumption);
+      if (roles.refused) {
+        io.err(`${roles.refused}\n`);
+        return 1;
+      }
+      files = "closed" in roles ? withOpenButtons(roles.files) : roles.files;
       // First among them, after the no-model notice where there is one: it is the one that
       // changes who sees what (T2505).
-      if (own.assumption) {
+      if (roles.sharing) {
         const rest = draft.assumptions ?? [];
         const lead = starterOnly ? rest.slice(0, 1) : [];
-        draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
+        draft.assumptions = [...lead, roles.sharing, ...rest.slice(lead.length)];
       }
+      draft.assumptions = [...(draft.assumptions ?? []), ...roles.assumptions];
       if (!starterOnly) {
-        const offers = draftOffers(files, shown);
+        const offers = draftOffers(files);
         if (offers.refused) {
           io.err(`${offers.refused}\n`);
           return 1;
