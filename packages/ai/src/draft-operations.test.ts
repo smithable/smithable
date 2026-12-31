@@ -1,4 +1,4 @@
-import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
+import { applyOperation, type ProjectFiles, validateAuth, validateSpec } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
 import { openButtons } from "./draft-access.js";
@@ -2001,4 +2001,104 @@ pages:
   expect(stageActions(approval)).toEqual([]);
   const twoLists = { ...files, spec: `${files.spec}  inbox: { crud: Message }\n` };
   expect(stageActions(twoLists)).toEqual([]);
+});
+
+describe("a grant written before what it names (T7180)", () => {
+  type Steps = { op: string; args: Record<string, unknown> }[];
+  const grant = (role: string, what: string, names?: string[]) => ({
+    op: "grant",
+    args: { role, what, ...(names ? { names } : {}) },
+  });
+  const roles = { op: "setRoles", args: { roles: { staff: "", guest: "" }, defaultRole: "guest" } };
+  const daycare: Steps = [
+    { op: "addModel", args: { model: "Dog", fields: { name: "string!" } } },
+    { op: "addModel", args: { model: "Report", fields: { dog: "Dog!" } } },
+    { op: "addPage", args: { page: "dogs", model: "Dog" } },
+    { op: "addPage", args: { page: "reports", model: "Report" } },
+  ];
+  const drafted = async (operations: Steps, later: Steps = []) => {
+    let calls = 0;
+    const draft = await draftProjectByOperations({
+      description: "a dog daycare",
+      providers: [
+        {
+          ...answering({}),
+          async complete() {
+            const text = JSON.stringify({ operations: calls++ ? later : [roles, ...operations] });
+            return { text, model: "fake", inputTokens: 1, outputTokens: 1 };
+          },
+        },
+      ],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    const ir = validateSpec({ path: "smithable.yml", text: draft.files["smithable.yml"] ?? "" }).ir;
+    const text = draft.files["smithable.auth.yml"] ?? "";
+    const { auth } = validateAuth({ path: "smithable.auth.yml", text }, ir);
+    const of = (role: string) => auth?.roles.find((r) => r.name === role)?.grants;
+    return { of, dropped: draft.dropped ?? [], pages: ir?.pages.map((p) => p.id) };
+  };
+
+  test("waits until all it names is added, as the dog daycare and the boat hire wrote it", async () => {
+    const { of, dropped } = await drafted([
+      grant("staff", "all"),
+      grant("guest", "pages", ["dogs", "reports"]),
+      grant("guest", "write", ["Report"]),
+      ...daycare,
+    ]);
+    expect(of("guest")).toEqual({ pages: ["dogs", "reports"], write: ["Report"] });
+    expect(dropped).toEqual([]);
+  });
+
+  test("waits for a page added without its name", async () => {
+    const { of } = await drafted([
+      ...daycare,
+      grant("staff", "pages", ["dogs", "privacy"]),
+      { op: "addPrivacyPage", args: {} },
+    ]);
+    expect(of("staff")).toEqual({ pages: ["dogs", "privacy"] });
+  });
+
+  test("gives the same access in every order", async () => {
+    const [dog, report, dogs, reports] = daycare as [Steps[0], Steps[0], Steps[0], Steps[0]];
+    const steps = [
+      dogs,
+      reports,
+      grant("guest", "pages", ["dogs"]),
+      grant("guest", "read", ["Dog"]),
+    ];
+    const orders = (rest: Steps): Steps[] =>
+      rest.length < 2
+        ? [rest]
+        : rest.flatMap((s, i) => orders(rest.filter((_, j) => j !== i)).map((o) => [s, ...o]));
+    for (const order of orders(steps)) {
+      const { of } = await drafted([
+        ...order.filter((s) => s.op === "grant"),
+        dog,
+        report,
+        ...order,
+      ]);
+      expect(of("guest")).toEqual({ pages: ["dogs"], read: ["Dog"] });
+    }
+  });
+
+  test("never undoes a later grant that replaces it", async () => {
+    const { of, dropped } = await drafted([
+      grant("staff", "pages", ["dogs", "reports"]),
+      grant("guest", "read", ["Dog"]),
+      grant("staff", "pages", []),
+      grant("guest", "none"),
+      ...daycare,
+    ]);
+    expect(of("staff")).toEqual({});
+    expect(of("guest")).toEqual({});
+    expect(dropped).toEqual([]);
+  });
+
+  test("is named as left out when what it names never comes", async () => {
+    const { of, dropped } = await drafted([...daycare, grant("staff", "pages", ["dogs", "bills"])]);
+    expect(of("staff")).toEqual({});
+    expect(dropped).toEqual([
+      expect.stringMatching(/^grant staff pages: There is no page named "bills"/),
+    ]);
+  });
 });

@@ -831,6 +831,43 @@ test("a role for keys opens no page without a warning; write without read under 
   expect(codes(roles("  sales: { pages: all, create: [Customer] }\n"))).toEqual([]);
 });
 
+test("a kind visitors read all of is not one a role cannot read", () => {
+  const spec = `smithable: 0.1
+app: { name: Boats }
+models:
+  Boat: { fields: { name: string!, ready: bool } }
+  Hire: { fields: { day: date! } }
+pages:
+  boats: { crud: Boat }
+`;
+  const { ir } = validateSpec({ path: "smithable.yml", text: spec });
+  const unread = (grant: string, read: string) =>
+    validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+defaultRole: staff
+roles:
+  admin: all
+  staff: { pages: all, ${grant} }
+public: { pages: [boats], read: ${read} }
+`,
+      },
+      ir,
+    )
+      .diagnostics.filter((d) => d.code === "write-without-read")
+      .map((d) => d.message);
+  expect(unread("write: [Boat], delete: [Boat]", "[Boat]")).toEqual([]);
+  // Read in part, or another kind beside it, or every kind: still unseen.
+  expect(unread("write: [Boat]", "[{ Boat: { where: { ready: true } } }]")).toHaveLength(1);
+  expect(unread("write: [Boat, Hire]", "[Boat]")).toEqual([
+    expect.stringMatching(/^staff may change others' Hire it cannot read/),
+  ]);
+  expect(unread("write: all", "[Boat]")).toHaveLength(1);
+});
+
 test("a standard action is run too by the roles whose actions grant names it, without write on its model", () => {
   const spec = `smithable: 0.1
 app: { name: Gym }

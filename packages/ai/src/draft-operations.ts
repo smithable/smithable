@@ -167,10 +167,16 @@ function neverFills(files: ProjectFiles): string | undefined {
   return found && `${found.message} ${found.hint ?? ""}`.trim();
 }
 
+/** Whether a later grant sets what an earlier one did: the same part of the role, or all of it. */
+const replaces = (later: Step, earlier: Step) =>
+  later.op === "grant" &&
+  later.args.role === earlier.args.role &&
+  [earlier.args.what, "all", "none"].includes(later.args.what as string);
+
 /**
  * Applies steps in order: a slip in the field shorthand is mended, a step already applied or
- * already there is skipped, a model referred to before it is added is added first, and a step
- * that still cannot be applied is kept with its reason for the model.
+ * already there is skipped, a model referred to before it is added is added first, a grant waits
+ * for what it names, and a step that still cannot be applied is kept with its reason for the model.
  */
 function applyAll(
   start: ProjectFiles,
@@ -182,8 +188,11 @@ function applyAll(
   const queue: Step[] = steps.map((raw) => ({ op: raw.op, args: raw.args ?? {} }));
   /** Steps put back once for a model added later; a second time they are refused, not looped. */
   const deferred = new Set<string>();
+  /** Grants before the page, model or action they name (T7180): tried again after each addition. */
+  let waiting: Refusal[] = [];
   while (queue.length) {
     const step = queue.shift() as Step;
+    waiting = waiting.filter((w) => !replaces(step, w.step));
     if (done.some((d) => JSON.stringify(d) === JSON.stringify(step))) continue;
     // User is built in: a model of that name is dropped, references to it then mean users.
     if (step.op === "addModel" && step.args.model === "User") continue;
@@ -326,6 +335,10 @@ function applyAll(
         queue.unshift({ op: "addUsersPage", args: {} }, step);
         continue;
       }
+      if (step.op === "grant" && /There is no (?:page|model|action) named/.test(message)) {
+        waiting.push({ step: applied, message });
+        continue;
+      }
       const later = missing
         ? queue.findIndex((q) => q.op === "addModel" && q.args.model === missing)
         : -1;
@@ -347,8 +360,12 @@ function applyAll(
     }
     files = next;
     done.push(applied);
+    if (/^add(?:Model|Action|\w*Page)$/.test(applied.op)) {
+      queue.unshift(...waiting.map((w) => w.step));
+      waiting = [];
+    }
   }
-  return { files, refused };
+  return { files, refused: [...refused, ...waiting] };
 }
 
 /**
@@ -743,8 +760,11 @@ const refusalsText = (refused: Refusal[], unshown: AnyOperation[]) =>
 
 /** What a step was about, for the person who is told that it was left out. */
 const droppedText = ({ step, message }: Refusal) => {
-  const { action, model, field, page } = step.args;
-  const what = action ?? page ?? (model ? (field ? `${model}.${field}` : model) : "");
+  const { action, model, field, page, role } = step.args;
+  const what =
+    step.op === "grant"
+      ? `${role} ${step.args.what}`
+      : (action ?? page ?? (model ? (field ? `${model}.${field}` : model) : ""));
   return `${step.op} ${String(what)}: ${message}`;
 };
 
@@ -904,6 +924,11 @@ export async function draftProjectByOperations(options: {
     // Notices refused and not set up since (T4806): each goes back once with the draft's flaws, and
     // is named when it is still missing.
     let unsent: Refusal[] = unfinished?.unsent ?? [];
+    // Grants refused, and how many steps were applied by then: one no later grant of the kept draft
+    // sets instead is named as left out, never missing without a word (T7180).
+    const ungranted = (from: Refusal[]) =>
+      from.filter((r) => r.step.op === "grant").map((refusal) => ({ refusal, at: done.length }));
+    const lost = ungranted(unfinished?.refused ?? []);
     const unsentNames = () =>
       unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
     // The best the draft has been, by its flaws: a remedy that makes it worse (personal details
@@ -918,6 +943,9 @@ export async function draftProjectByOperations(options: {
       const failure = options.fullWebsiteImport && websiteDraftProblem(selected);
       if (failure) return { kind: "failed", message: failure, usage };
       const steps = [...(best ? done.slice(0, best.count) : done)];
+      for (const { refusal, at } of lost)
+        if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
+          dropped.push(droppedText(refusal));
       const chosen = applyAll(
         offerTransitions(selected, steps),
         steps,
@@ -970,7 +998,9 @@ export async function draftProjectByOperations(options: {
           const opens = ir?.pages.some((p) => p.pattern.kind !== "users");
           if (opens && !checkSpecFiles(toFiles(files)).length) {
             // A refused notice is named by draftOf.
-            const left = refused.filter((r) => !isNotice(r.step)).map(droppedText);
+            const left = refused
+              .filter((r) => !isNotice(r.step) && r.step.op !== "grant")
+              .map(droppedText);
             const draft = draftOf([...droppedBefore, ...left]);
             if (draft.kind === "draft") return draft;
           }
@@ -1026,6 +1056,7 @@ export async function draftProjectByOperations(options: {
       }
       files = outcome.files;
       refused = outcome.refused;
+      lost.push(...ungranted(refused));
       const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
       unsent = missingNotices(unsent, done, before.count, refused, ir);
       const last = round === MAX_ROUNDS;

@@ -89,7 +89,7 @@ everything), then **Anyone**, not signed in (the `public` block). Rows, in group
 - **Warnings in place,** from the tab's own reading of the auth file, the same rules as the
   validator's (the grid has the files; it does not map the validator's line numbers back to
   cells): `write-without-read` as a mark beside a "change" or "delete" tick whose "see" is not
-  ticked under `private`, with the hint "tick See too, or they cannot open what they may
+  ticked under `private` (nor read in full by Anyone, T7180), with the hint "tick See too, or they cannot open what they may
   change"; `role-opens-nothing` under a column header with no page ticked (and not a role for
   keys); `public-personal-data` beside an Anyone "read" tick on a model with personal data;
   `public-page-closed-records` beside an Anyone "open" tick on a page whose records Anyone

@@ -83,7 +83,7 @@ export function publicNote(name: string, description?: string): string | undefin
 
 const ACCESS_QUESTION =
   "Should everyone who signs in see all of these records, or each person only their own?";
-const SHARED_ANSWER = "Everyone who signs in sees all of these";
+export const SHARED_ANSWER = "Everyone who signs in sees all of these";
 const OWN_ANSWER = "Each person sees only their own";
 /** Offered when the description says both (T3269): what each role sees, as it says. */
 const ROLE_ANSWER = "It depends on the role, as the description says";
@@ -730,7 +730,16 @@ export function draftOffers(files: Record<string, string>): {
         ? [id]
         : [],
     );
-    if (!pages.length) continue;
+    if (!pages.length) {
+      // Nothing is opened by guessing: asked (T7180).
+      assumptions.push({
+        part: "roles",
+        question: `Which pages can ${name} open?`,
+        chosen: `None yet, so ${name} sees nothing after signing in. Choose them in Who can, under No code.`,
+        options: [],
+      });
+      continue;
+    }
     steps.push({ op: "grant", args: { role: name, what: "pages", names: pages } });
     assumptions.push({
       part: "roles",

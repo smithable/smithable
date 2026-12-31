@@ -62,6 +62,22 @@ test("change without see under private access, and a role that opens no page", (
   ]);
 });
 
+test("a kind anyone reads all of needs no See too", () => {
+  const unseen = (read: string[], readWhere = {}) => {
+    const { ir, auth } = readFor(read, readWhere);
+    return gridWarnings(ir, auth).filter((w) => w.kind === "write-without-read");
+  };
+  const readFor = (names: string[], readWhere: object) => {
+    const { ir, auth } = read("booking", (t) =>
+      t.replace("pages: [my-bookings]", "write: [Booking]"),
+    );
+    return { ir, auth: { ...auth, public: { ...auth.public, read: names, readWhere } as never } };
+  };
+  expect(unseen([])).toHaveLength(1);
+  expect(unseen(["Booking"])).toEqual([]);
+  expect(unseen(["Booking"], { Booking: {} })).toHaveLength(1);
+});
+
 test("anyone reading personal data, and a public page whose records anyone cannot read", () => {
   const { ir, auth } = read("booking", (t) =>
     t.replace("    - ClassType\n", "    - Message\n").replace("create: [Message]", "create: []"),

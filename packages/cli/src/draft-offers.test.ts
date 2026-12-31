@@ -154,7 +154,11 @@ api: { models: [Request] }
   expect(generated.find((f) => f.path === "src/generated/pages.ts")?.content).toContain(
     'guides: { public: false, roles: ["admin", "staff"]',
   );
-  expect(draftOffers(result.files)).toEqual({ files: result.files, assumptions: [] });
+  // A role no list can be given to is asked about, and a second pass opens nothing more.
+  expect(result.assumptions.map((a) => `${a.question} ${a.chosen}`)).toContain(
+    "Which pages can writer open? None yet, so writer sees nothing after signing in. Choose them in Who can, under No code.",
+  );
+  expect(draftOffers(result.files).files).toEqual(result.files);
 });
 
 test("under shared access only a list for a role's own grant is added, never team management", () => {
