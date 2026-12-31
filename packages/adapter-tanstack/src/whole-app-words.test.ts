@@ -126,11 +126,6 @@ const UNDECIDED: Kept[] = [
     says: /^The app answers questions it can read by itself/,
   },
   {
-    why: "an event in Activity with no words in any language",
-    in: /^src\/kit\/outgoing\.server\.ts$/,
-    says: /^call sent again$/,
-  },
-  {
     why: "a browser whose push address or keys are refused, under the person's choices",
     in: /^src\/kit\/push\.server\.ts$/,
     says: /^This (push address cannot be used|browser's push keys)/,

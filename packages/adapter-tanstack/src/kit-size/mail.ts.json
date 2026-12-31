@@ -1,3 +1,4 @@
 {
-  "limit": 250
+  "limit": 260,
+  "reason": "Telling a mailbox that does not exist from a refusal that can be lifted (T5600)."
 }

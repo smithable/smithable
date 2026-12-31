@@ -190,6 +190,15 @@ export function refusedBy(error: unknown): string {
   return codes.join(" ") || "unknown";
 }
 
+/**
+ * Whether the mail server said that there is no such mailbox, which it will say tomorrow too. A
+ * refusal with another reason in its code (5.7.1: sending is paused, or not allowed) can be lifted.
+ */
+export function noMailbox(error: unknown): boolean {
+  const { command, response } = (error ?? {}) as { command?: unknown; response?: unknown };
+  return command === "RCPT TO" && /^55[013][ -](?!5\.(?!1\.[^78]))/.test(String(response));
+}
+
 /** What a mail holds as quoted-printable or base64, as it does with an å in it, in plain text. */
 function decoded(text: string, encoding: string): string {
   if (/^b/i.test(encoding)) return Buffer.from(text, "base64").toString();

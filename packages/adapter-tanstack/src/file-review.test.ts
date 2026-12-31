@@ -97,6 +97,14 @@ test("the review page: its list, Approve and Reject, the reviewer's file, the me
   );
 });
 
+test("the reviewers' mail goes by the outbox: its tables, its sender and Send again, with no outgoing entry", () => {
+  expect(ir.outgoing).toEqual([]);
+  expect(file("src/db/schema.ts")).toContain('"outgoing_mail"');
+  expect(file("src/kit/review-mail.server.ts")).toContain("queueReview({");
+  expect(file("src/generated/clocks.server.ts")).toContain('import "#/kit/outgoing.server";');
+  expect(files.some((f) => f.content.includes("{ mail: r.details.mail }"))).toBe(true);
+});
+
 test("an app without review gets none of its kit", () => {
   const plain = validateSpec({
     path: "smithable.yml",
@@ -105,6 +113,7 @@ test("an app without review gets none of its kit", () => {
   const made = generateApp(plain, { smithableVersion: "0.0.0", auth, content: emptyContent() });
   expect(made.some((f) => f.path === "src/kit/Review.tsx")).toBe(false);
   expect(made.some((f) => f.path === "src/kit/review-mail.server.ts")).toBe(false);
+  expect(made.some((f) => f.path === "src/kit/outgoing.server.ts")).toBe(false);
 });
 
 test("trashed records enforce unheld for required reviewed files and veiled for optional reviewed files", () => {

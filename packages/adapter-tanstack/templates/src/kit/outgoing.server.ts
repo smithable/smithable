@@ -14,8 +14,15 @@ import { audit } from "./audit.server";
 import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
-import { type Mail, mailAddress, mailConfigured, refusedBy, sendMail } from "./mail";
-import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
+import { type Mail, mailAddress, mailConfigured, noMailbox, refusedBy, sendMail } from "./mail";
+import {
+  notAllowed,
+  pauseAfter,
+  privateAddress,
+  stopping,
+  targetSettings,
+  withoutTokens,
+} from "./outgoing";
 import { timerMessage } from "./timer-work.server";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
@@ -100,7 +107,10 @@ export interface Thread {
   keep(messageId: string): void;
 }
 
-/** A new message id at the sender's own domain, with its angle brackets. */
+/**
+ * A new message id at the sender's own domain, with its angle brackets. Kept with the mail, so one
+ * that goes twice (stopped before its result was written) is the same mail to who gets it.
+ */
 function messageId(): string {
   const domain = /@([^@\s]+)$/.exec(mailAddress() ?? "")?.[1] ?? "localhost";
   return `<${randomUUID()}@${domain}>`;
@@ -230,10 +240,10 @@ export function dayWords(day: string): string {
 const hooks = globalThis as {
   /** Push's lane in the outbox, and its Send again (push.server.ts). */
   appPushLane?: (now: number) => Promise<number>;
-  appPushAgain?: (id: number) => boolean;
+  appPushAgain?: (id: number, viewer: Viewer) => boolean;
   /** Texts' lane and Send again (sms.server.ts). */
   appSmsLane?: (now: number) => Promise<number>;
-  appSmsAgain?: (id: number) => boolean;
+  appSmsAgain?: (id: number, viewer: Viewer) => boolean;
   appOnQueued?: (
     proof: { table: "mail" | "push"; id: number },
     to: { id?: string | null; email: string },
@@ -279,7 +289,7 @@ export function queueMail(
         const viewed = address === undefined ? s : s.split(VIEW_MARK).join(address);
         return paying === undefined ? viewed : viewed.split(PAY_MARK).join(paying);
       };
-      const id = thread ? messageId() : undefined;
+      const id = messageId();
       const queued = tx
         .insert(outgoingMail)
         .values({
@@ -289,9 +299,9 @@ export function queueMail(
           to: email,
           subject: at(subject),
           text: at(text),
-          ...(thread && id
+          messageId: id,
+          ...(thread
             ? {
-                messageId: id,
                 inReplyTo: thread.inReplyTo ?? null,
                 references: thread.references.join(" ") || null,
                 replyTo: thread.replyTo ?? null,
@@ -308,7 +318,7 @@ export function queueMail(
           { id: person.id, email },
           happening,
         );
-      if (thread && id) thread.keep(id);
+      thread?.keep(id);
     });
     if (fresh) {
       onNew?.();
@@ -357,6 +367,7 @@ export function queueContact(mail: Mail, kept?: { model: string; record: number 
             to,
             subject: mail.subject,
             text: mail.text,
+            messageId: messageId(),
             replyTo: mail.replyTo ?? null,
           })
           .run();
@@ -364,6 +375,14 @@ export function queueContact(mail: Mail, kept?: { model: string; record: number 
     ),
   );
   if (fresh) sendSoon();
+}
+
+/** Queues the app's own mail that files wait for a reviewer (review-mail.server.ts). */
+export function queueReview(mail: Pick<Mail, "subject" | "text"> & { to: string }): void {
+  db.insert(outgoingMail)
+    .values({ entry: ":review", ...mail, messageId: messageId() })
+    .run();
+  sendSoon();
 }
 
 /** A call to a named target: the record as the API gives it, with what happened and when. */
@@ -444,6 +463,7 @@ const outbox = everyInstance.appOutbox;
 
 /** Sends a bounded batch of each transport; each has its own process-wide guard. */
 export async function sendDue(now = Date.now()): Promise<number> {
+  if (stopping()) return 0;
   const results = await Promise.allSettled([
     sendMails(now),
     drainCalls(now),
@@ -514,7 +534,8 @@ async function recordDelivery(
         }
         return;
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, delay).unref?.());
+      // Holds a stop: what went out is written down before the process ends.
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
       delay = Math.min(30_000, delay * 2);
     }
   }
@@ -543,6 +564,7 @@ async function sendMails(now: number): Promise<number> {
       .all();
     more = due.length === BATCH;
     for (const mail of due) {
+      if (stopping()) break;
       if (outbox.unrecorded?.has(`mail:${mail.id}`)) continue;
       const its = eq(outgoingMail.id, mail.id);
       // Its record was forgotten in the log since the batch was read: it is not sent.
@@ -617,7 +639,9 @@ async function sendMails(now: number): Promise<number> {
       } catch (error) {
         const tries = mail.tries + 1;
         const why = (codes ?? wordsOf)(error);
-        const late = now - mail.createdAt.getTime() >= DAY;
+        // Its day begins with the first try, however long it waited for that.
+        const first = tries === 1;
+        const late = noMailbox(error) || (!first && now - mail.createdAt.getTime() >= DAY);
         await recordDelivery(
           () =>
             db.transaction((tx) => {
@@ -626,7 +650,12 @@ async function sendMails(now: number): Promise<number> {
                 .set(
                   late
                     ? { tries, error: why, failedAt: new Date() }
-                    : { tries, error: why, nextAt: new Date(now + pauseAfter(tries)) },
+                    : {
+                        tries,
+                        error: why,
+                        nextAt: new Date(now + pauseAfter(tries)),
+                        ...(first ? { createdAt: new Date(now) } : {}),
+                      },
                 )
                 .where(its)
                 .run().changes;
@@ -639,7 +668,7 @@ async function sendMails(now: number): Promise<number> {
                 });
               // Said at once, not after a day: it is tried again by itself. No mail server
               // words, and no `mail` id, which is what offers Send again.
-              else if (tries === 1)
+              else if (first)
                 audit(tx, null, {
                   action: "mail not sent yet",
                   ...about,
@@ -694,15 +723,21 @@ export function waitingCalls(target: string): number {
 }
 
 const SENT_AGAIN = "call sent again";
+const NOT_YET = "call not made yet";
 
-/** Whether an administrator sent the call again in the last day, by its line in Activity. */
-const sentAgain = (call: number, now: number) =>
-  db
-    .select({ details: auditLog.details })
-    .from(auditLog)
-    .where(and(eq(auditLog.action, SENT_AGAIN), gt(auditLog.at, new Date(now - DAY))))
-    .all()
-    .some((line) => line.details?.call === call);
+/**
+ * Whether the call's day of tries began in the last day, by its line in Activity: its first try
+ * failed then, or an administrator sent it again.
+ */
+const begun = (call: number, now: number) =>
+  [NOT_YET, SENT_AGAIN].some((action) =>
+    db
+      .select({ details: auditLog.details })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, action), gt(auditLog.at, new Date(now - DAY))))
+      .all()
+      .some((line) => line.details?.call === call),
+  );
 
 /** Sends the calls that are due, signed; a target without its settings waits for them. */
 async function sendCalls(now: number): Promise<{ done: number; more: boolean }> {
@@ -721,6 +756,7 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
     .limit(BATCH)
     .all();
   for (const call of due) {
+    if (stopping()) break;
     if (outbox.unrecorded?.has(`call:${call.id}`)) continue;
     // Its record was forgotten in the log since the batch was read: it is not made.
     const its = eq(outgoingCall.id, call.id);
@@ -857,7 +893,8 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
                 ? error.message
                 : String(error);
       const pause = refused === 407 ? MINUTE : refused === 429 ? 10 * MINUTE : pauseAfter(tries);
-      const late = now - call.createdAt.getTime() >= DAY && !sentAgain(call.id, now);
+      const first = tries === 1;
+      const late = !first && now - call.createdAt.getTime() >= DAY && !begun(call.id, now);
       await recordDelivery(() =>
         db.transaction((tx) => {
           tx.update(outgoingCall)
@@ -874,6 +911,13 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
               ...about,
               details: { outgoing: call.entry, target: call.target, call: call.id, error: why },
             });
+          // Said at once, as of a mail: it is tried again by itself, for a day from now.
+          else if (first)
+            audit(tx, null, {
+              action: NOT_YET,
+              ...about,
+              details: { outgoing: call.entry, target: call.target, call: call.id },
+            });
         }),
       );
       log.warn("A call could not be made", {
@@ -888,23 +932,17 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
 }
 
 /**
- * "Send again" on a mail or call that was given up (administrators): tried again from now, for
- * a day. A mail's day starts again with its createdAt; a call's createdAt is in its
- * Idempotency-Key, so its new day starts with the line in Activity.
+ * "Send again" on a mail, call, push or text that was given up (administrators): tried again from
+ * now, for a day, with a line in Activity of who asked. A mail's day starts with its createdAt, set again here and at its first failure; a call's
+ * createdAt is in its Idempotency-Key, so its day starts with the line in Activity.
  */
 export function sendAgain(
   viewer: Viewer | null,
   again: { mail: number } | { call: number } | { push: number } | { sms: number },
 ): void {
   if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
-  if ("push" in again) {
-    if (hooks.appPushAgain?.(again.push)) sendSoon();
-    return;
-  }
-  if ("sms" in again) {
-    if (hooks.appSmsAgain?.(again.sms)) sendSoon();
-    return;
-  }
+  if ("push" in again) return void (hooks.appPushAgain?.(again.push, viewer) && sendSoon());
+  if ("sms" in again) return void (hooks.appSmsAgain?.(again.sms, viewer) && sendSoon());
   const fresh = {
     failedAt: null,
     error: null,
@@ -913,11 +951,22 @@ export function sendAgain(
   };
   const changed =
     "mail" in again
-      ? db
-          .update(outgoingMail)
-          .set({ ...fresh, createdAt: new Date() })
-          .where(and(eq(outgoingMail.id, again.mail), isNull(outgoingMail.sentAt)))
-          .run().changes
+      ? db.transaction((tx) => {
+          const givenUp = and(eq(outgoingMail.id, again.mail), isNotNull(outgoingMail.failedAt));
+          const mail = tx.select().from(outgoingMail).where(givenUp).get();
+          if (!mail) return 0;
+          audit(tx, viewer, {
+            action: "mail sent again",
+            model: mail.model ?? undefined,
+            record: mail.recordId ?? undefined,
+            details: { outgoing: mail.entry, email: mail.to, mail: mail.id },
+          });
+          return tx
+            .update(outgoingMail)
+            .set({ ...fresh, createdAt: new Date() })
+            .where(givenUp)
+            .run().changes;
+        })
       : db.transaction((tx) => {
           // Only one given up: not sent, under way or waiting for its address.
           const givenUp = and(eq(outgoingCall.id, again.call), isNotNull(outgoingCall.failedAt));
@@ -931,7 +980,10 @@ export function sendAgain(
           });
           return tx.update(outgoingCall).set(fresh).where(givenUp).run().changes;
         });
-  if (changed) sendSoon();
+  if (!changed) return;
+  // One that went without its result being recorded is held back from a retry, not from a person.
+  outbox.unrecorded?.delete("mail" in again ? `mail:${again.mail}` : `call:${again.call}`);
+  sendSoon();
 }
 
 // What was queued before a restart goes out after it; then every minute, for the retries. A

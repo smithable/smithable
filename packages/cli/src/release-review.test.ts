@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { BETA } from "./beta.js";
 import { git } from "./git.js";
 import {
   beginChecks,
@@ -245,6 +246,60 @@ test("a pending deployment record is unavailable, not a first release", () => {
   const dir = fixture();
   beginDeployment(dir);
   expect(releaseReview(dir).baselineState).toBe("unavailable");
+});
+
+test("the preview suggestion identifies newly changed pages in a local deployment", () => {
+  const dir = fixture();
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    `${spec}  home: { route: /, sections: { intro: { text: } } }\n`,
+  );
+  expect(releaseReview(dir).previewChangedPages).toEqual([]);
+  recordDeployment(dir);
+  const changed = `${spec.replace("{ crud: Note }", "{ route: /all-notes, crud: Note }")}  home: { route: /, sections: { intro: { text: } } }\n`;
+  writeFileSync(join(dir, "smithable.yml"), changed);
+  expect(releaseReview(dir).previewChangedPages).toEqual(["notes"]);
+});
+
+test("local deployments compare page text and can still read older evidence", () => {
+  const dir = fixture();
+  const companion = join(dir, "smithable.content.yml");
+  const content = "smithableContent: 0.1\nlanguage: en\npages: { notes: { title: Notes } }\n";
+  writeFileSync(companion, content);
+  const snapshot = deploymentSnapshot(dir);
+  recordDeployment(dir, snapshot);
+  expect(releaseReview(dir).previewChangedPages).toEqual([]);
+  writeFileSync(companion, content.replace("title: Notes", "title: Field notes"));
+  expect(releaseReview(dir).previewChangedPages).toEqual(["notes"]);
+  const { previewPages: _previewPages, ...older } = snapshot;
+  recordDeployment(dir, older);
+  expect(releaseReview(dir).previewChangedPages).toEqual([]);
+});
+
+test("the hosted preview suggestion compares the page's text to the live commit", () => {
+  const dir = fixture();
+  const companion = join(dir, "smithable.content.yml");
+  const content = "smithableContent: 0.1\nlanguage: en\npages: { notes: { title: Notes } }\n";
+  writeFileSync(companion, content);
+  expect(git(dir, ["add", "."]).ok).toBe(true);
+  expect(git(dir, ["commit", "-m", "Published fixture"]).ok).toBe(true);
+  const { out: live } = git(dir, ["rev-parse", "HEAD"]);
+  mkdirSync(join(dir, "data/.smithable"), { recursive: true });
+  writeFileSync(
+    join(dir, BETA),
+    JSON.stringify({
+      release: {
+        url: "https://example.com",
+        reviewed: null,
+        staging: "locked",
+        production: "live",
+        live,
+      },
+    }),
+  );
+  expect(releaseReview(dir, { hosted: true }).previewChangedPages).toEqual([]);
+  writeFileSync(companion, content.replace("title: Notes", "title: Field notes"));
+  expect(releaseReview(dir, { hosted: true }).previewChangedPages).toEqual(["notes"]);
 });
 
 test("hosted projects without local deployment evidence keep migration comparison unavailable", () => {

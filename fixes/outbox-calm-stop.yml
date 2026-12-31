@@ -1,0 +1,9 @@
+id: outbox-calm-stop
+title: An app that was stopped or updated while it was sending began the next mail, call or text, so one could be cut off and go twice, and a mail that went twice looked like two different mails.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:outgoing]
+  kit: [src/kit/outgoing.server.ts]
+migration: none

@@ -26,8 +26,8 @@ export interface ActivityLine {
   details?: Record<string, string> | null;
   /** When the line is about a deleted record or a removed user: what Forget blanks. */
   forget?: Forgotten;
-  /** A mail or a call that was given up, for "Send again". */
-  resend?: { mail: number } | { call: number };
+  /** A mail, call, text or push that was given up, for "Send again". */
+  resend?: { mail: number } | { call: number } | { sms: number } | { push: number };
   resumeStep?: TimerStep;
   /** An import the viewer can undo, less than a day old (A 238). */
   undo?: { model: string; id: number };
@@ -71,7 +71,7 @@ export function ActivityLog({
   waiting?: number;
   onFilter?: (next: ActivityFilters) => void;
   onForget?: (target: Forgotten) => Promise<unknown>;
-  onResend?: (again: { mail: number } | { call: number }) => Promise<unknown>;
+  onResend?: (again: NonNullable<ActivityLine["resend"]>) => Promise<unknown>;
   onResumeStep?: (step: TimerStep) => Promise<unknown>;
   /** Takes an import back; says what was undone (or why not). */
   onUndoImport?: (line: { model: string; id: number }) => Promise<string>;
@@ -281,7 +281,7 @@ function TargetSummary({
   waiting?: number;
   app: AppUi;
 }) {
-  const last = lines.find((l) => l.action === "called" || l.action === "call not made");
+  const last = lines.find((l) => /^call(ed| not made)/.test(l.action));
   return (
     <p data-part="target-summary" className="text-sm">
       <span className="font-semibold">{w.callsTo(target)}</span>{" "}
@@ -290,7 +290,9 @@ function TargetSummary({
             formatValue({ name: "at", kind: "datetime", label: "", required: false }, last.at, app),
             last.action === "called"
               ? w.answered(String(last.details?.status ?? ""))
-              : w.callNotMade,
+              : last.action === "call not made"
+                ? w.callNotMade
+                : w.callNotMadeYet,
           )
         : w.noCallsYet}
       {waiting ? ` ${w.callsWaiting(waiting)}` : null}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
@@ -11,6 +12,7 @@ const { timerMessage } = (await import(
 const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
   delete state.appOutbox;
+  Reflect.deleteProperty(globalThis, Symbol.for("app.stopping"));
   vi.useRealTimers();
 });
 
@@ -24,6 +26,9 @@ const mailKit = readFileSync(
 const refusedBy = new Function(
   `${stripTypeScriptTypes(/export (function refusedBy[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return refusedBy;`,
 )() as (error: unknown) => string;
+const noMailbox = new Function(
+  `${stripTypeScriptTypes(/export (function noMailbox[\s\S]*?\n\})/.exec(mailKit)?.[1] ?? "")}; return noMailbox;`,
+)() as (error: unknown) => boolean;
 const mailAddress = new Function(
   `${stripTypeScriptTypes(
     /export const mailFrom[\s\S]*?\n\};/.exec(mailKit)?.[0].replaceAll("export ", "") ?? "",
@@ -32,7 +37,8 @@ const mailAddress = new Function(
 
 // The rule that limits what a target may be sent, as the generated apps get it.
 const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
-const { notAllowed, pauseAfter } = (await import(kitPath)) as {
+const { notAllowed, pauseAfter, stopping } = (await import(kitPath)) as {
+  stopping: () => boolean;
   notAllowed: unknown;
   pauseAfter: (tries: number) => number;
 };
@@ -134,6 +140,7 @@ function fixture() {
       "lte",
       "sendMail",
       "refusedBy",
+      "noMailbox",
       "mailAddress",
       "mailConfigured",
       "audit",
@@ -144,13 +151,14 @@ function fixture() {
       "targetSettings",
       "notAllowed",
       "pauseAfter",
+      "stopping",
       "withoutTokens",
       "createHmac",
       "randomUUID",
       "outsideTrace",
       "Conflict",
       "timerMessage",
-      `${source}; return {sendDue, workedOut, queueMail, queueContact, sendAgain, waitingCalls, db};`,
+      `${source}; return {sendDue, workedOut, queueMail, queueContact, queueReview, sendAgain, waitingCalls, db};`,
     )(
       db,
       mail,
@@ -167,6 +175,7 @@ function fixture() {
       (column: string, value: Date) => (r: Row) => (cell(r, column) as Date) <= value,
       sendMail,
       refusedBy,
+      noMailbox,
       mailAddress,
       () => true,
       (_tx: unknown, _viewer: unknown, line: object) => {
@@ -185,6 +194,7 @@ function fixture() {
       }),
       notAllowed,
       pauseAfter,
+      stopping,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
       randomUUID,
@@ -196,7 +206,8 @@ function fixture() {
       db: unknown;
       queueMail(tx: unknown, viewer: null, happening: object, to: object[], own: boolean): number;
       queueContact(mail: object, kept?: object): void;
-      sendAgain(viewer: object, again: { call: number }): void;
+      queueReview(mail: object): void;
+      sendAgain(viewer: object, again: { call: number } | { mail: number }): void;
       waitingCalls(target: string): number;
       workedOut(
         fields: [string, string, () => unknown, (v: unknown) => string][],
@@ -367,10 +378,36 @@ test("a call's key is the same on every try, Send again and its new day included
   expect(audited).toHaveLength(lines);
 });
 
+test("Send again on a mail says who asked, and does nothing for one that is not given up", async () => {
+  const { rows, row, sendMail, load, audited } = fixture();
+  rows.mail.push({ ...row(1), entry: "welcome", to: "a@b.example", failedAt: new Date() } as never);
+  const { sendDue, sendAgain } = load();
+  sendAgain({ role: "admin" }, { mail: 1 });
+  const line = {
+    action: "mail sent again",
+    details: { outgoing: "welcome", email: "a@b.example", mail: 1 },
+  };
+  expect(audited).toMatchObject([line]);
+  // Waiting, and then sent: a second press changes and says nothing.
+  sendAgain({ role: "admin" }, { mail: 1 });
+  expect(audited).toHaveLength(1);
+  await sendDue();
+  expect(sendMail).toHaveBeenCalledTimes(1);
+  const lines = audited.length;
+  sendAgain({ role: "admin" }, { mail: 1 });
+  await sendDue();
+  expect(sendMail).toHaveBeenCalledTimes(1);
+  expect(audited).toHaveLength(lines);
+  expect(() => sendAgain({ role: "support" }, { mail: 1 })).toThrow();
+});
+
 test("only its own Send again gives an old call a new day (T5012)", async () => {
   const { rows, row, post, load } = fixture();
   const old = new Date(Date.now() - 48 * HOUR);
-  rows.call.push({ ...row(1), createdAt: old }, { ...row(2), createdAt: old, failedAt: old });
+  rows.call.push(
+    { ...row(1), createdAt: old, tries: 9 },
+    { ...row(2), createdAt: old, failedAt: old },
+  );
   post.mockRejectedValue(new Error("no answer"));
   // One more that was given up, and that nobody sends again.
   rows.call.push({ ...row(3), createdAt: old, failedAt: old });
@@ -384,6 +421,156 @@ test("only its own Send again gives an old call a new day (T5012)", async () => 
   expect(rows.call[1]?.failedAt).toBeNull();
   expect(keysOf(post)).toEqual([`1-${old.getTime()}`, `2-${old.getTime()}`]);
 });
+
+test("a call that waited longer than a day has its day of tries, and its first failure is said once", async () => {
+  const { rows, row, post, load, audited } = fixture();
+  rows.call.push({ ...row(1), createdAt: new Date(Date.now() - 48 * HOUR) });
+  post.mockResolvedValue(503);
+  const { sendDue } = load();
+  const from = Date.now();
+  await sendDue();
+  const first = { action: "call not made yet", details: { target: "test", call: 1 } };
+  expect(rows.call[0]).toMatchObject({ tries: 1 });
+  expect(rows.call[0]?.failedAt).toBeUndefined();
+  expect(audited).toMatchObject([first]);
+  while (!rows.call[0]?.failedAt && Date.now() - from < 30 * HOUR) {
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await sendDue();
+  }
+  const took = Number(rows.call[0]?.failedAt) - from;
+  expect(took).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(took).toBeLessThan(28 * HOUR);
+  expect(audited).toMatchObject([first, { action: "call not made", details: { call: 1 } }]);
+});
+
+test("a mail that waited longer than a day has its day of tries", async () => {
+  const { rows, row, sendMail, load } = fixture();
+  rows.mail.push({ ...row(1), createdAt: new Date(Date.now() - 48 * HOUR) });
+  sendMail.mockRejectedValue(new Error("connect ECONNREFUSED"));
+  const { sendDue } = load();
+  const from = Date.now();
+  while (!rows.mail[0]?.failedAt && Date.now() - from < 30 * HOUR) {
+    await sendDue();
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+  }
+  const took = Number(rows.mail[0]?.failedAt) - from;
+  expect(took).toBeGreaterThanOrEqual(24 * HOUR);
+  expect(took).toBeLessThan(28 * HOUR);
+});
+
+test("a mail to no mailbox is given up at once; what can be lifted is tried again", async () => {
+  // As nodemailer 11.4.1 throws them, read from a server that answered so.
+  const refused = (command: string, response: string, code = "EENVELOPE") =>
+    Object.assign(new Error(response), {
+      code,
+      command,
+      response,
+      responseCode: Number(response.slice(0, 3)),
+    });
+  const gone = [
+    "550 5.1.1 no such user",
+    "550-5.1.1 The account\n550 5.1.1 does not exist",
+    "550 No such user",
+    "553 5.1.3 bad address",
+  ].map((answer) => refused("RCPT TO", answer));
+  const lifted = [
+    refused("RCPT TO", "451 4.3.0 later"),
+    refused("RCPT TO", "550 5.7.1 This app's mail is paused"),
+    refused("RCPT TO", "550-5.7.1 Not\n550 5.7.1 allowed"),
+    refused("RCPT TO", "552 5.2.2 mailbox full"),
+    refused("MAIL FROM", "550 5.1.8 bad sender"),
+    refused("AUTH PLAIN", "535 5.7.8 bad credentials", "EAUTH"),
+    new Error("550 5.1.1 only in words"),
+  ];
+  for (const [errors, givenUp] of [
+    [gone, true],
+    [lifted, false],
+  ] as const)
+    for (const error of errors) {
+      const { rows, row, sendMail, load, audited } = fixture();
+      rows.mail.push(row(1));
+      sendMail.mockRejectedValue(error);
+      await load().sendDue();
+      expect([error.message, Boolean(rows.mail[0]?.failedAt)]).toEqual([error.message, givenUp]);
+      expect(audited).toMatchObject([
+        givenUp
+          ? { action: "mail not sent", details: { mail: 1 } }
+          : { action: "mail not sent yet" },
+      ]);
+    }
+});
+
+test("a reviewer's mail the server does not take is tried again and shown in Activity", async () => {
+  const { rows, sendMail, load, audited } = fixture();
+  sendMail.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+  load().queueReview({ to: "ada@market.example", subject: "A file awaits", text: "It waits" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rows.mail[0]).toMatchObject({ entry: ":review", tries: 1 });
+  await vi.advanceTimersByTimeAsync(60_000);
+  await load().sendDue();
+  expect(rows.mail[0]?.sentAt).toBeInstanceOf(Date);
+  const details = { outgoing: ":review", email: "ada@market.example" };
+  expect(audited).toMatchObject([
+    { action: "mail not sent yet", details },
+    { action: "mailed", details },
+  ]);
+});
+
+test("a mail that goes twice has one Message-ID, an entry's and a contact form's", async () => {
+  const { rows, sendMail, load } = fixture();
+  const kit = load();
+  const happening = { entry: "made", model: "Request", record: 1, subject: "Made", fields: [] };
+  kit.queueMail(kit.db, null, happening, [{ id: "u1", email: "ada@example.com" }], true);
+  kit.queueContact({ to: "owner@shop.example", subject: "Hello", text: "Hello" });
+  for (const [i, row] of rows.mail.entries()) row.id = i + 1;
+  const ids = () => sendMail.mock.calls.map(([mail]) => (mail as { messageId?: string }).messageId);
+  await kit.sendDue();
+  // Stopped before the result was written: the rows are as they were.
+  for (const row of rows.mail) row.sentAt = undefined;
+  await kit.sendDue();
+  expect(ids()).toHaveLength(4);
+  expect(ids()[0]).toMatch(/^<[0-9a-f-]{36}@[a-z.]+>$/);
+  expect(ids().slice(2)).toEqual(ids().slice(0, 2));
+  expect(new Set(ids()).size).toBe(2);
+});
+
+// The lines of the server itself that hear the signal (templates/server.mjs).
+const serverSource = readFileSync(
+  new URL("../../adapter-tanstack/templates/server.mjs", import.meta.url),
+  "utf8",
+);
+const signalled = /^for \(const signal of [\s\S]*?\n {2}\}\);\n/m.exec(serverSource)?.[0] ?? "";
+
+test.each(["SIGTERM", "SIGINT"])(
+  "asked to stop by %s, the outbox finishes what is under way and begins nothing new",
+  async (signal) => {
+    const { rows, row, post, sendMail, load } = fixture();
+    const server = new EventEmitter();
+    new Function("process", signalled)(server);
+    rows.mail.push(row(1), row(2));
+    rows.call.push(row(1), row(2));
+    const release: (() => void)[] = [];
+    sendMail.mockImplementation(() => new Promise<void>((done) => release.push(() => done())));
+    post.mockImplementation(() => new Promise<number>((done) => release.push(() => done(200))));
+    const { sendDue } = load();
+    const sending = sendDue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sendMail.mock.calls.length, post.mock.calls.length]).toEqual([1, 1]);
+    expect(stopping()).toBe(false);
+    server.emit(signal);
+    expect(stopping()).toBe(true);
+    for (const done of release) done();
+    await sending;
+    await sendDue();
+    expect([sendMail.mock.calls.length, post.mock.calls.length]).toEqual([1, 1]);
+    for (const [first, second] of [rows.mail, rows.call]) {
+      expect(first?.sentAt).toBeInstanceOf(Date);
+      // Untouched: due, so the next start sends it.
+      expect(second).toMatchObject({ tries: 0 });
+      expect(second?.sentAt ?? second?.failedAt).toBeUndefined();
+    }
+  },
+);
 
 test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
   const { rows, row, post, load, audited } = fixture();
@@ -487,6 +674,11 @@ for (const kind of ["mail", "call"] as const) {
     f.rows[kind].push(f.row(2));
     expect(await f.load().sendDue()).toBe(1);
     expect(kind === "mail" ? f.sendMail : f.post).toHaveBeenCalledTimes(2);
+    // Held back from a retry, not from a person.
+    const { sendAgain, sendDue } = f.load();
+    sendAgain({ role: "admin" }, kind === "mail" ? { mail: 1 } : { call: 1 });
+    expect(await sendDue()).toBe(1);
+    expect(kind === "mail" ? f.sendMail : f.post).toHaveBeenCalledTimes(3);
   });
 
   test(`a ${kind} sent whose result and failure mark both cannot be recorded is still not sent again by this process`, async () => {

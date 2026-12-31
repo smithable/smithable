@@ -15,6 +15,7 @@ export {
 export { IDEAS, type Idea, type IdeaId, ideas } from "./ideas.js";
 export { matchRequest, refusalOf } from "./phrases.js";
 export { brief, type Part, present, walk } from "./present.js";
+export { previewPageVersions } from "./preview-page-versions.js";
 export type { ConceptInfo, ProjectIndex, RuleInfo, RuleStatus } from "./project-index.js";
 export { buildIndex, findTests, hashRule } from "./project-index.js";
 export { answerQuestion, looksLikeQuestion } from "./questions.js";

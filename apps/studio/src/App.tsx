@@ -1,5 +1,12 @@
 import { humanize, mediaPlaces } from "@smithable/core";
-import { brief, describeChange, present, summarize, walk } from "@smithable/index";
+import {
+  brief,
+  describeChange,
+  present,
+  previewPageVersions,
+  summarize,
+  walk,
+} from "@smithable/index";
 import {
   lazy,
   Suspense,
@@ -94,6 +101,15 @@ import {
   type Selection,
   touched,
 } from "./preview";
+import {
+  currentCoverage,
+  keepCoverage,
+  type PreviewCoverage,
+  type PreviewVisit,
+  type PreviewWidth,
+  readCoverage,
+  recordVisit,
+} from "./preview-coverage";
 import { type PreviewWait, previewWait } from "./preview-wait";
 import { projectShown } from "./project-shown";
 import { usePublishCheck } from "./publish-check";
@@ -101,7 +117,13 @@ import { Opening } from "./ReadFailed";
 import { PublishConfirmation, ReleaseReview } from "./ReleaseReview";
 import { ReportDialog } from "./Report";
 import { plainRefusal } from "./refusal";
-import { brokenRules, needsLook, releaseProgress, trustedRelease } from "./release-review";
+import {
+  brokenRules,
+  needsLook,
+  previewReviewItems,
+  releaseProgress,
+  trustedRelease,
+} from "./release-review";
 import { checkedRules } from "./rules-checked";
 import { SmithHint } from "./SmithHint";
 import { type Bounds, type LayerMode, SmithLayer, sideFor, useSmithPlace } from "./SmithLayer";
@@ -338,7 +360,7 @@ export function App() {
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
   const [people, setPeople] = useState<PeopleState>();
-  const [go, setGo] = useState<{ path: string; key: number }>();
+  const [go, setGo] = useState<{ path: string; key: number; width?: PreviewWidth }>();
   // Where the preview is, from its own messages: Look waits for it to be up and signed in.
   const [previewIs, hearPreview] = useReducer(previewAt, PREVIEW_STARTING);
   useEffect(() => {
@@ -889,6 +911,58 @@ export function App() {
     selectingCode,
   ]);
   const projectKey = project ? onboardingProject(project) : "";
+  const themes = project?.ownThemes;
+  const customChange = project?.trace.find((entry) =>
+    entry.files.some((file) => file.startsWith("src/custom/")),
+  )?.id;
+  const versions = useMemo(() => {
+    const pages = previewPageVersions({ ...spec, themes });
+    if (customChange)
+      for (const [page, version] of pages) pages.set(page, `${version}:${customChange}`);
+    return pages;
+  }, [spec, themes, customChange]);
+  const [previewVisit, setPreviewVisit] = useState<{ project: string; visit: PreviewVisit }>();
+  const [coverage, setCoverage] = useState<{ project: string; pages: PreviewCoverage }>(() => ({
+    project: "",
+    pages: new Map(),
+  }));
+  useEffect(() => {
+    if (!projectKey || !versions.size) return;
+    setCoverage((previous) => {
+      const saved = previous.project === projectKey ? previous.pages : readCoverage(projectKey);
+      const pages = currentCoverage(saved, versions);
+      return previous.project === projectKey && pages === saved
+        ? previous
+        : { project: projectKey, pages };
+    });
+  }, [projectKey, versions]);
+  useEffect(() => {
+    if (coverage.project) keepCoverage(coverage.project, coverage.pages);
+  }, [coverage]);
+  const openedPreview = (path: string, width: PreviewWidth) => {
+    const page = spec.ir && pageForPreviewPath(spec.ir, path, spec.content?.languages);
+    const version = page && versions.get(page);
+    if (!page || !version) {
+      setPreviewVisit(undefined);
+      return;
+    }
+    const visit = { page, width };
+    setPreviewVisit((previous) =>
+      previous?.project === projectKey &&
+      previous.visit.page === page &&
+      previous.visit.width === width
+        ? previous
+        : { project: projectKey, visit },
+    );
+    if (styleShown) return;
+    setCoverage((previous) => {
+      const saved = previous.project === projectKey ? previous.pages : readCoverage(projectKey);
+      const pages = recordVisit(currentCoverage(saved, versions), visit, version);
+      return previous.project === projectKey && pages === previous.pages
+        ? previous
+        : { project: projectKey, pages };
+    });
+  };
   const welcomeOriginProject = project?.localDir ?? "studio";
   const welcomeKey = JSON.stringify([welcomeOriginProject, project?.name]);
   const welcomeBuildingKey = JSON.stringify([welcomeOriginProject]);
@@ -2524,6 +2598,7 @@ export function App() {
                   style={{ gridArea: area(placed("preview")) }}
                 >
                   <Preview
+                    key={identity}
                     url={project.preview}
                     version={previewVersion.version}
                     quiet={previewVersion.quiet}
@@ -2547,6 +2622,8 @@ export function App() {
                     highlight={highlight}
                     pages={pages}
                     go={go}
+                    visible={slotOf("preview") !== undefined && !releaseView}
+                    onOpened={openedPreview}
                     previewingAs={previewingAs}
                     unsureWho={unsure ? () => setRecheck((n) => n + 1) : undefined}
                     following={following}
@@ -2565,6 +2642,13 @@ export function App() {
                       style={styleShown.style}
                       request={styleShown.request}
                       pages={spec.ir?.pages.map((page) => page.id) ?? []}
+                      visit={
+                        slotOf("preview") !== undefined &&
+                        !releaseView &&
+                        previewVisit?.project === projectKey
+                          ? previewVisit.visit
+                          : undefined
+                      }
                       onClose={(applied) => {
                         setStyleShown(undefined);
                         if (applied) setMessage(styleApplied(styleShown.style, applied));
@@ -2995,6 +3079,21 @@ export function App() {
             newestChange={project.trace[0]?.id}
             project={identity}
             rules={rules}
+            previewItems={previewReviewItems(
+              (spec.ir?.pages ?? []).map(({ id, route }) => ({
+                id,
+                title: spec.content?.pages[id]?.title ?? humanize(id),
+                path: route,
+              })),
+              release.review?.previewChangedPages ?? [],
+              versions,
+              coverage.project === projectKey ? coverage.pages : new Map(),
+            )}
+            onOpenPreview={({ path, width }) => {
+              closeRelease();
+              openPreviewWindow();
+              setGo((previous) => ({ path, width, key: (previous?.key ?? 0) + 1 }));
+            }}
             onAsk={(words) => {
               const box =
                 sharedDraft.current?.key === draftKey

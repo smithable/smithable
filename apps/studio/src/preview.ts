@@ -124,7 +124,7 @@ export function letGoTriedTheme(takeOff: boolean) {
  * A style rule Smith proposes (T3060), shown in the preview in its own sheet and sent again to
  * each page that loads, until Apply or Discard lets it go. Nothing is written.
  */
-let shownStyle: { css: string; selector: string } | undefined;
+let shownStyle: { css: string; selector: string; hash: string } | undefined;
 export function showStyleInPreview(
   style: { css: string; selector: string; hash: string } | undefined,
 ) {
@@ -163,6 +163,8 @@ if (typeof window !== "undefined")
     if (!isPreviewMessage(e)) return;
     if (e.data.type === "background-seen" && typeof e.data.place === "string")
       backgroundPreview.seen(e.data.place, e.data.documentId);
+    if (e.data.type === "navigated" && shownStyle)
+      previewWindow?.postMessage({ type: "smithable:style-css", ...shownStyle }, previewTarget());
     if (e.data.type !== "ready") return;
     // A reloaded frame has lost the hold: put it back before anything else.
     if (heldPage !== null)

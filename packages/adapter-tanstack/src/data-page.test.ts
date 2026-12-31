@@ -20,6 +20,8 @@ models:
 pages:
   customers: { crud: Customer }
   admin: { data: all }
+outgoing:
+  welcome: { when: Customer created, to: mail, recipient: email }
 `;
 const ir = validateSpec({ path: "smithable.yml", text: spec }).ir as SpecIR;
 const auth = validateAuth(
@@ -72,6 +74,25 @@ test("only the models a data page shows get a count; every list takes a limit, f
   const server = ordinary.find((f) => f.path === "src/generated/order.server.ts")?.content ?? "";
   expect(server).toContain("limit?: number");
   expect(server).not.toContain("count(viewer");
+});
+
+test("Send again is offered on each kind of line that was given up, and its function takes it", () => {
+  const described = file("src/generated/activity.server.ts");
+  const offered = /\n {6}resend:([\s\S]*?),\n {4}\};/.exec(described)?.[1];
+  const resend = new Function("r", `return (${offered})`) as (r: object) => object | undefined;
+  const given = (action: string, details: object) => resend({ action, details });
+  expect(given("mail not sent", { mail: 1 })).toEqual({ mail: 1 });
+  expect(given("call not made", { call: 2 })).toEqual({ call: 2 });
+  expect(given("text not sent", { outgoing: "ready", sms: 3 })).toEqual({ sms: 3 });
+  expect(given("text unknown", { outgoing: "ready", sms: 4 })).toEqual({ sms: 4 });
+  expect(given("push not sent", { push: 5 })).toEqual({ push: 5 });
+  // A code is asked for anew by its person; a number that was not whole was never queued.
+  expect(given("text unknown", { outgoing: "phone code", sms: 6 })).toBeUndefined();
+  expect(given("text not sent", { outgoing: "ready" })).toBeUndefined();
+  expect(given("texted", { outgoing: "ready", sms: 7 })).toBeUndefined();
+  const page = app.find((f) => f.content.includes("const resend = createServerFn"))?.content;
+  for (const kind of ["mail", "call", "sms", "push"])
+    expect(page).toContain(`z.object({ ${kind}: z.number().int() })`);
 });
 
 test("forgetting is offered on the line that took a record away: deleted, or emptied from the trash", () => {

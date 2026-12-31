@@ -14,7 +14,7 @@ import { notificationChoices, outgoingSms, userPhones } from "#/db/schema";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { log } from "./log.server";
-import { pauseAfter } from "./outgoing";
+import { pauseAfter, stopping } from "./outgoing";
 import { type Happening, linkTo, type Recipient, sendSoon } from "./outgoing.server";
 import { BadInput } from "./refusal";
 import { timerMessage } from "./timer-work.server";
@@ -31,7 +31,7 @@ type Writer = Pick<typeof db, "insert" | "select">;
 
 const state = globalThis as {
   appSmsLane?: (now: number) => Promise<number>;
-  appSmsAgain?: (id: number) => boolean;
+  appSmsAgain?: (id: number, viewer: Viewer) => boolean;
   appSmsSending?: boolean;
 };
 
@@ -196,7 +196,10 @@ async function sendTexts(now: number): Promise<number> {
       .orderBy(asc(outgoingSms.nextAt))
       .limit(BATCH)
       .all();
-    for (const row of due) await sendOne(row, now);
+    for (const row of due) {
+      if (stopping()) break;
+      await sendOne(row, now);
+    }
     return due.length;
   } finally {
     state.appSmsSending = false;
@@ -290,26 +293,27 @@ async function sendOne(row: typeof outgoingSms.$inferSelect, now: number): Promi
 
 state.appSmsLane = sendTexts;
 // Send again: a new row, so the one given up (perhaps billed, when unknown) still counts in the
-// day's caps. Not a code: a code is asked for again under the person's name.
-state.appSmsAgain = (id) => {
-  const row = db
-    .select()
-    .from(outgoingSms)
-    .where(and(eq(outgoingSms.id, id), isNull(outgoingSms.sentAt)))
-    .get();
-  if (!row || row.entry === CODE_ENTRY || !row.failedAt) return false;
-  db.insert(outgoingSms)
-    .values({
-      entry: row.entry,
-      model: row.model,
-      recordId: row.recordId,
-      userId: row.userId,
-      to: row.to,
-      text: row.text,
-    })
-    .run();
-  return true;
-};
+// day's caps. Its words move to the new row, so one press sends one text and a second finds none.
+// Not a code: a code is asked for again under the person's name.
+state.appSmsAgain = (id, viewer) =>
+  db.transaction((tx) => {
+    const row = tx
+      .select()
+      .from(outgoingSms)
+      .where(and(eq(outgoingSms.id, id), isNull(outgoingSms.sentAt)))
+      .get();
+    if (!row?.failedAt || !row.text || row.entry === CODE_ENTRY) return false;
+    const { entry, model, recordId, userId, to, text } = row;
+    tx.insert(outgoingSms).values({ entry, model, recordId, userId, to, text }).run();
+    tx.update(outgoingSms).set({ text: "" }).where(eq(outgoingSms.id, id)).run();
+    audit(tx, viewer, {
+      action: "text sent again",
+      model: model ?? undefined,
+      record: recordId ?? undefined,
+      details: { outgoing: entry, sms: id },
+    });
+    return true;
+  });
 
 // ── The person's own number and choices (under their name) ────────────────────────────────────
 

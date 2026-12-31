@@ -13,6 +13,7 @@ import {
   previewTarget,
   setPreview,
 } from "./preview";
+import type { PreviewWidth } from "./preview-coverage";
 import { ReportDialog } from "./Report";
 import { type RuntimeProgress, RuntimeProgressText } from "./RuntimeProgress";
 import { receipt } from "./receipt";
@@ -32,7 +33,6 @@ export const keptPage = () => {
   }
 };
 
-type PreviewWidth = "desktop" | "tablet" | "phone";
 const WIDTH_KEY = "smithable:preview-width";
 /** The width the preview shows the app at now, as kept for this browser. */
 export const keptWidth = (): PreviewWidth => {
@@ -103,6 +103,8 @@ export function Preview({
   highlight,
   pages = [],
   go,
+  visible = true,
+  onOpened,
   previewingAs,
   unsureWho,
   following,
@@ -139,7 +141,9 @@ export function Preview({
   /** The app's pages, each its address and its title: offered under the address as it is typed. */
   pages?: [string, string][];
   /** A page to open, as the address bar would (Follow's sign-in); `key` makes it again. */
-  go?: { path: string; key: number };
+  go?: { path: string; key: number; width?: PreviewWidth };
+  visible?: boolean;
+  onOpened?: (path: string, width: PreviewWidth) => void;
   /** The sample user Follow signed the preview in as: said beside the address (T1687). */
   previewingAs?: { name: string; role: string };
   /** The check of whom the preview is signed in as got no answer: asks to check again (T3990). */
@@ -183,6 +187,7 @@ export function Preview({
   // The page being left once another is asked for: where it says it is, late, is no longer news. It
   // would put its own address back before the new frame takes the one asked for (T4999).
   const leaving = useRef<Window | null>(null);
+  const [reported, setReported] = useState<{ key: string; path: string }>();
   // Ctrl+R with the pointer over the preview reloads the preview alone (Johan, 2026-10-10); with
   // the preview focused, its page's editor does the same.
   const over = useRef(false);
@@ -322,10 +327,14 @@ export function Preview({
   };
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!isPreviewMessage(e) || e.data.type !== "navigated" || e.data.path === current.current)
-        return;
+      if (!isPreviewMessage(e) || e.data.type !== "navigated") return;
       if (e.source === leaving.current) return;
       const path = e.data.path;
+      const { frameKey: key } = now.current;
+      setReported((previous) =>
+        previous?.key === key && previous.path === path ? previous : { key, path },
+      );
+      if (path === current.current) return;
       current.current = path;
       // Follow the frame's location without replacing an address the user is editing.
       setPreviewPath(path);
@@ -496,26 +505,26 @@ export function Preview({
   useEffect(() => {
     if (!go || go.key === went.current) return;
     went.current = go.key;
+    if (go.width) showAt(go.width);
     open(go.path);
   }, [go]);
   // Updating until the new frame is up: the last one stays meanwhile, dimmed, then is replaced.
   const reloading = updating || Boolean(stale);
   // How wide the app is shown (T216 a): the pane's width as a rule, or a tablet's or a phone's, so
   // a narrow pane beside Smith is not taken for the app; kept for this browser.
-  const [width, setWidth] = useState<PreviewWidth>(() => {
-    try {
-      const kept = localStorage.getItem(WIDTH_KEY);
-      return kept === "tablet" || kept === "phone" ? kept : "desktop";
-    } catch {
-      return "desktop";
-    }
-  });
-  const showAt = (next: PreviewWidth) => {
+  const [width, setWidth] = useState(keptWidth);
+  function showAt(next: PreviewWidth) {
     setWidth(next);
     try {
       localStorage.setItem(WIDTH_KEY, next);
     } catch {}
-  };
+  }
+  const openedPage = useRef(onOpened);
+  openedPage.current = onOpened;
+  useEffect(() => {
+    if (visible && !reloading && shown?.key === frameKey && reported?.key === frameKey)
+      openedPage.current?.(reported.path, width);
+  }, [visible, reloading, shown, frameKey, reported, width]);
   return (
     <Panel label="Preview" busy={reloading} className="h-full">
       <h2 className="sr-only">Preview</h2>
