@@ -3,8 +3,13 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { NAMING_TABLES, renameColumnSql, renameModelSql } from "@smithable/adapter-tanstack";
-import { type SpecIR, validateSpec } from "@smithable/core";
+import {
+  NAMING_TABLES,
+  renameColumnSql,
+  renameModelInSnapshot,
+  renameModelSql,
+} from "@smithable/adapter-tanstack";
+import { OWN_COLUMNS, type SpecIR, validateSpec } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import { leftBehind, leftNames, namesRecord } from "./carried-names.js";
 import { migrationKind } from "./fixes.js";
@@ -26,18 +31,27 @@ function database(tables: string): DatabaseSync {
   return db;
 }
 
-/** The schema as drizzle-kit keeps it, as far as a rename reads it. */
-function snapshot(db: DatabaseSync): string {
+/** The schema as drizzle-kit keeps it, as far as a rename reads it; `trash`: the tables with one. */
+function snapshot(db: DatabaseSync, trash: string[] = []): string {
   const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
   const tables = names.map(({ name }) => {
     const columns = db.prepare(`SELECT name FROM pragma_table_info('${name}')`).all();
     return [
       name,
-      { name, columns: Object.fromEntries(columns.map((c) => [c.name, c])), indexes: {} },
+      {
+        name,
+        columns: Object.fromEntries(columns.map((c) => [c.name, c])),
+        indexes: trash.includes(String(name)) ? marksIndex(String(name)) : {},
+      },
     ];
   });
   return JSON.stringify({ tables: Object.fromEntries(tables) });
 }
+
+const marksIndex = (table: string) => {
+  const name = `${table}_deleted_with`;
+  return { [name]: { name, columns: ["deleted_with"], isUnique: false } };
+};
 
 const rows = (db: DatabaseSync, sql: string) =>
   db
@@ -99,6 +113,45 @@ INSERT INTO sequences VALUES ('Lot.number', 50), ('Item.number', 9);`);
   expect(rows(db, "SELECT last FROM sequences WHERE key = 'Lot.number'")).toEqual([{ last: 9 }]);
 });
 
+const TRASH = "id INTEGER PRIMARY KEY, deleted_at INTEGER, deleted_with TEXT, updated_at INTEGER";
+const marksOf = (db: DatabaseSync, table: string) =>
+  rows(db, `SELECT deleted_with FROM ${table} ORDER BY id`).map((r) => r.deleted_with);
+
+test("what went to the trash with a record of a renamed kind still goes with it", () => {
+  const db = database(`
+CREATE TABLE items (${TRASH});
+CREATE TABLE loans (${TRASH});
+CREATE TABLE notes (id INTEGER PRIMARY KEY, deleted_with TEXT, updated_at INTEGER);
+INSERT INTO items VALUES (1, 5, NULL, 1), (2, 5, 'Item:1', 1), (3, 5, 'Loan:4', 1);
+INSERT INTO loans VALUES (1, 5, 'Item:1', 1), (2, NULL, NULL, 1), (3, 5, 'Itemised:1', 1), (4, 5, 'Lot:1', 1);
+INSERT INTO notes VALUES (1, 'Item: the red one', 1);`);
+  run(db, renameModelSql(snapshot(db, ["items", "loans"]), "Item", "Lot"));
+  expect(marksOf(db, "lots")).toEqual([null, "Lot:1", "Loan:4"]);
+  // One an earlier kind of the new name left is not this one's.
+  expect(marksOf(db, "loans")).toEqual(["Lot:1", null, "Itemised:1", "Lot (removed):1"]);
+  // A field of the owner's own is left as it is.
+  expect(marksOf(db, "notes")).toEqual(["Item: the red one"]);
+});
+
+test("two kinds that change names keep each its own marks", () => {
+  const db = database(`
+CREATE TABLE items (${TRASH});
+CREATE TABLE lots (${TRASH});
+INSERT INTO items VALUES (1, 5, 'Lot:7', 1);
+INSERT INTO lots VALUES (1, 5, 'Item:8', 1);`);
+  let schema = snapshot(db, ["items", "lots"]);
+  for (const [from, to] of [
+    ["Item", "ItemPassing0"],
+    ["Lot", "Item"],
+    ["ItemPassing0", "Lot"],
+  ] as const) {
+    run(db, renameModelSql(schema, from, to));
+    schema = renameModelInSnapshot(schema, from, to);
+  }
+  expect(marksOf(db, "lots")).toEqual(["Item:7"]);
+  expect(marksOf(db, "items")).toEqual(["Lot:8"]);
+});
+
 test("a renamed field keeps its waiting files, uploads, numbers and history", () => {
   const db = database(`
 CREATE TABLE items (id INTEGER PRIMARY KEY, photos TEXT, buyer_id INTEGER, updated_at INTEGER);
@@ -149,7 +202,11 @@ function project(steps: { sql: string; tables: Record<string, string[]> }[]): st
     put(`000${i}_m.sql`, sql);
     const all = Object.entries({ ...kit, ...tables }).map(([name, columns]) => [
       name,
-      { name, columns: Object.fromEntries(columns.map((c) => [c, { name: c }])) },
+      {
+        name,
+        columns: Object.fromEntries(columns.map((c) => [c, { name: c }])),
+        indexes: columns.includes("deleted_with") ? marksIndex(name) : {},
+      },
     ]);
     put(`meta/000${i}_snapshot.json`, JSON.stringify({ tables: Object.fromEntries(all) }));
   });
@@ -196,6 +253,53 @@ test("an upgrade carries what earlier renames of a kind and then its field left 
   expect(migrationKind([joined])).toBe("destructive");
   const after = project([START, KIND, FIELD, { sql: joined, tables: FIELD.tables }]);
   expect(leftBehind(after, LOT)).toEqual({ sql: [], names: [], unsure: [] });
+});
+
+test("an upgrade carries the marks a rename left that carried the rest, once", () => {
+  const trash = ["id", "deleted_at", "deleted_with", "updated_at"];
+  const [items, lots] = [
+    { items: trash, loans: trash },
+    { lots: trash, loans: trash },
+  ];
+  const start = { ...START, tables: items };
+  // As a rename was written when it carried the kit's rows and no marks.
+  const kind = {
+    sql: KIND.sql.replace("UPDATE", "-- The rows the app keeps about it follow.\nUPDATE"),
+    tables: lots,
+  };
+  const { sql, names, unsure } = leftBehind(project([start, kind]), LOT);
+  expect([names, unsure]).toEqual([["Lot (once Item)"], []]);
+  expect(sql.join()).not.toContain("`model`");
+  const db = database(`
+CREATE TABLE lots (${TRASH});
+CREATE TABLE loans (${TRASH});
+INSERT INTO loans VALUES (1, 5, 'Item:1', 1), (2, 5, 'Lot:2', 1);`);
+  run(db, sql);
+  expect(marksOf(db, "loans")).toEqual(["Lot:1", "Lot:2"]);
+  const joined = sql.join("\n--> statement-breakpoint\n");
+  expect(migrationKind([joined], sql)).toBe("additive");
+  const none = { sql: [], names: [], unsure: [] };
+  expect(leftBehind(project([start, kind, { sql: joined, tables: lots }]), LOT)).toEqual(none);
+  // An upgrade that carried the rest and no marks has not done this.
+  const older = {
+    sql: "-- Rows kept under names from before earlier renames.\nSELECT 1;",
+    tables: lots,
+  };
+  expect(leftBehind(project([start, kind, older]), LOT).sql).toEqual(sql);
+  // Where no kind has a trash any more there are none; and a rename that carried them is done.
+  const bare = { lots: ["id"], loans: ["id"] };
+  expect(leftBehind(project([start, kind, { sql: "SELECT 1;", tables: bare }]), LOT)).toEqual(none);
+  const now = renameModelSql(
+    JSON.stringify({
+      tables: {
+        loans: { name: "loans", columns: { deleted_with: {} }, indexes: marksIndex("loans") },
+      },
+    }),
+    "Item",
+    "Lot",
+  );
+  const whole = { sql: [kind.sql, ...now].join("--> statement-breakpoint\n"), tables: lots };
+  expect(leftBehind(project([start, whole]), LOT)).toEqual(none);
 });
 
 test("a kind renamed before its field was, and twice, ends under today's name", () => {
@@ -441,4 +545,17 @@ test("every table of the kit that names a kind or a field is one a rename carrie
       // One that names a field alone could not be carried: which kind's is not said.
       else expect(columns, table).not.toMatch(/^\s*field: text\(/m);
   expect(naming).toEqual(NAMING_TABLES);
+});
+
+test("of the columns the app keeps on a record, only the mark of its group names a kind", () => {
+  // A new one: does it hold a kind's or a field's name? Then a rename carries it, as the mark.
+  expect(Object.values(OWN_COLUMNS).flatMap((part) => Object.keys(part))).toEqual([
+    "ownerId",
+    "deletedAt",
+    "deletedBy",
+    "deletedWith",
+    "windowFrom",
+    "windowUntil",
+    "payHeldAt",
+  ]);
 });
