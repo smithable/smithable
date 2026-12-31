@@ -305,6 +305,13 @@ function drawing(kind: string, key: string, value: string): React.ReactNode {
     return LAYOUTS[value];
   }
   if (key === "columns") return <Boxes n={Number(value)} />;
+  if (key === "image" && value === "behind")
+    return (
+      <>
+        <Picture x={5} y={5} w={54} h={30} />
+        <Lines x={14} y={12} w={24} />
+      </>
+    );
   if (key === "image")
     return value === "left" ? (
       <>

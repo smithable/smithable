@@ -826,9 +826,10 @@ function specExplanation(
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
       const line = [look?.line ?? []].flat().join(" to ");
+      const own = look?.sort && `in an order of its own (sort ${look.sort})`;
       say(
-        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
-        look?.layout !== "week" && !sort,
+        `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : own ? own : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
+        look?.layout !== "week" && !own && !sort,
       );
     }
   }

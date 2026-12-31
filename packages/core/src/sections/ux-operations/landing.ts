@@ -260,7 +260,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary and edge straight|curve|slant; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary and edge straight|curve|slant (curve and slant only when the person asks for them or the source page has them); a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -285,6 +285,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.by",
     "smithable.ux.yml:pages.*.sections.*.figure",
     "smithable.ux.yml:pages.*.sections.*.line",
+    "smithable.ux.yml:pages.*.sections.*.sort",
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.sections.*.cards",
     "smithable.ux.yml:pages.*.field",
@@ -309,10 +310,10 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight, band or edge, as the section takes (records and faq also heading; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight, band or edge, as the section takes (records and faq also heading; records also sort, and image for where their picture stands, right, left or behind, only when the person asks for a picture there or the source page has one; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: lookArgument(
-        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), or "default".',
+        'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), a field or "-field" (largest or latest first) for its sort, or "default".',
       ),
     },
   },
@@ -452,6 +453,9 @@ export const setSectionLook: Operation<{
     // The figure belongs to the ledger and to dates. Other layouts have their own treatment of amounts.
     if (kind === "records" && key === "layout" && value !== "ledger" && value !== "dates")
       editors.ux.put(["pages", page, "sections", section, "figure"], undefined, { prune: 0 });
+    // A week and dates go by their date: an order of the section's own goes.
+    if (kind === "records" && key === "layout" && (value === "week" || value === "dates"))
+      editors.ux.put(["pages", page, "sections", section, "sort"], undefined, { prune: 0 });
     // A hero's wash goes with a picture under the text: a layout without one takes it away.
     if (
       kind === "hero" &&
