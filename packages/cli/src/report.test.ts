@@ -260,7 +260,7 @@ test("hosted, a failure's record goes without content: name, class, message, sta
     expect(await sendFailure(failure)).toBe(true);
     // The state the service counts by its code (docs/design/doubled-migration.md): no migration's name.
     const error =
-      "Migration 0003_add_salary is listed twice as applied (RepeatedMigrationsError); the change is stopped.\nMigrating the development database failed. Nothing was changed.";
+      "Migration 0003_add_salary is listed more than once as applied (RepeatedMigrationsError); the change is stopped.\nMigrating the development database failed. Nothing was changed.";
     expect(await sendFailure({ ...failure, error })).toBe(true);
   } finally {
     server.close();

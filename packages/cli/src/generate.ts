@@ -658,6 +658,10 @@ export async function runTools(
           return 1;
         }
         migration.listed = { from, hashes: hashes.slice(from) };
+      } else if (journalEntries(journal).length > known) {
+        // A running dev server may have loaded the new code before the migration existed.
+        // Generate by hand leaves it to the app to apply the migration on opening the database.
+        reopenDatabase(dir);
       }
     } finally {
       finish?.();

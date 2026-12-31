@@ -46,12 +46,14 @@ let dir = "";
 let port = 0;
 const others: Server[] = [];
 
-beforeEach(() => {
+beforeEach(async () => {
   seen.opened.length = 0;
   vi.stubEnv("BETTER_AUTH_URL", undefined);
-  // Off the gates' port ranges, and new each time.
-  port = 20000 + Math.floor(Math.random() * 6000) * 2;
   dir = realpathSync(mkdtempSync(join(tmpdir(), "dev-run-")));
+  // Ask the system for a free port instead of guessing one another test may already use.
+  const probe = await listen("127.0.0.1", 0);
+  port = (probe.address() as { port: number }).port;
+  await new Promise<void>((done) => probe.close(() => done()));
   // Vitest's own Vite: the repository has no other.
   const vite = dirname(
     createRequire(createRequire(import.meta.url).resolve("vitest/package.json")).resolve(
@@ -94,14 +96,18 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Another program on this address, which answers every question as an app would. */
-async function otherProgram(host: string, on: number): Promise<void> {
+async function listen(host: string, on: number): Promise<Server> {
   const server = createServer((_, res) => res.end("another program"));
   await new Promise<void>((done, failed) => {
     server.once("error", failed);
     server.listen(on, host, done);
   });
-  others.push(server);
+  return server;
+}
+
+/** Another program on this address, which answers every question as an app would. */
+async function otherProgram(host: string, on: number): Promise<void> {
+  others.push(await listen(host, on));
 }
 
 /** Runs the app until it is said to be ready; what was said, and the address that was opened. */

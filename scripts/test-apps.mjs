@@ -13706,7 +13706,7 @@ async function operationsFlow(dir, port) {
     if (existsSync(join(dir, "themes/forest.yml"))) throw new Error("undo left themes/forest.yml");
     if (run("git", ["status", "--porcelain"], dir).trim()) throw new Error("undo left changes");
   });
-  step("a migration listed twice stops the next change, and Undo is the way out it names", () => {
+  step("a migration listed more than once stops the next change and points to Undo", () => {
     const list = () =>
       query(dir, "select hash, created_at from __drizzle_migrations order by rowid");
     const customers = () => query(dir, "select * from customers order by id");
@@ -13739,7 +13739,7 @@ async function operationsFlow(dir, port) {
     const refused = smithable(dir, "op", "addField", "Customer", "pager", "phone");
     if (
       refused.code === 0 ||
-      !refused.out.includes("listed twice as applied (RepeatedMigrationsError)") ||
+      !refused.out.includes("listed more than once as applied (RepeatedMigrationsError)") ||
       !refused.out.includes("Undo of the newest change is a way out")
     )
       throw new Error(refused.out);
@@ -16330,9 +16330,9 @@ test("the session cookie's name and attributes", async () => {
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);
-        await invoicePaymentFlow(dir, base);
-        // Last: it changes the project's files by an operation while the app runs.
+        // A manual generate must pick up the payment migration even after a live text edit.
         await actionWordsFlow(dir, base);
+        await invoicePaymentFlow(dir, base);
       }
     } finally {
       stop();
