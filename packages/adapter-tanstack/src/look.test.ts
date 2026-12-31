@@ -367,7 +367,10 @@ navigation:
         [],
       ).ux,
     }).find((f) => f.path === "src/routes/orders/$id.tsx")?.content ?? "";
-  expect(route).toContain("rowOptions: { lines: { productId: await productOptions() } }");
+  // For whoever may add a line; the others read them.
+  expect(route).toContain(
+    "rowOptions: { lines: found.canAdd?.lines ? { productId: await productOptions() } : undefined }",
+  );
   expect(route).toContain('fields={["productId","quantity"]}');
   expect(route).toContain("options={rowOptions.lines}");
   expect(route).toContain(

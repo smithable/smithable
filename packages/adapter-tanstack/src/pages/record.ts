@@ -96,6 +96,7 @@ export { allTrashRoute, trashRoute } from "./record/trash.js";
 // modules import one another, and a part loaded first would reach them in another order.
 import { actionButton } from "./record/action-button.js";
 import { threadOf } from "./record/thread.js";
+import { handsOnToShut } from "./root.js";
 
 /**
  * A settings page edits the viewer's one record of a model (their own when the model's
@@ -118,6 +119,10 @@ export function recordPageRoute(
       ? optionsFor(model, t, ir, auth)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
+  // Where the app starts for whoever opens this: their own first page when not all of them may open that one.
+  const theirs = handsOnToShut(page, appStart(ir), auth);
+  const on = (viewer: string) =>
+    theirs ? `startOf(${viewer}) ?? ${JSON.stringify(start)}` : JSON.stringify(start);
   const imports = importList()
     .add("@tanstack/react-router", "createFileRoute")
     .add("@tanstack/react-start", "createServerFn")
@@ -137,15 +142,20 @@ export function recordPageRoute(
 const ${fn} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   const row = await ${n.data}.first(viewer);
+${
+  options
+    ? `  const canSave = row ? ${writeCheck} : allows(${n.access}.create, viewer);
   return {
     row,
-    canSave: row ? ${writeCheck} : allows(${n.access}.create, viewer),${
-      options
-        ? `
-    options: ${options.expr},`
-        : ""
-    }
-  };
+    canSave,
+    // The choices are for the form: someone who may only read has none.
+    options: canSave ? ${options.expr} : undefined,
+  };`
+    : `  return {
+    row,
+    canSave: row ? ${writeCheck} : allows(${n.access}.create, viewer),
+  };`
+}
 });
 `;
   const optionImports = options ? `${options.imports.join("\n")}\n` : "";
@@ -211,6 +221,7 @@ function ${component}() {
     .add("react", "useState")
     .add("#/kit/Onboarding", "OnboardingLayout")
     .add(n.module, `type ${n.values}`);
+  if (theirs) imports.add("#/generated/pages", "startOf");
   if (t.pageTitle(page.id) === humanize(page.id)) imports.add("#/generated/app", "app");
   const title =
     t.pageTitle(page.id) === humanize(page.id)
@@ -222,17 +233,17 @@ ${steps.join("\n")}
 ];
 
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: async () => {
+${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  loader: async (${theirs ? "{ context }" : ""}) => {
     const found = await ${fn}();
     // Set up already: on to the app.
-    if (found.row) throw redirect({ to: ${JSON.stringify(start)} });
+    if (found.row) throw redirect({ to: ${on("context.viewer")} });
     return found;
   },
   component: ${component},
 });
 
 function ${component}() {
-${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const navigate = useNavigate();
+${options ? "  const { options } = Route.useLoaderData();\n" : ""}${theirs ? `  const { viewer } = Route.useRouteContext();\n  const start = ${on("viewer")};\n` : ""}  const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Partial<${n.values}>>({});
   const current = steps[step] as (typeof steps)[number];
@@ -243,7 +254,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
       count={steps.length}
       stepTitle={current.title}${steps.some((s) => s.includes("text:")) ? '\n      stepText={"text" in current ? current.text : undefined}' : ""}
       footer={
-        <Link to=${attr(start)} className="font-semibold underline-offset-4 hover:underline">
+        <Link to=${theirs ? "{start}" : attr(start)} className="font-semibold underline-offset-4 hover:underline">
           {w.doThisLater}
         </Link>
       }
@@ -264,7 +275,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}  const naviga
           }
           // Every required field is asked for in some step (the spec's check sees to it).
           await ${n.create}({ data: all as ${n.values}, headers: once });
-          await navigate({ to: ${JSON.stringify(start)} });
+          await navigate({ to: ${theirs ? "start" : JSON.stringify(start)} });
         }}${"\n        onCancel={step > 0 ? () => setStep(step - 1) : undefined}\n        cancelLabel={w.back}"}
       />
     </OnboardingLayout>
@@ -606,7 +617,7 @@ export function detailRoute(
       const picks = shown.filter((f) => f.type.kind === "relation");
       if (picks.length) {
         rowOptions.push(
-          `${field.name}: { ${picks
+          `${field.name}: found.canAdd?.${field.name} ? { ${picks
             .map((f) => {
               const to = (f.type as { model: string }).model;
               if (to === USER_MODEL) {
@@ -619,7 +630,7 @@ export function detailRoute(
               imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
               return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
             })
-            .join(", ")} }`,
+            .join(", ")} } : undefined`,
         );
       }
       const total = model.fields.find(
@@ -892,7 +903,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  // Never shown from an earli
     if (!Number.isSafeInteger(id)) throw notFound();
     const found = await ${n.get}({ data: id });
     if (!found) throw notFound();
-    return { ...found${options ? `, options: ${options.expr}` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: id })" : ""} };
+    ${options || rowOptions.length ? "// The choices are for whoever may change it: someone who only reads has the names in the record.\n    " : ""}return { ...found${options ? `, options: found.canWrite ? ${options.expr} : undefined` : ""}${rowOptions.length ? `, rowOptions: { ${rowOptions.join(", ")} }` : ""}${history ? ", history: await getHistory({ data: id })" : ""} };
   },
   head: ({ loaderData }) => {
     const row = loaderData?.row;

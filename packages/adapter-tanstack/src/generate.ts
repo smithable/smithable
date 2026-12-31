@@ -60,7 +60,7 @@ import { documentReader } from "./pages/document.js";
 import "./pages/index.js";
 import "./pages/landing.js";
 import "./pages/legal.js";
-import { askingPages } from "./pages/root.js";
+import { askingPages, leadingPages } from "./pages/root.js";
 import "./payments.js";
 import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
@@ -248,6 +248,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   for (const generator of SECTION_GENERATORS)
     files.push(...generator.files(ctx).map((f) => ({ ...f, content: wordsIfUsed(f.content) })));
   askingPages(files, ir);
+  leadingPages(files, ir, ctx.ux, ctx.auth);
   for (const file of files)
     if (file.zone === "generated") file.content = pagesImported(file.content);
   // A generated server module imports what its owner's kind may need (support-portal-path.md §2)

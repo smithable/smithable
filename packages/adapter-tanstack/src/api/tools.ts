@@ -10,8 +10,6 @@ import {
   type CustomActionIR,
   type FieldIR,
   kebab,
-  pageAccess,
-  roleMay,
   type SpecIR,
   type StandardActionIR,
   USER_MODEL,

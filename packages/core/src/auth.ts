@@ -5,7 +5,9 @@ import {
   formForVisitors,
   listReaderProblem,
   modelAccess,
+  pageAccess,
   readAccess,
+  roleMay,
   runnerIn,
   uniqueScope,
 } from "./access.js";
@@ -1180,6 +1182,15 @@ function checkGrants(
       "role-never-given",
       `Nobody can be given the role${ungiven.length > 1 ? "s" : ""} ${ungiven.join(", ")}: new users get ${auth.defaultRole}, and no page changes a person's role.`,
       "Add a users page, where an administrator gives roles: smithable op addUsersPage.",
+    );
+  // Whoever signs in for the first time is led to the onboarding.
+  const onboarding = ir.pages.find((p) => p.pattern.kind === "onboarding");
+  if (known && onboarding && !roleMay(pageAccess(onboarding, auth), auth.defaultRole))
+    ctx.warning(
+      roleNodes.get(auth.defaultRole) ?? at,
+      "onboarding-not-open",
+      `New users get the role ${auth.defaultRole}, which may not open the onboarding page ${onboarding.id}: they never see it.`,
+      `Add ${onboarding.id} to the pages of ${auth.defaultRole}.`,
     );
   const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
   // A role for keys: with an api block, a role granted something on a model the API offers is
