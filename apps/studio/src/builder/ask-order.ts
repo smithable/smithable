@@ -33,17 +33,17 @@ export async function askInOrder(
     void search([]);
     return ruled;
   }
-  // Keep the docs deadline while waiting for the phrase model's pause or answer.
-  const docsDeadline = Date.now() + 2500;
-  const phrases = question ? await api.docsPhrases(text) : { phrases: [] };
-  if ("kind" in phrases) return phrases;
-  // Smith answers without the docs if the index still takes too long.
+  // Give the phrases and index one deadline. A phrase refusal before it ends the request.
+  const docs = question
+    ? api
+        .docsPhrases(text)
+        .then(async (result) => ("kind" in result ? result : await search(result.phrases)))
+    : search([]);
   const found = await Promise.race([
-    search(phrases.phrases),
-    new Promise<DocsHit[]>((done) =>
-      setTimeout(() => done([]), Math.max(0, docsDeadline - Date.now())),
-    ),
+    docs,
+    new Promise<DocsHit[]>((done) => setTimeout(() => done([]), 2500)),
   ]);
+  if (!Array.isArray(found)) return found;
   return api.ask(text, {
     ...around,
     docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),

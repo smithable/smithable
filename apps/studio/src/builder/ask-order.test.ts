@@ -65,7 +65,7 @@ test("a change is asked once, with the docs' parts and no search phrases", async
   expect(onDocs).not.toHaveBeenCalled();
 });
 
-test("a delayed building pause from search phrases stops before the answering model", async () => {
+test("a building pause from the phrase model within the deadline ends the request", async () => {
   vi.useFakeTimers();
   try {
     let resolvePhrases: (value: object) => void = () => {};
@@ -74,7 +74,7 @@ test("a delayed building pause from search phrases stops before the answering mo
     });
     const onDocs = vi.fn();
     const result = askInOrder("How do I make backups?", {}, onDocs);
-    await vi.advanceTimersByTimeAsync(3000);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases"]);
     const refusal = {
       kind: "paused",
@@ -86,6 +86,22 @@ test("a delayed building pause from search phrases stops before the answering mo
     expect(await result).toEqual(refusal);
     expect(sent).toHaveLength(2);
     expect(onDocs).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a slow phrase model does not hold the answer past the docs deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    phrases = new Promise(() => {});
+    const result = askInOrder("How do I make backups?", {}, vi.fn());
+    await vi.advanceTimersByTimeAsync(2499);
+    expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toMatchObject({ kind: "answer" });
+    expect(sent.map(({ path }) => path)).toEqual(["/api/ask", "/api/docs-phrases", "/api/ask"]);
+    expect(sent[2]?.body.docs).toEqual([]);
   } finally {
     vi.useRealTimers();
   }

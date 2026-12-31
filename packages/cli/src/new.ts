@@ -636,7 +636,7 @@ async function createApp(
   };
   const buildingPaused = (paused: Paused) => {
     options.onPaused?.(paused);
-    io.err(`${pausedText(paused)}\n`);
+    io.err(`${pausedText(paused, { firstBuild: true })}\n`);
     return 1;
   };
   options.onStage?.("preparing");
@@ -1783,7 +1783,7 @@ export async function clarify(
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
   if (asked.paused) {
     if (json) io.out(`${JSON.stringify({ questions: [], paused: asked.paused })}\n`);
-    else io.err(`${pausedText(asked.paused)}\n`);
+    else io.err(`${pausedText(asked.paused, { firstBuild: true })}\n`);
     return 1;
   }
   // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.

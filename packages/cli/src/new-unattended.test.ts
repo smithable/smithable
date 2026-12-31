@@ -171,7 +171,7 @@ test.each([false, true])(
     ).toBe(1);
     expect(calls.complete).toHaveBeenCalledOnce();
     expect(onPaused).toHaveBeenCalledExactlyOnceWith(paused);
-    expect(io.stderr).toBe(`${pausedText(paused)}\n`);
+    expect(io.stderr).toBe(`${pausedText(paused, { firstBuild: true })}\n`);
     expect(readdirSync(dir)).toEqual([]);
   },
 );

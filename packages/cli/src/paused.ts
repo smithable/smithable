@@ -1,7 +1,7 @@
 import type { Paused } from "@smithable/ai";
 
-/** Free building paused, said plainly: why, until when, and that changes by rule still work. */
-export function pausedText(paused: Paused): string {
+/** Why free building is paused and when it resumes, with the options that apply here. */
+export function pausedText(paused: Paused, { firstBuild = false } = {}): string {
   const until = new Date(paused.until).toLocaleString([], {
     dateStyle: "medium",
     timeStyle: "short",
@@ -10,5 +10,6 @@ export function pausedText(paused: Paused): string {
     paused.reason === "shared"
       ? "Free building is paused for everyone for now"
       : `Your free building for this ${paused.reason} is used up`;
-  return `${why}; it continues on ${until}. Changes made by rule, with no model, still work.${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
+  const rules = firstBuild ? "" : " Changes made by rule, with no model, still work.";
+  return `${why}; it continues on ${until}.${rules}${paused.invite ? ` Invite someone: ${paused.invite}` : ""}`;
 }

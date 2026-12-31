@@ -55,7 +55,6 @@ import { starterFor } from "./new-access.js";
 import { closeOldVersion, OLD_HOST, oldVersionsOffered } from "./old-version.js";
 import type { Outcome, RuntimeStage } from "./op-flags.js";
 import { stillCutOff } from "./op-recovery.js";
-import { pausedText } from "./paused.js";
 import { declaredPlugins, pluginFile, pluginPath } from "./plugins.js";
 import {
   PREVIEW_TOKEN_DIGEST,
@@ -904,14 +903,13 @@ export async function studio(
     making = { ...was, ...(model ? { model } : {}) };
     send("making", making);
   };
-  const replaceWith = async (to: Asked) => {
+  const replaceWith = async (to: Asked, paused?: Paused) => {
     // The notice file comes and goes with the app's other files (replace.ts writes the new app's
     // tree whole): an app that came in brings its own or none, and a replace refused or failed
     // before it leaves the old app's notice and its reason as they were, for a Studio started again
     // too (T1602). Meanwhile an acknowledgement is answered "say it again" and touches nothing: by
     // then the file may be the new app's.
     replacing = true;
-    let paused: Paused | undefined;
     const result = await capture((io) =>
       replaceProject(
         dir,
@@ -945,9 +943,7 @@ export async function studio(
         undefined,
         showModel,
         () => stopping,
-        (pause) => {
-          paused = pause;
-        },
+        paused,
       ),
     ).finally(() => {
       replacing = false;
@@ -990,9 +986,7 @@ export async function studio(
               ...making,
               stage: "failed",
               // A plain sentence: the engine's own lines are for the log.
-              error: paused
-                ? pausedText(paused)
-                : "The app could not be made just now. Your description is kept: try again.",
+              error: "The app could not be made just now. Your description is kept: try again.",
             };
       send("making", making ?? null);
       send("changed", { change: revision });
@@ -1053,7 +1047,12 @@ export async function studio(
     };
     send("making", making);
     const make = async () => {
-      const settled = await settle(to);
+      let paused: Paused | undefined;
+      const settled = await settle(to).catch((error: unknown) => {
+        if (!(error instanceof PausedError)) throw error;
+        paused = error.paused;
+        return to;
+      });
       // Tried again, it is not asked again; and the bar runs from where the draft begins.
       asked = { ...settled, ask: false };
       if (stopping) return;
@@ -1063,7 +1062,7 @@ export async function studio(
         making = { ...rest, stage: "drafting", since: new Date().toISOString() };
         send("making", making);
       }
-      return replaceWith(settled);
+      return replaceWith(settled, paused);
     };
     void make().catch((error) => {
       log(String(error));
@@ -1075,11 +1074,9 @@ export async function studio(
           ...making,
           stage: "failed",
           error:
-            error instanceof PausedError
-              ? pausedText(error.paused)
-              : error instanceof PolicyError
-                ? error.message
-                : "The app could not be made just now. Your description is kept: try again.",
+            error instanceof PolicyError
+              ? error.message
+              : "The app could not be made just now. Your description is kept: try again.",
         };
       send("making", making ?? null);
     });
