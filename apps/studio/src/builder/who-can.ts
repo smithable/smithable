@@ -20,6 +20,7 @@ import {
   type StandardActionIR,
   USER_MODEL,
   validateAuth,
+  visitorsReadAll,
 } from "@smithable/core";
 
 /** A page a pattern keeps for administrators (users, data): `pages: all` leaves it out. */
@@ -158,7 +159,11 @@ export function gridWarnings(ir: SpecIR, auth: AuthIR): GridWarning[] {
         if (grants[key] === "all" && grants.read !== "all")
           warnings.push({ kind: "write-all-without-read-all", role: role.name, key });
         for (const model of models)
-          if (granted(ir, grants, key, model) && !granted(ir, grants, "read", model))
+          if (
+            granted(ir, grants, key, model) &&
+            !granted(ir, grants, "read", model) &&
+            !visitorsReadAll(auth, model)
+          )
             warnings.push({ kind: "write-without-read", role: role.name, key, model });
       }
     // A role for keys (granted something on a model the API offers) needs no page.
