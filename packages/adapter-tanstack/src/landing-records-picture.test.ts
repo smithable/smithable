@@ -94,7 +94,7 @@ test("an app without such a picture has none of its code, whatever its look says
   const without = app("{ layout: list }");
   expect(without("src/kit/LandingPicture.tsx")).toBeUndefined();
   for (const path of KIT)
-    expect(without(path) ?? "", path).not.toMatch(/section-picture|data-band="photo"/);
+    expect(without(path) ?? "", path).not.toMatch(/section-picture|data-on-photo/);
   // A look with no picture to place, and a picture behind another kind of section.
   const others = [
     app("{ layout: list, image: behind }"),
@@ -104,7 +104,7 @@ test("an app without such a picture has none of its code, whatever its look says
   expect(others[0]?.(ROUTE)).toBe(without(ROUTE));
   const withOne = app("{ layout: list }", image);
   for (const path of KIT) expect(withOne(path), path).toBeDefined();
-  expect(withOne("src/styles.css")).toContain('[data-band="photo"] > *,');
+  expect(withOne("src/styles.css")).toContain("[data-on-photo] > *,");
 });
 
 test("the section's own order is the query's, before the limit, and only the visitor's records are in it", () => {

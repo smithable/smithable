@@ -9,7 +9,7 @@ export type PlacedPicture = LandingImage & { at: "right" | "left" | "behind" };
 
 /**
  * What the section's own element takes for its picture. Behind the content: the frame of a section
- * on a photo, its cards, lines and buttons in that photo's light on dark (data-band). Beside it: two
+ * on a photo, its cards, lines and buttons in white on its black (data-on-photo). Beside it: two
  * columns from lg, the heading over the content in one and the picture as tall as they are in the
  * other, with fewer cards side by side in the half.
  */
@@ -19,7 +19,7 @@ export function pictureSection(
   className: string,
 ) {
   if (!picture) return {};
-  if (picture.at === "behind") return { ...onPhoto(picture), "data-band": "photo" };
+  if (picture.at === "behind") return { ...onPhoto(picture), "data-on-photo": "" };
   return {
     className: cn(
       className,

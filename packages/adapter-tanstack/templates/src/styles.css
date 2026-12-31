@@ -527,18 +527,18 @@
   /* section-picture */
   /* A list on a picture (kit/LandingPicture.tsx): white on the black its veil darkens it with, and
      on that black alone where the picture does not load. */
-  [data-band="photo"] {
+  [data-on-photo] {
     --band-surface: black;
     --band-glint: transparent;
     --band-text: white;
   }
   /* The theme's card, worked out on the page, is the page's: here a card is a step from the black,
      a longer one than a band's, which black hides. */
-  [data-band="photo"] > * {
+  [data-on-photo] > * {
     --card-surface: color-mix(in oklab, var(--band-text) 24%, var(--band-surface));
     --card-border-color: var(--border);
   }
-  [data-band="photo"] > *,
+  [data-on-photo] > *,
   /* end-section-picture */
   [data-band="inverse"] > *,
   [data-band="primary"] > * {
@@ -584,11 +584,6 @@
     border-radius: 0;
     border-image: conic-gradient(var(--band-surface) 0 0) fill 0 / / 0 100vw;
   }
-  /* section-picture */
-  [data-kit="landing"] [data-band="photo"] {
-    border-image: none;
-  }
-  /* end-section-picture */
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: var(--motion-slow);
