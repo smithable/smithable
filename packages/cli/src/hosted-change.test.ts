@@ -35,7 +35,10 @@ const made = (answers: Response[], given: NodeJS.ProcessEnv = env) => {
   });
   const [hosted] = one.providers([provider as unknown as Provider]) as [Provider];
   const urls = () => request.mock.calls.map(([url]) => String(url));
-  return { one, hosted, gone, provider, request, sleep, complete, urls };
+  const late = (ms: number) => {
+    time += ms;
+  };
+  return { one, hosted, gone, late, provider, request, sleep, complete, urls };
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -85,6 +88,31 @@ describe("one change on the hosted service", () => {
     await expect(f.hosted.complete(asked)).rejects.toThrow(/closed/);
     expect(f.urls()).toHaveLength(1);
     expect(f.complete).not.toHaveBeenCalled();
+  });
+
+  test("a page closed while the change is being opened starts nothing, and the change is ended", async () => {
+    const f = made([]);
+    f.request.mockImplementationOnce(async () => {
+      f.gone.abort();
+      return answer(200, { id: "abc" });
+    });
+    await expect(f.hosted.complete(asked)).rejects.toThrow(/closed/);
+    expect(f.complete).not.toHaveBeenCalled();
+    await f.one.end();
+    expect(f.urls().at(-1)).toBe("http://gateway.test/v1/changes/abc/end");
+    // One under way is not cut.
+    const under = made([answer(200, { id: "abc" })]);
+    await under.hosted.complete(asked);
+    under.gone.abort();
+    await under.hosted.complete(asked);
+    expect(under.complete).toHaveBeenCalledTimes(2);
+  });
+
+  test("a pause that ends after the ten minutes does not ask again", async () => {
+    const f = made([answer(409, {}), answer(200, { id: "abc" })]);
+    f.sleep.mockImplementationOnce(async () => f.late(11 * 60_000));
+    await expect(f.hosted.complete(asked)).rejects.toThrow(/Another change of yours/);
+    expect(f.urls()).toHaveLength(1);
   });
 
   test("a service that fails is asked three times, and then no model is asked", async () => {

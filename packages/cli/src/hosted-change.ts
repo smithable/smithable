@@ -58,10 +58,16 @@ export function oneChange(
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
+  const stillAsked = () => {
+    if (gone?.aborted) throw new Error("The page was closed before the change began.");
+  };
   const open = async (): Promise<string | undefined> => {
     const until = now() + LONGEST_TURN;
     for (let failed = 0; ; ) {
-      if (gone?.aborted) throw new Error("The page was closed before the change began.");
+      stillAsked();
+      // Read after each pause: a timer may wake late.
+      if (now() >= until)
+        throw new Error("Another change of yours is still being made. Try again when it is done.");
       const answer = await post(address, { kind }).catch(() => undefined);
       const text = (await answer?.text().catch(() => "")) ?? "";
       if (answer?.status === 200) {
@@ -79,13 +85,13 @@ export function oneChange(
         throw new Error("The AI service did not answer, so nothing was started. Try again soon.");
       const pause =
         Math.min(30, Math.max(1, Number(answer?.headers.get("retry-after")) || 2)) * 1000;
-      if (now() + pause > until)
-        throw new Error("Another change of yours is still being made. Try again when it is done.");
       await sleep(pause);
     }
   };
   // Asked once, by the first call; a refusal is every later call's answer too.
   let opened: Promise<string | undefined> | undefined;
+  // Whether a model was asked: from then on a page that closes stops nothing.
+  let begun = false;
   return {
     providers: (providers) =>
       providers.map((provider) =>
@@ -96,6 +102,8 @@ export function oneChange(
               complete: async (asked) => {
                 opened ??= open();
                 const change = await opened;
+                if (!begun) stillAsked();
+                begun = true;
                 return provider.complete(change ? { ...asked, change } : asked);
               },
             },
