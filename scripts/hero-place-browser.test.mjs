@@ -612,3 +612,91 @@ test("the film stops at a third and stays paused after a trip down the page", as
     await paused(false);
   }
 });
+
+test("a click or tap on the film stops and starts it, and its button shows for the keyboard alone", async (t) => {
+  const body = await film();
+  for (const [width, hasTouch] of [
+    [1440, false],
+    [320, true],
+  ]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch });
+    t.after(() => context.close());
+    const tab = await context.newPage();
+    await tab.route("**/films/test.webm", (route) =>
+      route.fulfill({ contentType: "video/webm", body }),
+    );
+    await tab.goto(`${base}/?c=photo-over-film`, { waitUntil: "networkidle" });
+    const video = tab.locator("[data-part='film']");
+    const button = tab.locator("[data-part='film-pause']");
+    await video.scrollIntoViewIfNeeded();
+    await button.waitFor();
+    const paused = (value) =>
+      tab.waitForFunction((value) => document.querySelector("video")?.paused === value, value, {
+        timeout: 5000,
+      });
+    const holds = async (value, why) => {
+      await tab.waitForTimeout(200);
+      assert.equal(await video.evaluate((v) => v.paused), value, `${why} at ${width}`);
+    };
+    const unseen = async () =>
+      assert.equal(await button.evaluate((b) => getComputedStyle(b).opacity), "0", `${width}`);
+    const box = await video.boundingBox();
+    // Clear of the words, which stand to the left over a wide picture.
+    const at = [box.x + box.width * 0.8, box.y + box.height * 0.6];
+    const press = () => (hasTouch ? tab.touchscreen.tap(...at) : tab.mouse.click(...at));
+    await paused(false);
+    await unseen();
+    await press();
+    await paused(true);
+    await unseen();
+    await press();
+    await paused(false);
+    if (hasTouch) {
+      // A swipe that begins on the film scrolls the page.
+      const from = await tab.evaluate(() => scrollY);
+      const session = await context.newCDPSession(tab);
+      const touch = (type, ...touchPoints) =>
+        session.send("Input.dispatchTouchEvent", { type, touchPoints });
+      const [x, y] = at;
+      await touch("touchStart", { x, y });
+      for (let up = 20; up <= 200; up += 20) await touch("touchMove", { x, y: y - up });
+      await touch("touchEnd");
+      await tab.waitForFunction((from) => scrollY > from + 100, from, { timeout: 5000 });
+      await holds(false, "a swipe");
+    } else {
+      await tab.locator("[data-part='hero-text'] a").first().click();
+      await tab.waitForURL(/#a$/);
+      await holds(false, "a link over the film");
+      // Marking the title, and the click that takes the marking away.
+      const title = await tab.locator("h1").boundingBox();
+      await tab.mouse.move(title.x + 4, title.y + 20);
+      await tab.mouse.down();
+      await tab.mouse.move(title.x + 200, title.y + 20, { steps: 5 });
+      await tab.mouse.up();
+      assert.notEqual(await tab.evaluate(() => String(getSelection())), "");
+      await holds(false, "marking the title");
+      await press();
+      await holds(false, "taking the marking away");
+      await press();
+      await paused(true);
+      await press();
+      await paused(false);
+    }
+    await tab.locator("[data-part='hero-text'] a").last().focus();
+    for (let i = 0; i < 4 && !(await button.evaluate((b) => b === document.activeElement)); i++)
+      await tab.keyboard.press("Tab");
+    assert.equal(await button.evaluate((b) => getComputedStyle(b).opacity), "1", `${width}`);
+    const { width: wide, height: high } = await button.boundingBox();
+    assert.ok(wide >= 24 && high >= 24, `a button of ${wide} by ${high}`);
+    if (process.env.HERO_SHOTS)
+      await tab.screenshot({ path: `${process.env.HERO_SHOTS}/focus-${width}.png` });
+    await tab.keyboard.press("Enter");
+    await paused(true);
+    await tab.keyboard.press("Enter");
+    await paused(false);
+    if (process.env.HERO_SHOTS) {
+      await button.evaluate((b) => b.blur());
+      await tab.screenshot({ path: `${process.env.HERO_SHOTS}/plays-${width}.png` });
+    }
+  }
+});

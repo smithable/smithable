@@ -126,6 +126,7 @@ function FilmPlayer({
       )}
       {!still && (playing || paused) && (
         <MovementButton
+          box={video}
           paused={paused}
           toggle={toggle}
           framed={framed}
