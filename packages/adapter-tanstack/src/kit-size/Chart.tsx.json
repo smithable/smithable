@@ -1,4 +1,4 @@
 {
-  "limit": 522,
-  "reason": "A split bar tells its series apart by a thin pattern too, on the bars and in the legend."
+  "limit": 547,
+  "reason": "A split bar has a thin edge, and a second layer with its series' pattern where more contrast is asked for and in print, on the bars and in the legend."
 }
