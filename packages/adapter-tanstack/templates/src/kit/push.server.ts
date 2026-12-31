@@ -1,5 +1,5 @@
 // Smithable app kit: browser push (docs/design/notifications.md §4). A person turns an entry on
-// under their name, in each browser they want it in; a change the entry is about queues one row
+// in their settings, in each browser they want it in; a change the entry is about queues one row
 // per person in the change's transaction; the outbox's lane pushes it to each of their browsers,
 // checking again that they may read the record, over https only, to an address that is not the
 // app's own or a private network, without following a redirect. A push service that says the
@@ -297,7 +297,7 @@ state.appPushAgain = (id, viewer) =>
     return true;
   });
 
-// ── The person's own choices (the Notifications part under their name) ──────────────────────
+// ── The person's own choices (the Notifications part in their settings) ──────────────────────
 
 /** A browser's subscription as the page sends it. */
 export interface BrowserSubscription {

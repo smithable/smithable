@@ -1302,10 +1302,10 @@ export const w = {
     `Payments for ${labels.join(", ")} are made on ${provider ? `${provider}'s own page` : "the payment provider's own page, which the app's owner chose"}; the provider has its own privacy terms. The app keeps the amount, whether it was paid or refunded, and the provider's reference for it, never your card or bank details.`,
   legalSmsTitle: "Texts to your phone",
   legalSms: (labels: string[]) =>
-    `If you give your mobile number under your name, confirm it with the code texted to it and turn texts on, the app texts you about new ${labels.join(", ")}. A number you give with a record of your own may get a text about that record, sent when someone working in the app acts on it. The texts go through the SMS provider the app's owner chose. Your number is used for nothing else; removing it under your name ends the texts.`,
+    `If you give your mobile number in your settings, confirm it with the code texted to it and turn texts on, the app texts you about new ${labels.join(", ")}. A number you give with a record of your own may get a text about that record, sent when someone working in the app acts on it. The texts go through the SMS provider the app's owner chose. Your number is used for nothing else; removing it there ends the texts.`,
   legalPushTitle: "Notifications in your browser",
   legalPush: (labels: string[]) =>
-    `If you turn notifications on under your name, the app tells your browser of new ${labels.join(", ")} it may show you. The title and a link go, encrypted, through your browser's own push service (Google's, Apple's, Mozilla's or Microsoft's), which cannot read them. Turning them off, or signing out in that browser, ends them.`,
+    `If you turn notifications on in your settings, the app tells your browser of new ${labels.join(", ")} it may show you. The title and a link go, encrypted, through your browser's own push service (Google's, Apple's, Mozilla's or Microsoft's), which cannot read them. Turning them off, or signing out in that browser, ends them.`,
   legalMailTitle: "Mail",
   legalMailSignIn: "The app sends mail for signing in and for invitations.",
   legalMailContact: (forms: { about: string; keeps?: string }[]) =>

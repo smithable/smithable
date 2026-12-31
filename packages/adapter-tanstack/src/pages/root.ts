@@ -347,14 +347,14 @@ export function rootRoute(
   const signIn = hasSignIn(auth);
   // Live notices (notifications.md §3): the bar for a signed-in person, and the open page's model.
   const live = liveModels(ir, auth).length > 0;
-  // Browser push (notifications.md §4): the Notifications part under the person's name.
+  // Browser push (notifications.md §4): the Notifications part in the person's settings.
   const pushing = pushEntries(ir, auth).length > 0;
   // The manifest is asked for with the page's cookies: a browser leaves them out otherwise, and a
   // demo would count each page load as a new visitor (server.mjs).
   // A home screen's icon: a raster logo as it is, else the tile's PNG (an SVG is not taken there).
   const touchIcon =
     t.logoSrc && !/\.svg(\?|$)/.test(t.logoSrc) ? t.logoSrc : "/apple-touch-icon.png";
-  // Texts (notifications.md §5): the person's number and their texts, under their name too.
+  // Texts (notifications.md §5): the person's number and their texts, in their settings too.
   const texting = smsEntries(ir, auth).length > 0;
   // A person's choice to see what is not on show (show-window.md §5): offered to those who keep
   // records of a windowed model, never a visitor or someone who only reads them.

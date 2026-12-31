@@ -1,5 +1,5 @@
 // Browser push in a generated app (docs/design/notifications.md §4): the service worker that shows
-// a push, and the server functions the Notifications part under the person's name calls.
+// a push, and the server functions the Notifications part in the person's settings calls.
 import { type AuthIR, humanize, type SpecIR } from "@smithable/core";
 import { pushEntries, smsEntries } from "./outgoing.js";
 import { HEADER, literal } from "./shared.js";
@@ -44,7 +44,7 @@ export function pushModule(ir: SpecIR, auth: AuthIR): string {
     label: humanize(o.name),
     ...(o.recipient?.kind === "role" ? { role: o.recipient.role } : {}),
   }));
-  return `${HEADER}// Browser push (notifications.md §4): what the Notifications part under the person's name calls.
+  return `${HEADER}// Browser push (notifications.md §4): what the Notifications part in the person's settings calls.
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";
@@ -102,7 +102,7 @@ export const forgetPushBrowser = createServerFn({ method: "POST" })
 }
 
 /**
- * The server functions of Texts under the person's name (notifications.md §5): their number,
+ * The server functions of Texts in the person's settings (notifications.md §5): their number,
  * confirmed by a code texted to it, and which text entries are on (an entry for a role, to that
  * role's people; any other to everyone signed in).
  */
@@ -112,7 +112,7 @@ export function smsModule(ir: SpecIR, auth: AuthIR): string {
     label: humanize(o.name),
     ...(o.recipient?.kind === "role" ? { role: o.recipient.role } : {}),
   }));
-  return `${HEADER}// Texts (notifications.md §5): what Texts under the person's name calls.
+  return `${HEADER}// Texts (notifications.md §5): what Texts in the person's settings calls.
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { z } from "zod";

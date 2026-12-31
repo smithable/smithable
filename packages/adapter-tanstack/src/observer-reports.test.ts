@@ -41,7 +41,7 @@ vi.mock("#/components/ui/badge", () => ({ Badge: "span" }));
 vi.mock("#/components/ui/button", () => ({ buttonVariants: () => "" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
-vi.mock("../templates/src/kit/AppearancePicker.tsx", () => ({ AppearancePicker: "button" }));
+vi.mock("../templates/src/kit/Settings.tsx", () => ({ SettingsButton: "button" }));
 vi.mock("../templates/src/kit/drawn-path.ts", () => ({ useDrawnPath: () => "/" }));
 vi.mock("../templates/src/kit/ModelTable.tsx", () => ({
   ModelTable: "table",

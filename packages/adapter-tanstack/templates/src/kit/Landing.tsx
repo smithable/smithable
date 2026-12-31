@@ -20,7 +20,6 @@ import { buttonVariants } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
 import { AiMarked, HeroMark, type PictureKind } from "./AiMark";
-import { SettingsButton } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { ConsentSettings } from "./Consent";
@@ -39,6 +38,7 @@ import {
   textMarker,
 } from "./model";
 import { PictureDialog } from "./PictureDialog";
+import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { dateText, wallClock, whenOf } from "./time-text";
 import { WordShade } from "./WordShade";

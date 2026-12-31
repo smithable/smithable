@@ -23,10 +23,11 @@ vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label" }));
 vi.mock("#/lib/utils", () => ({ cn: () => "" }));
-vi.mock("../templates/src/kit/AppearancePicker", () => ({ AppearancePicker: "div" }));
+vi.mock("../templates/src/kit/Settings", () => ({ SettingsButton: "div" }));
 vi.mock("../templates/src/kit/AppLink", () => ({ AppLink: "a" }));
 vi.mock("../templates/src/kit/Consent", () => ({ ConsentSettings: "button" }));
 vi.mock("../templates/src/kit/drawn-path", () => ({ useDrawnPath: () => "/" }));
+vi.mock("../templates/src/kit/PersonTime", () => ({ PersonTime: "form" }));
 vi.mock("../templates/src/kit/text-zone", () => ({
   useTextApp: () => ({}),
   InTextZone: () => null,

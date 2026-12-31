@@ -122,7 +122,7 @@ Consequences, each following from "as a trashed record" for those who may not ch
 - **Reading pages** (the public pages, sections that list records, the articles and menu patterns,
   the calendar) show the crew what visitors see now, unless the person has chosen otherwise. A
   person who may change records of a windowed model has one switch in **their own settings** (the
-  dialog under their name, beside their time zone and notifications; generated apps have no
+  window behind the gear in the menu, beside their time zone and notifications; generated apps have no
   profile page), "Show me what is not on show", off at first and kept per person on their own row.
   With it on, the reading pages also show that person the records they may change that are
   waiting or ended, each with one **badge** ("From 12 Dec 18:00", "Ended 7 Dec") on whatever

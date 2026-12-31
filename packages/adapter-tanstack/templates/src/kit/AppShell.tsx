@@ -6,7 +6,6 @@ import { useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
-import { SettingsButton } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { nameLetters } from "./app-name";
@@ -14,6 +13,8 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { PersonTime } from "./PersonTime";
+import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { useTextApp } from "./text-zone";
 import type { Person } from "./time-text";
@@ -446,11 +447,13 @@ function Navigation({
                 {w.signIn}
               </AppLink>
             ))}
-          <SettingsButton
-            onTime={viewer ? onTime : undefined}
-            className="lg:size-11 lg:[&>svg]:size-5"
-          >
-            {viewer && settings}
+          <SettingsButton className="lg:size-11 lg:[&>svg]:size-5">
+            {viewer && (onTime || settings) && (
+              <>
+                {onTime && <PersonTime onTime={onTime} />}
+                {settings}
+              </>
+            )}
           </SettingsButton>
         </div>
       </div>
