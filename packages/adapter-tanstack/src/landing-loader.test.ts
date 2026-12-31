@@ -227,8 +227,10 @@ pages:
       (day: string) => day,
     );
   const all = { price: 125000, place: "Mariehamn", rooms: 0 };
-  expect(said("line: [price, place, rooms]", all)).toBe("1250 SEK · Mariehamn · Rooms 0");
-  expect(said("line: [price, place, rooms]", { ...all, place: null })).toBe("1250 SEK · Rooms 0");
+  expect(said("line: [price, place, rooms]", all)).toBe("1250 SEK · Mariehamn · Rooms\u00a00");
+  expect(said("line: [price, place, rooms]", { ...all, place: null })).toBe(
+    "1250 SEK · Rooms\u00a00",
+  );
   expect(said("line: [price, place]", { place: "Mariehamn" })).toBe("Mariehamn");
   expect(said("line: [price, place]", {})).toBe("");
   // The amount stands on the line, so the card does not say it again beside it.

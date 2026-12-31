@@ -1577,7 +1577,7 @@ function lineCode(
     return `spanText(${from}, ${until}, ${days ? "true" : "false, app.timeZone"})`;
   }
   if (!more.length) return valueCode(model, field, n, imports);
-  const values = [field, ...more].map((f) => valueCode(model, f, n, imports));
+  const values = [field, ...more].map((f) => valueCode(model, f, n, imports, true));
   return `[${values.join(", ")}].filter(Boolean).join(" · ")`;
 }
 
@@ -1587,13 +1587,14 @@ const isScalarOf = (field: FieldIR, name: string) =>
 /**
  * One value of a card's line: a choice by its label, an amount in the app's currency, a date or a
  * number after its field's label, else the value as text. A whole number is not grouped: it may
- * be a year.
+ * be a year. Among `several` a label and its value stay on one row when the line wraps.
  */
 function valueCode(
   model: ModelIR,
   field: FieldIR,
   n: ReturnType<typeof names>,
   imports: ReturnType<typeof importList>,
+  several = false,
 ): string {
   const value = `row.${keyOf(model, field.name)}`;
   const own = `${n.ui}.fields.find((f) => f.name === ${JSON.stringify(field.name)})`;
@@ -1603,7 +1604,7 @@ function valueCode(
   }
   const type = field.type.kind === "scalar" ? field.type.name : undefined;
   const labelled = (said: string) =>
-    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join(" ")`;
+    `${value} == null ? undefined : [${own}?.label, ${said}].filter(Boolean).join("${several ? "\\u00a0" : " "}")`;
   if (type === "int" || type === "decimal") {
     imports.add(n.module, n.ui);
     if (field.numberFormat !== undefined) {
