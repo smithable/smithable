@@ -184,6 +184,62 @@ pages:
   expect(line("hours")).toContain("numberText(row.hours)");
 });
 
+test("a card's line of several values leaves out one that is not given, with its mark (T7020)", () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Homes, currency: SEK }
+models:
+  Home: { fields: { title: string!, price: money, place: string, rooms: int, seen: date } }
+pages:
+  home: { route: /, landing: { homes: { records: Home } } }
+  list: { crud: Home }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { read: [Home] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const route = (look: string) =>
+    generateApp(ir, {
+      smithableVersion: "0.0.0",
+      auth,
+      ux: validateUx(
+        {
+          path: "smithable.ux.yml",
+          text: `smithableUx: 0.1\npages:\n  home: { sections: { homes: { ${look} } } }\n`,
+        },
+        ir,
+      ).ux,
+    }).find((f) => f.path === "src/routes/index.tsx")?.content ?? "";
+  const code = (look: string) =>
+    /\n +line: ([\s\S]*?),\n +(?:\w+:|\}\))/.exec(route(look))?.[1] ?? "";
+  // What the server does not give the viewer is null in the row, as an empty field is.
+  const said = (look: string, row: Record<string, unknown>) =>
+    new Function("row", "homeUi", "app", "moneyText", "dayText", `return ${code(look)};`)(
+      { price: null, place: null, rooms: null, seen: null, ...row },
+      { fields: [{ name: "rooms", label: "Rooms" }] },
+      { currency: "SEK" },
+      (cents: number, currency: string) => `${cents / 100} ${currency}`,
+      (day: string) => day,
+    );
+  const all = { price: 125000, place: "Mariehamn", rooms: 0 };
+  expect(said("line: [price, place, rooms]", all)).toBe("1250 SEK · Mariehamn · Rooms 0");
+  expect(said("line: [price, place, rooms]", { ...all, place: null })).toBe("1250 SEK · Rooms 0");
+  expect(said("line: [price, place]", { place: "Mariehamn" })).toBe("Mariehamn");
+  expect(said("line: [price, place]", {})).toBe("");
+  // The amount stands on the line, so the card does not say it again beside it.
+  expect(route("line: [price, place]").split("moneyText(row.price").length).toBe(2);
+  expect(route("line: place").split("moneyText(row.price").length).toBe(2);
+  // Among dates the card says its own date once.
+  expect(said("layout: dates, by: seen, line: [seen, place]", { ...all, seen: "2027-01-02" })).toBe(
+    "Mariehamn",
+  );
+});
+
 test("a section whose records the viewer may not read is left out, not the whole page (T4653)", () => {
   const ir = validateSpec({
     path: "smithable.yml",

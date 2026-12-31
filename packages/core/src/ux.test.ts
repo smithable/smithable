@@ -636,7 +636,9 @@ test("a records card's line names a field shown as words or a number (T1945)", (
     field: "role",
   });
   expect(removed.ok && removed.files.ux).not.toContain("line:");
-  for (const refused of ["photo", "pay", "nothing"]) {
+  // An amount is a value like the others (T7020).
+  expect(read("pay").ux?.pages.home?.looks?.team?.line).toBe("pay");
+  for (const refused of ["photo", "nothing"]) {
     const r = read(refused);
     expect(r.diagnostics.map((d) => d.message).join()).toContain(
       `"line" needs a field of Employee`,
@@ -661,16 +663,8 @@ test("a records card's line is a date, or a start and an end (T3591)", () => {
   const lineOf = (line: string) => read(line).ux?.pages.home?.looks?.planned?.line;
   expect(lineOf("startsAt")).toBe("startsAt");
   expect(lineOf("[startsAt, endsAt]")).toEqual(["startsAt", "endsAt"]);
-  // Not a date with a date-time, a text, the same field twice, three fields, a list of one, or a
-  // field there is not.
-  for (const refused of [
-    "[day, startsAt]",
-    "[title, startsAt]",
-    "[startsAt, startsAt]",
-    "[startsAt, endsAt, day]",
-    "[startsAt]",
-    "[startsAt, nothing]",
-  ]) {
+  // Not the same field twice, a list of one, or a field there is not.
+  for (const refused of ["[startsAt, startsAt]", "[startsAt]", "[startsAt, nothing]"]) {
     expect(read(refused).diagnostics.some((d) => d.severity === "error")).toBe(true);
     expect(lineOf(refused)).toBeUndefined();
   }
@@ -692,4 +686,50 @@ test("a records card's line is a date, or a start and an end (T3591)", () => {
   // Renamed with its field; when one goes, the other is shown alone.
   expect(after("renameField", { from: "endsAt", to: "until" })).toEqual(["startsAt", "until"]);
   expect(after("removeField", { field: "endsAt" })).toBe("startsAt");
+});
+
+test("a records card's line is two or three short values side by side (T7020)", () => {
+  const spec =
+    "smithable: 0.1\napp: { name: Homes }\nmodels:\n  Town: { fields: { name: string! } }\n  Home: { fields: { title: string!, price: money, place: string, rooms: int, state: new | sold, seen: date, told: text, photo: picture, town: Town } }\npages:\n  home: { route: /, landing: { homes: { records: Home } } }\n  list: { crud: Home }\n  towns: { crud: Town }\n";
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw new Error("invalid spec");
+  const read = (line: string) =>
+    validateUx(
+      {
+        path: "smithable.ux.yml",
+        text: `smithableUx: 0.1\npages:\n  home: { sections: { homes: { line: ${line} } } }\n`,
+      },
+      ir,
+    );
+  const lineOf = (line: string) => read(line).ux?.pages.home?.looks?.homes?.line;
+  expect(lineOf("[price, place]")).toEqual(["price", "place"]);
+  expect(lineOf("[place, rooms, price]")).toEqual(["place", "rooms", "price"]);
+  expect(lineOf("[state, seen]")).toEqual(["state", "seen"]);
+  // Not four, one twice, a long text, a picture, or a related record.
+  for (const refused of [
+    "[price, place, rooms, state]",
+    "[price, place, price]",
+    "[price, told]",
+    "[price, photo]",
+    "[price, town]",
+  ]) {
+    expect(
+      read(refused)
+        .diagnostics.map((d) => d.message)
+        .join(),
+      refused,
+    ).toContain('"line" as a list is two or three short fields of Home');
+    expect(lineOf(refused), refused).toBeUndefined();
+  }
+  const set = applyOperation({ spec, ux: "smithableUx: 0.1\n" }, "setSectionLook", {
+    page: "home",
+    section: "homes",
+    key: "line",
+    value: "price place rooms",
+  });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("line: [price, place, rooms]");
+  // Each goes with its field, and the others stay.
+  const removed = applyOperation(set.files, "removeField", { model: "Home", field: "place" });
+  expect(removed.ok && removed.files.ux).toContain("line: [price, rooms]");
 });
