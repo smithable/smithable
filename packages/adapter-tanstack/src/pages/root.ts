@@ -147,6 +147,19 @@ export const handsOnToShut = (page: PageIR, next: PageIR | undefined, auth: Auth
   hasSignIn(auth) &&
   shutTo(next, auth).some((role) => roleMay(pageAccess(page, auth), role));
 
+/** A route's guard as `guard` writes it, and as the first line of a block. */
+const GUARD_ALONE = /^ {2}beforeLoad: \(\{ context, location \}\) => (guardPage\(.*\)),$/m;
+const GUARD_FIRST = /^( {2}beforeLoad: (?:async )?\(\{ .* \}\) => \{\n)( {4}guardPage\(.*\);)$/m;
+
+/** A route as it was before `leadingPages`: what a page of one's own is made from. */
+export const withoutLead = (route: string): string =>
+  route
+    .replace(
+      /^( {2}beforeLoad: \(\{ context, location \}\) => )\{\n {4}leadOn\(.*\);\n {4}(guardPage\(.*\));\n {2}\},$/m,
+      "$1$2,",
+    )
+    .replace("import { leadOn, ", "import { ");
+
 /**
  * Sign-in never ends on a refusal while another page is theirs: a page it leads to sends someone
  * signed in who may not open it on to their first page. generated/pages.ts gets the two functions
@@ -156,16 +169,15 @@ export function leadingPages(files: GeneratedFile[], ir: SpecIR, ux: UxIR, auth:
   const shut = startsShutToSome(ir, auth);
   for (const page of shut) {
     const id = JSON.stringify(page.id);
-    const guarded = `  beforeLoad: ({ context, location }) => guardPage(pageAccess[${id}], context.viewer, location.href`;
     const route = `createFileRoute(${JSON.stringify(indexPath(page.route))})`;
-    const file = files.find((f) => f.content.includes(route) && f.content.includes(guarded));
-    if (!file) throw new Error(`The page ${page.id} has no guard to lead on from.`);
+    const file = files.find((f) => f.content.includes(route));
+    // The guard alone, or first in a block when the page loads parts beside its own.
+    const guarded = file?.content.match(GUARD_ALONE) ?? file?.content.match(GUARD_FIRST);
+    if (!file || !guarded?.[0].includes(`pageAccess[${id}]`))
+      throw new Error(`The page ${page.id} has no guard to lead on from.`);
     file.content = file.content
-      .replace(
-        /^ {2}beforeLoad: \(\{ context, location \}\) => (guardPage\(.*\)),$/m,
-        (_, check: string) =>
-          `  beforeLoad: ({ context, location }) => {\n    leadOn(${id}, context.viewer);\n    ${check};\n  },`,
-      )
+      .replace(GUARD_ALONE, "  beforeLoad: ({ context, location }) => {\n    $1;\n  },")
+      .replace(GUARD_FIRST, `$1    leadOn(${id}, context.viewer);\n$2`)
       .replace(
         /^import \{ ([^}]*\bpageAccess\b[^}]*) \} from "#\/generated\/pages";$/m,
         'import { leadOn, $1 } from "#/generated/pages";',

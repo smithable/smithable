@@ -16,6 +16,7 @@ import {
 } from "../shared.js";
 import { dashboardParts, dashboardRoute } from "./dashboard.js";
 import { listParts, listRoute } from "./list.js";
+import { withoutLead } from "./root.js";
 
 /**
  * A hand-edited list route turned into a custom page (ARCHITECTURE §6.5): the edited
@@ -73,19 +74,16 @@ export function customPageFromEdit(
           options.auth,
         ),
   );
-  const editedRoute = routeBlock(edited);
-  if (
-    !editedRoute ||
-    editedRoute !== generatedRoute ||
-    (p.serverFn && !edited.includes(p.serverFn))
-  ) {
+  const own = withoutLead(edited);
+  const editedRoute = routeBlock(own);
+  if (!editedRoute || editedRoute !== generatedRoute || (p.serverFn && !own.includes(p.serverFn))) {
     return {
       ok: false,
       reason:
         "The edit changes how the page loads its data or checks access, not only how it looks. Move data changes into the spec (e.g. search) or a custom action, then customize the page.",
     };
   }
-  let code = edited
+  let code = own
     .replace(HEADER, "")
     .replace(p.serverFn, "")
     .replace(editedRoute, `const route = getRouteApi(${JSON.stringify(p.path)});\n`)

@@ -1,8 +1,9 @@
 // biome-ignore lint/correctness/noNodejsModules: the test reads the fixture typecheck-app.sh generates.
 import { readFileSync } from "node:fs";
-import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import { type AuthIR, emptyUx, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { generateApp } from "./generate.js";
+import { generateApp, indexPath } from "./generate.js";
+import { leadingPages } from "./pages/root.js";
 
 // Where sign-in leads: a role that may not open the page at "/" or the onboarding goes on to a
 // page of its own. The app itself opens them as each role (src/custom/rings.test.ts there).
@@ -86,4 +87,55 @@ test("a role whose only page is outside the menu is not promised one", () => {
     'const START_PAGES = [\n  ["overview", "/"],\n  ["copies", "/copies"],\n] as const;',
   );
   expect(file("tests/smoke.spec.ts")).not.toContain("leads to a page of theirs");
+});
+
+test("a page with parts beside its own leads on before it loads them", () => {
+  const file = app(
+    SPEC.replace(
+      "dashboard: { copies: { count: Copy } } }",
+      "dashboard: { copies: { count: Copy } }, sections: { newest: { records: Copy } } }",
+    ),
+    AUTH,
+  );
+  expect(file("src/routes/index.tsx")).toMatch(
+    /beforeLoad: async \(\{ context, location[^)]*\}\) => \{\n {4}leadOn\("overview", context\.viewer\);\n {4}guardPage\(pageAccess\["overview"\], context\.viewer, location\.href\);\n {4}return \{ parts: await loadParts\(/,
+  );
+});
+
+test("every kind of page can stand at the start, with parts beside it or none", () => {
+  const read = (file: string) =>
+    readFileSync(
+      new URL(`../../../scripts/fixtures/parts-beside/${file}`, import.meta.url),
+      "utf8",
+    );
+  const spec = validateSpec({ path: "smithable.yml", text: read("smithable.yml") }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: read("smithable.auth.yml").replace("pages: all", "pages: []"),
+    },
+    spec,
+  ).auth as AuthIR;
+  const kinds = new Set<string>();
+  // A landing page and a page of sections are nothing without them.
+  const bare = spec.pages.filter((p) => !["landing", "sections"].includes(p.pattern.kind));
+  for (const pages of [spec.pages, bare.map((p) => ({ ...p, sections: [] }))]) {
+    const files = generateApp({ ...spec, pages }, { smithableVersion: "0.0.0", auth });
+    for (const page of pages) {
+      const at = [page.id, page.sections.length];
+      const own = `createFileRoute(${JSON.stringify(indexPath(page.route))})`;
+      const made = files.find((f) => f.content.includes(own));
+      // The page's route, moved to the start of the app.
+      const start = { path: "", zone: "generated" as const, content: made?.content ?? "" };
+      start.content = start.content.replace(own, 'createFileRoute("/")');
+      const moved = { ...spec, pages: [{ ...page, route: "/" }], navigation: [] };
+      // The onboarding has it already, wherever it stands.
+      if (page.pattern.kind !== "onboarding") leadingPages([start], moved, emptyUx(), auth);
+      const led = start.content.split(`leadOn("${page.id}", context.viewer);\n    guardPage(`);
+      const named = /import \{ leadOn, [^}]*\} from "#\/generated\/pages";/.test(start.content);
+      expect([...at, led.length, named]).toEqual([...at, 2, true]);
+      kinds.add(page.pattern.kind);
+    }
+  }
+  expect(kinds.size).toBeGreaterThan(12);
 });

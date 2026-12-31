@@ -125,6 +125,9 @@ test("a dashboard page can be customized from the generated source or a hand-edi
     expect(moved.source).toContain('import { pageUi } from "#/generated/pages";');
     expect(moved.source).toContain("export function OverviewPage()");
     expect(moved.source).toContain('<div className="banner" />');
+    // Whom the page sends on, and to where, stays the route's.
+    expect(generated).toContain('leadOn("overview", context.viewer);');
+    expect(moved.source).not.toContain("leadOn");
   }
 });
 

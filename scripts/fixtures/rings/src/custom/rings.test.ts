@@ -102,10 +102,10 @@ test("a page loads the choices of its references for whoever may change it, and 
 
 test("sign-in leads each role to a page it may open, and nobody further than that", async () => {
   /** Where opening the page leads: nowhere else, another address, or a refusal. */
-  const led = (route: { options: { beforeLoad?: unknown } }, role: string | null) => {
-    const enter = route.options.beforeLoad as (args: unknown) => void;
+  const led = async (route: { options: { beforeLoad?: unknown } }, role: string | null) => {
+    const enter = route.options.beforeLoad as (args: unknown) => unknown;
     try {
-      enter({ context: { viewer: role && caller(role) }, location: { href: "/" } });
+      await enter({ context: { viewer: role && caller(role) }, location: { href: "/" } });
       return "opens";
     } catch (thrown) {
       const { options } = thrown as { options?: { to?: string; href?: string } };
@@ -121,7 +121,11 @@ test("sign-in leads each role to a page it may open, and nobody further than tha
     ["gone", "AccessDenied", "AccessDenied"],
     [null, "/sign-in?redirect=%2F", "/sign-in?redirect=%2F"],
   ] as const) {
-    expect([role, led(overview, role), led(welcome, role)]).toEqual([role, home, first]);
+    expect([role, await led(overview, role), await led(welcome, role)]).toEqual([
+      role,
+      home,
+      first,
+    ]);
   }
   // The onboarding is filled in already: on to the first page that is theirs.
   const done = async (role: string) => {
