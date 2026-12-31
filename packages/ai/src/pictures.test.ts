@@ -194,6 +194,93 @@ const app = (spec: string, content?: string) => {
   return { ir, ...(texts ? { content: texts } : {}) };
 };
 
+const picturedApp = (name: string, model = "Item", description?: string) =>
+  app(`smithable: 0.1
+app: { name: ${JSON.stringify(name)}${description ? `, description: ${JSON.stringify(description)}` : ""} }
+models: { ${model}: { fields: { name: string!, photo: picture } } }
+pages: { items: { crud: ${model} } }
+`);
+
+// Replaying these fixtures on the old picker selected hero-name and sample-name for all 20 firms.
+test.each([
+  ["Rye House", "house", "bakery", "Loaf", "bread"],
+  ["Boat House", "boat", "restaurant", "Item", "restaurant"],
+  ["Garden Street", "garden", "dental", "Item", "dental"],
+  ["Iron Horse", "horse", "bicycles", "Item", "bicycle"],
+  ["Blue Bay", "bay", "barber", "Item", "barber"],
+  ["Silver Spoon", "spoon", "yoga", "Item", "yoga"],
+  ["Clock Tower", "clock", "florist", "Item", "florist"],
+  ["Red Anchor", "anchor", "dentist", "Appointment", "dental"],
+  ["Wool Lane", "wool", "coffee", "Item", "coffee"],
+  ["Paper Moon", "paper", "kayaks", "Item", "kayak"],
+  ["Golden Bell", "bell", "cycling", "Item", "bicycle"],
+  ["Copper Kettle", "kettle", "ceramics", "Item", "ceramic"],
+  ["Cricket Yard", "cricket", "music", "Item", "music"],
+  ["Pine Ridge", "pine", "tailor", "Item", "tailor"],
+  ["Stone Bridge", "bridge", "books", "Item", "book"],
+  ["Glass Orchard", "orchard", "massage", "Item", "massage"],
+  ["Velvet Hammer", "hammer", "pencils", "Item", "pencil"],
+  ["Cedar Door", "door", "hiking", "Item", "hiking"],
+  ["Marble Fox", "marble", "guitars", "Item", "guitar"],
+  ["Lighthouse Court", "lighthouse", "tennis", "Item", "tennis"],
+])("%s gets pictures of its trade", (name, lure, trade, model, sampleTag) => {
+  const description = `A ${trade} catalogue for ${name}`;
+  const tradeHero = entry("hero-trade", "hero", [trade === "bakery" ? trade : sampleTag]);
+  const tradeSample = entry("sample-trade", "sample", [sampleTag]);
+  const entries = [
+    tradeHero,
+    tradeSample,
+    entry("hero-name", "hero", [
+      lure,
+      name
+        .split(" ")
+        .find((word) => word.toLowerCase() !== lure)
+        ?.toLowerCase() ?? lure,
+    ]),
+    entry("sample-name", "sample", [lure]),
+  ];
+  const spec = picturedApp(name, model, description);
+  const neutralDescription = description.replace(name, "Northwind");
+  const neutral = picturedApp(`Northwind ${sampleTag}`, model, neutralDescription);
+  for (const seed of [0, 1, 2]) {
+    const picked = pickPictures(entries, { description, seed, ...spec });
+    expect(picked.hero).toBe(tradeHero);
+    expect(picked.models[model]).toEqual([tradeSample]);
+    expect(picked).toEqual(
+      pickPictures(entries, { description: neutralDescription, seed, ...neutral }),
+    );
+  }
+});
+
+test("the name cannot fill in when the description points to a different picture", () => {
+  const house = [entry("home", "hero", ["house"]), entry("door", "sample", ["house"])];
+  const bakery = entry("bakery", "hero", ["bakery"]);
+  const bread = entry("bread", "sample", ["bread"]);
+  const options = { description: "A bakery", ...picturedApp("Rye House") };
+  expect(pickPictures([...house, bakery], options).models).toEqual({ Item: [] });
+  expect(
+    pickPictures([...house, bread], { ...options, description: "Fresh loaves" }).hero,
+  ).toBeUndefined();
+  expect(pickPictures(house, options).hero).toBeUndefined();
+});
+
+test("samples try the model, then description, then the app name", () => {
+  const home = entry("home", "sample", ["house"]);
+  const bread = entry("bread", "sample", ["bread"]);
+  const pie = entry("pie", "sample", ["bakery", "pie"]);
+  const entries = [home, bread, pie];
+  const name = "Rye House";
+  expect(
+    pickPictures(entries, { description: "A bakery", ...picturedApp(name, "Loaf") }).models.Loaf,
+  ).toEqual([bread]);
+  expect(
+    pickPictures(entries, { description: "A bakery", ...picturedApp(name) }).models.Item,
+  ).toEqual([pie]);
+  expect(
+    pickPictures(entries, { description: "Weekly specials", ...picturedApp(name) }).models.Item,
+  ).toEqual([home]);
+});
+
 test("a picture two models get through different tags says both reasons, in either order (T2353)", () => {
   const quay = entry("quay-lunch", "sample", ["sample", "canoe", "lantern", "harbour", "indoor"]);
   const models = [
@@ -412,10 +499,9 @@ test("a reload's seed steps to another picture that fits; none or 0 picks as bef
   const description = "A yoga studio in Mariehamn with a class schedule";
   const first = pickPictures(index, { description });
   expect(pickPictures(index, { description, seed: 0 })).toEqual(first);
-  // The yoga hero fits best alone: a reload steps through the other heroes, then back round.
+  // The only yoga hero keeps its place through reloads.
   const seen = [1, 2, 3].map((seed) => pickPictures(index, { description, seed }).hero?.id);
-  expect(seen[0]).not.toBe(first.hero?.id);
-  expect(new Set(seen).size).toBe(3);
+  expect(seen).toEqual([first.hero?.id, first.hero?.id, first.hero?.id]);
   expect(pickPictures(index, { description, seed: 1 })).toEqual(
     pickPictures(index, { description, seed: 1 }),
   );

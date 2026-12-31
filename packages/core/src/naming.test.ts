@@ -8,6 +8,7 @@ import {
   lowerLabel,
   pascal,
   plural,
+  several,
   snake,
   words,
 } from "./naming.js";
@@ -39,8 +40,24 @@ test.each([
   ["Address", "Addresses"],
   ["Box", "Boxes"],
   ["Match", "Matches"],
+  ["Loaf", "Loafs"],
 ])("plural(%s)", (input, expected) => {
   expect(plural(input)).toBe(expected);
+});
+
+test.each([
+  ["Loaf", "Loaves"],
+  ["Sourdough loaf", "Sourdough loaves"],
+  ["Leaf", "Leaves"],
+  ["Shelf", "Shelves"],
+  ["Knife", "Knives"],
+  ["Half", "Halves"],
+  ["Wife", "Wives"],
+  ["Chef", "Chefs"],
+  ["Contact Person", "Contact People"],
+  ["Time off", "Times off"],
+])("several(%s)", (input, expected) => {
+  expect(several(input)).toBe(expected);
 });
 
 // Words as a person reads them. The last row is today's: `plural` names tables in apps that

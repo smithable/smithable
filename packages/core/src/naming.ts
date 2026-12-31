@@ -115,14 +115,23 @@ export function article(word: string): string {
 }
 
 /** Words whose plural the rule above gets wrong, and words that are their own plural. */
-const IRREGULAR: Record<string, string> = { person: "people", "time off": "times off" };
+const IRREGULAR = new Map([
+  ["person", "people"],
+  ["time off", "times off"],
+  ["loaf", "loaves"],
+  ["leaf", "leaves"],
+  ["shelf", "shelves"],
+  ["knife", "knives"],
+  ["half", "halves"],
+  ["wife", "wives"],
+]);
 const UNCHANGED = /\b(staff|hours|sales|support)$/i;
 
 /** Several of a label, in a sentence's words; `plural` stays the rule names are made by. */
 export function several(label: string): string {
   if (UNCHANGED.test(label)) return label;
-  const odd = /\b(person|time off)$/i.exec(label)?.[0];
-  if (!odd) return plural(label);
-  const made = IRREGULAR[odd.toLowerCase()] as string;
+  const odd = /\b(time off|[a-z]+)$/i.exec(label)?.[0] ?? "";
+  const made = IRREGULAR.get(odd.toLowerCase());
+  if (!made) return plural(label);
   return label.slice(0, -odd.length) + (/^[A-Z]/.test(odd) ? capitalize(made) : made);
 }
