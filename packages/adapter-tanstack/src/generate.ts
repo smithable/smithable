@@ -60,7 +60,7 @@ import { documentReader } from "./pages/document.js";
 import "./pages/index.js";
 import "./pages/landing.js";
 import "./pages/legal.js";
-import "./pages/root.js";
+import { askingPages } from "./pages/root.js";
 import "./payments.js";
 import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
@@ -247,6 +247,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   );
   for (const generator of SECTION_GENERATORS)
     files.push(...generator.files(ctx).map((f) => ({ ...f, content: wordsIfUsed(f.content) })));
+  askingPages(files, ir);
   for (const file of files)
     if (file.zone === "generated") file.content = pagesImported(file.content);
   // A generated server module imports what its owner's kind may need (support-portal-path.md §2)
@@ -552,8 +553,8 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
   // A mail to a user is in their language; one to an address that is no one's in the page's.
   swap("src/generated/outgoing.server.ts", [
     [
-      "select({ id: schema.user.id, email: schema.user.email })",
-      "select({ id: schema.user.id, email: schema.user.email, language: schema.user.language })",
+      "id: schema.user.id, email: schema.user.email })",
+      "id: schema.user.id, email: schema.user.email, language: schema.user.language })",
     ],
     [
       "    const shown = SHOWN[model]?.(tx, record);\n    if (!shown || !entry.to) continue;\n",
@@ -580,7 +581,7 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
       "",
     ],
     [
-      /(\n {4}(?:if \(entry\.mail !== false\) )?queueMail\(tx, viewer, happening, to, entry\.when === "created"\);)/,
+      /(\n {4}(?:if \(entry\.mail !== false\) )?queueMail\(tx, viewer, happening, (?:to|told), entry\.when === "created"\);(?:\n {4}\})?)/,
       "$1\n      });",
     ],
     [

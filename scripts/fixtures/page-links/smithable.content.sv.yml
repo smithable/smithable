@@ -1,0 +1,3 @@
+smithableContent: 0.1
+outgoing:
+  newRequest: { subject: "Ny: {title}", text: "{title} på {link}" }

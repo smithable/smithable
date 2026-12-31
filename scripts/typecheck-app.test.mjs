@@ -17,6 +17,7 @@ function runTypecheck(t, args) {
     "access-rules",
     "plugin-hooks",
     "parts-beside",
+    "page-links",
     "rings",
   ].map((f) => join(scripts, "fixtures", f));
   const cli = join(root, "packages", "cli", "dist");
@@ -87,6 +88,9 @@ test("the default app checks cover product and keep booking as the lockfile samp
     "generate parts-beside",
     "typecheck parts-beside",
     "test parts-beside",
+    "generate page-links",
+    "typecheck page-links",
+    "test page-links",
     "generate rings",
     "typecheck rings",
     "test rings",

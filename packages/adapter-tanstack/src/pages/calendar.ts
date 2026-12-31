@@ -32,6 +32,8 @@ import {
   literal,
   modelNamed,
   names,
+  recordPages,
+  severalPages,
   shownTitleKey,
   templateText,
   titleField,
@@ -55,8 +57,8 @@ export function calendarBlockName(model: ModelIR, title?: string) {
 }
 
 /** Where a model's records open and are made: its crud page, else a data page showing it. */
-export function recordPages(model: string, ir: GenContext["ir"]): string | undefined {
-  const crud = ir.pages.find((p) => pageModel(p) === model);
+export function recordRoute(model: string, ir: GenContext["ir"]): string | undefined {
+  const [crud] = recordPages(model, ir);
   if (crud) return crud.route;
   const data = ir.pages.find((p) => p.pattern.kind === "data" && p.pattern.models.includes(model));
   return data && dataRoute({ base: data.route, models: [] }, model);
@@ -65,7 +67,7 @@ export function recordPages(model: string, ir: GenContext["ir"]): string | undef
 /** The page that guards where records open (to check the viewer may open it). */
 function recordPageId(model: string, ir: GenContext["ir"]): string | undefined {
   return (
-    ir.pages.find((p) => pageModel(p) === model) ??
+    recordPages(model, ir)[0] ??
     ir.pages.find((p) => p.pattern.kind === "data" && p.pattern.models.includes(model))
   )?.id;
 }
@@ -107,9 +109,12 @@ function calendarCode(
   const starts = field(pattern.starts);
   const dateOnly = starts.type.kind === "scalar" && starts.type.name === "date";
   // The records' own page, when it has a path and a name to open them by.
-  const path = recordPages(model.name, ir);
+  const path = recordRoute(model.name, ir);
   const id = recordPageId(model.name, ir);
   const opens = path && id ? { path, id } : undefined;
+  // On several pages: the one this viewer may open, its address given as canOpen.
+  const several = severalPages(model.name, ir, ctx.auth);
+  if (several) imports.add("#/generated/pages", "pageFor");
   if (!section) imports.add("@tanstack/react-router", "createFileRoute");
   imports
     .add("@tanstack/react-router", "useNavigate")
@@ -344,8 +349,8 @@ ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} 
   // Without a page of their own its records are neither opened nor made from here.
   opens
     ? `      // Records are made on their page: the viewer must be able to open it, too.
-      canCreate: allows(${n.access}.create, viewer) && allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
-      canOpen: allows(pageAccess[${JSON.stringify(opens.id)}], viewer),
+      canCreate: allows(${n.access}.create, viewer) && ${several ? `pageFor(${JSON.stringify(model.name)}, viewer) !== undefined` : `allows(pageAccess[${JSON.stringify(opens.id)}], viewer)`},
+      canOpen: ${several ? `pageFor(${JSON.stringify(model.name)}, viewer)` : `allows(pageAccess[${JSON.stringify(opens.id)}], viewer)`},
 `
     : ""
 }    };
@@ -365,10 +370,10 @@ ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} 
         onNavigate={${moves}}${
           opens
             ? `
-        onOpen={${from}canOpen ? (id) => navigate({ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }) : undefined}
+        onOpen={${from}canOpen ? (id) => navigate(${several ? `{ href: \`\${${from}canOpen}\${id}\` }` : `{ to: ${JSON.stringify(join(opens.path, "$id"))}, params: { id: String(id) } }`}) : undefined}
         onCreate={
           ${from}canCreate
-            ? (start) => navigate({ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } })
+            ? (start) => navigate(${several ? `{ href: \`\${${from}canOpen}new?${starts.name}=\${encodeURIComponent(${dateOnly ? "start.slice(0, 10)" : "start"})}\` }` : `{ to: ${JSON.stringify(join(opens.path, "new"))}, search: { ${starts.name}: ${dateOnly ? "start.slice(0, 10)" : "start"} } }`})
             : undefined
         }`
             : ""

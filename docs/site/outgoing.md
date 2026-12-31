@@ -37,7 +37,7 @@ outgoing:
 ```
 
 - **`{startsAt}`** is a field of the record, as its page shows it; **`{session}`** a reference's record by its title, and **`{session.startsAt}`** a field of that record, one reference away at most.
-- **`{title}`** is the record's title, **`{link}`** its page's address, **`{by}`** the name of the person who made the change, and, on `<Model> changed` only, **`{before.startsAt}`** what a field was.
+- **`{title}`** is the record's title, **`{link}`** its page's address, on a page the one who gets the mail may open, **`{by}`** the name of the person who made the change, and, on `<Model> changed` only, **`{before.startsAt}`** what a field was.
 - An empty value is an empty text. There are no conditions or formats: the value is written as the record page shows it.
 - The texts are checked with the rest of the app: a placeholder that is not a field, holds files or something sensitive, lists records, or names what the recipient may not read is refused, with the reason.
 

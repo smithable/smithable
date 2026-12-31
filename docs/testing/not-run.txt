@@ -1,7 +1,7 @@
 T5946 smithable.auth.yml. smithableAuth
 T5946 smithable.auth.yml.smithableAuth= 0.1
-T5914 smithable.content.yml. actions|assistant|business|consent|initials|language|logo|menus|outgoing|smithableContent
-T5914 smithable.content.yml.actions.*. confirm|help|label
+T5914 smithable.content.yml. assistant|business|consent|initials|language|logo|menus|smithableContent
+T5914 smithable.content.yml.actions.*. help
 T5914 smithable.content.yml.assistant. about|greeting|name|placeholder
 T5914 smithable.content.yml.business. address|email|hours|name|phone
 T5914 smithable.content.yml.consent. accept|decline|text
@@ -12,7 +12,6 @@ T5914 smithable.content.yml.menus.*. label
 T5914 smithable.content.yml.models.*. label|pluralLabel|window
 T5914 smithable.content.yml.models.*.reserve. booked|cancel|full
 T5914 smithable.content.yml.models.*.window. from|title|until
-T5914 smithable.content.yml.outgoing.*. subject|text
 T5914 smithable.content.yml.pages.*.*. address|button|caption|country|email|eyebrow|fields|hosting|hours|image|items|label|name|phone|results|secondButton|subtitle|text|tiles
 T5914 smithable.content.yml.pages.*.*.fields.*. help|label
 T5914 smithable.content.yml.pages.*.*.image. alt|asset|film|generated|kept|kind|library|src|width|widths
@@ -303,9 +302,8 @@ T5914 smithable.ux.yml.theme.brand.font= Archivo Narrow|Big Shoulders Display|Bo
 T5914 smithable.ux.yml.theme.density= comfortable|compact|standard
 T5914 smithable.ux.yml.theme.motion= lively|none|subtle
 T5914 smithable.ux.yml.tones.*.*= danger|neutral|success|warning
-T5914 smithable.yml. actions|app|incoming|navigation|outgoing|queries|siteNavigation|smithable|timers
-T5914 smithable.yml.actions.*. add|confirm|copy|custom|description|examples|fields|input|intent|into|merge|move|on|output|rules|set|split|touches|triggers|when|with
-T5914 smithable.yml.actions.*.custom= true
+T5914 smithable.yml. app|incoming|navigation|queries|siteNavigation|smithable
+T5914 smithable.yml.actions.*. description|examples|fields|into|move|rules|split|touches|triggers
 T5914 smithable.yml.actions.*.examples[]. after|as|given|input|nothingElse|now|output
 T5914 smithable.yml.actions.*.fields.*= add|append|ask|keep|other
 T5914 smithable.yml.actions.*.into= chosen|new
@@ -343,12 +341,12 @@ T5914 smithable.yml.models.*.thread. author|body|side
 T5914 smithable.yml.models.*.thread.side. field|ours
 T5914 smithable.yml.models.*.unique[]. fields|scope
 T5914 smithable.yml.models.*.unique[].scope= app|owner
-T5914 smithable.yml.outgoing.*. empty|fields|list|previous|recipient|replyTo|show|to|viewDays|when|where
-T5914 smithable.yml.outgoing.*.empty= send|skip
-T5914 smithable.yml.outgoing.*.list. columns|limit|model|query|when|where|within
+T5914 smithable.yml.outgoing.*. viewDays|where
+T5914 smithable.yml.outgoing.*.empty= send
+T5914 smithable.yml.outgoing.*.list. limit|query
 T5914 smithable.yml.outgoing.*.show= none
 T5914 smithable.yml.outgoing.*.to[]= mail|push|sms
-T5914 smithable.yml.pages.*. actions|articles|calculator|contact|custom|dashboard|data|defaultFilter|description|document|export|import|intent|landing|legal|mine|order|period|review|route|rules|search|sections|sortable|users
+T5914 smithable.yml.pages.*. articles|calculator|custom|dashboard|data|defaultFilter|description|document|export|import|intent|landing|legal|mine|order|period|review|route|rules|search|sections|sortable|users
 T5914 smithable.yml.pages.*.articles. address|author|body|date|model|picture|summary|title
 T5914 smithable.yml.pages.*.calculator. examples|fields
 T5914 smithable.yml.pages.*.calculator.examples[]. expected|input
@@ -398,5 +396,4 @@ T5914 smithable.yml.queries.*. custom|description|intent|returns|rules
 T5914 smithable.yml.queries.*.custom= true
 T5914 smithable.yml.queries.*.rules[]. id|rule
 T5914 smithable.yml.smithable= 0.1
-T5914 smithable.yml.timers.*. at|cron|every|on|run|where
-T5914 smithable.yml.timers.*.every= day|friday|monday|month|saturday|sunday|thursday|tuesday|wednesday|week|weekday
+T5914 smithable.yml.timers.*.every= friday|month|saturday|sunday|thursday|tuesday|wednesday|week|weekday
