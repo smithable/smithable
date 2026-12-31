@@ -86,7 +86,10 @@ export function UsageBar({ busy, revision }: { busy: boolean; revision?: string 
                   <span>
                     {kind[row.kind]} · <time dateTime={row.at}>{reset(row.at)}</time>
                   </span>
-                  <span>€{row.cost.toFixed(4)}</span>
+                  <span>
+                    €{row.cost.toFixed(4)}
+                    {row.ours ? ` · we paid the last €${row.ours.toFixed(4)}` : ""}
+                  </span>
                 </li>
               ))}
             </ol>

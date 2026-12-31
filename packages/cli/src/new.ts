@@ -54,6 +54,7 @@ import {
   type GenerationBudget,
   generationBudget,
 } from "./generation-budget.js";
+import { type OneChange, oneChange } from "./hosted-change.js";
 import { hostedLevel } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import type { SourceRead } from "./look-sheet.js";
@@ -319,7 +320,9 @@ export async function create(
     noSavedAnswers?: boolean;
   } = {},
 ): Promise<number> {
-  const run: { saved?: SavedAnswers } = {};
+  // A website job keeps a ledger of its own on the service: its calls are no change of the account's.
+  const change = options.websiteInput ? undefined : oneChange("first build");
+  const run: { saved?: SavedAnswers; change?: OneChange | undefined } = { change };
   let made = false;
   try {
     const code = await createApp(dir, io, starter, options, run);
@@ -330,6 +333,7 @@ export async function create(
     io.err(`${error.message}\n`);
     return 1;
   } finally {
+    await change?.end();
     // A retry that missed has said why; what it has left is no use to say again.
     const kept = !made && !run.saved?.failure() && run.saved?.kept();
     if (kept)
@@ -347,7 +351,7 @@ async function createApp(
   io: Io,
   starter: string | undefined,
   options: NonNullable<Parameters<typeof create>[3]>,
-  run: { saved?: SavedAnswers },
+  run: { saved?: SavedAnswers; change?: OneChange | undefined },
 ): Promise<number> {
   if ((options.from || options.websiteInput) && options.describe) {
     io.err("Choose a website input or a description, not both.\n");
@@ -602,9 +606,13 @@ async function createApp(
   let description = saved?.description ?? options.describe;
   const rawAvailable =
     description && !saved && !options.starterOnly
-      ? withProgress(previewProviders ?? providersFor(process.env, policyDir), io, {
-          tell: options.onModelProgress,
-        })
+      ? withProgress(
+          (run.change?.providers ?? ((all) => all))(
+            previewProviders ?? providersFor(process.env, policyDir),
+          ),
+          io,
+          { tell: options.onModelProgress },
+        )
       : [];
   const available = privacy
     ? websitePrivateProviders(

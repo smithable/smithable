@@ -163,6 +163,8 @@ export interface ModelUsage {
     at: string;
     kind: "change" | "question" | "first build" | "assistant" | "other";
     cost: number;
+    /** The part the service paid, when the credit ran out in the middle of the change. */
+    ours?: number;
   }[];
 }
 
@@ -352,7 +354,15 @@ export type Proposal = {
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
-      paused: { reason: "day" | "month" | "shared"; until: string; invite?: string };
+      paused: {
+        /** "change": it was stopped at the most one change may use. */
+        reason: "day" | "month" | "shared" | "change";
+        until: string;
+        invite?: string;
+        /** In euros, for a change that was not started. */
+        expected?: number;
+        left?: number;
+      };
     }
 );
 

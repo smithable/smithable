@@ -27,6 +27,7 @@ import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.j
 import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
+import { oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
@@ -391,7 +392,9 @@ export async function proposeFor(
   // The app's own summary, the parts the request names (T755): what a question is answered from.
   const lines = specLines(files.spec, request);
   const app = `${appParts(summarize(ir, auth, content, files.plugins, ux), request)}${lines ? `\n\nIts lines in smithable.yml:\n${lines}` : ""}`;
-  const providers = providersFor(process.env, dir);
+  // Every call of this change under one id, on the hosted service.
+  const one = oneChange("change");
+  const providers = one.providers(providersFor(process.env, dir));
   const configured = aiProviders();
   const unsaid = unsaidLocations(process.env, dir);
   const held = heldBack(configured, projectPolicy(dir));
@@ -414,7 +417,9 @@ export async function proposeFor(
       return was && will ? requiredButEmpty(dir, was, will, effects) : undefined;
     },
   };
-  const proposal = rulesOnly ? proposeByRule(options) : await proposeChange(options);
+  const proposal = rulesOnly
+    ? proposeByRule(options)
+    : await proposeChange(options).finally(one.end);
   if (!proposal) return undefined;
   const steps =
     proposal.kind === "change"
