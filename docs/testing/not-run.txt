@@ -13,6 +13,7 @@ T5914 smithable.content.yml.models.*. label|pluralLabel|window
 T5914 smithable.content.yml.models.*.reserve. booked|cancel|full
 T5914 smithable.content.yml.models.*.window. from|title|until
 T5914 smithable.content.yml.pages.*.*. address|button|caption|country|email|eyebrow|fields|hosting|hours|image|items|label|name|phone|results|secondButton|subtitle|text|tiles
+T7021 smithable.content.yml.pages.*.*. menu
 T5914 smithable.content.yml.pages.*.*.fields.*. help|label
 T5914 smithable.content.yml.pages.*.*.image. alt|asset|film|generated|kept|kind|library|src|width|widths
 T5914 smithable.content.yml.pages.*.*.image.film. asset|generated|heights|kind|src
