@@ -183,6 +183,19 @@ empty value to zero, empty text or false. It also recognizes an expression that 
 | Technology-neutral? | The function describes a value, independent of how the app stores or shows it. |
 | Better than free text and custom code? | A checked formula can guard an overdue calculation and follows field renames. |
 
+#### A link to a section and a filled button in the public header
+
+`siteNavigation` takes `{ page, section }` beside a page's name, and `button`, one such target
+that the public site's header shows as its one filled button.
+
+| Growth question | Concrete reason |
+| --- | --- |
+| Common across applications? | Public sites often have one page whose menu leads to its parts, and one button for what a visitor came to do. |
+| Deterministic? | The target is checked against the page's sections, and the link is its address with the section's anchor. |
+| Reduces AI use or ambiguity? | A named target replaces a written address, follows a page that is renamed, and goes with a page or a section that is removed. |
+| Technology-neutral? | It names a page, a section and which link stands out, never an element or a color. |
+| Better than free text and custom code? | The header is generated: custom code would have to replace all of it for one link. |
+
 #### Display of a number field
 
 An `int` or `decimal` field can say `numberFormat: plain`, `percent`, or an exact decimal

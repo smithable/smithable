@@ -1,4 +1,5 @@
-import { actionAccess, validateAuth, validateSpec } from "@smithable/core";
+import { generateApp } from "@smithable/adapter-tanstack";
+import { actionAccess, modelAccess, pageAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { draftOffers, publicExports } from "./new-access.js";
 import { STARTERS } from "./starters.gen.js";
@@ -112,4 +113,84 @@ test("only a public list that visitors may read and that offers Export CSV is na
   ).toBeUndefined();
   expect(publicExports(files(list, "{ pages: [guides], read: [] }"))).toBeUndefined();
   expect(publicExports(files(list, "{ pages: [], read: [] }"))).toBeUndefined();
+});
+
+test("a first build opens a list for a role with no page without widening any record access", () => {
+  const rules = `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: all
+  staff: { read: [Guide] }
+  writer: { write: [Guide] }
+  desk: { pages: [requests], read: all }
+  key: { read: [Request] }
+defaultRole: staff
+api: { models: [Request] }
+`;
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir) throw Error("missing spec");
+  const read = (text: string) => validateAuth({ path: "smithable.auth.yml", text }, ir);
+  const before = read(rules);
+  const result = draft(rules);
+  expect(result.refused).toBeUndefined();
+  const after = read(result.files["smithable.auth.yml"] ?? "");
+  if (!before.auth || !after.auth) throw Error("missing access rules");
+  const opened = after.auth;
+  const pages = (role: string) =>
+    ir.pages.filter((p) => pageAccess(p, opened).roles.includes(role)).map((p) => p.id);
+  expect(pages("staff")).toEqual(["guides"]);
+  expect(pages("writer")).toEqual([]);
+  expect(pages("desk")).toEqual(["requests"]);
+  expect(pages("key")).toEqual([]);
+  for (const model of ir.models)
+    expect(modelAccess(model, opened)).toEqual(modelAccess(model, before.auth));
+  expect(opened.public).toEqual(before.auth.public);
+  const warnings = (result: typeof before) =>
+    result.diagnostics.filter((d) => d.code === "role-opens-nothing");
+  expect(warnings(before)).toHaveLength(2);
+  expect(warnings(after).map((d) => d.message)).toEqual([expect.stringContaining("writer")]);
+  const generated = generateApp(ir, { auth: opened, smithableVersion: "0.0.0" });
+  expect(generated.find((f) => f.path === "src/generated/pages.ts")?.content).toContain(
+    'guides: { public: false, roles: ["admin", "staff"]',
+  );
+  expect(draftOffers(result.files)).toEqual({ files: result.files, assumptions: [] });
+});
+
+test("under shared access only a list for a role's own grant is added, never team management", () => {
+  const rules = `smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: false }
+defaultAccess: shared
+roles:
+  admin: all
+  editor: { write: [Request] }
+  observer: {}
+  moderator: { read: [Guide], review: [Guide] }
+defaultRole: editor
+`;
+  const reviewed = spec.replace(
+    "title: string!",
+    "title: string!\n      photo: picture\n    review: [photo]",
+  );
+  const result = draft(
+    rules,
+    `${reviewed}  people: { users: manage }
+  moderation: { review: all }
+`,
+  );
+  expect(result.refused).toBeUndefined();
+  const after = validateAuth({
+    path: "smithable.auth.yml",
+    text: result.files["smithable.auth.yml"] ?? "",
+  }).auth;
+  expect(after?.roles.find((r) => r.name === "editor")?.grants).toEqual({
+    write: ["Request"],
+    pages: ["requests"],
+  });
+  expect(after?.roles.find((r) => r.name === "observer")?.grants).toEqual({});
+  expect(after?.roles.find((r) => r.name === "moderator")?.grants).toEqual({
+    read: ["Guide"],
+    review: ["Guide"],
+  });
+  expect(result.assumptions[0]?.chosen).toContain("editor can open requests");
 });

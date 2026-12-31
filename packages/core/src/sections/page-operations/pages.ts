@@ -2,10 +2,12 @@
 // and the menus' pages.
 
 import { LANGUAGES } from "../../content.js";
+import type { PageIR, SpecIR } from "../../ir.js";
 import { kebab } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { linkedSections } from "../../patterns/sections.js";
 import { called, noSuch, taken, unknownPages } from "../../plain.js";
-import { byDefault } from "../../site-menu.js";
+import { byDefault, siteTarget, writtenLink } from "../../site-menu.js";
 import { nearOrNames } from "../../suggest.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 
@@ -26,22 +28,21 @@ const removePage: Operation<{ page: string }> = {
     if (!ir.pages.some((p) => p.id === page)) throw noSuch("page", page, ir);
     if (ir.pages.length === 1) throw new OperationError("An app needs at least one page.");
     spec.removeAndPrune(["pages", page], 0);
-    // Out of every menu: a list (the main menu) or named menus.
-    for (const key of ["navigation", "siteNavigation"]) {
-      const navigation = spec.get([key]);
-      if (Array.isArray(navigation))
-        spec.set(
-          [key],
-          (navigation as string[]).filter((p) => p !== page),
-        );
-      else if (navigation && typeof navigation === "object")
-        for (const [menu, pages] of Object.entries(navigation as Record<string, string[]>))
-          if (pages.includes(page))
-            spec.set(
-              [key, menu],
-              pages.filter((p) => p !== page),
-            );
-    }
+    // Out of every menu of the app: a list (the main menu) or named menus. The site's follows by
+    // itself (sections/navigation.ts), since a section taken away leaves it too.
+    const navigation = spec.get(["navigation"]);
+    if (Array.isArray(navigation))
+      spec.set(
+        ["navigation"],
+        (navigation as string[]).filter((p) => p !== page),
+      );
+    else if (navigation && typeof navigation === "object")
+      for (const [menu, pages] of Object.entries(navigation as Record<string, string[]>))
+        if (pages.includes(page))
+          spec.set(
+            ["navigation", menu],
+            pages.filter((p) => p !== page),
+          );
     // Its texts and presentation go with it (the companions follow the effect).
     return [{ kind: "remove-page", page }];
   },
@@ -166,11 +167,26 @@ const setNavigation: Operation<{ menu: string; pages: string[] }> = {
   },
 };
 
+/** Refuses a link to a page the app has not, or to a section no link can lead to. */
+function checkLinks(links: string[], ir: SpecIR): void {
+  const unknown = links.map((l) => siteTarget(l).page).filter((p) => !pageOf(p, ir));
+  if (unknown.length) throw unknownPages(unknown, ir);
+  for (const link of links) {
+    const { page, section } = siteTarget(link);
+    const names = linkedSections(pageOf(page, ir) as PageIR);
+    if (section && !names.includes(section))
+      throw new OperationError(`Page "${page}" has no section "${section}" a link can lead to.`, {
+        hint: nearOrNames(section, names, `sections of ${page}`),
+      });
+  }
+}
+const pageOf = (id: string, ir: SpecIR) => ir.pages.find((p) => p.id === id);
+
 const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   name: "setSiteNavigation",
   summary:
-    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
-  sets: ["smithable.yml:siteNavigation", "smithable.yml:siteNavigation.*"],
+    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. A page's name, or page.section for a part of one, like home.prices (only when the person asks for such a link or the source page has one). The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
+  sets: ["smithable.yml:siteNavigation", "smithable.yml:siteNavigation.**"],
   schema: {
     type: "object",
     required: ["menu"],
@@ -213,8 +229,11 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   destructive: () => false,
   apply({ spec, content, translations }, { menu, pages = [] }, ir) {
     if (!NAME_PATTERN.test(menu)) throw new OperationError(nameRule("menu", menu));
-    const unknown = pages.filter((p) => !ir.pages.some((page) => page.id === p));
-    if (unknown.length) throw unknownPages(unknown, ir);
+    checkLinks(pages, ir);
+    if (menu === "button" && ir.siteButton)
+      throw new OperationError(
+        "button is the header's filled button here: give the group another name, or take the button away first (setSiteButton none).",
+      );
     const now = ir.siteNavigation ?? [];
     if (!pages.length && !now.some((m) => m.name === menu))
       throw new OperationError(`The site menu has no group named "${menu}".`, {
@@ -228,7 +247,7 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
     const list = spec.get(["siteNavigation"]);
     if (Array.isArray(list)) {
       if (menu === "main" && pages.length) {
-        spec.set(["siteNavigation"], pages);
+        spec.set(["siteNavigation"], pages.map(writtenLink));
         return [];
       }
       spec.set(["siteNavigation"], { main: list as string[] });
@@ -237,14 +256,14 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
       if (other.name !== menu && other.pages.some((p) => pages.includes(p))) {
         const rest = other.pages.filter((p) => !pages.includes(p));
         // An emptied main stays said: without it every other page of the site would come in.
-        if (other.name === "main") spec.put(["siteNavigation", "main"], rest);
+        if (other.name === "main") spec.put(["siteNavigation", "main"], rest.map(writtenLink));
         else setGroup(other.name, rest);
       }
     setGroup(menu, pages);
     return [];
 
     function setGroup(name: string, listed: string[]) {
-      if (listed.length) return spec.put(["siteNavigation", name], listed);
+      if (listed.length) return spec.put(["siteNavigation", name], listed.map(writtenLink));
       spec.removeAndPrune(["siteNavigation", name], 0);
       // Its heading goes with it, unless a menu of the app has the same name.
       if (ir.navigation.some((m) => m.name === name)) return;
@@ -254,9 +273,55 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   },
 };
 
+const setSiteButton: Operation<{ page: string; section?: string }> = {
+  name: "setSiteButton",
+  summary:
+    "Give the public site's header one filled button, beside its menu: the page it opens, or a section of that page; none takes it away. Its label is the text menus.button.label. Only when the person asks for one or the source page has one.",
+  sets: ["smithable.yml:siteNavigation.button", "smithable.yml:siteNavigation.button.**"],
+  schema: {
+    type: "object",
+    required: ["page"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }, { description: "The page it opens, or none." }),
+      section: refTo(
+        { ref: "section", page: "page", label: "Section" },
+        { description: "The section of that page it leads to; its top when not said." },
+      ),
+    },
+  },
+  positional: ["page", "section"],
+  describe: ({ page, section }) =>
+    page === "none"
+      ? "Take the filled button out of the site's header"
+      : `Set the site header's filled button to ${section ? `the ${section} section of ${page}` : page}`,
+  destructive: () => false,
+  apply({ spec }, { page, section }, ir) {
+    const at = ["siteNavigation", "button"];
+    if (page === "none") {
+      if (section)
+        throw new OperationError(`"none" takes the button away: name no section with it.`);
+      if (!ir.siteButton) throw new OperationError("The site's header has no filled button.");
+      spec.removeAndPrune(at, 0);
+      return [];
+    }
+    const link = section ? `${page}.${section}` : page;
+    checkLinks([link], ir);
+    if (ir.siteNavigation?.some((m) => m.name === "button"))
+      throw new OperationError(
+        "The site's menu has a group named button: move its pages to a group of another name first (setSiteNavigation).",
+      );
+    // A list is the links that stand alone: named, so that the button can stand beside it.
+    const list = spec.get(["siteNavigation"]);
+    if (Array.isArray(list)) spec.set(["siteNavigation"], { main: list });
+    spec.put(at, writtenLink(link));
+    return [];
+  },
+};
+
 /** Operations on pages of every pattern. */
 export const pageOperations: AnyOperation[] = [renamePage, setRoute, removePage];
 
 export const navigationOperations: AnyOperation[] = [setNavigation];
 
-export const siteNavigationOperations: AnyOperation[] = [setSiteNavigation];
+export const siteNavigationOperations: AnyOperation[] = [setSiteNavigation, setSiteButton];

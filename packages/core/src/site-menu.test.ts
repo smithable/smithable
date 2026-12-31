@@ -3,7 +3,7 @@ import { applyOperation, findOperation, parseOperationArgs } from "./apply.js";
 import { type AuthIR, validateAuth } from "./auth.js";
 import { validateContent } from "./content.js";
 import type { SpecIR } from "./ir.js";
-import { siteMenus } from "./site-menu.js";
+import { siteButton, siteMenus, siteTarget } from "./site-menu.js";
 import { validateSpec } from "./spec.js";
 import { validateUx } from "./ux.js";
 
@@ -58,6 +58,7 @@ const read = (more = "", ux = "", pages = PUBLIC) => {
   return {
     ir,
     diagnostics: [...result.diagnostics, ...looked.diagnostics],
+    button: siteButton(ir, auth, looked.ux),
     menus: siteMenus(ir, auth, looked.ux).map((m) => `${m.name}: ${m.pages.join(" ")}`),
   };
 };
@@ -194,4 +195,97 @@ test("the preview says what saying main, and taking it out, does to the other li
   expect(says(home, { menu: "learn", pages: ["plan"] })).toContain(
     "(on its own again: courses; no longer in the menu: home)",
   );
+});
+
+test("a link may lead to a section of a page, alone or in a group, and the header has one filled button", () => {
+  const said = read(
+    "siteNavigation: { main: [courses, { page: about, section: story }], learn: [plan, { page: people, section: who }], button: { page: contact, section: how } }",
+  );
+  expect(said.diagnostics.map((d) => d.code)).toEqual(["no-timezone"]);
+  expect(said.menus).toEqual(["main: courses about.story", "learn: plan people.who"]);
+  expect(said.button).toBe("contact.how");
+  expect(siteTarget("contact.how")).toEqual({ page: "contact", section: "how" });
+  expect(siteTarget("contact")).toEqual({ page: "contact" });
+});
+
+test("a button alone leaves the menu as it is unsaid, and a list named button stays a group", () => {
+  const button = read("siteNavigation: { button: contact }");
+  expect(button.ir.siteNavigation).toBeUndefined();
+  expect(button.menus).toEqual(read().menus);
+  expect(button.button).toBe("contact");
+  const group = read("siteNavigation: { button: [contact, people] }");
+  expect(group.button).toBeUndefined();
+  expect(group.menus.at(-1)).toBe("button: contact people");
+});
+
+test("a link to what is not there is refused, and one off the site is named and not shown", () => {
+  const errors = (more: string) =>
+    validateSpec({ path: "smithable.yml", text: spec(more) })
+      .diagnostics.filter((d) => d.severity === "error")
+      .map((d) => d.code);
+  expect(errors("siteNavigation: [{ page: about, section: storry }]")).toEqual(["unknown-section"]);
+  expect(errors("siteNavigation: [{ section: story }]")).toEqual(["invalid-value"]);
+  expect(errors("siteNavigation: { button: { page: abuot, section: story } }")).toHaveLength(1);
+  const off = read("siteNavigation: { button: { page: ledger, section: books } }");
+  expect(off.button).toBeUndefined();
+  expect(off.diagnostics.map((d) => d.code)).toContain("site-menu-off-site");
+});
+
+/** The spec after an operation, as it is written, or why it was refused. */
+const after = (more: string, op: string, args: object) => {
+  const done = applyOperation({ spec: spec(more), content: "smithableContent: 0.1\n" }, op, {
+    ...args,
+  });
+  if (!done.ok) return done.message;
+  return /siteNavigation:[\s\S]*/.exec(done.files.spec)?.[0].trim() ?? "";
+};
+
+test("operations write a link to a section, and the header's filled button beside a list or groups", () => {
+  expect(after("", "setSiteNavigation", { menu: "learn", pages: ["plan", "about.story"] })).toMatch(
+    /learn:[\s\S]*plan[\s\S]*page: about[\s\S]*section: story/,
+  );
+  expect(after("", "setSiteNavigation", { menu: "learn", pages: ["about.storry"] })).toContain(
+    'no section "storry"',
+  );
+  const button = after("siteNavigation: [courses]", "setSiteButton", {
+    page: "contact",
+    section: "how",
+  });
+  const now = read(button);
+  expect([now.menus, now.button]).toEqual([["main: courses"], "contact.how"]);
+  expect(after(button, "setSiteButton", { page: "none" })).not.toContain("button");
+  expect(after("", "setSiteButton", { page: "none" })).toContain("no filled button");
+  // The name is the button's or a group's, never both.
+  expect(after(button, "setSiteNavigation", { menu: "button", pages: ["plan"] })).toContain(
+    "give the group another name",
+  );
+  expect(
+    after("siteNavigation: { button: [plan] }", "setSiteButton", { page: "contact" }),
+  ).toContain("a group named button");
+});
+
+test("a page renamed takes its links along; a page or a section removed takes them out", () => {
+  const more =
+    "siteNavigation: { main: [courses, { page: about, section: story }, about], button: { page: about, section: story } }";
+  const renamed = read(more);
+  expect(renamed.button).toBe("about.story");
+  const files = (text: string) => ({ spec: text, content: "smithableContent: 0.1\n" });
+  const step = (text: string, op: string, args: object) => {
+    const done = applyOperation(files(text), op, { ...args });
+    if (!done.ok) throw new Error(done.message);
+    return validateSpec({ path: "smithable.yml", text: done.files.spec }).ir as SpecIR;
+  };
+  const to = step(spec(more), "renamePage", { from: "about", to: "us" });
+  expect([to.siteNavigation?.[0]?.pages, to.siteButton]).toEqual([
+    ["courses", "us.story", "us"],
+    "us.story",
+  ]);
+  const gone = step(spec(more), "removePage", { page: "about" });
+  expect([gone.siteNavigation?.[0]?.pages, gone.siteButton]).toEqual([["courses"], undefined]);
+  const two = spec(more).replace("story: { text: }", "story: { text: }, more: { text: }");
+  const less = step(two, "removeSection", { page: "about", section: "story" });
+  expect([less.siteNavigation?.[0]?.pages, less.siteButton]).toEqual([
+    ["courses", "about"],
+    undefined,
+  ]);
 });

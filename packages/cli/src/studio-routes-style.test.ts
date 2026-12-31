@@ -72,7 +72,7 @@ function studio(dir: string) {
     let answer: unknown;
     const x = {
       req: { method },
-      res: { setHeader: vi.fn() },
+      res: { on: vi.fn(), setHeader: vi.fn() },
       url: new URL(`http://studio${path}`),
       json: (value: unknown) => {
         answer = value;

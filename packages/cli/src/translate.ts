@@ -5,6 +5,7 @@
 import { costOf, draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
 import { aiProviders, goBackFirst, providersFor, unsaidLocations } from "./ask.js";
+import { oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { type OpFlags, withOperationMutation } from "./op.js";
 import { pausedText } from "./paused.js";
@@ -57,7 +58,8 @@ export async function translate(
     io.out(`Every text already has its words in ${language}.\n`);
     return 0;
   }
-  const providers = providersFor(process.env, dir);
+  const one = oneChange("change");
+  const providers = one.providers(providersFor(process.env, dir));
   if (!providers.length) {
     if (!aiProviders().length) {
       io.err(
@@ -76,7 +78,7 @@ export async function translate(
     from: content.language,
     to: language,
     providers,
-  });
+  }).finally(one.end);
   const drafted = Object.keys(draft.texts).length;
   if (!drafted) {
     io.err(

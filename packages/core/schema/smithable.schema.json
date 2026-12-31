@@ -3151,12 +3151,34 @@
       ]
     },
     "siteNavigation": {
-      "description": "The public site's menu: a list of pages, or named groups that each open a short list under their heading, with main for the links that stand alone. Without main, the site's pages no group names stand alone; defaults to every page of the site, side by side.",
+      "description": "The public site's menu: a list of pages, or named groups that each open a short list under their heading, with main for the links that stand alone. Without main, the site's pages no group names stand alone; defaults to every page of the site, side by side. A link is a page or a section of one ({ page: home, section: prices }).",
       "oneOf": [
         {
           "type": "array",
           "items": {
-            "type": "string"
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "page": {
+                    "type": "string",
+                    "description": "The page the section is on."
+                  },
+                  "section": {
+                    "type": "string",
+                    "description": "The section of that page the link leads to."
+                  }
+                },
+                "required": [
+                  "page",
+                  "section"
+                ],
+                "additionalProperties": false
+              }
+            ]
           },
           "uniqueItems": true
         },
@@ -3165,10 +3187,89 @@
           "propertyNames": {
             "pattern": "^[a-z][A-Za-z0-9]*(?:-[a-z0-9]+)*$"
           },
+          "properties": {
+            "button": {
+              "description": "The header's one filled button: the page it opens, or a section of one. A list is a group named button.",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "page": {
+                      "type": "string",
+                      "description": "The page the section is on."
+                    },
+                    "section": {
+                      "type": "string",
+                      "description": "The section of that page the link leads to."
+                    }
+                  },
+                  "required": [
+                    "page",
+                    "section"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "page": {
+                            "type": "string",
+                            "description": "The page the section is on."
+                          },
+                          "section": {
+                            "type": "string",
+                            "description": "The section of that page the link leads to."
+                          }
+                        },
+                        "required": [
+                          "page",
+                          "section"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "uniqueItems": true
+                }
+              ]
+            }
+          },
           "additionalProperties": {
             "type": "array",
             "items": {
-              "type": "string"
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "page": {
+                      "type": "string",
+                      "description": "The page the section is on."
+                    },
+                    "section": {
+                      "type": "string",
+                      "description": "The section of that page the link leads to."
+                    }
+                  },
+                  "required": [
+                    "page",
+                    "section"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "uniqueItems": true
           }

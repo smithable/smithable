@@ -8,6 +8,8 @@ export interface ModelUsage {
     at: string;
     kind: "change" | "question" | "first build" | "assistant" | "other";
     cost: number;
+    /** The part of the change the service paid, when the credit ran out in the middle of it. */
+    ours?: number;
   }[];
 }
 
@@ -54,6 +56,7 @@ export function readModelUsage(value: unknown): ModelUsage | undefined {
       at: new Date(row.at).toISOString(),
       kind: row.kind as ModelUsage["recent"][number]["kind"],
       cost: row.cost,
+      ...(amount(row.ours) && row.ours > 0 ? { ours: row.ours } : {}),
     });
   }
   return {

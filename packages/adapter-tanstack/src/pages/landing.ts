@@ -32,7 +32,9 @@ import {
   SECTION_LOOKS,
   SITE_HEADER_PARTS,
   type SpecIR,
+  siteButton,
   siteMenus,
+  siteTarget,
   stagePage,
   storesPictures,
   type UxIR,
@@ -361,6 +363,11 @@ function writeLanding(
       ]),
     ),
   );
+  // And one the site's menu or its header's button leads to.
+  for (const link of [...(ir.siteNavigation ?? []).flatMap((m) => m.pages), ir.siteButton ?? ""]) {
+    const { page: id, section } = siteTarget(link);
+    if (section) ledTo.add(`${id}/${section}`);
+  }
   // A kind's own part (its list) is the kind's page, which loads its own records.
   const records = sections.filter((s) => s.model && !s.own);
   // The hero's facts (look-gap §4): how many records of each model the viewer may read.
@@ -1501,21 +1508,32 @@ export function siteModule(ir: SpecIR, t: Texts, auth: AuthIR, ux: UxIR): string
   const home = homeForSite(ir, auth);
   // With the pages in the site frame (page-sections.md §4): one visitors may not open is in the
   // menu of those who may. The named groups each hold their links; main's stand alone.
-  const link = (id: string) => ({
-    to: ir.pages.find((p) => p.id === id)?.route ?? "/",
-    label: code(t.pageTitleOf(id)),
-    page: id,
-    ...(auth.public.pages.includes(id)
-      ? {}
-      : { access: code(`pageAccess[${JSON.stringify(id)}]`) }),
-  });
+  const link = (entry: string, said?: string) => {
+    const { page: id, section } = siteTarget(entry);
+    const page = ir.pages.find((p) => p.id === id);
+    const parts = page ? partSections(page) : [];
+    const part = parts.find((s) => s.name === section);
+    return {
+      to: page?.route ?? "/",
+      ...(part ? { hash: sectionAnchor(parts, part) } : {}),
+      label: said ?? (part ? t.sectionLinkLabel(id, part.name) : code(t.pageTitleOf(id))),
+      // The menu's place of a page, for Studio to find it: a part of one has none.
+      ...(part ? {} : { page: id }),
+      ...(auth.public.pages.includes(id)
+        ? {}
+        : { access: code(`pageAccess[${JSON.stringify(id)}]`) }),
+    };
+  };
   const menus = siteMenus(ir, auth, ux);
   const menu = menus.flatMap((m): object[] =>
     m.name === "main"
-      ? m.pages.map(link)
-      : [{ label: t.menuLabel(m.name) ?? m.name, items: m.pages.map(link) }],
+      ? m.pages.map((entry) => link(entry))
+      : [{ label: t.menuLabel(m.name) ?? m.name, items: m.pages.map((entry) => link(entry)) }],
   );
-  const guarded = menus.some((m) => m.pages.some((id) => !auth.public.pages.includes(id)));
+  const filled = siteButton(ir, auth, ux);
+  const guarded = [...menus.flatMap((m) => m.pages), ...(filled ? [filled] : [])].some(
+    (entry) => !auth.public.pages.includes(siteTarget(entry).page),
+  );
   // The privacy page: a footer line, beside the cookie settings.
   const legal = ir.pages
     .filter((p) => p.pattern.kind === "legal" && auth.public.pages.includes(p.id))
@@ -1529,6 +1547,7 @@ export const site: LandingSite = ${literal({
     ...(home ? { home: home.route } : {}),
     ...(hidden.length ? { hidden } : {}),
     menu,
+    ...(filled ? { button: link(filled, t.ownMenuLabel("button")) } : {}),
     ...(legal.length ? { legal } : {}),
     ...(Object.keys(contact).length ? { contact } : {}),
     ...(ux.builtWith ? { builtWith: { name: "Smithable", href: "https://smithable.ai" } } : {}),
