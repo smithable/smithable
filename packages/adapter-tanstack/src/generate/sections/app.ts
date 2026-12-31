@@ -180,9 +180,14 @@ export const app: SectionGenerator = {
     ...(payEntries(ir, options.content).length
       ? [generated("src/routes/p.$token.tsx", payLinkRoute())]
       : []),
-    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, options.content?.languages)),
+    generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, t, options.content?.languages)),
     ...(auth.public.pages.length
-      ? [generated("src/routes/sitemap[.]xml.ts", sitemapRoute(ir, auth, t))]
+      ? [
+          generated(
+            "src/routes/sitemap[.]xml.ts",
+            sitemapRoute(ir, auth, t, options.content?.languages),
+          ),
+        ]
       : []),
     generated("tests/smoke.spec.ts", smokeTests(ir, t, auth, ux)),
     ...(ir.pages.some((p) => p.route === "/")
