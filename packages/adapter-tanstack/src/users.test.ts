@@ -242,5 +242,18 @@ test("the page says whether someone removed can come back by themselves", () => 
 test("the app's own test tries a role that is gone, and a choice of someone without a name", () => {
   const own = file(files(authOf(OPEN)), "src/generated/users.test.ts");
   expect(own).toContain("a role the app no longer has is an administrator's to take away");
-  expect(own).toContain('import { userChoices } from "#/generated/user-choices.server";');
+  expect(own).toContain('import { userChoices, withAddresses } from "#/generated/user-choices.server";');
+  expect(own).toContain("One accepted after its role went gives the default role");
+});
+
+test("an invitation follows the roles the app has now, also in what the sign-in page says", () => {
+  const app = files(authOf(OPEN));
+  const auth = file(app, "src/lib/auth.ts");
+  expect(auth).toContain('import { ROLE_LABELS } from "#/generated/roles";');
+  expect(auth).toMatch(
+    /return Object\.hasOwn\(ROLE_LABELS, invited\.role\) \? invited : \{ \.\.\.invited, role: "\w+" \};/,
+  );
+  expect(file(app, "src/routes/sign-in.tsx")).toMatch(
+    /ROLE_LABELS\[open\.role\] \?\? ROLE_LABELS\["\w+"\]/,
+  );
 });

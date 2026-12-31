@@ -111,7 +111,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 ${refuses || email ? `import { ${[...(refuses ? ["APIError"] : []), ...(email ? ["createAuthMiddleware"] : [])].join(", ")} } from "better-auth/api";\n` : ""}${email ? 'import { emailOTP } from "better-auth/plugins";\n' : ""}import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { eq } from "drizzle-orm";
 import { db } from "#/db";
-import { ${tables} } from "#/db/schema";${closed || email ? '\nimport { app } from "#/generated/app";' : ""}
+import { ${tables} } from "#/db/schema";${closed || email ? '\nimport { app } from "#/generated/app";' : ""}${invitations ? '\nimport { ROLE_LABELS } from "#/generated/roles";' : ""}
 import { ADDRESS_HEADER } from "#/kit/address.server";
 import { audit } from "#/kit/audit.server";${email || refuses ? `\nimport { ${[...(email ? ["codeAllowed"] : []), ...(refuses ? ["count"] : [])].join(", ")} } from "#/kit/limit";` : ""}${email ? '\nimport { log } from "#/kit/log.server";\nimport { mailConfigured, sendMail } from "#/kit/mail";' : ""}
 import { w } from "#/kit/words";
@@ -154,10 +154,11 @@ function invitationOf(email: string) {
   return db.select().from(invitation).where(eq(invitation.email, email)).get();
 }
 
-/** The invitation for an address that is still open. */
+/** The invitation for an address that is still open, with a role the app has: one to a role it no longer has gives the default. */
 function openInvitation(email: string) {
   const invited = invitationOf(email);
-  return invited && invited.expiresAt.getTime() > Date.now() ? invited : undefined;
+  if (!invited || invited.expiresAt.getTime() <= Date.now()) return undefined;
+  return Object.hasOwn(ROLE_LABELS, invited.role) ? invited : { ...invited, role: ${defaultRole} };
 }
 `
     : ""
@@ -408,7 +409,7 @@ export async function currentViewer(): Promise<Viewer | null> {
  * those, which in a production build only a page may call.
  */
 export function userChoicesModule(): string {
-  return `${HEADER}import { asc, eq } from "drizzle-orm";
+  return `${HEADER}import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
 import { personOf, type Viewer } from "#/kit/access";
@@ -416,12 +417,15 @@ import { lookedFor, namesHolding } from "#/kit/people-match";
 import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
+/** Who is shown the address of someone who has given no name: an administrator, never a key or the app itself. */
+const seesAddresses = (viewer: Viewer | null) => personOf(viewer) !== null && viewer?.role === "admin";
+
 /**
  * Everyone who can be chosen in a User field, by name; last those who have given none yet, whose
  * address only an administrator is shown.
  */
 export const userChoices = (viewer: Viewer | null) => {
-  const address = personOf(viewer) !== null && viewer?.role === "admin";
+  const address = seesAddresses(viewer);
   return db
     .select({ value: user.id, name: user.name, email: user.email })
     .from(user)
@@ -429,6 +433,31 @@ export const userChoices = (viewer: Viewer | null) => {
     .all()
     .map((p) => ({ value: p.value, label: p.name || (address ? p.email : w.noNameYet) }));
 };
+
+/**
+ * A page's rows with the people in \`fields\` who have given no name called by their address, for an
+ * administrator; anyone else's as they are (a field says "No name yet" by itself). For pages alone:
+ * what the log, a key, the assistant or a file gets is never given an address here.
+ */
+export function withAddresses<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[], fields: readonly string[]): R[] {
+  if (!seesAddresses(viewer)) return rows;
+  const nameless = (row: R, field: string) => {
+    const person = row[field] as { id: string; name: string } | null | undefined;
+    return person?.name === "" ? person : undefined;
+  };
+  const ids = [...new Set(rows.flatMap((row) => fields.flatMap((field) => nameless(row, field)?.id ?? [])))];
+  if (!ids.length) return rows;
+  const at = new Map(
+    db.select({ id: user.id, email: user.email }).from(user).where(inArray(user.id, ids)).all().map((p) => [p.id, p.email]),
+  );
+  return rows.map((row) => {
+    const called = fields.flatMap((field) => {
+      const person = nameless(row, field);
+      return person ? [[field, { ...person, name: at.get(person.id) ?? "" }]] : [];
+    });
+    return called.length ? { ...row, ...Object.fromEntries(called) } : row;
+  });
+}
 
 /**
  * People by name, for a key whose role may set a field that refers to a user (docs/design/api-only.md
@@ -483,7 +512,7 @@ const signInOptions = createServerFn()
       providers,
       missing: PROVIDERS.filter((p) => !providers.includes(p)),
       demo: demoSignIn,
-      invitation: open ? { email: open.email, role: ROLE_LABELS[open.role] ?? open.role } : null${codes},
+      invitation: open ? { email: open.email, role: ROLE_LABELS[open.role] ?? ROLE_LABELS[${JSON.stringify(auth.defaultRole)}] } : null${codes},
     };
   });
 `

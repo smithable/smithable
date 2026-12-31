@@ -683,7 +683,7 @@ ${
 /** The newest ${inert(n.pluralLabel.toLowerCase())} the viewer may read. */
 const ${newest} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  ${listed(n, "undefined", within)}
+  ${listed(model, n, "undefined", within)}
 });
 `
       : `
@@ -692,7 +692,7 @@ const ${newest} = createServerFn()
   .validator(${queryOf(Boolean(read))})
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
-    ${listed(n, "undefined", undefined, order, Boolean(read))}
+    ${listed(model, n, "undefined", undefined, order, Boolean(read))}
   });
 `);
   return { component, path, route, view, serverFn, options, body };
