@@ -60,7 +60,7 @@ import { documentReader } from "./pages/document.js";
 import "./pages/index.js";
 import "./pages/landing.js";
 import "./pages/legal.js";
-import { askingPages, leadingPages } from "./pages/root.js";
+import { askingPages, leadingPages, TAKEN } from "./pages/root.js";
 import "./payments.js";
 import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
@@ -256,7 +256,18 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   for (const file of files)
     if (file.zone === "generated" && /\.tsx?$/.test(file.path))
       file.content = dropUnusedImports(file.content);
-  if (content?.languages?.length) translatedApp(files, ctx);
+  const start = underStart(files);
+  // No article of a blog at "/" has an address of the app's own, nor another language's.
+  const taken = [
+    ...(start.own ?? []).filter((at) => !at.endsWith("/")),
+    ...(content?.languages ?? []).map((code) => `/${code}`),
+  ];
+  for (const file of files)
+    if (file.zone === "generated")
+      file.content = file.content.replace(TAKEN, () =>
+        TAKEN.replace(" = [];", ` = ${JSON.stringify(taken)};`),
+      );
+  if (content?.languages?.length) translatedApp(files, ctx, start);
   files.push(clocksModule(files));
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
@@ -473,10 +484,10 @@ function underStart(files: GeneratedFile[]): { form: boolean; own?: string[] } {
   for (const { path } of files) {
     const route = /^src\/routes\/(.+)\.tsx?$/.exec(path)?.[1];
     if (!route || route.startsWith("__")) continue;
-    // A dot parts an address as a slash does, but in brackets: robots[.]txt, p.$token.
+    // A dot parts an address as a slash does, but in brackets, which keep what they hold as written: robots[.]txt, [_dev], p.$token.
     const [first = "", ...rest] = route
       .split(/\/|(?<!\[)\.(?!\])/)
-      .map((part) => part.replaceAll("[.]", "."));
+      .map((part) => part.replace(/\[(.+?)\]/g, "$1"));
     const page = rest.length === 0 || (rest.length === 1 && rest[0] === "index");
     if (first === "index") continue;
     if (first.startsWith("$")) open = true;
@@ -493,7 +504,11 @@ function underStart(files: GeneratedFile[]): { form: boolean; own?: string[] } {
  * (src/generated/languages.ts); the router reading a public page's language from the address's
  * prefix and writing it into the links; each request on the server answered in its page's.
  */
-function translatedApp(files: GeneratedFile[], { ir, auth, options }: GenContext): void {
+function translatedApp(
+  files: GeneratedFile[],
+  { ir, auth, options }: GenContext,
+  under: ReturnType<typeof underStart>,
+): void {
   // A generated file that reads a text in the page's language imports tx.
   for (const file of files)
     if (file.zone === "generated" && /\btx\(/.test(file.content) && !importsTx(file.content))
@@ -503,7 +518,7 @@ function translatedApp(files: GeneratedFile[], { ir, auth, options }: GenContext
       );
   const content = options.content as NonNullable<GenerateOptions["content"]>;
   const publicRoutes = ir.pages.filter((p) => auth.public.pages.includes(p.id)).map((p) => p.route);
-  const start = publicRoutes.includes("/") ? underStart(files) : undefined;
+  const start = publicRoutes.includes("/") ? under : undefined;
   if (start?.form && !ir.pages.some((p) => p.route === "/new")) publicRoutes.push("/new");
   files.push({
     path: "src/generated/languages.ts",

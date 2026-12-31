@@ -89,7 +89,8 @@ test.each([
       const address = file
         .slice("src/routes".length)
         .replace(/(\/index)?\.tsx?$/, "")
-        .replaceAll("[.]", "~");
+        .replaceAll("[.]", "~")
+        .replace(/\[(.+?)\]/g, "$1");
       if (/^(\/(__root|\$.*|new))?$/.test(address)) continue;
       const asked = address.replaceAll(".", "/").replaceAll("~", ".").replace(/\$\w*/g, "x");
       expect(isPublic(asked, offered), file).toBe(false);
@@ -97,9 +98,10 @@ test.each([
   },
 );
 
-test("a public form at the start has its New page public, and no other address", () => {
+test("a public form at the start has its New page and its records in the address's language, as under any public page", () => {
   const { offered } = app(FORM, "ask");
   expect(isPublic("/new", offered)).toBe(true);
+  expect(isPublic("/3", offered)).toBe(true);
   expect(isPublic("/staff", offered)).toBe(false);
 });
 
