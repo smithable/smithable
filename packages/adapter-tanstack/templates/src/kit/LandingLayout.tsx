@@ -37,12 +37,21 @@ export interface LandingSite {
   /** What the top bar leaves out: the whole bar, its menu, or Sign in (always at /sign-in). */
   hidden?: ("bar" | "menu" | "signIn")[];
   menu: (LandingLink | LandingGroup)[];
+  /** The bar's one filled button. */
+  button?: LandingLink;
   /** The privacy page and the like: a footer line, not a menu entry. */
   legal?: LandingLink[];
   contact?: { address?: string; phone?: string; email?: string; hours?: string };
   /** What the app says it was built with, a line in the footer: none unless named. */
   builtWith?: { name: string; href: string };
 }
+
+/** A link's own place in a list: two may lead to one page, each to its section. */
+const linkKey = (m: LandingLink) => `${m.to}#${m.hash ?? ""}`;
+
+/** Where a link leads; one to a section is current only while the address names that section. */
+const target = (m: LandingLink) =>
+  m.hash ? { to: m.to, hash: m.hash, activeOptions: { includeHash: true } } : { to: m.to };
 
 const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in m;
 
@@ -132,7 +141,7 @@ function SiteMenu({
   const shown = fits ?? count;
   const entry = (m: LandingLink, className?: string, onClick?: () => void) => (
     <Link
-      to={m.to}
+      {...target(m)}
       {...(m.page ? menuItemMarker(m.page) : {})}
       onClick={onClick}
       className={cn("underline-offset-4 hover:underline", className)}
@@ -153,7 +162,7 @@ function SiteMenu({
   const links = (items: LandingLink[], label?: string) => (
     <ul aria-label={label} className="divide-y divide-divider">
       {items.map((m) => (
-        <li key={String(m.to)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
+        <li key={linkKey(m)}>{entry(m, "flex min-h-11 items-center px-3 py-2", closeLists)}</li>
       ))}
     </ul>
   );
@@ -203,7 +212,7 @@ function SiteMenu({
       >
         {menu.map((m, i) => (
           <li
-            key={isGroup(m) ? m.label : String(m.to)}
+            key={isGroup(m) ? m.label : linkKey(m)}
             data-part="menu-entry"
             // Out of the row, the tab order and a screen reader's list, and still measured.
             className={cn("flex h-11 items-center", i >= shown && "invisible absolute")}
@@ -243,7 +252,7 @@ function SiteMenu({
         {grouped ? (
           <div className={cn(panel, "-right-2 space-y-4")}>
             {rest.map(({ label, items }) => (
-              <div key={label ?? String(items[0]?.to)}>
+              <div key={label ?? linkKey(items[0] as LandingLink)}>
                 {label && (
                   <p
                     aria-hidden
@@ -259,7 +268,7 @@ function SiteMenu({
         ) : (
           <ul className="absolute top-full right-0 z-30 max-h-[70vh] min-w-48 overflow-y-auto rounded-md border bg-card p-1 text-card-foreground shadow-md">
             {rest[0]?.items.map((m) => (
-              <li key={String(m.to)}>
+              <li key={linkKey(m)}>
                 {entry(m, "flex min-h-11 items-center rounded-sm px-3", closeLists)}
               </li>
             ))}
@@ -299,7 +308,7 @@ function GroupedMenu({
   }, []);
   const one = (m: LandingLink, className: string) => (
     <Link
-      to={m.to}
+      {...target(m)}
       {...(m.page ? menuItemMarker(m.page) : {})}
       onClick={onChoose}
       className={className}
@@ -329,7 +338,7 @@ function GroupedMenu({
               </summary>
               <ul className="divide-y divide-divider pl-3">
                 {m.items.map((l) => (
-                  <li key={String(l.to)}>
+                  <li key={linkKey(l)}>
                     {one(l, "flex min-h-12 items-center px-2 py-2 font-medium")}
                   </li>
                 ))}
@@ -337,7 +346,7 @@ function GroupedMenu({
             </details>
           </li>
         ) : (
-          <li key={String(m.to)}>{one(m, row)}</li>
+          <li key={linkKey(m)}>{one(m, row)}</li>
         ),
       )}
       {link && <li>{one(link, row)}</li>}
@@ -475,6 +484,7 @@ function LandingLayoutView({
     const items = m.items.filter(opens);
     return items.length ? [{ ...m, items }] : [];
   });
+  const button = site?.button && opens(site.button) ? site.button : undefined;
   const menuPages = menu.flatMap((m) => (isGroup(m) ? m.items : [m]));
   // The bar's own: the footer lists the pages either way.
   const barMenu = hides("menu") ? [] : menu;
@@ -581,7 +591,7 @@ function LandingLayoutView({
       seen.disconnect();
     };
     // Other buttons are measured anew.
-  }, [grouped, signedIn, link?.label]);
+  }, [grouped, signedIn, link?.label, button?.label]);
   useEffect(() => {
     if (!open) fit.current?.();
   }, [open]);
@@ -788,6 +798,25 @@ function LandingLayoutView({
                   {link.label}
                 </Link>
               )}
+              {button && (
+                <Link
+                  {...target(button)}
+                  data-part="site-button"
+                  className={cn(
+                    buttonVariants(),
+                    "h-auto min-h-11 max-w-[45vw] py-1 whitespace-normal",
+                    // Beside groups a phone's bar holds the account button: this one leads the menu.
+                    grouped && folds && "max-md:hidden",
+                    tight && "md:hidden",
+                    // On the brand's own wash the button takes the wash's text color.
+                    clear &&
+                      over === "brand" &&
+                      "bg-primary-foreground! text-primary! dark:bg-foreground! dark:text-background!",
+                  )}
+                >
+                  {button.label}
+                </Link>
+              )}
               {onSignOut && (
                 <button
                   type="button"
@@ -834,7 +863,7 @@ function LandingLayoutView({
               onKeyDown={closeByEscape}
             >
               <GroupedMenu
-                menu={barMenu}
+                menu={button ? [button, ...barMenu] : barMenu}
                 link={onSignOut ? link : undefined}
                 onChoose={() => setOpen(false)}
               />
@@ -845,9 +874,9 @@ function LandingLayoutView({
               <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
                 {barMenu.length > 0 &&
                   menuPages.map((m) => (
-                    <li key={String(m.to)}>
+                    <li key={linkKey(m)}>
                       <Link
-                        to={m.to}
+                        {...target(m)}
                         {...(m.page ? menuItemMarker(m.page) : {})}
                         onClick={() => setOpen(false)}
                         className="block py-3 font-medium"
@@ -975,9 +1004,9 @@ function LandingLayoutView({
                       </li>
                     )}
                     {menuPages.map((m) => (
-                      <li key={String(m.to)}>
+                      <li key={linkKey(m)}>
                         <Link
-                          to={m.to}
+                          {...target(m)}
                           className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-muted-foreground hover:text-foreground hover:underline"
                         >
                           {m.label}

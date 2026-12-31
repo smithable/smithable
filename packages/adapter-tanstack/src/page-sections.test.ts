@@ -398,6 +398,85 @@ siteNavigation:
   expect(site).toContain('import { pageAccess, pageUi } from "#/generated/pages";');
 });
 
+// T7021: a link to a part of a page, and the header's one filled button, with the part's anchor there.
+test("the site's menu leads to a section, and its button is in the frame with its own words", () => {
+  const spec = (more: string) =>
+    validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Studio }
+pages:
+  home: { landing: { hero: { hero: }, ourStory: { text: }, prices: { pricing: } } }
+  about: { sections: { story: { text: } } }
+${more}`,
+    }).ir as SpecIR;
+  const files = (more: string, said = "") => {
+    const ir = spec(more);
+    const auth = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: "smithableAuth: 0.1\nsignIn: { providers: [email] }\ndefaultAccess: shared\nroles: { admin: all }\npublic: { pages: [home, about] }\n",
+      },
+      ir,
+    ).auth as AuthIR;
+    const content = validateContent(
+      { path: "smithable.content.yml", text: `smithableContent: 0.1\n${said}` },
+      ir,
+    ).content;
+    const app = generateApp(ir, { smithableVersion: "0.0.0", auth, content });
+    return (path: string) =>
+      app.flatMap((f) => (f.path.startsWith(path) ? [f.content] : [])).join("\n");
+  };
+  const plain = files("siteNavigation: [about]\n")("src/generated/site.ts");
+  expect(plain).not.toMatch(/hash|button/);
+  const more =
+    "siteNavigation: { main: [{ page: home, section: ourStory }, about], button: { page: home, section: prices } }\n";
+  const own = files(more);
+  const site = own("src/generated/site.ts");
+  expect(site).toMatch(/menu: \[\s*\{\s*to: "\/home",\s*hash: "ourStory",\s*label: "Our story"/);
+  expect(site).toMatch(/button: \{\s*to: "\/home",\s*hash: "pricing",\s*label: "Prices"/);
+  // The anchors those links name are on the page.
+  for (const id of ["ourStory", "pricing"]) expect(own("src/routes/")).toContain(`id="${id}"`);
+  const named = files(
+    more,
+    "menus: { button: { label: See prices } }\npages: { home: { ourStory: { menu: Who we are } } }\n",
+  )("src/generated/site.ts");
+  expect(named).toContain('label: "Who we are"');
+  expect(named).toMatch(/button: \{[^}]*label: "See prices"/);
+});
+
+test("the header draws the filled button for who may open it, and a section's link by its anchor", async () => {
+  const anchors = (node: unknown): Record<string, unknown>[] => {
+    if (Array.isArray(node)) return node.flatMap(anchors);
+    if (!node || typeof node !== "object") return [];
+    const { type, props } = node as { type: unknown; props: Record<string, unknown> };
+    // The menu is a component of its own, drawn here with what the header gives it.
+    if (typeof type === "function" && type.name === "SiteMenu") return anchors(type(props));
+    return [...(type === "a" ? [props] : []), ...anchors(props?.children)];
+  };
+  const part = { to: "/", hash: "prices", label: "Prices" };
+  const draw = async (button?: object) =>
+    anchors(
+      await siteFrame({
+        appName: "Studio",
+        site: { menu: [{ to: "/", label: "Home" }, part], ...(button ? { button } : {}) },
+      }),
+    );
+  const filled = (all: Record<string, unknown>[]) =>
+    all.filter((a) => a["data-part"] === "site-button");
+  const plain = await draw();
+  expect(filled(plain)).toEqual([]);
+  // Two links to one page: the section's is the open one only while the address names it.
+  expect(plain.filter((a) => a.hash)).toContainEqual(
+    expect.objectContaining({ to: "/", hash: "prices", activeOptions: { includeHash: true } }),
+  );
+  const [button, ...more] = filled(await draw({ to: "/", hash: "contact", label: "Write to us" }));
+  expect(button).toMatchObject({ to: "/", hash: "contact", children: "Write to us" });
+  expect(more).toEqual([]);
+  const guarded = { to: "/mine", label: "Mine", access: { roles: ["member"] } };
+  expect(filled(await draw(guarded))).toEqual([]);
+});
+
 // The frame leaves out a link to signing in when the look file says so (Landing.tsx), so a guest
 // sees neither Sign in nor Workspace only while signing in is the one way they are offered (T3902).
 test("with Sign in hidden from visitors, a guest's header offers no other way in", async () => {

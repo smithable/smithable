@@ -128,6 +128,10 @@ anything in the workspace.
   Many links side by side give a note with one group to apply, read from the pages' kinds and
   models (a record's list, its calendar, the page that orders it), never from names; the maker
   applies or renames it. Without the key the header is as it always was.
+- **Parts of a page, and one button.** A link may name a page and its section, with the targets a
+  section's button has, and `button` is one such target drawn filled. There is one, since two
+  filled buttons say nothing about which matters; how it looks is the theme's. A page and its
+  sections may stand in the menu together.
 - **Room.** The site's name and Sign in or Sign out are whole first; then the groups that fit, the
   rest under More with their headings; where not even More fits beside a long name, the phone's
   menu. Labels are measured, so a translation is too.

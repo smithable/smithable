@@ -172,6 +172,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="wordmark"",
     "data-part="logo"",
     "data-part="sign-out"",
+    "data-part="site-button"",
     "data-part="home-link"",
     "data-part="footer"",
     "data-part="footer-name"",

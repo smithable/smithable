@@ -45,6 +45,7 @@ import {
   type SamplesIR,
   type SpecIR,
   type SpecPlugin,
+  siteButton,
   siteMenus,
   stagePage,
   type ThemeIR,
@@ -1061,6 +1062,8 @@ function specExplanation(
       `site menu: ${site.map((m) => (m.name === "main" ? m.pages.join(", ") : `${m.name} (${m.pages.join(", ")})`)).join(", ")} (${ir.siteNavigation ? "siteNavigation" : "the site's pages side by side, unsaid; group them with siteNavigation"})`,
       !ir.siteNavigation,
     );
+  const filled = siteButton(ir, auth, ux);
+  if (filled) say(`site header's filled button: ${filled} (siteNavigation.button)`, false);
   for (const line of pluralsExplained(ir, source.content)) say(line, true);
   return { lines, rules };
 }

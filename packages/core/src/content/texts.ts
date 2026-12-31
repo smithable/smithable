@@ -3,6 +3,7 @@
 import type { ContentIR } from "../content.js";
 import type { SpecIR } from "../ir.js";
 import { humanize, plural } from "../naming.js";
+import { siteTarget } from "../site-menu.js";
 
 /**
  * Keys of the content file whose values no person reads as words: a picture's file, an address
@@ -94,6 +95,11 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
   // A menu's heading in the navigation, the app's or the site's (the main menu has none).
   for (const menu of [...ir.navigation, ...(ir.siteNavigation ?? [])])
     if (menu.name !== "main") derived.set(`menus.${menu.name}.label`, humanize(menu.name));
+  // A link of the site's to a section says the section's name.
+  for (const link of [...(ir.siteNavigation ?? []).flatMap((m) => m.pages), ir.siteButton ?? ""]) {
+    const { page, section } = siteTarget(link);
+    if (section) derived.set(`pages.${page}.${section}.menu`, humanize(section));
+  }
   for (const action of ir.actions)
     derived.set(`actions.${action.name}.label`, humanize(action.name));
   return derived;

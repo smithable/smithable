@@ -153,6 +153,8 @@ export interface SectionContent {
   /** A short line over the title (a hero's or a section's), e.g. what the section is. */
   eyebrow?: string;
   title?: string;
+  /** Its words in the site's menu, where a link there leads to it; the section's name when not given. */
+  menu?: string;
   subtitle?: string;
   text?: string;
   button?: string;
