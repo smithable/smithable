@@ -517,6 +517,8 @@ if (typeof window !== "undefined" && window.parent !== window) {
   // Sheets the page adds later (a route's own styles) follow the same mode.
   new MutationObserver(() => !designOnly() && scheme && applyScheme()).observe(document.head, { childList: true });
 
+  let pageReady = false;
+  let selectionHydration;
   window.addEventListener("message", (event) => {
     // Only the page this preview is in: Studio.
     if (designOnly() || event.source !== window.parent || event.data?.type !== "smithable:select-mode") return;
@@ -530,6 +532,18 @@ if (typeof window !== "undefined" && window.parent !== window) {
     code = Boolean(event.data.code);
     // Visible to people (a cursor) and to tests: the page is in select mode.
     paintSelect();
+    selectionHydration?.disconnect();
+    const request = event.data.request;
+    if (!pageReady || !Number.isSafeInteger(request)) return;
+    const applied = () => post({ type: "select-mode-applied", request });
+    if (document.body.dataset.hydrated === "true") return applied();
+    // The preview editor can be up before the app's event handlers are attached.
+    selectionHydration = new MutationObserver(() => {
+      if (document.body.dataset.hydrated !== "true") return;
+      selectionHydration.disconnect();
+      applied();
+    });
+    selectionHydration.observe(document.body, { attributes: true, attributeFilter: ["data-hydrated"] });
   });
   document.addEventListener("mouseover", (event) => {
     if (designOnly()) return;
@@ -1099,6 +1113,7 @@ if (typeof window !== "undefined" && window.parent !== window) {
     }, Math.min(1500 * 2 ** (tries - 1), 12000));
   } else {
     if (counted) remember(0);
+    pageReady = true;
     post({ type: "ready", documentId });
     // The dev server's own error overlay (a page updated while the app was still writing a file
     // it imports) that stays two seconds is treated the same way: the page is loaded again, up
