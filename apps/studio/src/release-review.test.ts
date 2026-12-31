@@ -1,11 +1,13 @@
 import { expect, test } from "vitest";
 import type { ReleaseReview } from "./api";
+import { recordVisit } from "./preview-coverage";
 import {
   brokenRules,
   checksPassed,
   needsLook,
   newlyBroken,
   openItems,
+  previewReviewItems,
   publishLabel,
   releaseProgress,
   reviewNextLabel,
@@ -41,6 +43,23 @@ function fixture(): ReleaseReview {
     verifiedRestore: "2026-11-14",
   };
 }
+
+test("preview suggestions offer changed and single-width pages without adding open items", () => {
+  const pages = ["home", "shop", "about"].map((id) => ({ id, title: id, path: `/${id}` }));
+  const versions = new Map(pages.map(({ id }) => [id, "today"]));
+  const opened = recordVisit(new Map(), { page: "home", width: "desktop" }, "today");
+  const stale = recordVisit(opened, { page: "shop", width: "phone" }, "yesterday");
+  const items = previewReviewItems(pages, ["shop"], versions, stale);
+  expect(items.map(({ path, width, says }) => [path, width, says])).toEqual([
+    ["/home", "tablet", "Not opened on a tablet"],
+    ["/home", "phone", "Not opened on a phone"],
+    ["/shop", "desktop", "Changed and not opened in the preview"],
+  ]);
+  expect(reviewSections(fixture(), { previewItems: items.length })).toContainEqual(
+    expect.objectContaining({ id: "preview", state: "suggestion" }),
+  );
+  expect(openItems({ ...fixture(), previewChangedPages: ["shop"] })).toEqual(openItems(fixture()));
+});
 
 test("own code that uses what it may not is an open item, first in the list", () => {
   const stopped = { ...fixture(), ownCode: ["src/custom/a.ts:1 uses #/db."] };
