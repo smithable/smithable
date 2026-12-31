@@ -16,9 +16,11 @@ import { libraryBase } from "./pictures.js";
 import { withProjectMutationSync } from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { reloadPicture } from "./proposal.js";
+import { redo } from "./redo.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
 import { pinnedPictureVersion } from "./studio-picture-styles.js";
 import { contentRoutes } from "./studio-routes-content.js";
+import { trace } from "./studio-trace.js";
 import { teach } from "./teach.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -135,6 +137,7 @@ test("customize updates an old app first: its own commit holds the page's files 
   expect(await customize(dir, io, "page:customers", "cli", { runtimeProgress }), io.stderr).toBe(0);
   expect(updatedThen(dir, before, "smithable: Customize page customers").sort()).toEqual([
     ".smithable/files.json",
+    ".smithable/oplog.jsonl",
     PAGE,
     ROUTE,
   ]);
@@ -169,6 +172,15 @@ test("a hand-edited page of an old app can still be customized, and undo gives t
   const next = captureIo();
   expect(await generate(dir, next, { tools: false, force: false })).toBe(1);
   expect(next.stderr).toContain("smithable customize page:customers");
+  // Redo moves it once more.
+  expect(await redo(dir, io), io.stderr).toBe(0);
+  expect(text(dir, PAGE)).toContain("// Mine.");
+  expect(text(dir, ROUTE)).not.toContain("// Mine.");
+  expect(git(dir, ["status", "--porcelain"]).out).toBe("");
+  expect(trace(dir)[0]).toMatchObject({
+    description: "Customize page customers (moving the hand edit of its route)",
+    operation: { op: "customizePage", args: { page: "customers" } },
+  });
 });
 
 test("an update that fails its checks stops the command, and nothing is changed", async () => {
@@ -291,7 +303,7 @@ test("what someone saves while the update runs is neither in the reload nor thro
   const spec = `${SPEC}# mine\n`;
   // Told that the update is over, just before the reload would write.
   const runtimeProgress = (stage: RuntimeStage | null) => {
-    if (stage === null) put(dir, "smithable.yml", spec);
+    if (stage === "applying-edit") put(dir, "smithable.yml", spec);
   };
   const update = { runtimeProgress };
   expect(await reloadPicture(dir, io, "hero.webp", { fetchFn: library(), update })).toBe(1);

@@ -128,6 +128,11 @@ export interface OpFlags {
    * written with the change and committed in it, so an undo takes them back too.
    */
   files?: { path: string; bytes: Uint8Array; fresh?: boolean }[];
+  /**
+   * Generated files edited by hand whose edit this change moves (customize): the update before it
+   * leaves them as they are, and the change writes over them.
+   */
+  moves?: string[];
   /** How the image library is reached (setPictureStyle); the global fetch when unsaid. */
   fetch?: typeof fetch;
   /** Studio's prepared tint, accepted only with the offer's checked project revision. */

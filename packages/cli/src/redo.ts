@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { customizePage } from "./customize.js";
 import {
   git,
   gitRead,
@@ -10,14 +11,23 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import type { Io } from "./io.js";
+import { managedOnDisk, showAt, validateManaged } from "./managed.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
-import { type LockedOperation, type Outcome, withOperationMutation } from "./op.js";
+import {
+  type FilesPlan,
+  type LockedOperation,
+  type Outcome,
+  runFilesChange,
+  withOperationMutation,
+} from "./op.js";
 import type { OpFlags } from "./op-flags.js";
 import { recoverOrAsk, stillCutOff } from "./op-recovery.js";
 import { sha256 } from "./picture-style.js";
 import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
-import { broughtPictures } from "./undo-files.js";
+import { revertedFiles } from "./undo.js";
+import { broughtPictures, revertedPictures } from "./undo-files.js";
+import { WEBSITE_ASSETS } from "./website-assets.js";
 
 interface RedoFlags {
   /** The answer to a loss: a change that takes values away asks again, with today's records. */
@@ -40,7 +50,7 @@ interface RedoFlags {
  * `smithable redo`: makes again the most recent change that was undone, as long as no other
  * change came after the undo. It runs the operation again from its own record (the commit's
  * Smithable-Op), so the files, the migration and the database snapshot are made as the first
- * time; the new commit names the undo it takes back (Smithable-Redo), so several undos are
+ * time (a reload's come from the history, since what it asked may answer otherwise); the new commit names the undo it takes back (Smithable-Redo), so several undos are
  * redone in turn. The pictures it brought come from its own commit, and what it takes away is
  * asked about again: records may have been written since.
  */
@@ -93,6 +103,35 @@ async function redoLocked(
       },
       run,
     );
+  if (recorded.op === "customizePage")
+    return customizePage(
+      dir,
+      io,
+      `page:${String(recorded.args?.page)}`,
+      {
+        trailer: `Smithable-Redo: ${target.undo}`,
+        ...(flags.mcp ? { mcp: true } : {}),
+        ...(flags.outcome ? { outcome: flags.outcome } : {}),
+      },
+      run,
+    );
+  // The library and the model may answer otherwise by now: what they gave comes from the history.
+  if (recorded.op === "reloadPicture" || recorded.op === "reloadSamples") {
+    const { op, args = {} } = recorded;
+    return runFilesChange(
+      dir,
+      io,
+      { op, build: (root) => madeAgain(root, target, { op, args }) },
+      {
+        yes: false,
+        trailer: `Smithable-Redo: ${target.undo}`,
+        ...(flags.mcp ? { mcp: true } : {}),
+        ...(flags.outcome ? { outcome: flags.outcome } : {}),
+        ...(flags.cutOffApart ? { cutOffApart: true } : {}),
+      },
+      run,
+    );
+  }
   // A theme Apply's precondition and request id are the host's, not the record's: this redo is
   // a request of its own, against the source as it is now. A record from before 2026-11-03 still
   // has them among its arguments; they are left out.
@@ -144,6 +183,44 @@ async function redoLocked(
     trailer: `Smithable-Redo: ${target.undo}`,
     ...(flags.outcome ? { outcome: flags.outcome } : {}),
   });
+}
+
+/**
+ * An undone change of files alone, as its undo taken back: its texts merged into what is there now,
+ * its pictures with their records, and the list of the website's pictures.
+ */
+function madeAgain(
+  dir: string,
+  { undo, change }: { undo: string; change: string },
+  recorded: FilesPlan["recorded"],
+): FilesPlan | string {
+  const conflict = (path: string) => `This change cannot be redone: ${path} is another file since.`;
+  const texts = revertedFiles(dir, undo);
+  if ("conflict" in texts) return conflict(texts.conflict);
+  const files = { ...texts.files };
+  const after = Object.values({ ...managedOnDisk(dir), ...files }).filter((text) => text !== null);
+  const pictures = revertedPictures(dir, undo, after);
+  if ("conflict" in pictures) return conflict(pictures.conflict);
+  for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
+  const listed = showAt(dir, `${undo}^`, WEBSITE_ASSETS);
+  const left = showAt(dir, undo, WEBSITE_ASSETS);
+  if (listed !== left) {
+    if (showAt(dir, "HEAD", WEBSITE_ASSETS) !== left) return conflict(WEBSITE_ASSETS);
+    files[WEBSITE_ASSETS] = listed;
+  }
+  const problems = validateManaged(dir, files);
+  if (problems.length)
+    return `This change cannot be redone: it does not fit the app as it is now.\n${problems.map((p) => `  ${p}`).join("\n")}`;
+  const subject = git(dir, ["show", "-s", "--format=%s", change]).out;
+  return {
+    files,
+    brings: pictures.files.flatMap(({ path, bytes }) => (bytes ? [{ path, bytes }] : [])),
+    filesOnly: true,
+    subject,
+    body: "",
+    description: subject.replace(/^smithable: /, ""),
+    recorded,
+  };
 }
 
 /**

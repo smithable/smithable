@@ -356,7 +356,14 @@ export async function applyAndCheckpoint(
   }
   const runtime: Awaited<ReturnType<typeof runtimePreflight>> = onlyShows
     ? { ok: true }
-    : await runtimePreflight(dir, io, flags.setup, flags.runtimeChecking, flags.runtimeProgress);
+    : await runtimePreflight(
+        dir,
+        io,
+        flags.setup,
+        flags.runtimeChecking,
+        flags.runtimeProgress,
+        flags.moves?.length ? { keep: flags.moves } : {},
+      );
   if (runtime.update && flags.outcome)
     flags.outcome.runtime = { commit: runtime.update.commit, revision: projectRevision(dir) };
   if (!runtime.ok) {
@@ -1030,7 +1037,7 @@ export async function applyAndCheckpoint(
   const writes = themeWrites ? undefined : new ProjectWrites(dir);
   try {
     // A fresh file the change brings goes first: one that is there by now stops it before any other write.
-    const changes: TreeChange[] = (flags.files ?? []).map((file) => ({
+    const changes: TreeChange[] = [...(flags.files ?? []), ...(plan?.brings ?? [])].map((file) => ({
       path: join(dir, file.path),
       data: file.bytes,
       fresh: file.fresh,
@@ -1136,6 +1143,7 @@ export async function applyAndCheckpoint(
       onlyChanged: true,
       force: false,
       migration,
+      ...(flags.moves?.length ? { overwrite: flags.moves } : {}),
       ...(writes ? { writes } : {}),
     });
     if (code !== 0 && migration.outcome === "stale") {
@@ -1262,8 +1270,9 @@ export async function applyAndCheckpoint(
         : "";
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).
-    const lookOnly = name === "applyTheme" || name === "removeLookOverride";
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    // So is a plan of files alone.
+    const lookOnly = name === "applyTheme" || name === "removeLookOverride" || plan?.filesOnly;
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan?.body ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
     const commit: ReturnType<ProjectWrites["commitWritten"]> = writes

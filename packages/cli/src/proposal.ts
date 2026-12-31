@@ -11,20 +11,19 @@ import {
   usageLine,
 } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
-import { generate } from "./generate.js";
-import { changeRefusal, discardChanges, git, historyReady } from "./git.js";
+import { changeRefusal, historyReady } from "./git.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
+import { runFilesChange, updateTold } from "./op.js";
 import type { Outcome } from "./op-flags.js";
-import { recoverRuntime, stillCutOff } from "./op-recovery.js";
+import type { FilesPlan } from "./op-plan.js";
 import { pausedText } from "./paused.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
-import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
 import { projectPolicy } from "./project-policy.js";
-import { type UpdateFirst, updateFirst } from "./runtime-preflight.js";
+import { projectRevision } from "./project-revision.js";
+import type { UpdateFirst } from "./runtime-preflight.js";
 import { treeText } from "./secrets.js";
-import { changeTree, writeTreeFile } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 import {
   assetReview,
@@ -91,96 +90,47 @@ function linked(dir: string, path: string): boolean {
 }
 
 /**
- * Just before writing, after the library or the model was waited on: the tree is still as it was
- * checked, and no file written is a link. Otherwise nothing is written, so nothing of the person's
- * is committed or discarded with the reload.
+ * Makes one reload through the operation layer, as a change of files alone that the history records
+ * as `op`. The app must be as it was at `revision`, when the library or the model was asked. Studio
+ * says the reload's own line, so the layer's are not said.
  */
-function writeRefusal(dir: string, paths: string[]): string | undefined {
-  const refused = changeRefusal(dir, "so the reload can be undone on its own");
-  if (refused) return refused;
-  const link = paths.find((p) => linked(dir, p));
-  return link
-    ? `${link} is a link, so a reload does not write it. Nothing was changed.\n`
-    : undefined;
-}
-
-const headOf = (dir: string) => git(dir, ["rev-parse", "HEAD"]).out.trim();
-
-/**
- * Writes one reload and commits it, under the project's change lock, so no operation, undo or
- * other reload writes between the check and the commit. The history must still be where it was
- * when the library or the model was asked, and the tree clean; otherwise nothing is written.
- */
-async function oneChange(
+function reloaded(
   dir: string,
   io: Io,
   change: {
-    head: string;
+    revision: string;
+    /** Every file it may write; one that is a link by now stops it. */
     paths: string[];
-    write: () => void;
+    build: (dir: string) => Pick<FilesPlan, "files" | "brings">;
     description: string;
-    regenerate?: (dir: string, io: Io) => Promise<number>;
-    update?: UpdateFirst;
+    recorded: FilesPlan["recorded"];
+    update?: UpdateFirst | undefined;
   },
-): Promise<boolean> {
-  try {
-    return await withProjectMutation(dir, async () => {
-      if (!recoverRuntime(dir, io)) return false;
-      // One interrupted while the reload was made: committed over, it would never go back.
-      if (stillCutOff(dir)) {
-        io.err("Another change was interrupted meanwhile. Nothing was changed: try again.\n");
-        return false;
-      }
-      if (headOf(dir) !== change.head) {
-        io.err("The project changed while the reload was asked. Nothing was changed: try again.\n");
-        return false;
-      }
-      const clean = () => {
-        const refused = writeRefusal(dir, change.paths);
-        if (refused) io.err(refused);
-        return !refused;
-      };
-      if (!clean()) return false;
-      // The app's own files are the same after it, so what was asked and prepared still fits. It can
-      // take minutes: what someone saved meanwhile is theirs, neither committed nor put back here.
-      if (!(await updateFirst(dir, io, change.update)) || !clean()) return false;
-      // The tree was clean at the check: any failure from here puts it back, still under the lock.
-      try {
-        change.write();
-        const code = await (
-          change.regenerate ??
-          ((d, o) => generate(d, o, { tools: true, force: false, onlyChanged: true }))
-        )(dir, io);
-        if (code !== 0) {
-          discardChanges(dir);
-          io.err("Regenerating the app failed. Nothing was changed.\n");
-          return false;
-        }
-        const done =
-          git(dir, ["add", "-A"]).ok &&
-          git(dir, [
-            "commit",
-            "-q",
-            "-m",
-            `smithable: ${change.description}\n\nSmithable-Snapshot: none\n`,
-          ]).ok;
-        if (!done) {
-          discardChanges(dir);
-          io.err(`The change could not be saved in the history: ${change.description}.\n`);
-        }
-        return done;
-      } catch (error) {
-        discardChanges(dir);
-        throw error;
-      }
-    });
-  } catch (error) {
-    if (error instanceof ProjectBusyError || error instanceof ProjectLockError) {
-      io.err(`${error.message}\n`);
-      return false;
-    }
-    throw error;
-  }
+): Promise<number> {
+  const { description, recorded } = change;
+  const build = (root: string): FilesPlan | string => {
+    const link = change.paths.find((path) => linked(root, path));
+    if (link) return `${link} is a link, so a reload does not write it. Nothing was changed.`;
+    return {
+      ...change.build(root),
+      filesOnly: true,
+      subject: `smithable: ${description}`,
+      body: "",
+      description,
+      recorded,
+    };
+  };
+  return runFilesChange(
+    dir,
+    { out: () => {}, err: io.err },
+    { op: recorded.op, build },
+    {
+      yes: false,
+      cutOffApart: true,
+      expectedRevision: change.revision,
+      ...updateTold(dir, change.update),
+    },
+  );
 }
 
 export function proposalOf(dir: string): Proposal {
@@ -232,7 +182,6 @@ export async function reloadPicture(
   file: string,
   deps: {
     fetchFn?: Fetch;
-    regenerate?: (dir: string, io: Io) => Promise<number>;
     update?: UpdateFirst;
   } = {},
 ): Promise<number> {
@@ -250,7 +199,7 @@ export async function reloadPicture(
     io.err(refused);
     return 1;
   }
-  const head = headOf(dir);
+  const revision = projectRevision(dir);
   const records = readRecords(dir);
   const before = records[file];
   const managed = websiteHero(dir, file);
@@ -336,8 +285,8 @@ export async function reloadPicture(
     },
   };
   const description = `Reload the picture ${file}`;
-  const done = await oneChange(dir, io, {
-    head,
+  const code = await reloaded(dir, io, {
+    revision,
     paths: [
       images(file),
       ...(managed ? [images(target), WEBSITE_ASSETS] : []),
@@ -346,35 +295,36 @@ export async function reloadPicture(
       ...named.map((n) => n[0]),
     ],
     description,
-    ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
-    ...(deps.update ? { update: deps.update } : {}),
-    write: () => {
+    recorded: { op: "reloadPicture", args: { file, entry: next.record.entry, seed } },
+    update: deps.update,
+    build: (root) => {
+      const files: FilesPlan["files"] = {};
+      const brings: NonNullable<FilesPlan["brings"]> = [
+        { path: images(target), bytes: chosen.bytes, ...(managed ? { fresh: true } : {}) },
+        { path: images("pictures.json"), bytes: Buffer.from(recordsText(updated)) },
+      ];
       if (managed && replacement) {
         const manifest = parseAssetManifest({
           version: 1,
           assets: [...managed.filter((a) => a.path !== `images/${file}`), replacement],
         });
-        changeTree([
-          { path: join(dir, images(target)), data: chosen.bytes, fresh: true },
-          { path: join(dir, images(file)), data: null },
-        ]);
-        writeTreeFile(join(dir, WEBSITE_ASSETS), `${JSON.stringify(manifest, null, 2)}\n`);
-      } else writeTreeFile(join(dir, images(file)), chosen.bytes);
-      writeTreeFile(join(dir, images("pictures.json")), recordsText(updated));
+        files[images(file)] = null;
+        files[WEBSITE_ASSETS] = `${JSON.stringify(manifest, null, 2)}\n`;
+      }
       // The last credited picture replaced: its credit goes with it.
       const credits = creditsText(updated);
-      if (credits) writeTreeFile(join(dir, images("CREDITS.md")), credits);
-      else if (existsSync(join(dir, images("CREDITS.md"))))
-        changeTree([{ path: join(dir, images("CREDITS.md")), data: null }]);
+      if (credits) brings.push({ path: images("CREDITS.md"), bytes: Buffer.from(credits) });
+      else if (existsSync(join(root, images("CREDITS.md")))) files[images("CREDITS.md")] = null;
       // Every file naming the old picture describes the new one: its words and provenance.
       const entry = { alt: chosen.alt, generated: chosen.generated ?? true };
       for (const [path, key, name] of named) {
-        const words = pictureWords(join(dir, path), key, name, entry, replacement?.path);
-        if (words !== undefined) writeTreeFile(join(dir, path), words);
+        const words = pictureWords(join(root, path), key, name, entry, replacement?.path);
+        if (words !== undefined) files[path] = words;
       }
+      return { files, brings };
     },
   });
-  if (!done) return 1;
+  if (code !== 0) return code;
   io.out(`${description}: ${next.alt}. Undo puts the last one back.\n`);
   return 0;
 }
@@ -390,7 +340,6 @@ export async function reloadSamples(
   model: string,
   deps: {
     providers?: Provider[];
-    regenerate?: (dir: string, io: Io) => Promise<number>;
     update?: UpdateFirst;
   } = {},
 ): Promise<number> {
@@ -408,7 +357,7 @@ export async function reloadSamples(
     io.err(refused);
     return 1;
   }
-  const head = headOf(dir);
+  const revision = projectRevision(dir);
   const { ir, samples } = loadSpec(dir, { out: () => {}, err: () => {} });
   if (!ir) {
     io.err("The spec does not load: fix it before reloading records.\n");
@@ -485,17 +434,16 @@ export async function reloadSamples(
     drafted.samples[model].map((row) => String(row[titleOf] ?? "")),
   );
   const description = `Reload the sample records of ${model}`;
-  const done = await oneChange(dir, io, {
-    head,
-    paths: [written.path, ...remapped.map((file) => file.path)],
+  const texts = [written, ...remapped];
+  const code = await reloaded(dir, io, {
+    revision,
+    paths: texts.map((file) => file.path),
     description,
-    ...(deps.regenerate ? { regenerate: deps.regenerate } : {}),
-    ...(deps.update ? { update: deps.update } : {}),
-    write: () => {
-      for (const file of [written, ...remapped]) writeTreeFile(join(dir, file.path), file.text);
-    },
+    recorded: { op: "reloadSamples", args: { model } },
+    update: deps.update,
+    build: () => ({ files: Object.fromEntries(texts.map((file) => [file.path, file.text])) }),
   });
-  if (!done) return 1;
+  if (code !== 0) return code;
   io.out(`${description}. Undo puts the last ones back.\n`);
   return 0;
 }

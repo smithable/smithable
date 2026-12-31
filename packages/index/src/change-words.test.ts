@@ -35,6 +35,23 @@ describe("describeChange", () => {
     );
     expect(text([], "x")).toBe("Changed a text to “x”");
   });
+  it("a picture, records or a page's code changed from Studio is worded like the rest", () => {
+    const words = (op: string, args: Record<string, unknown>) =>
+      describeChange(op, args, ir as SpecIR);
+    expect(words("reloadPicture", { file: "hero.webp" })).toBe(
+      "Put another picture at the top of the landing page",
+    );
+    expect(words("reloadPicture", { file: "logo.webp" })).toBe("Put another mark on every page");
+    expect(words("reloadPicture", { file: "samples/message-2.webp" })).toBe(
+      "Messages: put another picture in place of picture 2",
+    );
+    // A kind of record that is gone by now: the change's own description is said.
+    expect(words("reloadPicture", { file: "samples/gone-2.webp" })).toBeUndefined();
+    expect(words("reloadSamples", { model: "Message" })).toBe("Messages: wrote new sample records");
+    expect(words("customizePage", { page: "messages" })).toBe(
+      "Made the Messages page's code your own",
+    );
+  });
   it("a proposal says what it will do, not what it did", () => {
     if (!ir) throw new Error("no spec");
     const both = (op: string, args: Record<string, unknown>) => [
