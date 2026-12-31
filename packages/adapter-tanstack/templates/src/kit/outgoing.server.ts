@@ -377,6 +377,14 @@ export function queueContact(mail: Mail, kept?: { model: string; record: number 
   if (fresh) sendSoon();
 }
 
+/** Queues the app's own mail that files wait for a reviewer (review-mail.server.ts). */
+export function queueReview(mail: Pick<Mail, "subject" | "text"> & { to: string }): void {
+  db.insert(outgoingMail)
+    .values({ entry: ":review", ...mail, messageId: messageId() })
+    .run();
+  sendSoon();
+}
+
 /** A call to a named target: the record as the API gives it, with what happened and when. */
 export interface Call {
   entry: string;

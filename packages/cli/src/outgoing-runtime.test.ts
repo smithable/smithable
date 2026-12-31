@@ -158,7 +158,7 @@ function fixture() {
       "outsideTrace",
       "Conflict",
       "timerMessage",
-      `${source}; return {sendDue, workedOut, queueMail, queueContact, sendAgain, waitingCalls, db};`,
+      `${source}; return {sendDue, workedOut, queueMail, queueContact, queueReview, sendAgain, waitingCalls, db};`,
     )(
       db,
       mail,
@@ -206,6 +206,7 @@ function fixture() {
       db: unknown;
       queueMail(tx: unknown, viewer: null, happening: object, to: object[], own: boolean): number;
       queueContact(mail: object, kept?: object): void;
+      queueReview(mail: object): void;
       sendAgain(viewer: object, again: { call: number }): void;
       waitingCalls(target: string): number;
       workedOut(
@@ -474,6 +475,22 @@ test("a mail to no mailbox is given up at once; what can be lifted is tried agai
           : { action: "mail not sent yet" },
       ]);
     }
+});
+
+test("a reviewer's mail the server does not take is tried again and shown in Activity", async () => {
+  const { rows, sendMail, load, audited } = fixture();
+  sendMail.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+  load().queueReview({ to: "ada@market.example", subject: "A file awaits", text: "It waits" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rows.mail[0]).toMatchObject({ entry: ":review", tries: 1 });
+  await vi.advanceTimersByTimeAsync(60_000);
+  await load().sendDue();
+  expect(rows.mail[0]?.sentAt).toBeInstanceOf(Date);
+  const details = { outgoing: ":review", email: "ada@market.example" };
+  expect(audited).toMatchObject([
+    { action: "mail not sent yet", details },
+    { action: "mailed", details },
+  ]);
 });
 
 test("a mail that goes twice has one Message-ID, an entry's and a contact form's", async () => {

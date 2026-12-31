@@ -19,7 +19,7 @@ import { hasSignIn, roleLabels } from "../auth.js";
 import { importModels, importNames } from "../import-module.js";
 import { hasKeys } from "../keys.js";
 import { nameColumns, nameFunction } from "../names.js";
-import { keepsContact, outgoingOf } from "../outgoing.js";
+import { mailsItself, outgoingOf } from "../outgoing.js";
 import {
   activityRule,
   attr,
@@ -265,7 +265,7 @@ function AskPage() {
 export function activityRoute(page: PageIR, { ir }: Pick<GenContext, "ir">): string {
   const route = `${page.route}/activity`.replace("//", "/");
   const steps = hasTimerSteps(ir);
-  const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
+  const mails = outgoingOf(ir).length > 0 || mailsItself(ir);
   // The targets outgoing calls go to: Activity filtered to one is its deliveries (integrations.md §4.1).
   const targets = [...new Set(outgoingOf(ir).flatMap((o) => (o.to === "mail" ? [] : [o.to])))];
   // The models a list page imports into (A 238): their imports can be undone from their line.
@@ -456,7 +456,7 @@ export function activityModule({ ir, t }: Pick<GenContext, "ir" | "t">, keys: bo
     n: names(model, t),
     title: titleField(model),
   }));
-  const mails = outgoingOf(ir).length > 0 || keepsContact(ir);
+  const mails = outgoingOf(ir).length > 0 || mailsItself(ir);
   // The actions the content file words; the others are their names in words.
   const labels = [...new Set(ir.actions.map((a) => a.name))].flatMap((name) => {
     const label = t.action({ name });

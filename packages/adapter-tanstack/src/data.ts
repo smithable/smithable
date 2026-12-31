@@ -1772,7 +1772,7 @@ ${signedIn ? "      queued = true;\n" : ""}    }
 ${
   signedIn
     ? `  // The reviewers are told once the change is saved (a rolled-back one leaves nothing waiting).
-  if (queued) setTimeout(() => void tellReviewers(${JSON.stringify(appName)}, ${JSON.stringify(model.name)}), 0);
+  if (queued) setTimeout(() => tellReviewers(${JSON.stringify(appName)}, ${JSON.stringify(model.name)}), 0);
 `
     : ""
 }}

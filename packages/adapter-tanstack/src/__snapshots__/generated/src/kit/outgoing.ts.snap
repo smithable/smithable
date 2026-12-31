@@ -5,6 +5,7 @@
 {"path":"src/kit/outgoing.ts","examples":{"crm":{"zone":"kit","hash":"e7f887fb"}}}
 {"path":"src/kit/outgoing.ts","examples":{"invoicing":{"zone":"kit","hash":"e7f887fb"}}}
 {"path":"src/kit/outgoing.ts","examples":{"kiosk":{"zone":"kit","hash":"e7f887fb"}}}
+{"path":"src/kit/outgoing.ts","examples":{"marketplace":{"zone":"kit","hash":"e7f887fb"}}}
 {"path":"src/kit/outgoing.ts","examples":{"painter":{"zone":"kit","hash":"e7f887fb"}}}
 {"path":"src/kit/outgoing.ts","examples":{"status":{"zone":"kit","hash":"e7f887fb"}}}
 {"path":"src/kit/outgoing.ts","examples":{"support":{"zone":"kit","hash":"e7f887fb"}}}

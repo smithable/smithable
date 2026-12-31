@@ -5,6 +5,7 @@
 {"path":"src/kit/call.server.ts","examples":{"crm":{"zone":"kit","hash":"5cd3432b"}}}
 {"path":"src/kit/call.server.ts","examples":{"invoicing":{"zone":"kit","hash":"5cd3432b"}}}
 {"path":"src/kit/call.server.ts","examples":{"kiosk":{"zone":"kit","hash":"5cd3432b"}}}
+{"path":"src/kit/call.server.ts","examples":{"marketplace":{"zone":"kit","hash":"5cd3432b"}}}
 {"path":"src/kit/call.server.ts","examples":{"painter":{"zone":"kit","hash":"5cd3432b"}}}
 {"path":"src/kit/call.server.ts","examples":{"status":{"zone":"kit","hash":"5cd3432b"}}}
 {"path":"src/kit/call.server.ts","examples":{"support":{"zone":"kit","hash":"5cd3432b"}}}
