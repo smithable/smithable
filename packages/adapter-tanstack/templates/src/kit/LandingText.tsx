@@ -6,6 +6,7 @@ import {
   type Banded,
   Eyebrow,
   frame,
+  HeadingAside,
   INLINE,
   type LandingImage,
   leading,
@@ -25,8 +26,11 @@ function TextSectionView({
   id,
   title,
   text,
+  heading,
 }: Banded & {
   id: string;
+  /** aside: from lg the title in a column of its own, the paragraphs beside it. */
+  heading?: "above" | "aside";
   title?: string;
   text?: string;
   texts?: string;
@@ -34,15 +38,9 @@ function TextSectionView({
   /** A short line over the title, e.g. what the section is ("Our story"). */
   eyebrow?: string;
 }) {
-  return (
-    <section
-      id={id}
-      {...sectionHooks(texts)}
-      aria-labelledby={title ? `${id}-title` : undefined}
-      {...frame(band, "py-10")}
-      {...pictureFrame(background)}
-    >
-      {background && <SectionBackdrop image={background} />}
+  const aside = heading === "aside" && !!text && !!(title || eyebrow);
+  const head = (
+    <>
       {eyebrow && <Eyebrow texts={texts}>{eyebrow}</Eyebrow>}
       {title && (
         <h2
@@ -57,13 +55,37 @@ function TextSectionView({
           {title}
         </h2>
       )}
-      {/* The paragraphs read from the start; their column moves to the middle with the heading. */}
-      {text && (
-        <div className={cn("mt-3 max-w-2xl space-y-3 text-lg", INLINE)} {...mark(texts, "text")}>
-          {text.split(/\n\s*\n/).map((paragraph, position) => (
-            <p key={`${position}:${paragraph}`}>{paragraph}</p>
-          ))}
-        </div>
+    </>
+  );
+  // The paragraphs read from the start; their column moves to the middle with the heading.
+  const words = text && (
+    <div
+      className={cn(!aside && "mt-3", "max-w-2xl space-y-3 text-lg", INLINE)}
+      {...mark(texts, "text")}
+    >
+      {text.split(/\n\s*\n/).map((paragraph, position) => (
+        <p key={`${position}:${paragraph}`}>{paragraph}</p>
+      ))}
+    </div>
+  );
+  return (
+    <section
+      id={id}
+      {...sectionHooks(texts)}
+      aria-labelledby={title ? `${id}-title` : undefined}
+      {...frame(band, "py-10")}
+      {...pictureFrame(background)}
+    >
+      {background && <SectionBackdrop image={background} />}
+      {aside ? (
+        <HeadingAside head={head} gap="mt-3">
+          {words}
+        </HeadingAside>
+      ) : (
+        <>
+          {head}
+          {words}
+        </>
       )}
     </section>
   );

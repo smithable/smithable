@@ -23,7 +23,7 @@ picture (`setSectionPicture`, spec "Landing pages") and on [picture-kinds.md](pi
 | Picture size | shown size (after the file's rotation) at most 1920 on the long side and 1080 on the short | landscape and portrait both; more is not seen behind a wash |
 | File size | one file of at most 5 000 000 bytes, and at most 5 Mbit/s on average (bytes × 8 / seconds) | a three-second clip may not spend the whole allowance; and the file stays in the app's history for good (§4) |
 | Format | MP4 with H.264 picture, the index (`moov`) before the data | plays everywhere without a player library; with the index last nothing shows until the whole file is fetched |
-| Pause | a Pause button is shown to everyone whenever the film runs | WCAG 2.2.2: a loop repeats past five seconds whatever its length |
+| Pause | whenever the film runs, a click or tap on it stops it, and a button does the same for keyboard and screen reader | WCAG 2.2.2 and 2.1.1: a loop repeats past five seconds whatever its length |
 | Flashing | not more than three flashes in a second | WCAG 2.3.1; the form says so, see below |
 
 - A WebM beside the MP4 is not in these steps: one operation carries one file, and a second file found
@@ -98,10 +98,14 @@ as today and no film code, and the operation without a file undoes it and takes 
 - The video is invisible until playback starts. If the fetch, the decoding or the start fails, it
   is hidden again and the picture shows: nothing else happens. In print the picture shows.
 - It pauses at a third or less, or in a hidden tab. It resumes when both conditions clear.
-- **Pause.** While the film runs, a small button in a corner of the section says Pause (then Play),
-  outside the hidden video, for pointer, touch, keyboard and screen reader alike, with a visible
-  focus ring and its own backing so it reads over every frame. A visitor's pause holds for the page
-  view: scrolling away and back, or leaving the tab and returning, does not start it again.
+- **Pause.** While the film runs, a click or tap on it stops it, and another starts it again, as in a
+  video. The hero's section listens, since the words and the wash lie over the film, and only a click
+  within the film's own box counts. A link, a button or a field over it does its own thing, and a
+  scroll, a drag or a click with text marked is no click. No button is seen: one that says Pause
+  (then Play) stands in a corner, outside the hidden video, for keyboard and screen reader, and shows
+  only while the keyboard is on it, with a focus ring and its own backing so it reads over every
+  frame. A visitor's pause holds for the page view: scrolling away and back, or leaving the tab and
+  returning, does not start it again.
 - Reduced motion is listened to, not only read at the start: switched on while the film plays, the
   film stops and the picture shows.
 - The wash, the section's text and the badge lie above the video, as they lie above the picture. The
@@ -140,7 +144,7 @@ The builder never adds a film by itself in the first step: an app's first look d
 4. Library loops and the starters that use them.
 
 Tests with the first two steps: an app without a film has today's pages and no film file; a three-second
-loop; pause by touch and by keyboard; coming back into view after a pause (it stays paused); a start
+loop; pause by a tap on the film and by keyboard, and not by one on a link over it; coming back into view after a pause (it stays paused); a start
 that is blocked and a file that does not decode (the picture shows); reduced motion and data saving
 from the start (no film request at all) and reduced motion switched on mid-play; a photograph with a
 generated film and the reverse, playing and not (badge and review); a bright frame under the

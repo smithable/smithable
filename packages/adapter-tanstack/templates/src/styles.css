@@ -1117,6 +1117,8 @@
   );
   background-image: var(--chapter-fade);
   border-image-source: var(--chapter-fade);
+  /* The band runs across the window: a rounded corner would show its ground in the fade. */
+  border-radius: 0;
   padding-block: calc(var(--chapter-edge) + 2rem);
   /* Entering text rises no further than the padding past the fade. */
   --enter-rise: 2rem;

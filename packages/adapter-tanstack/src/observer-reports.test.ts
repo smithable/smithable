@@ -262,3 +262,75 @@ test("a browser interruption keeps the film and the next visible report retries 
   expect(play).toHaveBeenCalledTimes(2);
   expect(find(f.render().drawn, "film")?.props["data-playing"]).toBe("");
 });
+
+/** The film's button, drawn while there is something to stop, and the section it listens on. */
+async function clicks() {
+  const f = await film();
+  let selection = true;
+  vi.stubGlobal("getSelection", () => ({ isCollapsed: selection }));
+  const area = Object.assign(new EventTarget(), {
+    contains: () => true,
+    style: { setProperty: vi.fn(), removeProperty: vi.fn() },
+  });
+  // The film is the section's right half: 500 to 1000 across, 0 to 600 down.
+  Object.assign(hooks.video as object, {
+    closest: () => area,
+    getBoundingClientRect: () => ({ left: 500, right: 1000, top: 0, bottom: 600 }),
+  });
+  f.show(300);
+  await Promise.resolve();
+  const button = (f.render().drawn.props.children as unknown[]).flat().at(-1) as Element;
+  const toggle = vi.fn();
+  const stop = draw(button.type as Component, {
+    ...button.props,
+    box: { current: hooks.video },
+    toggle,
+  }).run();
+  const send = (type: string, x: number, y: number, control?: object) =>
+    area.dispatchEvent(
+      Object.defineProperty(
+        Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y }),
+        "target",
+        { value: { closest: () => control ?? null } },
+      ),
+    );
+  return {
+    area,
+    toggle,
+    stop,
+    mark: (on: boolean) => {
+      selection = !on;
+    },
+    press: (x: number, y: number) => send("pointerdown", x, y),
+    click: (x: number, y: number, control?: object) => send("click", x, y, control),
+  };
+}
+
+test("a click on the film stops it: not on a control, beside it, after a drag or with text marked", async () => {
+  const { area, toggle, stop, mark, press, click } = await clicks();
+  press(700, 300);
+  click(702, 301);
+  expect(toggle).toHaveBeenCalledTimes(1);
+  // A link over it, the words beside it, and a drag that ends on it.
+  click(700, 300, {});
+  click(100, 300);
+  press(600, 300);
+  click(700, 300);
+  expect(toggle).toHaveBeenCalledTimes(1);
+  // Text marked, and the click that only takes the marking away.
+  mark(true);
+  press(700, 300);
+  click(700, 300);
+  press(700, 300);
+  mark(false);
+  click(700, 300);
+  expect(toggle).toHaveBeenCalledTimes(1);
+  press(700, 300);
+  click(700, 300);
+  // The section itself may be a place the keyboard is sent to.
+  click(700, 300, area);
+  expect(toggle).toHaveBeenCalledTimes(3);
+  stop();
+  click(700, 300);
+  expect(toggle).toHaveBeenCalledTimes(3);
+});

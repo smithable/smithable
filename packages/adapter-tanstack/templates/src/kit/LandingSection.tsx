@@ -1,14 +1,16 @@
 // Smithable app kit: a landing page's plain section, and what its kinds of section share: bands,
-// headings, pictures and the texts in the language now.
+// headings, pictures, contact details and the texts in the language now.
 import type { LinkProps } from "@tanstack/react-router";
+import { Clock, Mail, MapPin, Phone } from "lucide-react";
 import { cn } from "#/lib/utils";
 import type { PictureKind } from "./AiMark";
 import type { Rule } from "./access";
+import { contactHref } from "./contact-href";
 /* section-picture */
 import { BesidePicture, type PlacedPicture, pictureSection } from "./LandingPicture";
 /* end-section-picture */
 import { textMarker } from "./model";
-import { tx } from "./words";
+import { tx, w } from "./words";
 
 export interface LandingLink {
   to: LinkProps["to"];
@@ -227,6 +229,32 @@ export function translated<P>(props: P): P {
   return walk(props) as P;
 }
 
+/**
+ * A section's heading in a column of its own at the start, its content beside it from lg; one
+ * column up to there. Beside its content the heading starts at the start, also where the theme
+ * centres headings.
+ */
+export function HeadingAside({
+  head,
+  gap,
+  children,
+}: {
+  head: React.ReactNode;
+  /** The space between the two while they are one column. */
+  gap: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      data-heading="aside"
+      className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-x-12 lg:[--heading-align:start] lg:[--heading-inline:0] lg:[&_h2]:text-balance"
+    >
+      <div>{head}</div>
+      <div className={cn(gap, "lg:mt-0")}>{children}</div>
+    </div>
+  );
+}
+
 function SectionView({
   texts,
   background,
@@ -303,15 +331,9 @@ function SectionView({
       {picture?.at === "behind" && <SectionBackdrop image={picture} />}
       {/* end-section-picture */}
       {heading === "aside" && (title || eyebrow || text) ? (
-        // One column up to lg. Beside its content the heading starts at the start, also where the
-        // theme centres headings.
-        <div
-          data-heading="aside"
-          className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-x-12 lg:[--heading-align:start] lg:[--heading-inline:0] lg:[&_h2]:text-balance"
-        >
-          <div>{head}</div>
-          <div className={cn(text ? "mt-8" : "mt-6", "lg:mt-0")}>{children}</div>
-        </div>
+        <HeadingAside head={head} gap={text ? "mt-8" : "mt-6"}>
+          {children}
+        </HeadingAside>
       ) : (
         <>
           {head}
@@ -327,6 +349,98 @@ function SectionView({
 
 export function Section(props: Parameters<typeof SectionView>[0]) {
   return SectionView(translated(props));
+}
+
+/** The ways to reach the business, those it gives: each with its icon, and a link where it has one. */
+export function ContactDetails({
+  texts,
+  address,
+  phone,
+  email,
+  hours,
+}: {
+  /** Where they are kept, for the preview to change them in place. */
+  texts?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  hours?: string;
+}) {
+  return (
+    <dl className="space-y-5">
+      {address && (
+        <div className="flex gap-3">
+          <dt>
+            <MapPin aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            <span className="sr-only">{w.address}</span>
+          </dt>
+          <dd>
+            <p className="whitespace-pre-line" {...mark(texts, "address")}>
+              {address}
+            </p>
+            {/* A plain link to Google Maps' search: nothing loads from
+                Google before the click, so it needs no consent and no CSP entry. */}
+            <a
+              href={contactHref(
+                `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`,
+                address,
+              )}
+              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-sm text-primary-text underline-offset-4 hover:underline"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              {w.openInGoogleMaps}
+            </a>
+          </dd>
+        </div>
+      )}
+      {phone && (
+        <div className="flex gap-3">
+          <dt>
+            <Phone aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            <span className="sr-only">{w.phone}</span>
+          </dt>
+          <dd>
+            <a
+              href={contactHref(`tel:${phone.replace(/[^+\d]/g, "")}`, phone)}
+              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0"
+              {...mark(texts, "phone")}
+            >
+              {phone}
+            </a>
+          </dd>
+        </div>
+      )}
+      {email && (
+        <div className="flex gap-3">
+          <dt>
+            <Mail aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            <span className="sr-only">{w.email}</span>
+          </dt>
+          <dd>
+            <a
+              href={contactHref(`mailto:${email}`, email)}
+              className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0"
+              {...mark(texts, "email")}
+            >
+              {email}
+            </a>
+          </dd>
+        </div>
+      )}
+      {hours && (
+        <div className="flex gap-3">
+          <dt>
+            <Clock aria-hidden className="mt-0.5 size-5 text-primary-text" />
+            <span className="sr-only">{w.openingHours}</span>
+          </dt>
+          <dd className="whitespace-pre-line" {...mark(texts, "hours")}>
+            {hours}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
 }
 
 /** Added only when a finite section presentation is chosen; no control-density changes. */
