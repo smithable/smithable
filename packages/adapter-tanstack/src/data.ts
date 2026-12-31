@@ -344,6 +344,9 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
     const title = shownTitleKey(ir, f.type.model);
     const live = trashed(f) ? ` && !row.${f.name}.deletedAt` : "";
     if (title === "id") return `(row) => (row.${f.name}${live} ? \`#\${row.${f.name}.id}\` : null)`;
+    // Someone who has given no name is said to have none yet, never shown as nobody.
+    if (f.type.model === USER_MODEL)
+      return `(row) => (row.${f.name} ? row.${f.name}.${title} || w.noNameYet : null)`;
     return live
       ? `(row) => (row.${f.name}${live} ? row.${f.name}.${title} : null)`
       : `(row) => row.${f.name}?.${title} ?? null`;
@@ -448,6 +451,11 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const capacity = hasSignIn(auth) ? model.capacity : undefined;
   const perModel = capacity && relationTarget(model, capacity.per, ir);
   const adds = addable(model, ir, [...threadLists(model, ir, ux), ...inlineLists(model, ir, ux)]);
+  // What a page is sent: the people in it by name, or by address for an administrator.
+  const pageRows = (rows: string) =>
+    userFields(model).length ? `${n.data}.addressed(viewer, ${rows})` : rows;
+  const pageRow = (row: string) =>
+    namesPeople(model, ir) ? `${n.data}.addressedOne(viewer, ${row})` : row;
   // The lists its page leaves out while they are empty, by who looks.
   const unsaid = unsaidLists(model, ir, auth);
   const saysEmpty = unsaid.length
@@ -615,7 +623,7 @@ export const ${n.list} = createServerFn()
     // Visitors' rows whatever else is asked: visitors alone narrows as reading with it does.
     const rows = await ${n.data}.list(viewer, data?.reading ? ${n.data}.reading(viewer, data.visitors) : data?.visitors ? ${n.data}.previewed(viewer) : undefined);
     // A public page looked at another time gets its rows as visitors do (show-window.md §6).
-    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : rows, canCreate: allows(${n.access}.create, viewer) };
+    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : ${pageRows("rows")}, canCreate: allows(${n.access}.create, viewer) };
   });`
     : looks(ir)
       ? `/** The records the viewer may read; \`visitors\` for a public page, previewed as visitors get it while a person looks at another time (show-window.md §6). */
@@ -624,11 +632,11 @@ export const ${n.list} = createServerFn()
   .handler(async ({ data }) => {
     const viewer = await currentViewer();
     const rows = await ${n.data}.list(viewer, data?.visitors ? ${n.data}.previewed(viewer) : undefined);
-    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : rows, canCreate: allows(${n.access}.create, viewer) };
+    return { rows: data?.visitors ? ${n.data}.asVisitors(viewer, rows) : ${pageRows("rows")}, canCreate: allows(${n.access}.create, viewer) };
   });`
       : `export const ${n.list} = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return { rows: await ${n.data}.list(viewer), canCreate: allows(${n.access}.create, viewer) };
+  return { rows: ${pageRows(`await ${n.data}.list(viewer)`)}, canCreate: allows(${n.access}.create, viewer) };
 });`
 }
 
@@ -642,7 +650,7 @@ export const ${n.get} = createServerFn()
     // In the trash: its page shows it read-only, with when, by whom and Restore.
     if (!row) {
       const gone = await ${n.data}.trashed(viewer, id);
-      return gone && { row: gone.row, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${saysEmpty && ` ${saysEmpty}`}${paid ? " paid: false," : ""}${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
+      return gone && { row: ${pageRow("gone.row")}, ${hasFavorites(model, ir, auth) ? "saved: false, " : ""}${model.review ? "review: [], " : ""}canWrite: false, canDelete: false,${saysEmpty && ` ${saysEmpty}`}${paid ? " paid: false," : ""}${noted.length ? ` listsClosed: { ${noted.map((a) => `${a.list.name}: undefined`).join(", ")} },` : ""}${mixed.length ? ` closedRows: { ${mixed.map((a) => `${a.list.name}: {}`).join(", ")} },` : ""}${inList ? " closedIn: undefined," : ""}${closes || keeps ? " closed: false," : ""}${keeps ? " closedAt: null," : ""}${adds.length ? ` canAdd: { ${adds.map((a) => `${a.list.name}: false`).join(", ")} },` : ""} trashed: { at: gone.deletedAt, by: gone.by, until: gone.until, heldBy: gone.heldBy${trashRoots(ir, model).length ? ", withTitle: gone.withTitle" : ""} } };
     }`
         : ""
     }
@@ -674,7 +682,7 @@ export const ${n.get} = createServerFn()
         : ""
     }
     return {
-      row,${model.trash ? "\n      trashed: null," : ""}${model.review ? `\n      // Its files waiting for review, or rejected with the reason: for its owner and the reviewers.\n      review: ${n.data}.reviewNotes(viewer, id),` : ""}${
+      row${namesPeople(model, ir) ? `: ${pageRow("row")}` : ""},${model.trash ? "\n      trashed: null," : ""}${model.review ? `\n      // Its files waiting for review, or rejected with the reason: for its owner and the reviewers.\n      review: ${n.data}.reviewNotes(viewer, id),` : ""}${
         hasFavorites(model, ir, auth)
           ? `
       saved: ${n.data}.saved(viewer).includes(id),`
@@ -1522,7 +1530,7 @@ const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} }
     : ""
 }export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${namesPeople(model, ir) ? addressedFunctions({ model, n, ir, t }) : ""}${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
@@ -3581,6 +3589,47 @@ function ownFunctions(c: OwnBlock): string {
       : "";
 }
 
+/** A model's lists whose records name people: its record page shows those names too. */
+const listsOfPeople = (model: ModelIR, ir: SpecIR) =>
+  lists(model).filter((f) => userFields(modelNamed(ir, f.type.model)).length > 0);
+
+/** Whether a record's page may show a person's name: the record's own, or in one of its lists. */
+const namesPeople = (model: ModelIR, ir: SpecIR) =>
+  userFields(model).length > 0 || listsOfPeople(model, ir).length > 0;
+
+/** addressed and addressedOne: rows and a record as a page shows the people in them (user-choices.server.ts). */
+function addressedFunctions(c: Pick<ShownRefsBlock, "model" | "n" | "ir" | "t">): string {
+  const { model, n, ir, t } = c;
+  const own = userFields(model).map((f) => f.name);
+  const nested = listsOfPeople(model, ir).map((f) => {
+    const target = modelNamed(ir, f.type.model);
+    const data = target === model ? n.data : names(target, t).data;
+    return `${f.name}: ${data}.addressed(viewer, row.${f.name})`;
+  });
+  const given = own.length ? `(${n.data}.addressed(viewer, [row])[0] ?? row)` : "row";
+  return `${
+    own.length
+      ? `
+  /** Rows for a page: someone in them who has given no name goes by their address, to an administrator only. */
+  addressed<R extends Record<string, unknown>>(viewer: Viewer | null, rows: R[]): R[] {
+    return withAddresses(viewer, rows, ${JSON.stringify(own)});
+  },
+`
+      : ""
+  }
+  /** A ${inert(n.label.toLowerCase())} for its page, the same${nested.length ? ", in its lists too" : ""}. */
+  addressedOne<R extends ${
+    nested.length
+      ? `{ ${listsOfPeople(model, ir)
+          .map((f) => `${f.name}: Record<string, unknown>[]`)
+          .join("; ")} }`
+      : "Record<string, unknown>"
+  }>(viewer: Viewer | null, row: R): R {
+    return ${nested.length ? `{ ...${given}, ${nested.join(", ")} }` : given};
+  },
+`;
+}
+
 /** What shownRefs reads of the model: its references, and how its records are named. */
 interface ShownRefsBlock {
   model: ModelIR;
@@ -4475,7 +4524,7 @@ ${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === mode
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
 ${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
-${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? `import { ${workedAmount(model.fields.find((f) => f.name === payEntry.amount) as FieldIR) ? "amountToPay, " : ""}askPayment } from "#/kit/payments.server";` + '\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
+${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? `import { ${workedAmount(model.fields.find((f) => f.name === payEntry.amount) as FieldIR) ? "amountToPay, " : ""}askPayment } from "#/kit/payments.server";` + '\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices, withAddresses } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
 ]

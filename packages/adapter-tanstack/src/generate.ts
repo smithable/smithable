@@ -916,7 +916,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // A hero's film (section-film.md): only an app with one gets the code that plays it.
-        files: ["src/kit/Film.tsx"],
+        files: ["src/kit/Film.tsx", "src/kit/Movement.tsx"],
         used: ({ options }) =>
           Object.values(options.content?.pages ?? {}).some((page) =>
             Object.values(page.sections ?? {}).some((section) => section.image?.film),

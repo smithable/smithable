@@ -607,7 +607,7 @@ pages:
   );
   const visits = file("src/generated/visit.server.ts");
   expect(visits).toContain("people(viewer: Viewer | null) {");
-  expect(visits).toContain('import { userChoices } from "./user-choices.server";');
+  expect(visits).toContain('import { userChoices, withAddresses } from "./user-choices.server";');
   // The page and the Mine filter ask the same: the renter's own, whoever made the rental.
   expect(file("src/routes/my-rentals/index.tsx")).toContain(
     "viewer ? rentalData.belongTo(viewer) : sql`false`",
