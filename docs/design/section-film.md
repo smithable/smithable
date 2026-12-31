@@ -91,13 +91,13 @@ as today and no film code, and the operation without a file undoes it and takes 
 - The section renders the picture exactly as today. When a film is set, a plain `<video>` lies over
   it: `muted`, `loop`, `playsinline`, `aria-hidden`, no `poster` (the picture is already under it; a
   poster would fetch a second copy), and **no source yet**.
-- The kit's film file gives it its source and starts it only when all of these hold: the section is in
-  view, the visitor has not asked for reduced motion, the browser does not report data saving, and
-  the visitor has not paused it. A browser that reports nothing about data saving is not thereby
+- A film loads and starts only in a visible tab with some width and more than a third of its
+  height visible. The theme must allow motion. Reduced motion, data saving and the visitor’s
+  own pause each prevent playback. A browser that reports nothing about data saving is not thereby
   known to be on a fast link; the claim is only that a visitor who asked to save data fetches no film.
-- The video is invisible until its `playing` event. If the fetch, the decoding or the start fails, it
+- The video is invisible until playback starts. If the fetch, the decoding or the start fails, it
   is hidden again and the picture shows: nothing else happens. In print the picture shows.
-- Out of view it pauses, and comes back when in view. A hidden tab pauses it.
+- It pauses at a third or less, or in a hidden tab. It resumes when both conditions clear.
 - **Pause.** While the film runs, a small button in a corner of the section says Pause (then Play),
   outside the hidden video, for pointer, touch, keyboard and screen reader alike, with a visible
   focus ring and its own backing so it reads over every frame. A visitor's pause holds for the page
