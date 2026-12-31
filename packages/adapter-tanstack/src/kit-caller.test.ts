@@ -1,3 +1,4 @@
+// biome-ignore lint/correctness/noNodejsModules: the test runs on Node and strips the types of generated code
 import { stripTypeScriptTypes } from "node:module";
 import { expect, test, vi } from "vitest";
 import { viewerModule } from "./auth.js";
