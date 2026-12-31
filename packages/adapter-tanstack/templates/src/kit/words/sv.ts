@@ -627,6 +627,7 @@ export const w = {
   noPlacesLeft: "Inga platser kvar.",
   noValue: (label: string) =>
     `${label} har inget värde att skicka, så inget ändrades och inget skickades.`,
+  noNameYet: "Inget namn än",
   nobodyYet: "Ingen ännu. Bjud in den första personen ovan.",
   notAllowed: "Du får inte göra det här.",
   needsPerson:
@@ -765,6 +766,9 @@ export const w = {
   records: "Poster",
   remove: "Ta bort",
   removeUser: "Ta bort användare",
+  removedRole: (role: string) => `${role} (borttagen roll)`,
+  removedUserMayReturn:
+    "De loggas ut och förlorar sin roll. Registreringen är öppen här, så de kan komma tillbaka.",
   removedUserNote: "De kan inte längre logga in. De kan bjudas in igen.",
   replace: "Byt ut",
   required: "Obligatoriskt",
