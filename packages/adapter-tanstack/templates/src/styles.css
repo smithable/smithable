@@ -532,9 +532,10 @@
     --band-glint: transparent;
     --band-text: white;
   }
-  /* The theme's card, worked out on the page, is the page's: here a card is a step from the black. */
+  /* The theme's card, worked out on the page, is the page's: here a card is a step from the black,
+     a longer one than a band's, which black hides. */
   [data-band="photo"] > * {
-    --card-surface: var(--card);
+    --card-surface: color-mix(in oklab, var(--band-text) 24%, var(--band-surface));
     --card-border-color: var(--border);
   }
   [data-band="photo"] > *,
