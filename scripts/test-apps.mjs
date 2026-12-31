@@ -11814,9 +11814,9 @@ async function legalCheck(dir, base, ir, auth) {
   const problems = [];
   const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
   const operator = new RegExp(`^  ${id}:[\\s\\S]*?      name: (.+)$`, "m").exec(content)?.[1];
-  const open = (p) => auth.signIn === "none" || auth.public.pages.includes(p.id);
-  const visible = open(notice);
-  const linked = visible && ir.pages.some((p) => p.route === "/" && open(p));
+  const isPublic = (p) => auth.signIn === "none" || auth.public.pages.includes(p.id);
+  const visible = isPublic(notice);
+  const linked = visible && ir.pages.some((p) => p.route === "/" && isPublic(p));
   const response = await fetch(`${base}${route}`);
   let html = await response.text();
   if (visible && response.status !== 200) problems.push(`${route} answers ${response.status}`);
