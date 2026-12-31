@@ -295,14 +295,6 @@ test("a split chart of averages with no number says so; an average of 0 is drawn
   expect(all(zero, "td").map((t) => text(t.props.children))).toEqual(["", "0", "—"]);
 });
 
-/** What tells a filled mark from the others: its color, and the lines, dots or checks on it. */
-const sign = (chart: El, fill: unknown) => {
-  const id = /^url\(#(.+)\)$/.exec(String(fill))?.[1];
-  if (!id) return String(fill);
-  const found = all(chart, "pattern").filter((p) => p.props.id === id);
-  expect(found, String(fill)).toHaveLength(1);
-  return `${all(found[0], "rect")[0]?.props.fill} ${all(found[0], "path")[0]?.props.d}`;
-};
 const methods = { a: "Drip", b: "Spin", c: "Soak", d: "Air", e: "Oven" };
 const splitBy = (view: string, series: string[], parts: Record<string, number | null>) =>
   kit.Chart({
@@ -315,25 +307,44 @@ const splitBy = (view: string, series: string[], parts: Record<string, number | 
     series,
     seriesLabels: methods,
   });
-/** Each series' sign, as its bar has it (by its hover's name) and as its square in the legend. */
+/** The signs' layers show only under these, and in print: a class list that starts hidden. */
+const SIGNED = "pointer-events-none hidden contrast-more:inline forced-colors:inline print:inline";
+/** A mark as drawn by default (its color and edge) and the sign its layer adds where signs show. */
+const mark = (chart: El, [plain, layer]: El[]) => {
+  expect(plain?.props.fill).toMatch(/^var\(--chart-\d\)$/);
+  expect(plain?.props.className).toBeUndefined();
+  expect(plain?.props.style).toEqual({
+    stroke: `color-mix(in oklab, ${plain?.props.fill} 65%, var(--foreground))`,
+  });
+  if (!layer) return { fill: plain?.props.fill, sign: "" };
+  expect(layer.props.className).toBe(SIGNED);
+  expect(layer.props.style).toEqual(plain?.props.style);
+  const id = /^url\(#(.+)\)$/.exec(String(layer.props.fill))?.[1];
+  const found = all(chart, "pattern").filter((p) => p.props.id === id);
+  expect(found).toHaveLength(1);
+  // Strokes alone: the bar's own color shows through.
+  expect(all(found[0], "rect")).toEqual([]);
+  return { fill: plain?.props.fill, sign: String(all(found[0], "path")[0]?.props.d) };
+};
+const bars = (chart: El) => all(chart, "g").filter((g) => all(g, "title").length);
+/** Each series' color and sign, as its bar has it (by its hover's name) and as its legend square. */
 const signs = (chart: El) => ({
   bars: Object.fromEntries(
-    all(chart, "rect")
-      .filter((r) => all(r, "title").length)
-      .map((r) => [/, (\w+):/.exec(text(all(r, "title")[0]))?.[1], sign(chart, r.props.fill)]),
+    bars(chart).map((g) => [
+      /, (\w+):/.exec(text(all(g, "title")[0]))?.[1],
+      mark(chart, all(g, "rect")),
+    ]),
   ),
-  key: Object.fromEntries(
-    all(chart, "li").map((li) => [text(li), sign(chart, all(li, "rect")[0]?.props.fill)]),
-  ),
+  key: Object.fromEntries(all(chart, "li").map((li) => [text(li), mark(chart, all(li, "rect"))])),
 });
 
 test.each(["groupedBar", "stackedBar"])(
-  "a %s tells its series apart without colour, on its bars and in its legend (T5648)",
+  "a %s is plain by default, and tells its series apart without color where signs show (T7110)",
   (view) => {
     const all5 = signs(splitBy(view, ["a", "b", "c", "d", "e"], { a: 1, b: 2, c: -3, d: 4, e: 5 }));
     expect(all5.bars).toEqual(all5.key);
-    // Five signs, none alike with the color taken off: the first plain, the others marked.
-    const marks = Object.values(all5.key).map((s) => String(s).replace(/^var\(--chart-\d\) ?/, ""));
+    // Five signs, none alike with the color taken off: the first none, the others marked.
+    const marks = Object.values(all5.key).map((s) => (s as { sign: string }).sign);
     expect(new Set(marks).size).toBe(5);
     expect(marks[0]).toBe("");
     // A series keeps its sign when others are not shown, or have no number.
@@ -343,7 +354,29 @@ test.each(["groupedBar", "stackedBar"])(
   },
 );
 
-test("bars side by side have a unit of air, so a sign never runs into its neighbour's", () => {
+test("every bar's sign starts at its own top, the same way across, with its dots whole", () => {
+  const drawn = bars(splitBy("groupedBar", ["a", "b", "c", "d"], { a: 1, b: 2, c: 3, d: 4 })).map(
+    (g) => all(g, "rect").map((r) => r.props),
+  );
+  const starts = drawn.slice(1).map(([plain, layer]) => {
+    const [, x, y] = /^translate\((\S+) (\S+)\)$/.exec(String(layer?.transform)) ?? [];
+    expect(Number(y)).toBe(plain?.y);
+    expect([Number(x) + Number(layer?.x), layer?.width, layer?.height]).toEqual([
+      plain?.x,
+      plain?.width,
+      plain?.height,
+    ]);
+    return Number(x) - Number(plain?.x);
+  });
+  // The third sign is the dots: in tiles of 6, as far from the bar's two sides.
+  const width = Number(drawn[3]?.[0]?.width);
+  const first = (starts[2] ?? 0) + 3;
+  const count = Math.round((width - 2 * first) / 6) + 1;
+  expect(first).toBeGreaterThanOrEqual(0.7);
+  expect(first + (count - 1) * 6).toBeCloseTo(width - first);
+});
+
+test("bars side by side have a unit of air, so their edges stay apart", () => {
   const bars = all(splitBy("groupedBar", ["a", "b", "c"], { a: 1, b: 2, c: 3 }), "rect")
     .filter((r) => all(r, "title").length)
     .map((r) => ({ x: Number(r.props.x), width: Number(r.props.width) }));

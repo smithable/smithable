@@ -1,0 +1,9 @@
+id: users-page-removed-role
+title: On the users page someone whose role the app no longer has could be neither given another role nor removed, someone without a name was asked about by no name, and the question before a removal said they could not sign in again also where anyone may sign up.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/Users.tsx]
+  features: [page:users]
+migration: none

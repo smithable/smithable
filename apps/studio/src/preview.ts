@@ -4,6 +4,7 @@ import { BackgroundPreview } from "./preview-background";
 // Messages from the preview editor in the app's page (packages/cli/src/preview-editor.ts).
 export type PreviewMessage =
   | { type: "ready"; documentId?: string }
+  | { type: "select-mode-applied"; request: number }
   /** The page failed; it loads itself again. */
   | { type: "errored"; tries: number }
   | { type: "background-seen"; place: string; documentId: string }

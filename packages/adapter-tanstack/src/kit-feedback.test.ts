@@ -983,6 +983,78 @@ test.each(["success", "failure"])(
   },
 );
 
+test("someone whose role is gone is an administrator's to change and remove", async () => {
+  const { Users } = await kitFile("Users");
+  if (!Users) throw new Error("the users page's component is missing");
+  const left = { id: "u2", name: "", email: "carl@example.com", role: "coach" };
+  const invited = { id: "i", email: "eva@example.com", expiresAt: "2999-01-01", link: "" };
+  const draw = (grantable: string[]) => {
+    hooks.values.clear();
+    return render(Users, {
+      ...usersProps(vi.fn()),
+      grantable,
+      users: [left],
+      invitations: [{ ...invited, role: "coach" }],
+    });
+  };
+  const buttons = (node: Element) =>
+    childrenMatching(node, (e) => e.type === "button").map((e) => e.props.children);
+  const roleOfCarl = (node: Element) =>
+    childrenMatching(node, (e) => e.props["aria-label"] === "Role of carl@example.com");
+
+  const admin = draw(["admin", "staff"]);
+  // On the phone's card and in the table: the role as it was, not to be chosen, and those there are.
+  expect(roleOfCarl(admin)).toHaveLength(2);
+  const options = childrenMatching(roleOfCarl(admin)[0], (e) => e.type === "option");
+  expect(options.map((o) => [o.props.children, o.props.disabled ?? false])).toEqual([
+    ["coach (removed role)", true],
+    ["Staff", false],
+  ]);
+  expect(buttons(admin).filter((b) => b === "Remove")).toHaveLength(2);
+  // An invitation to it can be withdrawn, not sent again.
+  expect(buttons(admin).filter((b) => b === "Withdraw")).toHaveLength(2);
+  expect(buttons(admin)).not.toContain("Resend");
+  expect(buttons(admin)).not.toContain("Copy link");
+
+  const manager = draw(["staff"]);
+  expect(roleOfCarl(manager)).toHaveLength(0);
+  expect(buttons(manager)).not.toContain("Remove");
+  expect(buttons(manager)).not.toContain("Withdraw");
+  const shown = childrenMatching(manager, (e) => e.props.children === "coach (removed role)");
+  // Their row and the invitation, each on the card and in the table.
+  expect(shown).toHaveLength(4);
+});
+
+test.each([
+  [false, "They can no longer sign in. They can be invited again."],
+  [true, "They are signed out and lose their role. Sign-up is open here, so they can come back."],
+])(
+  "before a removal the question says what follows, with open sign-up %s",
+  async (openSignUp, note) => {
+    const { Users } = await kitFile("Users");
+    const { ConfirmDialog } = await kitFile("ConfirmDialog");
+    if (!Users || !ConfirmDialog) throw new Error("the users page's components are missing");
+    const props = {
+      ...usersProps(vi.fn()),
+      openSignUp,
+      users: [{ id: "u2", name: "", email: "carl@example.com", role: "staff" }],
+    };
+    const dialog = () => {
+      const [confirm] = childrenMatching(render(Users, props), (e) => e.type === ConfirmDialog);
+      if (!confirm) throw new Error("the Remove dialog is missing");
+      return confirm;
+    };
+    (dialog().props.dialog as { current: unknown }).current = {
+      showModal: vi.fn(),
+      close: vi.fn(),
+    };
+    press(render(Users, props), "Remove");
+    expect(dialog().props.title).toBe("Remove carl@example.com?");
+    const said = childrenMatching(dialog(), (e) => e.type === "p").map((e) => e.props.children);
+    expect(said).toContain(note);
+  },
+);
+
 test("free times that could not be read are said so, not as none, and can be looked for again (T5168)", async () => {
   const { bindSlots } = (await kitFile("Slots")) as unknown as {
     bindSlots: (load: unknown, keys: unknown) => Component;

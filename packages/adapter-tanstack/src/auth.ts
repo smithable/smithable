@@ -411,22 +411,33 @@ export function userChoicesModule(): string {
   return `${HEADER}import { asc, eq } from "drizzle-orm";
 import { db } from "#/db";
 import { user } from "#/db/schema";
+import { personOf, type Viewer } from "#/kit/access";
 import { lookedFor, namesHolding } from "#/kit/people-match";
 import { w } from "#/kit/words";
 import { BadInput } from "#/kit/refusal";
 
-/** Everyone who can be chosen in a User field, by name. */
-export const userChoices = () =>
-  db.select({ value: user.id, label: user.name }).from(user).orderBy(asc(user.name)).all();
+/**
+ * Everyone who can be chosen in a User field, by name; last those who have given none yet, whose
+ * address only an administrator is shown.
+ */
+export const userChoices = (viewer: Viewer | null) => {
+  const address = personOf(viewer) !== null && viewer?.role === "admin";
+  return db
+    .select({ value: user.id, name: user.name, email: user.email })
+    .from(user)
+    .orderBy(eq(user.name, ""), asc(user.name), asc(user.email))
+    .all()
+    .map((p) => ({ value: p.value, label: p.name || (address ? p.email : w.noNameYet) }));
+};
 
 /**
  * People by name, for a key whose role may set a field that refers to a user (docs/design/api-only.md
  * §3.6): the same people a form lists, at most ten whose name holds the words, by id and name only,
  * never an address.
  */
-/** A person's name by their id, as a confirmation card shows a person asked for. */
+/** A person's name by their id, as a confirmation card shows a person asked for; none given is none. */
 export const personName = (id: string): string | undefined =>
-  db.select({ name: user.name }).from(user).where(eq(user.id, id)).get()?.name;
+  db.select({ name: user.name }).from(user).where(eq(user.id, id)).get()?.name || undefined;
 
 export function peopleNamed(words: string): { id: string; name: string }[] {
   const text = lookedFor(words);
@@ -520,7 +531,8 @@ const devSignIn = createServerFn({ method: "POST" })
     const prefix = demoSignIn && !import.meta.env.DEV ? "demo" : "dev";
     // A sample user is seeded with their role; a role signs in as its own development user.
     const role = typeof who === "string" ? who : who.role;
-    const email = typeof who === "string" ? \`\${prefix}-\${role}@${devDomain(auth)}\` : who.email;
+    // In small letters, as an account's address is stored, whatever the role's name has.
+    const email = typeof who === "string" ? \`\${prefix}-\${role}@${devDomain(auth)}\`.toLowerCase() : who.email;
     // One added since the seed is made a user here, under the id the door knows them by.
     if (typeof who !== "string") db.insert(user).values({ ...who, emailVerified: true }).onConflictDoNothing().run();`
     : `/** Development, or a demo: signs in as a user with the role, without a provider. */
@@ -533,7 +545,8 @@ const devSignIn = createServerFn({ method: "POST" })
   .handler(async ({ data: role }) => {
     if (!import.meta.env.DEV && !demoSignIn) throw new Error(w.developmentOnlyNote);
     const prefix = demoSignIn && !import.meta.env.DEV ? "demo" : "dev";
-    const email = \`\${prefix}-\${role}@${devDomain(auth)}\`;`
+    // In small letters, as an account's address is stored, whatever the role's name has.
+    const email = \`\${prefix}-\${role}@${devDomain(auth)}\`.toLowerCase();`
 }
     // One password per user while this process runs, never a known one: nobody signs in as them
     // without this button, and two tabs signing in at once (Studio and its guide) use the same.

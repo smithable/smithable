@@ -1,7 +1,7 @@
 id: bars-without-colour
-title: Grouped and stacked bars told their series apart by colour alone.
+title: Grouped and stacked bars told their series apart by colour alone, also in high contrast and in print.
 severity: fix
-exposure: A visitor who does not tell the colours apart could not see which bar was which.
+exposure: A visitor who does not tell the colours apart could not see which bar was which, on paper or on a device set for more contrast.
 introduced: 5a32c5bc8
 affects:
   kit: [src/kit/Chart.tsx]

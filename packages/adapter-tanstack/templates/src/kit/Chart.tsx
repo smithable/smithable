@@ -11,16 +11,25 @@ import { w } from "./words";
 
 type Kind = "money" | "int" | "decimal";
 const color = (i: number) => `var(--chart-${(i % 5) + 1})`;
-/** A series' second sign beside its color, one for each of the five a split bar may have: none
- * for the first, then lines rising, lines falling, dots and level lines, each a square tile's
- * strokes. Thin, so that at least four fifths of a bar stays its color. */
+/** A series' second sign beside its color, shown where more contrast is asked for and in print:
+ * none for the first, then lines rising, lines falling, dots and level lines, each a square
+ * tile's strokes. */
 const SIGNS = [
   null,
-  { size: 8, width: 1, d: "M-1 1 1-1M0 8 8 0M7 9 9 7" },
-  { size: 8, width: 1, d: "M-1 7 1 9M0 0 8 8M7-1 9 1" },
-  { size: 6, width: 2, d: "M3 3h0", cap: "round" as const },
-  { size: 6, width: 1, d: "M0 3h6" },
+  { size: 8, width: 0.6, d: "M-1 1 1-1M0 8 8 0M7 9 9 7" },
+  { size: 8, width: 0.6, d: "M-1 7 1 9M0 0 8 8M7-1 9 1" },
+  { size: 6, width: 1.4, d: "M3 3h0", cap: "round" as const },
+  { size: 6, width: 0.6, d: "M0 3h6" },
 ];
+const SIGNED = "pointer-events-none hidden contrast-more:inline forced-colors:inline print:inline";
+/** A thin line on a part's edge: its color with some of the text's, so it shows in light and dark. */
+const edge = (slot: number, width = 1) => ({
+  style: { stroke: `color-mix(in oklab, ${color(slot)} 65%, var(--foreground))` },
+  strokeWidth: width,
+  vectorEffect: "non-scaling-stroke",
+});
+/** A legend's square, inside its box by its edge. */
+const SQUARE = { x: "4%", y: "4%", width: "92%", height: "92%", rx: 2 };
 // The drawing's own units; the SVG scales to its box.
 const W = 320;
 const H = 160;
@@ -293,7 +302,7 @@ type SplitBar = Named & { parts: Record<string, number | null> };
  * Bars split by a series: side by side, one bar a value (a 0, or an average with no number,
  * leaves its place empty), or stacked, the positive parts above zero and the negative ones below, with the
  * zero line drawn. Each part names its bucket, series and number on hover. A series is told by its
- * color and by its sign, the same on its bars and in the legend.
+ * color, and by its sign too where signs show, the same on its bars and in the legend.
  */
 function SplitBars({
   bars,
@@ -323,14 +332,16 @@ function SplitBars({
   const band = (W - 2 * PAD) / bars.length;
   const gap = band * 0.2;
   const slot = stacked ? band - gap : (band - gap) / parts.length;
-  // Bars side by side have a unit of air, so a sign does not run into its neighbor's; less where
-  // the bars are thinner than a few units.
+  // Bars side by side have a unit of air, so their edges stay apart; less where the bars are
+  // thinner than a few units.
   const air = stacked ? 0 : Math.min(1, slot / 4);
   const width = slot - air;
   const slotOf = new Map(parts.map((p) => [p.key, p]));
   // Its own patterns, apart from another chart's on the page.
   const id = useId();
-  const fill = (slot: number) => (SIGNS[slot] ? `url(#${id}-${slot})` : color(slot));
+  // Where a bar's tiles start: at its top, and across so that its dots are whole or centred.
+  const start = (size: number) =>
+    (width - (Math.max(0, Math.floor((width - 1.4) / size)) + 1) * size) / 2;
   return (
     <>
       <div className="mt-6">
@@ -356,7 +367,6 @@ function SplitBars({
                   height={sign.size}
                   patternUnits="userSpaceOnUse"
                 >
-                  <rect width={sign.size} height={sign.size} fill={color(p.slot)} />
                   <path
                     d={sign.d}
                     className="stroke-card"
@@ -370,22 +380,29 @@ function SplitBars({
           {bars.map((b, i) =>
             (pieces[i] ?? []).map((piece) => {
               const part = slotOf.get(piece.key);
+              const slotted = part?.slot ?? 0;
               const at = stacked ? 0 : order.indexOf(piece.key) * slot + air / 2;
               const x = PAD + i * band + gap / 2 + at;
               const top = Math.min(y(piece.from), y(piece.to));
+              const box = { width, height: Math.abs(y(piece.to) - y(piece.from)) };
+              const line = edge(slotted, Math.min(1, width / 4));
+              const sign = SIGNS[slotted];
               return (
-                <rect
-                  key={`${b.key}-${piece.key}`}
-                  x={x}
-                  y={top}
-                  width={width}
-                  height={Math.abs(y(piece.to) - y(piece.from))}
-                  fill={fill(part?.slot ?? 0)}
-                  className="stroke-background"
-                  strokeWidth={stacked ? 1 : 0}
-                >
-                  <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
-                </rect>
+                <g key={`${b.key}-${piece.key}`}>
+                  <rect x={x} y={top} {...box} {...line} fill={color(slotted)}>
+                    <title>{`${b.name}, ${part?.name ?? piece.key}: ${shown(b.parts[piece.key] ?? null)}`}</title>
+                  </rect>
+                  {sign && (
+                    <rect
+                      x={-start(sign.size)}
+                      {...box}
+                      {...line}
+                      transform={`translate(${x + start(sign.size)} ${top})`}
+                      fill={`url(#${id}-${slotted})`}
+                      className={SIGNED}
+                    />
+                  )}
+                </g>
               );
             }),
           )}
@@ -397,7 +414,15 @@ function SplitBars({
         {parts.map((p) => (
           <li key={p.key} className="flex items-center gap-2">
             <svg aria-hidden className="size-3 shrink-0">
-              <rect width="100%" height="100%" rx={2} fill={fill(p.slot)} />
+              <rect {...SQUARE} {...edge(p.slot)} fill={color(p.slot)} />
+              {SIGNS[p.slot] && (
+                <rect
+                  {...SQUARE}
+                  {...edge(p.slot)}
+                  fill={`url(#${id}-${p.slot})`}
+                  className={SIGNED}
+                />
+              )}
             </svg>
             {p.name}
           </li>

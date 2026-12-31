@@ -3947,7 +3947,7 @@ export const messageData = {
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
-    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;
   },
 };
 "
@@ -10650,7 +10650,7 @@ export const requestData = {
    * requests and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
-    return allows(requestAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+    return allows(requestAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;
   },
 };
 "
@@ -11128,7 +11128,7 @@ export const taskData = {
    * tasks and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
-    return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+    return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;
   },
 };
 "
@@ -11220,7 +11220,7 @@ export const getTask = createServerFn()
 /** Whom a task can be given to: null for a viewer who can only make their own. */
 export const taskOwnerOptions = createServerFn().handler(async () => {
   const viewer = await currentViewer();
-  return (!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? userChoices() : null;
+  return (!!viewer && (!!viewer.system || taskAccess.write.roles.includes(viewer.role))) ? userChoices(viewer) : null;
 });
 
 export const createTask = createServerFn({ method: "POST" })
@@ -12760,7 +12760,7 @@ export const messageData = {
    * messages and whose address is proven; null for anyone else, who gets no names (T3261).
    */
   people(viewer: Viewer | null) {
-    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;
+    return allows(messageAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;
   },
 };
 "
