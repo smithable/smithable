@@ -69,8 +69,11 @@ function FilmPlayer({
         () => {
           if (attempt === current) setPlaying(true);
         },
-        () => {
-          if (attempt === current) setFailed(true);
+        (error) => {
+          if (attempt !== current) return;
+          // The browser can interrupt playback before the tab reports that it is hidden.
+          if (error?.name === "AbortError") running = false;
+          else setFailed(true);
         },
       );
     });

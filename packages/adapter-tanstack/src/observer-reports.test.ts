@@ -248,3 +248,17 @@ test.each([true, false])(
     expect(f.render().drawn === null).toBe(current);
   },
 );
+
+test("a browser interruption keeps the film and the next visible report retries play", async () => {
+  const play = vi
+    .fn(async () => {})
+    .mockRejectedValueOnce(new DOMException("hidden", "AbortError"));
+  const f = await film(play);
+  f.show(300);
+  await Promise.resolve();
+  expect(find(f.render().drawn, "film")).toBeDefined();
+  f.show(300);
+  await Promise.resolve();
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(find(f.render().drawn, "film")?.props["data-playing"]).toBe("");
+});
