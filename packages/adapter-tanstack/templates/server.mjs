@@ -175,6 +175,13 @@ function markLeft({ signal }) {
   else signal.addEventListener("abort", mark, { once: true });
 }
 
+// Asked to stop, the outbox finishes what it is sending and begins nothing new: the rest is still
+// due, and goes at the next start.
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.once(signal, () => {
+    globalThis[Symbol.for("app.stopping")] = true;
+  });
+
 serve({
   port: Number(process.env.PORT ?? 3000),
   gracefulShutdown: true,

@@ -1,0 +1,9 @@
+id: outbox-day-from-first-try
+title: A mail or a call that had waited longer than a day was given up at its first failure, a call's first failure was not said, and a mail to an address that does not exist was tried for a day.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:outgoing]
+  kit: [src/kit/outgoing.server.ts]
+migration: none

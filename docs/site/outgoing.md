@@ -169,10 +169,10 @@ An entry can change after you have agreed what the other system gets: *created* 
 ## 3. Delivery and its history
 
 - **The outbox:** a mail or call is written in the same step as the change, and sent right after. So a change never waits for another system, and nothing is sent for a change that didn't happen.
-- **Retries:** a failed one is tried again after 1, 2, 4… minutes, at most three hours apart, for a day. Then it is given up and shown as failed in Activity.
-- **Activity** (Admin → Activity, for administrators) has a line for every mail and call. A call's line says when it was sent, which entry it was and the answer's status.
+- **Retries:** a failed one is tried again after 1, 2, 4… minutes, at most three hours apart, for a day from the first try. Then it is given up and shown as failed in Activity. A mail to an address the mail server says does not exist is given up at once.
+- **Activity** (Admin → Activity, for administrators) has a line for every mail and call, and one when the first try of it fails. A call's line says when it was sent, which entry it was and the answer's status.
   - **A target's delivery history is Activity filtered to it:** choose it under *Sent to*, or open `/team/activity?target=statusFeed`. The page then starts with "Calls to statusFeed" and the last call's time and answer, so you see at once whether deliveries work.
-  - **Send again:** a mail or call that was given up has a *Send again* button.
+  - **Send again:** a mail, call, text or push that was given up has a *Send again* button, and a line says who pressed it. A code for a phone has none: its person asks for a new one.
 - **On smithable.ai,** a call the service refuses says why in its line. An address you haven't connected yet waits until you add it on the Connections page.
 
 ## 4. In the preview

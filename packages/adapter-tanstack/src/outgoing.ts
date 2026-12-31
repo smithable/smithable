@@ -68,16 +68,24 @@ export function pushEntries(ir: SpecIR, auth: AuthIR | undefined): OutgoingIR[] 
 }
 
 /**
- * Whether the app has an outbox, its tables and sender: it tells someone of a change, or a page's
- * contact form keeps the message it mails (marketplace.md §2.4), whose mail goes by it.
+ * Whether the app has an outbox, its tables and sender: it tells someone of a change, or has a
+ * mail of its own that goes by it.
  */
 export function hasOutbox(ir: SpecIR): boolean {
-  return ir.outgoing.length > 0 || keepsContact(ir);
+  return ir.outgoing.length > 0 || mailsItself(ir);
 }
 
-/** Whether mail goes by the outbox: an entry's, or a contact form's whose message is kept. */
+/**
+ * Whether a mail that no entry asks for goes by the outbox: a contact form's whose message is kept
+ * (marketplace.md §2.4), or the one that tells reviewers of files that wait (file-review.md §4).
+ */
+export function mailsItself(ir: SpecIR): boolean {
+  return keepsContact(ir) || ir.models.some((m) => m.review);
+}
+
+/** Whether mail goes by the outbox: an entry's, or the app's own. */
 export function mailsByOutbox(ir: SpecIR): boolean {
-  return keepsContact(ir) || ir.outgoing.some((o) => channelsOf(o)?.includes("mail"));
+  return mailsItself(ir) || ir.outgoing.some((o) => channelsOf(o)?.includes("mail"));
 }
 
 /** Whether a record page's contact form keeps what it mails (with `keep` alone it mails nobody). */

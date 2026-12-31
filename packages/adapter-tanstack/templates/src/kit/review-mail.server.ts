@@ -1,13 +1,13 @@
 // Smithable app kit: telling reviewers that files wait (docs/design/file-review.md). After a save
 // that left a file waiting, each reviewer who may review it gets at most one mail every fifteen
-// minutes, with how many wait for them and a link to the review page; without mail settings it
-// lands in the outbox, as every mail does, and the menu's number says the same.
+// minutes, with how many wait for them and a link to the review page. It goes by the outbox, so one
+// that cannot go is tried again and shown in Activity; the menu's number says the same.
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "#/db";
 import { fileReviews, user } from "#/db/schema";
 import { REVIEW_PAGE, REVIEWER_ROLES } from "#/generated/review";
 import { log } from "./log.server";
-import { sendMail } from "./mail";
+import { queueReview } from "./outgoing.server";
 import { w } from "./words";
 
 const QUIET = 15 * 60 * 1000;
@@ -15,7 +15,7 @@ const QUIET = 15 * 60 * 1000;
 const told = new Map<string, number>();
 
 /** Tells the reviewers of `model` how many files wait for them, each at most every fifteen minutes. */
-export async function tellReviewers(app: string, model: string, now = Date.now()): Promise<void> {
+export function tellReviewers(app: string, model: string, now = Date.now()): void {
   const roles = REVIEWER_ROLES[model] ?? [];
   if (!roles.length || !REVIEW_PAGE) return;
   const people = db
@@ -36,13 +36,13 @@ export async function tellReviewers(app: string, model: string, now = Date.now()
       .where(and(inArray(fileReviews.model, theirs), eq(fileReviews.state, "pending")))
       .all().length;
     if (!waiting) continue;
-    told.set(person.id, now);
     try {
-      await sendMail({
+      queueReview({
         to: person.email,
         subject: w.reviewMailSubject(waiting, app),
         text: w.reviewMailText(waiting, `${origin}${REVIEW_PAGE}`),
       });
+      told.set(person.id, now);
     } catch (error) {
       log.error("A reviewer could not be told of waiting files", { error });
     }
