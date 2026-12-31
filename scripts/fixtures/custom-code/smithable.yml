@@ -54,6 +54,8 @@ models:
       price: money
       months: decimal
       fee: { type: money, default: "(price / months)" }
+      seats: decimal
+      steep: { type: bool, default: "(price / seats > 10)" }
   Fare:
     fields:
       name: string!
@@ -68,7 +70,47 @@ models:
       price: money
       parts: decimal
       due: { type: money, formula: price / parts }
+  # Formulas that divide by what may be nothing: without a value, never a number that is none (T6906).
+  Trip:
+    fields:
+      name: string!
+      days: decimal
+      long: bool
+      leaves: datetime
+      home: date
+      nights: { type: int, formula: "DAYS(home, leaves)" }
+      shares: Share[]
+      total: { type: money, formula: SUM(shares.each) }
+      usual: { type: money, formula: AVG(shares.kept) }
+      least: { type: money, formula: MIN(shares.kept) }
+  Share:
+    fields:
+      name: string!
+      trip: Trip
+      price: money
+      people: decimal
+      day: date
+      each: { type: money, formula: price / people }
+      dear: { type: bool, formula: each > 10 }
+      later: { type: date, formula: 'DATEADD(day, 1 / people, "day")' }
+      kept: { type: money, default: "(price / people)" }
+      whole: { type: int, default: "(price / people)" }
+      over: { type: bool, default: "(price / people > 10)" }
+      fixed: money
+      next: date
+      ends: datetime
+      began: { type: datetime!, default: NOW() }
+      settled: money! = 0
+      told: bool
+
 actions:
+  fixShare: { on: Share, set: { fixed: (price / people), over: (price / people > 10) } }
+  settleShare: { on: Share, set: { settled: (price / people) } }
+  tellShare: { on: Share, set: { told: true } }
+  # Run by timers that tell of it: one changes its record, one adds to it, one copies it (T5601).
+  closeLate: { on: Order, when: { status: open }, set: { status: closed } }
+  tripAgain: { on: Trip, when: { long: true }, copy: { long: false } }
+  tripOver: { on: Trip, set: { long: true }, add: { Share: { name: "Tips" } } }
   # Asks for a person of a visit; it writes a call too, which names one of its own.
   handOver: { on: Visit, set: { checker: }, add: { Call: { taker: } } }
   sendBack: { on: Visit, set: { helper: ME() } }
@@ -97,6 +139,14 @@ queries:
     returns: 'Order[]'
     intent: The orders not closed yet.
 incoming:
+  shareReceived:
+    create: Share
+    as: sales
+    set: { name: "{name}", settled: (price / people) }
+  tripReceived:
+    create: Trip
+    as: sales
+    set: { name: "{name}", long: (10 / days > 5) }
   paymentReceived:
     custom: true
     as: sales
@@ -105,6 +155,26 @@ incoming:
     as: sales
 # Told in the change's own transaction: nothing is queued for one that is undone.
 outgoing:
+  # No answer is not no: nothing goes on a condition whose formula has no value in that save.
+  shareCheap:
+    when: Share created
+    where: { over: false }
+    to: mail
+    recipient: admin
+    show: [name, each]
+  shareFixedCheap:
+    when: fixShare
+    where: { over: false }
+    to: mail
+    recipient: admin
+  shareTold:
+    when: tellShare
+    to: mail
+    recipient: admin
+  tripShort: { when: Trip created, where: { long: false }, to: mail, recipient: admin }
+  # Two of one payment: the first names a day its record may not have, and never undoes the payment.
+  sharePaidBy: { when: sharePayment, to: mail, recipient: admin }
+  sharePaid: { when: sharePayment, to: mail, recipient: admin }
   orderMade:
     when: Order created
     to: mail
@@ -114,15 +184,24 @@ outgoing:
     to: mail
     recipient: admin
   passMade: { when: Pass created, to: mail, recipient: admin }
+  passCheap: { when: Pass created, where: { steep: false }, to: mail, recipient: admin }
   fareMade: { when: Fare created, to: mail, recipient: admin }
   billSent: { when: Bill changed, where: { state: sent }, to: mail, recipient: payer }
+  orderLate: { when: lateOrder, to: mail, recipient: admin }
+  tripEnded: { when: endTrip, to: mail, recipient: admin }
+  tripRepeated: { when: repeatTrip, to: mail, recipient: admin }
 timers:
   morning: { every: day, at: "06:30", run: countOrders }
+  lateOrder: { on: Order, at: 1 day after dueOn, where: { status: open }, run: closeLate }
+  endTrip: { on: Trip, at: 1 hour after leaves, run: tripOver }
+  repeatTrip: { on: Trip, at: 2 days after leaves, where: { long: true }, run: tripAgain }
 pages:
   data: { data: all }
   overview:
     dashboard:
       open: { query: openOrders }
+      kept: { sum: Share.kept }
+      shared: { sum: Share.each }
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
   callers: { crud: Caller }
@@ -134,6 +213,11 @@ pages:
   seats: { crud: Seat }
   rooms: { crud: Room }
   stays: { crud: Stay }
+  trips: { crud: Trip }
+  shares:
+    crud: Share
+    actions: [fixShare, settleShare, tellShare]
+    document: { show: [name, each], totals: [each] }
   people: { users: manage }
   passes: { crud: Pass }
   fares: { crud: Fare }
@@ -146,6 +230,7 @@ payments:
     when: { status: open }
     paid: { set: { paid: true } }
     description: "Order {number}"
-  passPayment: { on: Pass, amount: fee, when: created }
+  passPayment: { on: Pass, amount: fee, when: created, paid: { set: { seats: 4 } } }
   farePayment: { on: Fare, amount: share, when: created }
+  sharePayment: { on: Share, amount: price, when: { dear: false }, paid: { set: { fixed: (price / (people - 4)), next: 'DATEADD(day, 1, "day")', ends: 'IF(price / people > 4, ends, NOW())', began: 'IF(price / (people - 4) < 0, NOW(), began)' } } }
   billPayment: { on: Bill, amount: due, when: { state: sent }, refund: { by: [admin] } }

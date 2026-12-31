@@ -1597,7 +1597,7 @@ pages:
   expect(visitorFlaws(lessons("courses, home")).join("\n")).not.toContain("Visitors may add");
 });
 
-test("a year is text in the guidance, unless a formula or bounds need the number (T4755)", async () => {
+test("the draft guidance keeps a year numeric and displays it without grouping", async () => {
   let system = "";
   const provider = answering({ operations: [{ op: "setApp", args: { name: "Houses" } }] });
   await draftProjectByOperations({
@@ -1612,9 +1612,9 @@ test("a year is text in the guidance, unless a formula or bounds need the number
       },
     ],
   });
-  expect(system).toContain("A year on its own (finished, built, founded) is a string");
-  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
-  // The exception holds in the spec: a formula refuses a year that is text, and takes the number.
+  expect(system).toContain('Use { "type": "int", "numberFormat": "plain" } for a year');
+  expect(system).toContain("2026 shows without grouping");
+  // The field's display setting leaves its value numeric for the formula.
   const house = (built: string) =>
     checkSpecFiles({
       ...BLANK,
@@ -1627,7 +1627,7 @@ models:
       age: { type: int, formula: 2026 - built }
 `,
     });
-  expect(house("{ type: int, min: 1900 }")).toEqual([]);
+  expect(house("{ type: int, min: 1900, numberFormat: plain }")).toEqual([]);
   expect(house("string")).toMatchObject([{ code: "invalid-formula" }]);
 });
 

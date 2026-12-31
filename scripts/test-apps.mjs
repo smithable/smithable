@@ -4142,6 +4142,7 @@ async function customIncomingFlow(dir, base) {
 import { incidentData } from "#/generated/incident.server";
 import { db } from "#/db";
 import type { Viewer } from "#/kit/access";
+import { BadInput } from "#/kit/refusal";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -4150,7 +4151,7 @@ export async function handle(body: unknown, caller: Viewer, claim?: (tx: Tx) => 
   if ((body as { fail?: unknown }).fail === true)
     db.transaction((tx) => {
       claim?.(tx);
-      throw new Error("refused after its claim");
+      throw new BadInput("refused after its claim");
     });
   // Says it holds the call, then writes only when the test lets it: no timing decides the order.
   writeFileSync(${JSON.stringify(entered)}, "");
@@ -11872,6 +11873,34 @@ async function legalCheck(dir, base) {
  * The footer's line "Built with Smithable" (builtWith in smithable.ux.yml): on every public page, a
  * plain link that a phone can tap, on one line, and nothing asked of its address until it is followed.
  */
+async function numberFormatsFlow(base) {
+  const browser = await chromium.launch();
+  try {
+    const visit = async (language) => {
+      const page = await browser.newPage({ extraHTTPHeaders: { "Accept-Language": language } });
+      await open(page, `${base}/sessions/1`);
+      return page;
+    };
+    const german = await visit("de-DE");
+    const unknown = await visit("de");
+    if (
+      specFailed("no-number-grouping", !(await german.getByText("2026", { exact: true }).count()))
+    )
+      throw new Error("the year must read as 2026 without grouping");
+    if (specFailed("unscaled-percent", !(await german.getByText("25 %", { exact: true }).count())))
+      throw new Error("25 percentage points must read as 25 %");
+    const marks = await german.getByText("1.234,50", { exact: true }).count();
+    const fallback = await unknown.getByText("1,234.50", { exact: true }).count();
+    if (specFailed("regional-fixed-decimals", !marks || !fallback))
+      throw new Error("the material weight must use two places and the reader's marks or fallback");
+    console.log(
+      "  ✓ browser: plain, percent and fixed decimal fields follow their display settings",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 async function builtWithFlow(base) {
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -16261,6 +16290,7 @@ test("the session cookie's name and attributes", async () => {
       if (example === "barbers") await barbersFlow(dir, base);
       if (example === "ultra") {
         await workshopAccessFlow(base);
+        await numberFormatsFlow(base);
         await siteHeaderFlow(base);
         await builtWithFlow(base);
         await pictureDialogFlow(base);

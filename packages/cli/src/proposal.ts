@@ -5,7 +5,6 @@ import { remapSampleReferences, type SamplesIR, type SpecIR, titleField } from "
 import {
   applyProposal,
   goBackFirst,
-  pausedText,
   proposeFor,
   providersFor,
   unsaidLocations,
@@ -18,6 +17,7 @@ import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import type { Outcome } from "./op-flags.js";
 import { recoverRuntime, stillCutOff } from "./op-recovery.js";
+import { pausedText } from "./paused.js";
 import { creditsText, pictureWords, readRecords, recordsText } from "./picture-style.js";
 import { addLibraryPictures, type Fetch, type PlacedPicture } from "./pictures.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";

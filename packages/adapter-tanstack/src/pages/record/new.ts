@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  type FieldIR,
   formForVisitors,
   type ModelIR,
   modelAccess,
@@ -12,6 +13,7 @@ import { payToCreate } from "../../payments.js";
 import {
   addressOwnedForm,
   dataKey,
+  doorTo,
   fieldOrder,
   guard,
   HEADER,
@@ -21,6 +23,7 @@ import {
   names,
   optionsFor,
   parentRefs,
+  severalPages,
   type Texts,
 } from "../../shared.js";
 import { calendarStarts } from "../calendar.js";
@@ -69,9 +72,16 @@ export function newRoute(
   // Opened from a record's related list ("Add line" on an invoice): the reference to that record
   // is filled in and fixed (?invoice=12), and the form goes back to it.
   const parents = parentRefs(model, ir);
+  // Back to the parent on a page the viewer may open: of several, the one the form was opened from.
+  const parentOf = (field: FieldIR) => (field.type as { model: string }).model;
+  const doorOf = (field: FieldIR) => doorTo(parentOf(field), ir, auth, page);
+  const onSeveral = (field: FieldIR) => severalPages(parentOf(field), ir, auth);
+  const asked = parents.filter(({ field }) => doorOf(field) === "asked" || onSeveral(field));
+  const from = parents.some(({ field }) => onSeveral(field));
   const searched = [
     ...starts.map(({ name }) => `${name}: text(s.${name}, 40)`),
     ...parents.map(({ field }) => `${field.name}: count(s.${field.name})`),
+    ...(from ? ["_from: text(s._from)"] : []),
   ];
   const presets = [
     ...starts.map(
@@ -86,11 +96,16 @@ export function newRoute(
   const fixed = parents.length
     ? `\n        fixed={[${parents.map(({ field }) => `...(search.${field.name} ? [${JSON.stringify(dataKey(field))}] : [])`).join(", ")}]}`
     : "";
-  const back = parents.reduceRight(
-    (otherwise, { field, route }) =>
-      `search.${field.name} ? navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(search.${field.name}) } }) : ${otherwise}`,
-    `navigate({ to: ${JSON.stringify(page.route)} })`,
-  );
+  const parentAt = (field: FieldIR) => `${field.name}Page`;
+  const back = parents
+    .filter((p) => asked.includes(p) || doorOf(p.field))
+    .reduceRight(
+      (otherwise, { field, route }) =>
+        asked.some((p) => p.field === field)
+          ? `search.${field.name} && ${parentAt(field)} ? navigate({ href: \`\${${parentAt(field)}}\${search.${field.name}}\` }) : ${otherwise}`
+          : `search.${field.name} ? navigate({ to: ${JSON.stringify(join(route, "$id"))}, params: { id: String(search.${field.name}) } }) : ${otherwise}`,
+      `navigate({ to: ${JSON.stringify(page.route)} })`,
+    );
   // An article's address, when left empty, is made from its title (docs/design/articles.md).
   const articles = ir.pages.find(
     (p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.address,
@@ -110,14 +125,14 @@ export function newRoute(
     auth !== undefined && pageAccess(page, auth).public && modelAccess(model, auth).create.public;
   return `${HEADER}import { createFileRoute, useNavigate } from "@tanstack/react-router";${thanked ? '\nimport { useState } from "react";' : ""}
 import { app } from "#/generated/app";
-import { pageAccess } from "#/generated/pages";
+import { ${asked.length ? "pageAccess, pageFor" : "pageAccess"} } from "#/generated/pages";
 import { ${n.create}, ${n.ui} } from "${n.module}";
 import { ${n.schema} } from "${n.module}.schema";
 ${options ? `${options.imports.join("\n")}\n` : ""}import { guardPage } from "#/kit/page-guard";
 import { PageHeader } from "#/kit/AppShell";
 import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
-${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
+${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length || from ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
 ${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
@@ -125,8 +140,8 @@ ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join
 
 function ${component}() {
 ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${searched.length ? "  const search = Route.useSearch();\n" : ""}  const navigate = useNavigate();
-  const back = () => ${back};
-${visitors ? "  const { viewer } = Route.useRouteContext();\n" : ""}${
+${asked.length ? "  const { viewer } = Route.useRouteContext();\n" : ""}${asked.map(({ field }) => `  const ${parentAt(field)} = pageFor(${JSON.stringify(parentOf(field))}, viewer${onSeveral(field) ? ", search._from" : ""});\n`).join("")}  const back = () => ${back};
+${visitors && !asked.length ? "  const { viewer } = Route.useRouteContext();\n" : ""}${
   thanked
     ? `  const [sent, setSent] = useState(false);
   if (sent)

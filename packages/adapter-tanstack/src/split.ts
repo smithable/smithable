@@ -8,7 +8,6 @@ import {
   kebab,
   type SpecIR,
   type StandardActionIR,
-  titleField,
 } from "@smithable/core";
 import { actionNames } from "./actions.js";
 import { hasSignIn } from "./auth.js";
@@ -18,10 +17,12 @@ import { asksGrant } from "./occupies.js";
 import {
   addressFrom,
   addressOwned,
+  composedName,
   dataKey,
   HEADER,
   inert,
   literal,
+  longTitle,
   modelNamed,
   names,
   ownerExpr,
@@ -31,6 +32,7 @@ import {
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  shownRowTitle,
   shownTitleKey,
   type Texts,
   withOwner,
@@ -147,7 +149,6 @@ export function splitActionServer(
   const childLive = child.trash ? `, isNull(${cn.table}.deletedAt)` : "";
   // An undone split's new record goes to the trash, its sent links ended as a delete's are.
   const links = model.trash && sending.includes(model.name);
-  const title = titleField(model);
   // Undo is the trash's (intents.md §4): a model without one has none.
   const undo = `/**
  * Undoes a split (intents.md §4): the moved ${inert(cn.pluralLabel.toLowerCase())} still on the new ${inert(n.label.toLowerCase())}
@@ -178,7 +179,7 @@ ${load("back")}  try {
     db.transaction((tx) => {
       ${move("split.from", "id", "back")}${guarded ? `\n      keepWhole(tx, ${JSON.stringify(model.name)}, [id]);` : ""}${kept ? `\n      keepPaid(tx, viewer, ${JSON.stringify(model.name)}, [id]);` : ""}
       tx.update(${n.table}).set({ deletedAt: new Date()${signedIn ? ", deletedBy: personOf(viewer)" : ""} }).where(eq(${n.table}.id, id)).run();${links ? `\n      endLinks(tx, viewer, ${JSON.stringify(model.name)}, id, "trashed");` : ""}
-      audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: row.${title}, details: { into: split.from, back } });
+      audit(tx, viewer, { action: "split undone", model: ${JSON.stringify(model.name)}, record: id, title: ${shownRowTitle(model, "row")}, details: { into: split.from, back } });
     });
   } catch (error) {
     throw refusal(error);
@@ -197,7 +198,7 @@ ${load("back")}  try {
     ]),
   ].sort();
   return `${HEADER}import { ${orm.join(", ")} } from "drizzle-orm";
-import { db } from "#/db";
+${model.trash && !composedName(model) && longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}import { db } from "#/db";
 ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, personOf, type Viewer } from "#/kit/access";
 import { audit } from "#/kit/audit.server";${links ? '\nimport { endLinks } from "#/kit/view.server";' : ""}

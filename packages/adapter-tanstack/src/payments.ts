@@ -12,7 +12,15 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { liveListWith, windowedLists } from "./data.js";
-import { formulaCompiler, formulasName, listTree, withFormulasName } from "./formulas.js";
+import {
+  emptyAsNone,
+  formulaCompiler,
+  formulasName,
+  lacksValue,
+  listTree,
+  mayLack,
+  withFormulasName,
+} from "./formulas.js";
 import { momentImports } from "./moments.js";
 import { composed, nameColumns, nameFunction } from "./names.js";
 import { toldAbout } from "./outgoing.js";
@@ -33,13 +41,15 @@ import {
 
 /**
  * A payment's or its refund's condition as the kit's fits reads it on a record: a reference by its
- * stored key, which holds something (any) or nothing (none).
+ * stored key, which holds something (any) or nothing (none). A worked-out yes/no without a value is
+ * neither: a wanted false is asked for by name, which an empty one does not have.
  */
-const onRow = (condition: Condition, model: ModelIR): Condition =>
+const onRow = (condition: Condition, model: ModelIR, ir: SpecIR): Condition =>
   Object.fromEntries(
     Object.entries(condition).map(([name, wanted]) => {
       const field = model.fields.find((f) => f.name === name);
-      return field?.type.kind === "relation" ? [dataKey(field), wanted === "any"] : [name, wanted];
+      if (field?.type.kind === "relation") return [dataKey(field), wanted === "any"];
+      return [name, wanted === false && field && lacksValue(field, model, ir) ? ["false"] : wanted];
     }),
   );
 
@@ -66,14 +76,30 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
     const model = modelNamed(ir, p.on);
     const table = tableRef(model);
     const created = p.when === "created";
-    const { given, imports } = formulaCompiler(model, ir);
+    const compiler = formulaCompiler(model, ir);
+    const { given, imports } = compiler;
+    // What a formula may have no value for is worked out first: such a field is left as it was.
+    const unsure: string[] = [];
     const set = (p.paid?.set ?? []).flatMap((v) => {
       const field = model.fields.find((f) => f.name === v.field) as FieldIR | undefined;
       if (!field || "asked" in v || "me" in v) return [];
       if (!("formula" in v))
         return [`${dataKey(field)}: ${storedLiteral(field, v.value, ir.app.timezone)}`];
       usesF = true;
-      return [`${dataKey(field)}: ${given(field, v.formula, "before")}`];
+      const key = dataKey(field);
+      if (!mayLack(v.formula, model, ir)) return [`${key}: ${given(field, v.formula, "before")}`];
+      const code = compiler.stored(field, compiler.compile(v.formula, model, "before"));
+      // An empty text a formula gives is a value: it clears an optional date, as it always has.
+      const moment = field.type.kind === "scalar" && field.type.name === "datetime";
+      const blank = emptyAsNone(field, `sets.${key}`);
+      const worked = moment || blank ? `F.t(${code})` : compiler.whole(field, code);
+      unsure.push(`${key}: ${compiler.valued(v.formula, worked)}`);
+      const keeps = `sets.${key} === null ? before.${key}`;
+      if (moment) {
+        const empty = field.required ? `before.${key}` : `${keeps} : null`;
+        return [`${key}: sets.${key} ? new Date(sets.${key}) : ${empty}`];
+      }
+      return [blank ? `${key}: ${keeps} : ${blank}` : `${key}: sets.${key} ?? before.${key}`];
     });
     for (const m of imports) formulas.add(m);
     // The lists the set's formulas add up, themselves or through a computed field: the record is
@@ -95,10 +121,10 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
     );
     const changes = [...(model.heldByPayment ? ["payHeldAt: null"] : []), ...set];
     const amount = model.fields.find((f) => f.name === p.amount) as FieldIR;
-    const when = p.when === "created" ? undefined : onRow(p.when, model);
+    const when = p.when === "created" ? undefined : onRow(p.when, model, ir);
     const refund = p.refund && {
       ...p.refund,
-      ...(p.refund.when ? { when: onRow(p.refund.when, model) } : {}),
+      ...(p.refund.when ? { when: onRow(p.refund.when, model, ir) } : {}),
     };
     // A condition on a worked-out field is checked on the record with its formulas, as it was
     // offered; the stored row does not have it (T5079).
@@ -129,7 +155,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
     amount: ${JSON.stringify(dataKey(amount))},${byFormula ? `\n    worked: ${JSON.stringify(t.field(model, amount).label ?? humanize(amount.name))},` : ""}${when ? `\n    when: ${JSON.stringify(when)},` : ""}${refund ? `\n    refund: ${JSON.stringify(refund)},` : ""}
     paid(tx, record${when ? ", amount" : ""}) {
       const before = ${adds ? whole : `tx.select().from(${table}).where(eq(${table}.id, record)).get()`};
-      if (!before) return "the record is gone";${asks}
+      if (!before) return "the record is gone";${asks}${unsure.length ? `\n      const sets = { ${unsure.join(", ")} };` : ""}
       ${
         changes.length
           ? `${tells ? "const row = " : ""}tx
@@ -142,11 +168,11 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
             : ""
       }${
         tells
-          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoing(tx, APP, ${JSON.stringify(model.name)}, "created", row);` : ""}
-      outgoing(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
+          ? `${created ? `\n      // Its own "created" was waiting for the payment (payments.md §3.2).\n      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, "created", row, before);` : ""}
+      outgoingPaid(tx, APP, ${JSON.stringify(model.name)}, ${JSON.stringify(`payment:${p.name}`)}, row, before);`
           : ""
       }
-      return true;
+      return ${unsure.length ? "!Object.values(sets).includes(null)" : "true"};
     },
     release(${created ? "tx, record" : "_tx, _record"}) {${
       created && model.heldByPayment
@@ -196,7 +222,7 @@ export function paymentsServerModule(ir: SpecIR, provider: string, t: Texts): st
   return `${HEADER}import { ${releases ? "and, eq, isNotNull" : "eq"} } from "drizzle-orm";
 ${SCHEMA_IMPORT}
 ${releases ? 'import { db } from "#/db";\n' : ""}${told.size || releases ? 'import type { Viewer } from "#/kit/access";\n' : ""}${usesF ? 'import { F } from "#/kit/formula";\n' : ""}${usesFits ? `import { ${usesAsked ? "amountAsked, " : ""}fits } from "#/kit/model";\n` : ""}import type { PaymentEntry } from "#/kit/payments.server";
-${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoing } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
+${usesTime ? 'import { requestNow } from "#/kit/trace.server";\n' : ""}${momentImports(entries.join("\n"))}${releases ? 'import { afterChange } from "./hooks";\n' : ""}${told.size ? 'import { outgoingPaid } from "./outgoing.server";\n' : ""}${formulaImports.join("\n")}${formulaImports.length ? "\n" : ""}
 /** The provider the context file names; the fake when it names none (a release then takes no payments). */
 export const PAYMENTS_PROVIDER = ${JSON.stringify(provider)};
 

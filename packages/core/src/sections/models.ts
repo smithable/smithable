@@ -27,6 +27,7 @@ import {
   ownFieldProblem,
   ownModelProblem,
 } from "./names.js";
+import { NUMBER_FORMAT_SCHEMA } from "./number-format.js";
 import {
   checkSchedules,
   followSchedules,
@@ -57,7 +58,7 @@ const types = SCALAR_TYPES.join("|");
 const choice = "[a-z][A-Za-z0-9]*";
 const model = "[A-Z][A-Za-z0-9]*";
 const shorthandPattern = `^\\s*(?:(?:${types})!?(?:\\s+unique)?(?:\\s*=\\s*\\S.*)?|${model}!?(?:\\s+unique)?|${model}\\[\\]|${choice}(?:\\s*\\|\\s*${choice})+)\\s*$`;
-const typePattern = `^\\s*(?:(?:${types})!?|${model}!?|${model}\\[\\]|${choice}(?:\\s*\\|\\s*${choice})+)\\s*$`;
+const typePattern = `^\\s*(?:(?:${types})!?(?:\\s+unique)?|${model}!?(?:\\s+unique)?|${model}\\[\\]|${choice}(?:\\s*\\|\\s*${choice})+)\\s*$`;
 
 /** A condition's value, as an action's `when` writes it: a choice's value, a list of them, or true/false. */
 const conditionValueSchema: JsonSchema = {
@@ -121,6 +122,7 @@ const fieldSchema: JsonSchema = {
           type: "number",
           description: "The largest number allowed; for a text, its longest length.",
         },
+        numberFormat: NUMBER_FORMAT_SCHEMA,
         formula: {
           type: "string",
           description:

@@ -43,6 +43,9 @@ models:
       startsAt: datetime!
       durationMinutes: { type: int!, default: 90, min: 15, max: 240 }
       seats: { type: int!, default: 6, min: 1, max: 24 }
+      firstOffered: { type: int, numberFormat: plain }
+      preparation: { type: int, numberFormat: percent }
+      materialGrams: { type: decimal, numberFormat: 2 }
       topic: textiles | timber | tools
       listed: { type: bool, default: true }
       mentor: Employee

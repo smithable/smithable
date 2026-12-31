@@ -25,7 +25,12 @@ export { fieldPath } from "./model-operations/shared.js";
 
 // The parts load after the modules above, which load in the order they always have: core's
 // modules import one another, and a part loaded first would reach them in another order.
-import { setFieldDefault, setFieldRange, setFieldRules } from "./model-operations/field-rules.js";
+import {
+  setFieldDefault,
+  setFieldRange,
+  setFieldRules,
+  setNumberFormat,
+} from "./model-operations/field-rules.js";
 import {
   addField,
   addModel,
@@ -57,6 +62,7 @@ export const modelOperations: AnyOperation[] = [
   setFieldRules,
   setFieldDefault,
   setFieldRange,
+  setNumberFormat,
   renameField,
   removeField,
   renameModel,

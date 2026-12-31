@@ -40,24 +40,85 @@ function decimalsOf(value: number): number {
 }
 
 /**
+ * Whether a formula may have no value: it divides by something that may be zero, moves a date that may
+ * leave the calendar, takes the average, smallest or largest of a list that may hold none, or reads a formula that does. The others compile as they always have, to a value that is always there.
+ * `seen` keeps each formula's answer for this one question, since a chain may name each field many times.
+ */
+export function mayLack(
+  e: Expr,
+  owner: ModelIR,
+  ir: SpecIR,
+  seen = new Map<Expr, boolean>(),
+): boolean {
+  const named = (model: ModelIR, name?: string): boolean => {
+    const formula = model.fields.find((f) => f.name === name)?.formula;
+    if (!formula) return false;
+    const answer = seen.get(formula) ?? mayLack(formula, model, ir, seen);
+    seen.set(formula, answer);
+    return answer;
+  };
+  const may = (x: Expr) => mayLack(x, owner, ir, seen);
+  switch (e.kind) {
+    case "field":
+      return named(owner, e.name);
+    case "unary":
+      return may(e.operand);
+    case "binary":
+      return may(e.left) || may(e.right) || (e.op === "/" && !dividesByNumber(e.right));
+    case "call":
+      return e.name === "PMT" || (e.name === "DATEADD" && !nearToday(e.args)) || e.args.some(may);
+    case "aggregate": {
+      const listed = listedModel(owner, e.list, ir);
+      return (
+        skipsEmpty(e.name) ||
+        (e.name !== "COUNT" && listed !== undefined && named(listed, e.field)) ||
+        (e.value !== undefined && may(e.value))
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+/** AVG, MIN and MAX of a list leave out its empty numbers, and have no value with none left. */
+const skipsEmpty = (name: string) => name === "AVG" || name === "MIN" || name === "MAX";
+
+const dividesByNumber = (e: Expr) => e.kind === "number" && e.value !== 0;
+
+/** DATEADD(TODAY(), 14, "day"): today and a small number written out never leave the calendar. */
+const nearToday = ([date, amount]: Expr[]) =>
+  date?.kind === "call" &&
+  date.name === "TODAY" &&
+  amount?.kind === "number" &&
+  amount.value < 1000;
+
+/** Whether a computed field may have no value. */
+export const lacksValue = (field: FieldIR, owner: ModelIR, ir: SpecIR): boolean =>
+  field.formula !== undefined && mayLack(field.formula, owner, ir);
+
+/**
  * Compiles checked formulas to TypeScript that works on records as stored: money in cents.
  * Formulas themselves work in whole currency units, like a spreadsheet.
  */
 export function formulasModuleSource(model: ModelIR, ir: SpecIR): string {
-  const { compile, stored, imports } = formulaCompiler(model, ir, model);
+  const { compile, stored, whole, valued, imports } = formulaCompiler(model, ir, model);
 
   const computed = model.fields.filter((f) => f.formula);
   const defaults = model.fields.filter((f) => f.defaultFormula);
   // A formula that reads no field, like TODAY(), gets an "_r" parameter (unused on purpose).
-  const entry = (f: FieldIR, expr: Expr) => {
-    const code = stored(f, compile(expr, model, "r"));
+  const none = (f: FieldIR, expr: Expr) =>
+    mayLack(expr, model, ir) ? `${tsType(f)} | null` : tsType(f);
+  const entry = (f: FieldIR, expr: Expr, kept: typeof stored) => {
+    const code = valued(expr, kept(f, compile(expr, model, "r")));
     const param = /\br\b/.test(code) ? "r" : "_r";
-    return `  ${f.name}: (${param}: Row): ${tsType(f)} => ${code},`;
+    return `  ${f.name}: (${param}: Row): ${none(f, expr)} => ${code},`;
   };
-  const computedEntries = computed.map((f) => entry(f, f.formula as Expr));
-  const defaultEntries = defaults.map((f) => entry(f, f.defaultFormula as Expr));
+  const computedEntries = computed.map((f) => entry(f, f.formula as Expr, stored));
+  const defaultEntries = defaults.map((f) =>
+    entry(f, f.defaultFormula as Expr, (of, code) => whole(of, stored(of, code))),
+  );
   const withType = computed.length
-    ? `T & { ${computed.map((f) => `${f.name}: ${tsType(f)}`).join("; ")} }`
+    ? `T & { ${computed.map((f) => `${f.name}: ${none(f, f.formula as Expr)}`).join("; ")} }`
     : "T";
   const withBody = computed.length
     ? `{ ...row, ${computed.map((f) => `${f.name}: ${formulasName(model)}.${f.name}(row)`).join(", ")} }`
@@ -233,12 +294,15 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
     // A computed field is read through its formula; another model's formulas are imported.
     if (field.formula && owner !== home) imports.add(owner);
     const worked = `${formulasName(owner)}.${name}(${row})`;
-    // A listed record as a page shows it carries its total without the list it was worked out from.
-    const raw = !field.formula
-      ? `${row}.${name}`
-      : listed && totalsOf(owner).includes(field)
-        ? `((${row}.${name} as ${tsType(field)} | undefined) ?? ${worked})`
-        : worked;
+    const lacks = lacksValue(field, owner, ir);
+    // A listed record as a page shows it carries its total without the list it was worked out from:
+    // one carried without a value has none, and is not worked out again from the missing list.
+    const carried = `${row}.${name} as ${tsType(field)}`;
+    const total = lacks
+      ? `(${row}.${name} === undefined ? ${worked} : (${carried} | null))`
+      : `((${carried} | undefined) ?? ${worked})`;
+    const own = listed && totalsOf(owner).includes(field) ? total : worked;
+    const raw = !field.formula ? `${row}.${name}` : lacks ? `F.of(${own})` : own;
     if (field.type.kind === "choice") return `F.t(${raw})`;
     if (field.type.kind !== "scalar") return raw;
     switch (field.type.name) {
@@ -277,6 +341,7 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         const l = compile(e.left, owner, row);
         const r = compile(e.right, owner, row);
         if (e.op === "&") return `(F.t(${l}) + F.t(${r}))`;
+        if (e.op === "/" && !dividesByNumber(e.right)) return `F.div(${l}, ${r})`;
         if (["+", "-", "*", "/"].includes(e.op)) return `(${l} ${e.op} ${r})`;
         return `F.compare(${JSON.stringify(e.op)}, ${l}, ${r})`;
       }
@@ -321,13 +386,16 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
         if (e.name === "COUNT") return `${items}.length`;
         depth++;
         const item = `x${depth}`;
+        // An empty stored number is skipped, a real 0 counts; a worked-out one without a value leaves the whole without one.
+        const stored = !target.fields.find((f) => f.name === e.field)?.formula;
+        const kept = stored ? `${items}.filter((${item}) => F.has(${item}.${e.field}))` : items;
         const value = fieldValue(target, e.field as string, item, true);
         const result =
           e.name === "LAST" || e.name === "FIRST"
             ? `(F.${e.name}(${items}, (${item}) => ${value})${emptyOf(target, e.field as string)})`
             : e.name === "COUNTIF"
               ? `${items}.filter((${item}) => F.compare("=", ${value}, ${compile(e.value as Expr, owner, row)})).length`
-              : `F.${e.name}(${items}.map((${item}) => ${value}))`;
+              : `F.${e.name}(${skipsEmpty(e.name) ? kept : items}.map((${item}) => ${value}))`;
         depth--;
         return result;
       }
@@ -349,6 +417,14 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
   const stored = (field: FieldIR, code: string) =>
     isMoney(field) ? `F.toCents(${code})` : isDecimal(field) ? `F.decimal(${code})` : code;
 
+  /** A value a whole-number field is to hold: rounded, half away from zero. One only shown keeps its fraction. */
+  const whole = (field: FieldIR, code: string) =>
+    field.type.kind === "scalar" && field.type.name === "int" ? `F.ROUND(${code})` : code;
+
+  /** The code of a formula that may have no value, as one that gives null for it. */
+  const valued = (formula: Expr, code: string) =>
+    mayLack(formula, model, ir) ? `F.value(() => ${code})` : code;
+
   /** Whether a formula that gives a date or a text may give none, or an empty one. */
   const mayBeNone = (e: Expr, unmade: boolean): boolean => {
     const may = (x: Expr) => mayBeNone(x, unmade);
@@ -367,16 +443,21 @@ export function formulaCompiler(model: ModelIR, ir: SpecIR, home?: ModelIR) {
    * the row is an empty one, of a record not made yet, where a required field is empty too.
    */
   const given = (field: FieldIR, formula: Expr, row: string, unmade = false): string => {
-    const code = stored(field, compile(formula, model, row));
+    const code = valued(formula, whole(field, stored(field, compile(formula, model, row))));
+    const lacks = mayLack(formula, model, ir);
     const moment = field.type.kind === "scalar" && field.type.name === "datetime";
     // A date and time is stored as a Date; a formula gives its ISO text, or an empty one.
-    if (!mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
+    if (!lacks && !mayBeNone(formula, unmade)) return moment ? `new Date(${code})` : code;
     const text = /^F\.(t|d|DATEADD)\(/.test(code) ? code : `F.t(${code})`;
-    if (moment) return field.required ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
+    if (moment)
+      return field.required && !lacks ? `new Date(${text})` : `${text} ? new Date(${text}) : null`;
     return emptyAsNone(field, text) ?? code;
   };
 
-  return { compile, stored, given, imports };
+  /** Whether what a formula gives this field may be none where the field needs a value. */
+  const mayMiss = (field: FieldIR, formula: Expr) => field.required && mayLack(formula, model, ir);
+
+  return { compile, stored, whole, valued, given, mayMiss, imports };
 }
 
 /**

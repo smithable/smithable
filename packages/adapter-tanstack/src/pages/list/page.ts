@@ -18,7 +18,6 @@ import {
   plural,
   type SpecIR,
   storesPictures,
-  titleField,
   type UxIR,
 } from "@smithable/core";
 import { actionNames, askedFields, askOptions, makesRecords } from "../../actions.js";
@@ -31,6 +30,7 @@ import {
   attr,
   closedToVisitors,
   code,
+  composedName,
   DATA_LIMIT,
   dataKey,
   guard,
@@ -49,7 +49,7 @@ import {
   ownerArg,
   paramsUsed,
   quotedText,
-  shownTitle,
+  shownRowTitle,
   shownTitleKey,
   standardActions,
   type Texts,
@@ -57,7 +57,7 @@ import {
   threadLists,
   type Within,
 } from "../../shared.js";
-import { readingProps, sortedByName } from "../reading.js";
+import { readingProps, sortedAfterRead } from "../reading.js";
 import { actionButton } from "../record.js";
 import { LUCIDE } from "../root.js";
 import { fixedFor, keeping } from "./filters.js";
@@ -123,16 +123,11 @@ export function listParts(
     !(sortField.type.kind === "relation" && sortField.type.many)
       ? `${n.table}.${dataKey(sortField)}`
       : undefined;
-  // Read one after another, the empty ones come last in the query too, as the page shows them: the
-  // view then goes on as the list does.
-  const byName = !within && sortedByName(model, ux.pages[page.id]);
-  const emptyLast = Boolean(orderedColumn && read && !sorted?.startsWith("-"));
-  const order = byName
+  const byComputed = !within && sortedAfterRead(model, ux.pages[page.id]);
+  const order = byComputed
     ? `{ by: ${JSON.stringify(keyOf(model, sorted?.replace(/^-/, "") ?? ""))}${sorted?.startsWith("-") ? ", descending: true" : ""} }`
     : orderedColumn &&
-      (emptyLast
-        ? `sql\`\${${orderedColumn}} is null, \${${orderedColumn}}\``
-        : `${sorted?.startsWith("-") ? "desc" : "asc"}(${orderedColumn})`);
+      `orderOf({ field: ${orderedColumn} }, ${JSON.stringify(sorted?.startsWith("-") ? "-field" : "field")}, ${JSON.stringify(t.language ?? "en")})`;
   // Another filter closes the view: the record it showed may not be in the new list.
   const again = `page: undefined${read ? ", _read: undefined" : ""}`;
   const search =
@@ -175,15 +170,6 @@ export function listParts(
     ...(phone.mark && { mark: phone.mark }),
   };
   const below = Object.entries(presentation?.below ?? {}).map(([c, f]) => [key(c), key(f)]);
-  // The list's order until someone sorts it, and cards instead of a table on wide screens. A list
-  // with a reading view shows its rows as they come: the order is the server's, for both.
-  const sort =
-    presentation?.sort && !read
-      ? {
-          field: key(presentation.sort.replace(/^-/, "")),
-          descending: presentation.sort.startsWith("-"),
-        }
-      : undefined;
   const cards = presentation?.view === "cards";
   // The number that only sets the order: left out of a card (orderOnly, as validate --explain says).
   const sorter = orderOnly(model, presentation);
@@ -247,10 +233,7 @@ export function listParts(
       .add("#/kit/access", "allows")
       .add("#/lib/viewer.server", "currentViewer");
   }
-  if (order && !byName)
-    route
-      .add("drizzle-orm", emptyLast ? "sql" : sorted?.startsWith("-") ? "desc" : "asc")
-      .add("#/db/schema", "* as schema");
+  if (orderedColumn) route.add("#/kit/filter", "orderOf").add("#/db/schema", "* as schema");
   const view = importList()
     .add("@tanstack/react-router", "Link", "useNavigate")
     .add("#/components/ui/button", "buttonVariants");
@@ -308,7 +291,7 @@ export function listParts(
       .add("#/kit/SelectionBar", "SelectionBar")
       .add("#/kit/access", ...(addressOwned(model) ? ["addressOwner"] : []), "allows")
       .add(n.module, n.removeMany, ...(clears ? [n.cleared] : []), n.deleteRule);
-    if (longTitle(model)) view.add("#/kit/format", "titleOf");
+    if (!composedName(model) && longTitle(model)) view.add("#/kit/format", "titleOf");
     for (const a of many) view.add(actionNames(a).module, actionNames(a).many);
     for (const a of merges)
       view
@@ -342,14 +325,13 @@ export function listParts(
   if (actions.length)
     view.add("#/kit/access", ...(model.ownerKind === "address" ? ["addressOwner"] : []), "allows");
   view.add("#/kit/AppShell", "PageHeader").add("#/kit/ModelTable", "ModelTable");
-  if (sort) view.add("#/kit/model", "sortRows");
   if (searchable) view.add("#/kit/SearchBox", "SearchBox");
   const toolbar = Boolean(controls.length || filtering?.sorts.length);
   if (toolbar) view.add("#/kit/Filters", "Filters");
   if (filtering?.sorts.length) view.add("#/kit/Filters", "bothWays");
   if (searchable && t.translated) view.add("#/kit/words", "tx");
   // In the component: the order a period gives, where the page shows or applies an order.
-  const period = periods.length > 0 && Boolean(filtering?.sorts.length || sort);
+  const period = periods.length > 0 && Boolean(filtering?.sorts.length);
   if (period) view.add("#/kit/params", "periodSort");
   const inside = toolbar ? "  " : "";
   const searchBox =
@@ -446,8 +428,17 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
         ? `
   // The chosen rows, offered when the viewer may do something to at least one row.
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const chosen = rows.filter((row) => selected.has(row.id));
-  const selectable = rows.some(${owner || late || many.length ? "(row)" : "()"} => ${[...many.map(fits), `allows(${n.deleteRule}, viewer${owner})${late}`].join(" || ")});`
+  const chosen = rows.filter((row) => selected.has(row.id));${
+    merges.length
+      ? `
+  const byId = new Map(chosen.map((row) => [row.id, row]));
+  const mergeRows = [...selected].flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [row] : [];
+  });`
+      : ""
+  }
+  const selectable = rows.some(${owner || late || many.length ? "(row)" : "()"} => ${[...many.map(fits), ...merges.map((a) => `allows(${actionNames(a).access}, viewer)`), `allows(${n.deleteRule}, viewer${owner})${late}`].join(" || ")});`
         : ""
     }${
       favorites
@@ -528,7 +519,10 @@ ${
           count={chosen.length}
           noun={${literal([n.label.toLowerCase(), n.pluralLabel.toLowerCase()])}}
           app={app}
-          titleOf={(id) => ${shownTitle(model, `rows.find((row) => row.id === id)?.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))} ?? id`)}}
+          titleOf={(id) => {
+            const row = rows.find((row) => row.id === id);
+            return row ? (${shownRowTitle(model, "row")}) : String(id);
+          }}
           actions={[${many
             .map(
               (a) => `
@@ -569,7 +563,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
                 app={app}
                 model=${attr(model.name)}
                 mode={${actionNames(a).keep}}
-                sides={chosen.slice(0, 50).map((row) => ({ id: row.id, title: String(${shownTitle(model, `row.${titleField(model) === "id" ? "id" : keyOf(model, titleField(model))}`)}) }))}
+                sides={mergeRows.slice(0, 50).map((row) => ({ id: row.id, title: ${shownRowTitle(model, "row")} }))}
                 preview={(ids) => ${actionNames(a).previewFn}({ data: { ids } })}
                 run={(ids, choices${a.merge?.into === "new" ? ", remove" : ""}) => ${actionNames(a).call}({ data: { ids, choices${a.merge?.into === "new" ? ", remove" : ""} } })}
                 onDone={async (${a.merge?.into === "new" || model.trash ? "merged" : ""}) => {
@@ -627,21 +621,7 @@ ${
             : `
         exportRows={async () => (await ${loading}({ data: ${exportArgs} }))} exportName=${JSON.stringify(page.id)}`
         }
-        rows={${(() => {
-          const ordered = sort
-            ? `sortRows(rows, ${JSON.stringify(sort.field)}${sort.descending ? ", true" : ""})`
-            : "rows";
-          // A visitor's own sort (from the address) before the page's.
-          // The viewer's own sort is already the query's order, and so is a period's; the page's
-          // applies otherwise.
-          const queried = [
-            ...(filtering?.sorts.length ? ["sort"] : []),
-            ...(period ? ["byPeriod"] : []),
-          ];
-          return queried.length && ordered !== "rows"
-            ? `${queried.join(" || ")} ? rows : ${ordered}`
-            : ordered;
-        })()}}${
+        rows={rows}${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, ${again} }), replace: true, resetScroll: false }) }}`
             : ""

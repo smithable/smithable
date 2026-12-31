@@ -17,11 +17,13 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { carryMarksSql } from "@smithable/adapter-tanstack";
 import { validateSpec } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -199,7 +201,8 @@ async function project(start = START): Promise<string> {
     ),
     "src/kit/visitor.ts":
       'export const dataDir = process.env.DATA_DIR ?? "data", demo = process.env.DEMO_VISITORS === "1", visitor = () => undefined;\n',
-    "src/kit/people-match.ts": "export const fold = (text) => text;\n",
+    "src/kit/people-match.ts":
+      "export const fold = (text) => text;\nexport const sortKey = fold;\n",
     "drizzle/0000_start.sql": `CREATE TABLE \`dishes\` (\`id\` integer PRIMARY KEY, ${Object.entries(
       start,
     )
@@ -797,6 +800,32 @@ test("a trash that goes is one loss, with what its emptying takes along", async 
   expect(live(dir)).toHaveLength(2);
   expect(start(dir, "live", word(said))).toBe("");
   expect(live(dir)).toHaveLength(1);
+});
+
+test("a published app starts by itself where a rename only gives the marks of its trash another name", async () => {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  const trash = { ...START, deleted_with: "string", updated_at: "string" };
+  await pulled(dir, trash);
+  expect(start(dir)).toBe("");
+  recordDeployment(dir);
+  sql(join(dir, "live/db/app.db"), "UPDATE dishes SET deleted_with = 'Menu:7', updated_at = '1'");
+  await pulled(dir, { ...trash, place: "string" });
+  const path = join(dir, `drizzle/${projectMigrations(dir).at(-1)?.tag}.sql`);
+  const table = { columns: { deleted_with: {} }, indexes: { dishes_deleted_with: {} } };
+  const marks = carryMarksSql(JSON.stringify({ tables: { dishes: table } }), "Menu", "Card");
+  const written = (text: string) =>
+    writeFileSync(
+      path,
+      `ALTER TABLE \`dishes\` ADD \`place\` text;--> statement-breakpoint\n${text}`,
+    );
+  // With nothing said of it, the app would ask about a value that is not as it was.
+  written(marks.join().replace(/^-- Changes .*\n/, ""));
+  expect(start(dir)).toContain("dishes.deleted_with (1 record)");
+  written(marks.join());
+  expect(says(dir)).toEqual([]);
+  expect(start(dir)).toBe("");
+  expect(live(dir)).toMatchObject([{ deleted_with: "Card:7" }]);
 });
 
 test("a migration that cannot be taken back whole is not run, and one that fails leaves everything", async () => {
@@ -1622,6 +1651,132 @@ test("what a killed try left is cleared, and a copy that stands elsewhere is not
   expect(sql(databasePath(empty), "SELECT name FROM dishes")).toEqual([]);
   expect(sql(databasePath(empty), "SELECT hash FROM __drizzle_migrations")).toHaveLength(1);
   dropTrial(empty);
+});
+
+const holds = (dir: string, name: string) => {
+  const file = join(dir, "live/db", name);
+  if (!existsSync(file)) return undefined;
+  return sql<{ name: string }>(file, "SELECT name FROM pragma_table_info('dishes')")
+    .map((c) => c.name)
+    .join();
+};
+const NEWEST = "before-migration.db";
+const OLDER = "before-migration-older.db";
+const DAYS = 24 * 60 * 60;
+const madeAgo = (path: string, days: number) => {
+  const at = Date.now() / 1000 - days * DAYS;
+  utimesSync(path, at, at);
+};
+/** An app that was published, and then twice with a migration. */
+async function twice() {
+  const dir = await project();
+  cpSync(join(dir, "data"), join(dir, "live"), { recursive: true });
+  await pulled(dir, { ...START, one: "string" });
+  expect(start(dir)).toBe("");
+  expect([holds(dir, NEWEST), holds(dir, OLDER)]).toEqual(["id,name,allergens", undefined]);
+  await pulled(dir, { ...START, one: "string", two: "string" });
+  expect(start(dir)).toBe("");
+  return dir;
+}
+const copies = (dir: string) =>
+  readdirSync(join(dir, "live/db"))
+    .filter((name) => name.startsWith("before"))
+    .sort();
+
+test("two migrations leave two copies of the database, and a third leaves two", async () => {
+  const dir = await twice();
+  expect([holds(dir, NEWEST), holds(dir, OLDER)]).toEqual([
+    "id,name,allergens,one",
+    "id,name,allergens",
+  ]);
+  const { mode } = statSync(join(dir, "live/db/app.db"));
+  chmodSync(join(dir, "live/db/app.db"), 0o600);
+  await pulled(dir, { ...START, one: "string", two: "string", three: "string" });
+  expect(start(dir)).toBe("");
+  expect(copies(dir)).toEqual([OLDER, NEWEST]);
+  expect([holds(dir, NEWEST), holds(dir, OLDER)]).toEqual([
+    "id,name,allergens,one,two",
+    "id,name,allergens,one",
+  ]);
+  if (process.platform !== "win32")
+    expect(
+      [NEWEST, OLDER].map((name) => statSync(join(dir, "live/db", name)).mode & 0o777),
+    ).toEqual([0o600, mode & 0o777]);
+});
+
+test("a start that runs nothing leaves both copies, and one stopped after its migration still keeps the older", async () => {
+  const dir = await twice();
+  const newest = readFileSync(join(dir, "live/db", NEWEST));
+  const older = readFileSync(join(dir, "live/db", OLDER));
+  expect(start(dir, "data")).toBe("");
+  // A change and its undo, left out together.
+  await change(
+    dir,
+    { ...START, one: "string" },
+    {
+      op: "removeField",
+      args: { model: "Dish", field: "two" },
+    },
+  );
+  const io = captureIo();
+  expect(await undoLatest(dir, io, { yes: true }), io.stderr).toBe(0);
+  expect(start(dir)).toBe("");
+  expect(readFileSync(join(dir, "live/db", NEWEST))).toEqual(newest);
+  expect(readFileSync(join(dir, "live/db", OLDER))).toEqual(older);
+  // Stopped between its migration and the last name.
+  renameSync(join(dir, "live/db", OLDER), join(dir, "live/db", `${NEWEST}.1`));
+  expect(start(dir)).toBe("");
+  expect(copies(dir)).toEqual([OLDER, NEWEST]);
+  expect(readFileSync(join(dir, "live/db", OLDER))).toEqual(older);
+});
+
+test("the older copy goes after 30 days, at a start and while the app runs, and the newest stays", async () => {
+  const dir = await twice();
+  const older = join(dir, "live/db", OLDER);
+  const kept = readFileSync(older);
+  madeAgo(older, 29);
+  madeAgo(join(dir, "live/db", NEWEST), 90);
+  expect(start(dir)).toBe("");
+  expect(copies(dir)).toEqual([OLDER, NEWEST]);
+  madeAgo(older, 31);
+  expect(start(dir)).toBe("");
+  expect(copies(dir)).toEqual([NEWEST]);
+
+  writeFileSync(older, kept);
+  madeAgo(older, 29);
+  // A day passes in a moment, and the copy gets older while the app runs.
+  const runs = `const real = globalThis.setInterval, asked = [];
+globalThis.setInterval = (work, ms) => { asked.push(ms); return real(work, ms === ${DAYS * 1000} ? 20 : ms); };
+await import("./src/db/index.ts");
+const { utimesSync, existsSync } = await import("node:fs");
+const there = existsSync(${JSON.stringify(older)}), at = Date.now() / 1000 - ${31 * DAYS};
+utimesSync(${JSON.stringify(older)}, at, at);
+await new Promise((done) => setTimeout(done, 400));
+console.log(JSON.stringify([there, existsSync(${JSON.stringify(older)}), asked.includes(${DAYS * 1000})]));`;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", runs], {
+    cwd: dir,
+    env: { ...process.env, DATA_DIR: "live" },
+    encoding: "utf8",
+  });
+  expect(run.stdout.trim(), run.stderr).toBe("[true,false,true]");
+  expect(copies(dir)).toEqual([NEWEST]);
+});
+
+test("a copy that cannot be removed is said, and the app starts", async () => {
+  const dir = await twice();
+  const older = join(dir, "live/db", OLDER);
+  rmSync(older);
+  // rm refuses a folder.
+  mkdirSync(older);
+  madeAgo(older, 31);
+  const run = spawnSync(process.execPath, ["src/db/index.ts"], {
+    cwd: dir,
+    env: { ...process.env, DATA_DIR: "live" },
+    encoding: "utf8",
+  });
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.stderr).toContain("could not remove");
+  expect(run.stderr).toContain(OLDER);
 });
 
 test("a migration that attaches another database is refused, and one the owner renamed a column in is followed", async () => {

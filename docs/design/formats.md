@@ -1,5 +1,10 @@
 # Formats: how an app writes dates, times, numbers and money
 
+Optional [field number formats](../spec/v0.1.md#fields) extend this design. A field that opts in
+uses the reader's region for its displayed number. The page chooses a supported region from
+`Accept-Language` and carries the chosen locale into hydration. Fields without that setting, money,
+input parsing, dates and times still follow the app's format choices below.
+
 Status: design, 2026-11-05. Decides the question left open by the clock change (`app.clock`, 24-hour unless the app says 12): whether an app needs a region or locale setting. It does not. An app makes a few explicit choices where a reader would notice a difference, each with a readable default, and the kit writes every date, time, number and amount from those choices together with what the spec already says: the page's language, the app's time zone and its currency.
 
 ## 1. The problem

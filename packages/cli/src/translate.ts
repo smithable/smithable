@@ -4,9 +4,10 @@
 
 import { costOf, draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
-import { aiProviders, goBackFirst, pausedText, providersFor, unsaidLocations } from "./ask.js";
+import { aiProviders, goBackFirst, providersFor, unsaidLocations } from "./ask.js";
 import type { Io } from "./io.js";
 import { type OpFlags, withOperationMutation } from "./op.js";
+import { pausedText } from "./paused.js";
 import { askSpec } from "./validate.js";
 
 const WHY: Record<Untranslated, string> = {
@@ -77,11 +78,13 @@ export async function translate(
     providers,
   });
   const drafted = Object.keys(draft.texts).length;
-  const left = leftEmpty(draft);
   if (!drafted) {
-    io.err(`No texts were drafted; nothing was changed.${left}\n`);
+    io.err(
+      `${draft.paused ? pausedText(draft.paused) : `No texts were drafted; nothing was changed.${leftEmpty(draft)}`}\n`,
+    );
     return 1;
   }
+  const left = leftEmpty(draft);
   for (const [why, paths] of Object.entries(draft.missing))
     io.out(`Left empty, ${WHY[why as Untranslated]}: ${paths.join(", ")}\n`);
   const last = draft.usage.at(-1);

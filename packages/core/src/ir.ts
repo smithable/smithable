@@ -329,6 +329,9 @@ export function typeKey(type: FieldType): string {
   return `${type.model}${type.many ? "[]" : ""}`;
 }
 
+/** How a number is displayed: without grouping, as percent, or with this many decimal places. */
+export type NumberFormat = "plain" | "percent" | number;
+
 export interface FieldIR extends SemanticText {
   name: string;
   type: FieldType;
@@ -343,6 +346,7 @@ export interface FieldIR extends SemanticText {
   default?: FieldValue;
   min?: number;
   max?: number;
+  numberFormat?: NumberFormat;
   /** A computed field: its value comes from this formula and is not stored. */
   formula?: Expr;
   /** A default computed when a record is created, e.g. TODAY(). */

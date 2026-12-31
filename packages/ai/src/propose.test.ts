@@ -548,10 +548,10 @@ describe("small talk (A 151)", () => {
   });
 });
 
-test("the models are told that a year is text, unless it is a number to the app (T4755)", () => {
+test("the models are told how to display a numeric year without grouping", () => {
   const { system } = promptFor({ tier: "local" }, buildContext(index, "Add the year it was built"));
-  expect(system).toContain("A year on its own is a string");
-  expect(system).toContain("unless a formula calculates with it or it is held within bounds");
+  expect(system).toContain('For a year, use int and setNumberFormat with format "plain"');
+  expect(system).toContain("2026 reads without grouping");
 });
 
 test("a question's context leaves out the operations, and keeps the custom code after them", () => {

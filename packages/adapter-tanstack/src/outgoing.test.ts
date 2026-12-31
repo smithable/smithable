@@ -364,7 +364,7 @@ pages:
     '"total": ["total", "Total", () => row && invoiceFormulas.total(row), (v) => formatValue({ name: "total", label: "Total", kind: "money", required: false }, v, app)],',
   );
   expect(module).toContain(
-    "return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])));",
+    "return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])), said);",
   );
   expect(module).toContain('import { invoiceFormulas } from "./invoice.formulas";');
   // Listed under the text only where show names it.
@@ -373,10 +373,12 @@ pages:
   );
   expect(module).toContain('type Tx = Pick<typeof db, "select" | "insert" | "query">;');
   // Named once though show and the text both name it; an entry naming none has no list.
-  expect(module).toContain('show: ["number","total"],\n    worked: ["total"],');
+  expect(module).toContain(
+    'show: ["number","total"],\n    worked: ["total"],\n    said: ["total"],',
+  );
   expect(module.match(/worked: \[/g)).toHaveLength(1);
   expect(module).toContain(
-    "const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked) : undefined;",
+    "const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;",
   );
   // Recipients first: an entry with nobody to send to never refuses for a value it cannot work out.
   const nobody = module.indexOf("if (!to.length) continue;");
@@ -415,6 +417,38 @@ pages:
   expect(files.find((f) => f.path === "src/routes/sessions/$id.tsx")?.content).toContain(
     'tells={[{"fields":[],"list":"bookings","label":"Bookings"}]}',
   );
+});
+
+test("a message that asks who made its record may read the history, whatever else the app has (T6906)", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Trips }
+models:
+  Trip:
+    fields:
+      name: string!
+      days: decimal
+      long: bool
+incoming:
+  tripReceived:
+    create: Trip
+    as: admin
+    set: { name: "{name}", long: (10 / days > 5) }
+outgoing:
+  tripShort: { when: Trip created, where: { long: false }, to: mail, recipient: admin }
+pages:
+  trips: { crud: Trip }
+`,
+  });
+  const files = generateApp(ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  expect(module).toContain('madeBy(tx, "Trip", r.id as number, ["key:incoming-tripReceived"])');
+  expect(module).toContain('type Tx = Pick<typeof db, "select" | "insert" | "query">;');
 });
 
 test.each(["", "    trash: true\n"])("a list's mail goes to those who paid (%j)", (trash) => {
@@ -811,11 +845,11 @@ test("push and texts are sent through the kit (notifications.md §4, §5)", () =
   expect(module).toMatch(/name: "orderPushed",[\s\S]*?push: true,\n\s*mail: false,/);
   // Both: pushed and mailed.
   expect(module).toMatch(/name: "orderBoth",[\s\S]*?push: true,\n\s*\},/);
-  expect(module).toContain("if (entry.push) queuePush(tx, viewer, happening, to);");
+  expect(module).toContain("if (entry.push) queuePush(tx, viewer, happening, told);");
   expect(module).toContain("pushReaders({");
   // Texted only: a text, and no mail (notifications.md §5).
   expect(module).toMatch(/name: "orderTexted",[\s\S]*?sms: true,\n\s*mail: false,/);
-  expect(module).toContain("if (entry.sms) queueSms(tx, viewer, happening, to);");
+  expect(module).toContain("if (entry.sms) queueSms(tx, viewer, happening, told);");
   const all = files.map((f) => f.content).join("\n");
   expect(all).not.toContain("OUTGOING_PUSH");
   expect(files.some((f) => f.path === "src/kit/push.server.ts")).toBe(true);

@@ -2,16 +2,17 @@
 // transaction, works out which entries count, whom they mail and what the mail shows, and queues
 // it through src/kit/outgoing.server.ts. The data functions and actions call it.
 import {
+  type ActionValueIR,
   type AuthIR,
   type ContentIR,
   camel,
   channelsOf,
   type FieldIR,
   humanize,
+  type IncomingValueIR,
   kebab,
   type ModelIR,
   type OutgoingIR,
-  pageModel,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
@@ -25,20 +26,30 @@ import { readCode } from "./api.js";
 import { hasSignIn } from "./auth.js";
 import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
-import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
+import {
+  aggregatedLists,
+  defaultsName,
+  formulasModule,
+  formulasName,
+  lacksValue,
+  mayLack,
+} from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
 import { documentReaderName } from "./pages/document.js";
 import {
   allOf,
   composedName,
+  firstOpen,
   groupsLateNotices,
   HEADER,
   inert,
+  join,
   keyOf,
   literal,
   modelNamed,
   names,
   ownerKey,
+  recordPages,
   relatedTitle,
   SCHEMA_IMPORT,
   shownTitle,
@@ -268,11 +279,25 @@ export function marksExplained(ir: SpecIR): string[] {
 /** The import line for the data functions and actions of a model that mails. */
 export const OUTGOING_IMPORT = 'import { outgoing } from "#/generated/outgoing.server";';
 
+/** The worked-out fields a message's own words name and that may have no value, by its model: without one its change is refused. */
+export function saidWorked(ir: SpecIR, content?: ContentIR): Map<ModelIR, FieldIR[]> {
+  const said = new Map<ModelIR, FieldIR[]>();
+  for (const o of outgoingOf(ir)) {
+    const words = content?.outgoing?.[o.name];
+    const named = placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`);
+    const model = modelNamed(ir, o.when.model);
+    const fields = model.fields.filter((f) => named.includes(f.name) && lacksValue(f, model, ir));
+    if (fields.length) said.set(model, [...(said.get(model) ?? []), ...fields]);
+  }
+  return said;
+}
+
 export function outgoingModule(
   ir: SpecIR,
   t: Texts,
   ux: UxIR,
   content: ContentIR | undefined,
+  auth?: AuthIR,
 ): string {
   const entries = ir.outgoing.filter(onRecords);
   // A custom action's entries: no record, its input and output instead.
@@ -442,6 +467,23 @@ export function outgoingModule(
     }
     return undefined;
   };
+  // Where the record opens for whom an entry tells, by role, when that is not the page SHOWN links
+  // to for all of them: an owner's or an address's own page (`mine`) first; none, no link.
+  const pagesOf = (o: RecordOutgoing): Record<string, string> | undefined => {
+    const model = modelNamed(ir, o.list?.model ?? o.when.model);
+    if (!told(o) || !auth || !hasSignIn(auth) || threadOf(model)?.letter) return undefined;
+    const role = o.recipient?.kind === "role" ? o.recipient.role : undefined;
+    const pages = recordPages(model.name, ir, !role);
+    const [usual] = recordPages(model.name, ir);
+    const theirs = (role ? [role] : auth.roles.map((r) => r.name)).map(
+      (name) => [name, firstOpen(pages, auth, name)] as const,
+    );
+    if (theirs.every(([, page]) => page === usual)) return undefined;
+    return Object.fromEntries(
+      theirs.flatMap(([name, page]) => (page ? [[name, join(page.route, "")]] : [])),
+    );
+  };
+  const paged = entries.some((o) => !o.list && pagesOf(o));
   let threaded = false;
   // A change made from an incoming mail: its id joins the thread; an automatic one tells nobody.
   const threading = ir.incoming.some((i) => i.reply);
@@ -449,7 +491,7 @@ export function outgoingModule(
     const n = names(model, t);
     const lines = shown(model);
     const title = titleField(model);
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+    const [page] = recordPages(model.name, ir);
     const thread = threadOf(model);
     // The record's own title, as its page's heading.
     const own = composedName(model)
@@ -506,6 +548,68 @@ ${sendable(model)
           )
           .join(" && ")}`
       : undefined;
+  // A yes/no the condition wants as no, left empty in this very save because its formula has no
+  // value: that is no answer, so nothing is sent then (an empty one later is no, as everywhere).
+  const defaultsRead = new Set<ModelIR>();
+  const unsure = (o: RecordOutgoing): string | undefined => {
+    const model = modelNamed(ir, o.when.model);
+    const cases = model.fields.flatMap((f) => {
+      if (o.where?.[f.name] !== false) return [];
+      const empty = `r.${f.name} === null`;
+      const lacks = (values: (ActionValueIR | IncomingValueIR)[] = [], on: ModelIR) =>
+        values.some((v) => v.field === f.name && "formula" in v && mayLack(v.formula, on, ir));
+      const actions = ir.actions.flatMap((a) =>
+        !a.custom && a.on === model.name && lacks(a.set, model) ? [a.name] : [],
+      );
+      const paid = ir.payments.filter((p) => p.on === model.name && lacks(p.paid?.set, model));
+      const sets = [
+        ...actions,
+        ...ir.timers.flatMap((x) => (x.run && actions.includes(x.run) ? [`timer:${x.name}`] : [])),
+        ...paid.map((p) => `payment:${p.name}`),
+      ];
+      // Made by an incoming call or by an action, whose formula may have no value: the record's
+      // history says who made it, as one made by hand without an answer is no.
+      const makers = [
+        ...ir.incoming.flatMap((i) =>
+          (i.create === model.name && lacks(i.set, model)) ||
+          (i.reply?.create === model.name && lacks(i.reply.set, model))
+            ? [`key:incoming-${i.name}`]
+            : [],
+        ),
+        ...ir.actions.flatMap((a) => {
+          if (a.custom) return [];
+          const on = modelNamed(ir, a.on);
+          return (a.on === model.name && lacks(a.copy, on)) ||
+            (a.add ?? []).some((x) => x.model === model.name && lacks(x.values, on))
+            ? [a.name]
+            : [];
+        }),
+      ];
+      const created = `what === "created" && ${empty}`;
+      // One held for its payment is told of when that came (`before` is given then): its default can
+      // no longer be worked out as it was, so an empty one is no answer.
+      const held = model.heldByPayment;
+      const byDefault = f.defaultFormula && mayLack(f.defaultFormula, model, ir);
+      if (byDefault) defaultsRead.add(model);
+      const again = `${defaultsName(model)}.${f.name}(r as never) === null`;
+      const missing = [
+        ...(makers.length
+          ? [
+              `(${created} && madeBy(tx, ${JSON.stringify(model.name)}, r.id as number, ${JSON.stringify(makers)}))`,
+            ]
+          : []),
+        ...(byDefault ? [`(${created} && ${held ? `(before || ${again})` : again})`] : []),
+        ...(held && !byDefault && paid.length ? [`(${created} && before)`] : []),
+        ...(sets.length ? [`(${JSON.stringify(sets)}.includes(what) && ${empty})`] : []),
+      ];
+      const label = t.field(model, f).label ?? humanize(f.name);
+      return missing.length ? [`${missing.join(" || ")} ? ${JSON.stringify(label)} : `] : [];
+    });
+    if (!cases.length) return undefined;
+    const code = cases.join("");
+    const [tx, before] = [code.includes("madeBy(tx"), /\bbefore( \|\||\))/.test(code)];
+    return `(what, r${tx || before ? `, ${before ? "before" : "_before"}` : ""}${tx ? ", tx" : ""}) => ${code}undefined`;
+  };
   // Whom to mail, naming only what it reads (a role's people need no record).
   const toCode = (code: string) =>
     `to: (${/\btx\b/.test(code) ? "tx" : "_tx"}, ${/\br\./.test(code) ? "r" : "_r"}) => ${code},`;
@@ -535,18 +639,20 @@ ${sendable(model)
       const ui = fieldUi(model, f, t, ir, ux);
       return `      ${JSON.stringify(f.name)}: [${JSON.stringify(f.name)}, ${JSON.stringify(ui.label)}, () => row && ${formulasName(model)}.${f.name}(row), (v) => formatValue(${uiLiteral(ui)}, v, app)],`;
     });
-    return `  ${JSON.stringify(model.name)}: (tx, id, named) => {
+    return `  ${JSON.stringify(model.name)}: (tx, id, named, said) => {
     const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync();
     const all: Record<string, Worked> = {
 ${each.join("\n")}
     };
-    return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])));
+    return workedOut(named.flatMap((name) => (all[name] ? [all[name]] : [])), said);
   },`;
   });
   const list = entries.map((o) => {
     const model = modelNamed(ir, o.when.model);
     const worked = workedOf(o).map((f) => f.name);
     const words = content?.outgoing?.[o.name];
+    const inWords = placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`);
+    const said = worked.filter((name) => inWords.includes(name));
     const when =
       "event" in o.when
         ? o.when.event
@@ -557,6 +663,7 @@ ${each.join("\n")}
             : // Fired by the kit's payments flow (payments.md §4.3), step 2.
               `payment:${o.when.payment}`;
     const fits = conditions(o);
+    const lacks = unsure(o);
     // The texts' placeholders (outgoing-templates.md §3): a hop is read with the record, and
     // {before.<field>} wants the record before the change shown too.
     const paths = told(o) ? placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`) : [];
@@ -566,8 +673,8 @@ ${each.join("\n")}
     return `  {
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
-    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
-    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
+    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
+    ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${!o.list && pagesOf(o) ? `\n    pages: ${JSON.stringify(pagesOf(o))},` : ""}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
   // A custom action's entries: the mail shows its input and output by their labels.
@@ -598,13 +705,18 @@ ${each.join("\n")}
     if (!o.list) return [];
     const words = names(modelNamed(ir, o.list.model), t);
     const fits = o.list.where ? conditions({ ...o, where: o.list.where }) : undefined;
+    // A list mail goes to one role: its records' page is that role's, or there is no link.
+    const pages = pagesOf(o);
+    const at = pages && `, at: ${JSON.stringify(Object.values(pages)[0] ?? null)}`;
     return [
-      `  ${JSON.stringify(o.name)}: { model: ${JSON.stringify(o.list.model)}, columns: ${literal(o.list.columns)}, send: ${o.empty === "send"}${o.list.limit ? `, limit: ${o.list.limit}` : ""}, subject: ${JSON.stringify(`${words.pluralLabel}: {date}`)}${fits ? `, fits: ${fits}` : ""} },`,
+      `  ${JSON.stringify(o.name)}: { model: ${JSON.stringify(o.list.model)}, columns: ${literal(o.list.columns)}, send: ${o.empty === "send"}${o.list.limit ? `, limit: ${o.list.limit}` : ""}, subject: ${JSON.stringify(`${words.pluralLabel}: {date}`)}${fits ? `, fits: ${fits}` : ""}${at ?? ""} },`,
     ];
   });
   const body = [...showers, ...senders, ...workers, ...list, ...afterList].join("\n");
   const replies = entries.some((o) => o.replyTo);
   const roles = mails.some(forRole);
+  const listsAt = listed.some((line) => line.includes(", at: "));
+  const unsured = body.includes("\n    unsure: ");
   const ones = body.includes("one(tx,");
   const trashOne = body.includes(".deletedAt)");
   const live = trashOne || /isNull\(schema\.\w+\.payHeldAt\)/.test(body);
@@ -612,16 +724,98 @@ ${each.join("\n")}
   const drizzle = [
     ...(live || threaded ? ["and"] : []),
     ...(threaded ? ["asc"] : []),
-    ...(ones || users || threaded || body.includes("eq(") ? ["eq"] : []),
+    ...(ones || users || threaded || paged || body.includes("eq(") ? ["eq"] : []),
     ...(body.includes("inArray(") ? ["inArray"] : []),
     ...(live ? ["isNull"] : []),
     ...(users ? ["type SQL"] : []),
   ];
-  return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
-${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}import type { Viewer } from "#/kit/access";
-${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...workedBy.keys()].map((m) => `import { ${formulasName(m)} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+  // Told of a payment that came in, each entry stands alone: the money is taken, so a message that
+  // cannot be written is left out and said in Activity, and never undoes the payment.
+  const paid = ir.payments.some((p) => toldAbout(ir, p.on));
+  const seen = mails.length || unsured ? "viewer" : "_viewer";
+  const rest = `model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}`;
+  const given = `tx, viewer, model, what, record, before${lateNotices ? ", claimRecipient" : ""}`;
+  const telling = `    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
+    unsured
+      ? `
+    const missing = entry.unsure?.(what, record, before, tx);
+    if (missing) {
+      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, field: missing } });
+      continue;
+    }`
+      : ""
+  }${
+    calls.length
+      ? `
+    if (entry.target) {
+      const sent = SENT[model]?.(record);
+      if (sent)
+        queueCall(tx, {
+          entry: entry.name,
+          model,
+          record: record.id as number,
+          target: entry.target,
+          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
+        });
+      continue;
+    }`
+      : ""
+  }${
+    mails.length
+      ? `
+    const shown = SHOWN[model]?.(tx, record);
+    if (!shown || !entry.to) continue;
+    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
+    const to = entry.to(tx, record);
+${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
+    ${
+      workers.length
+        ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
+    // The worked-out values it names, worked out now: one its texts name and that has no value refuses the change.
+    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked, entry.said) : undefined;
+    // A worked-out field joins the listed fields only where show names it; a placeholder fills its value.
+    const labels = worked && Array.isArray(entry.show) ? [...pageLabels, ...worked.labels] : pageLabels;
+    const values = worked ? { ...pageValues, ...worked.values } : pageValues;`
+        : "const { title, labels, values, ...rest } = shown;"
+    }
+    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
+    const more = entry.more?.(tx, record);
+    ${paged ? `// Each told of it on a page of theirs: the same mail but for its link.\n    for (const [link, told] of entry.pages ? byPage(tx, entry.pages, record.id as number, to) : [[rest.link, to] as const]) {\n    ` : ""}// The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
+    const fill = (text: string, oneLine = false) =>
+      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(${paged ? "link" : "rest.link"}) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
+    const happening: Happening = { ...rest,${paged ? " link," : ""} subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}
+    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, ${paged ? "told" : "to"}, entry.when === "created");${paged ? "\n    }" : ""}`
+      : ""
+  }
+`;
+  const tellOne = paid
+    ? `/** Queues what one entry asks for of a change, when it counts. */
+function tellOne(entry: (typeof ENTRIES)[number], tx: Tx, ${seen}: Viewer | null, ${rest}): void {
+${telling.replaceAll("continue;", "return;")}}
 
-type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking ? ' | "query"' : ""}>;
+`
+    : "";
+  const tellsPaid = `
+
+/**
+ * \`outgoing\` for a payment that came in: the money is taken, so nothing here refuses it. A message
+ * that cannot be written, as a value it names has none, is left out whole and said in Activity.
+ */
+export function outgoingPaid(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], viewer: Viewer, model: string, what: string, record: Row, before?: Row): void {
+  for (const entry of ENTRIES)
+    try {
+      tx.transaction((one) => tellOne(entry, one, viewer, model, what, record, before));
+    } catch (error) {
+      if (!(error instanceof Conflict)) throw error;
+      const field = /^no-value:(.+)$/.exec(error.message)?.[1];
+      audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, ...(field ? { field } : { reason: error.message }) } });
+    }
+}`;
+  return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
+${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}${paid ? 'import { Conflict, type Viewer } from "#/kit/access";' : 'import type { Viewer } from "#/kit/access";'}
+${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+
+type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking || body.includes("madeBy(tx") ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
 
 /** The targets the outgoing section calls: the only ones src/kit/tell.server.ts may call too. */
@@ -653,7 +847,29 @@ function one(tx: Tx, table: SQLiteTable, id: SQLiteColumn, column: SQLiteColumn,
     ? `
 /** The users that fit, with their addresses. */
 function people(tx: Tx, where: SQL): Recipient[] {
-  return tx.select({ id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+  return tx.select({ ${paged ? "role: schema.user.role, " : ""}id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+}
+`
+    : ""
+}${
+  paged
+    ? `
+/**
+ * The people told, by where the record opens for each: on a page their role may open, else no link.
+ * An address that is no user's gets the page of whoever signs in with it for the first time.
+ */
+function byPage(tx: Tx, pages: Record<string, string>, record: number, to: (Recipient & { role?: string | null })[]): [string | undefined, Recipient[]][] {
+  const groups = new Map<string | undefined, Recipient[]>();
+  for (const person of to) {
+    const email = person.email?.trim().toLowerCase();
+    const role =
+      person.role ??
+      (email && tx.select({ role: schema.user.role }).from(schema.user).where(eq(schema.user.email, email)).get()?.role) ??
+      ${JSON.stringify(auth?.defaultRole)};
+    const link = Object.hasOwn(pages, role) ? \`\${pages[role]}\${record}\` : undefined;
+    groups.set(link, [...(groups.get(link) ?? []), person]);
+  }
+  return [...groups];
 }
 `
     : ""
@@ -721,7 +937,7 @@ ${
   workers.length
     ? `
 /** The worked-out values a mail names, worked out when it is written (record-documents.md §3). */
-const WORKED: Record<string, (tx: Tx, id: number, named: string[]) => ReturnType<typeof workedOut>> = {
+const WORKED: Record<string, (tx: Tx, id: number, named: string[], said?: string[]) => ReturnType<typeof workedOut>> = {
 ${workers.join("\n")}
 };
 `
@@ -755,7 +971,7 @@ const ENTRIES: {
   name: string;
   model: string;
   when: string;
-  fits?: (r: Row) => boolean;
+  fits?: (r: Row) => boolean;${unsured ? "\n  /** The field its condition wants as no and whose formula has no value in this very save: nothing is sent. */\n  unsure?: (what: string, r: Row, before: Row | undefined, tx: Tx) => string | undefined;" : ""}
   /** For a change: only one of these fields changing counts. */
   fields?: string[];
   subject?: string;
@@ -769,8 +985,8 @@ const ENTRIES: {
   /** The texts use {before.<field>}: the record before the change is read too. */
   before?: true;
   /** The texts' placeholders one reference away, read with the record. */
-  more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
-  to?: (tx: Tx, r: Row) => Recipient[];${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
+  more?: (tx: Tx, r: Row) => Record<string, string>;${workers.length ? "\n  /** The worked-out fields its show and texts name. */\n  worked?: string[];\n  /** Those its texts name: one without a value refuses the change. */\n  said?: string[];" : ""}${views.length ? "\n  /** Mails each recipient a link to a copy of the record's document, open this many days. */\n  view?: number;" : ""}${pays.length ? "\n  /** Mails each recipient a link to pay for the record, through this payments entry. */\n  pay?: string;" : ""}
+  to?: (tx: Tx, r: Row) => Recipient[];${paged ? "\n  /** Where the record opens for each role told, where that is not the same page for all. */\n  pages?: Record<string, string>;" : ""}${roles ? "\n  /** The role it is mailed to: said in Activity when nobody has it. */\n  role?: string;" : ""}${
     pushes.length || texts.length
       ? `
   /** Pushed to the browsers of those who turned it on (notifications.md §4), texted (§5); not mailed when its mail is false. */
@@ -788,7 +1004,7 @@ ${list.join("\n")}
 ${
   listed.length
     ? `/** The list mails (docs/design/reports.md §2.2): what each shows, by entry. */
-const LISTS: Record<string, { model: string; columns: string[]; send: boolean; limit?: number; subject: string; fits?: (r: Row) => boolean }> = {
+const LISTS: Record<string, { model: string; columns: string[]; send: boolean; limit?: number; subject: string; fits?: (r: Row) => boolean${listsAt ? "; at?: string | null" : ""} }> = {
 ${listed.join("\n")}
 };
 
@@ -804,7 +1020,15 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   if (!fitting.length && !list.send) return;
   const shown = fitting
     .slice(0, list.limit)
-    .flatMap((r) => SHOWN[list.model]?.(tx, r) ?? []);
+    .flatMap((r) => ${
+      listsAt
+        ? `{
+      const row = SHOWN[list.model]?.(tx, r);
+      // On the page the role it goes to opens them on; none, no link.
+      return row ? [list.at === undefined ? row : { ...row, link: list.at ? \`\${list.at}\${r.id}\` : undefined }] : [];
+    }`
+        : "SHOWN[list.model]?.(tx, r) ?? []"
+    });
   const fill = (text: string, oneLine = false) =>
     fillText(text, { count: String(fitting.length), date: dayWords(day) }, oneLine);
   const table = listText(shown, list.columns, fitting.length);
@@ -827,57 +1051,31 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
 
 `
     : ""
-}/**
+}${
+  body.includes("madeBy(tx")
+    ? `/** Whether one of these made the record, an incoming call or an action: its history says so. */
+function madeBy(tx: Tx, model: string, id: number, makers: string[]): boolean {
+  const line = tx.query.auditLog.findFirst({
+    where: (t, { and, eq, inArray }) => and(eq(t.model, model), eq(t.recordId, id), inArray(t.action, ["created", "copied"])),
+    orderBy: (t, { desc }) => desc(t.id),
+  }).sync();
+  return !!line && (makers.includes(line.who) || makers.includes(String((line.details as Record<string, unknown> | null)?.by)));
+}
+
+`
+    : ""
+}${tellOne}/**
  * Queues what a change asks for, in its transaction: \`what\` is created, changed, deleted or the
  * action's name; \`record\` the record after (a deleted one as it was), \`before\` before a change.
  */
-export function outgoing(tx: Tx, ${mails.length ? "viewer" : "_viewer"}: Viewer | null, model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
-  for (const entry of ENTRIES) {
-    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
-      calls.length
-        ? `
-    if (entry.target) {
-      const sent = SENT[model]?.(record);
-      if (sent)
-        queueCall(tx, {
-          entry: entry.name,
-          model,
-          record: record.id as number,
-          target: entry.target,
-          body: JSON.stringify({ event: entry.name, model, happened: what, at: new Date().toISOString(), record: picked(sent, entry.show), ...(entry.previous && before ? { before: changedBefore(SENT[model]?.(before) ?? {}, sent, entry.show) } : {}), mark: entry.mark }),
-        });
-      continue;
-    }`
-        : ""
-    }${
-      mails.length
-        ? `
-    const shown = SHOWN[model]?.(tx, record);
-    if (!shown || !entry.to) continue;
-    // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
-    const to = entry.to(tx, record);
-${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
-    ${
-      workers.length
-        ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
-    // The worked-out values it names, worked out now: one without a value refuses the change.
-    const worked = entry.worked ? WORKED[model]?.(tx, record.id as number, entry.worked) : undefined;
-    // A worked-out field joins the listed fields only where show names it; a placeholder fills its value.
-    const labels = worked && Array.isArray(entry.show) ? [...pageLabels, ...worked.labels] : pageLabels;
-    const values = worked ? { ...pageValues, ...worked.values } : pageValues;`
-        : "const { title, labels, values, ...rest } = shown;"
-    }
-    const prior = before && (entry.previous || entry.before) ? SHOWN[model]?.(tx, before) : undefined;
-    const more = entry.more?.(tx, record);
-    // The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
-    const fill = (text: string, oneLine = false) =>
-      fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(rest.link) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest, subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, to);` : ""}
-    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, to, entry.when === "created");`
-        : ""
-    }
-  }
+export function outgoing(tx: Tx, ${paid ? "viewer" : seen}: Viewer | null, ${rest}): void {${threading ? "\n  if (arriving.getStore()?.quiet) return;" : ""}
+${
+  paid
+    ? `  for (const entry of ENTRIES) tellOne(entry, ${given});`
+    : `  for (const entry of ENTRIES) {
+${telling}  }`
 }
+}${paid ? tellsPaid : ""}
 ${
   pushes.length
     ? `

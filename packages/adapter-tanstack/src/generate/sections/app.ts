@@ -130,7 +130,12 @@ export const app: SectionGenerator = {
         ]
       : []),
     ...(ir.outgoing.length
-      ? [generated("src/generated/outgoing.server.ts", outgoingModule(ir, t, ux, options.content))]
+      ? [
+          generated(
+            "src/generated/outgoing.server.ts",
+            outgoingModule(ir, t, ux, options.content, auth),
+          ),
+        ]
       : []),
     ...(liveModels(ir, auth).length
       ? [generated("src/routes/api/live.ts", liveRoute(ir, t, liveModels(ir, auth)))]

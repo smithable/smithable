@@ -1,0 +1,8 @@
+id: timer-mail-with-action
+title: The mail a timer sends about its action was queued after the action and not with it, so a stop or a failing hook in between could lose the mail.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers, section:outgoing]
+migration: none

@@ -159,6 +159,24 @@ const checks = [
   ["marketplace", "reviewFlow", "seller-pages", ["smithable.auth.yml.roles.*.pages=all"]],
   ["ultra", "workshopAccessFlow", "staff-draft", ["smithable.auth.yml.roles.*.read=all"]],
   ["ultra", "workshopAccessFlow", "staff-reviews", ["smithable.auth.yml.roles.*.review"]],
+  [
+    "ultra",
+    "numberFormatsFlow",
+    "no-number-grouping",
+    ["smithable.yml.models.*.fields.*.numberFormat=plain"],
+  ],
+  [
+    "ultra",
+    "numberFormatsFlow",
+    "unscaled-percent",
+    ["smithable.yml.models.*.fields.*.numberFormat=percent"],
+  ],
+  [
+    "ultra",
+    "numberFormatsFlow",
+    "regional-fixed-decimals",
+    ["smithable.yml.models.*.fields.*.numberFormat"],
+  ],
   ["ultra", "builtWithFlow", "built-with", ["smithable.ux.yml.builtWith"]],
   [
     "booking",

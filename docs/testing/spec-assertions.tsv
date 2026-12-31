@@ -157,6 +157,9 @@ smithable.yml.models.*.fields.*.formula	crm	crmFormsFlow	if (specFailed("field-f
 smithable.yml.models.*.fields.*.locked	invoicing	invoiceFormsFlow	if (specFailed("field-locked", await number.isEditable())) throw new Error("a paid invoice's number can be changed");
 smithable.yml.models.*.fields.*.max	invoicing	invoiceFormsFlow	if (specFailed("field-max", over !== 0)) throw new Error("a VAT rate above its maximum was saved");
 smithable.yml.models.*.fields.*.min	crm	crmFormsFlow	if (specFailed("field-min", below !== 0)) throw new Error("a credit limit below its minimum was saved");
+smithable.yml.models.*.fields.*.numberFormat	ultra	numberFormatsFlow	if (specFailed("regional-fixed-decimals", !marks || !fallback)) throw new Error("the material weight must use two places and the reader's marks or fallback");
+smithable.yml.models.*.fields.*.numberFormat=percent	ultra	numberFormatsFlow	if (specFailed("unscaled-percent", !(await german.getByText("25 %", { exact: true }).count()))) throw new Error("25 percentage points must read as 25 %");
+smithable.yml.models.*.fields.*.numberFormat=plain	ultra	numberFormatsFlow	if ( specFailed("no-number-grouping", !(await german.getByText("2026", { exact: true }).count())) ) throw new Error("the year must read as 2026 without grouping");
 smithable.yml.models.*.fields.*.type	crm	browserFlow	if (specFailed("field-type", !page.url().endsWith("/customers/new"))) throw new Error("a money field took a word");
 smithable.yml.models.*.fields.*.unique	invoicing	invoiceFormsFlow	if (specFailed("field-unique", same !== 1)) throw new Error("two invoices have one number");
 smithable.yml.models.*.namedBy	booking	bookingFormsFlow	if (specFailed("named-by", !/^[A-Za-z ]+ · .*\d{2}:\d{2}/.test(named))) throw new Error(`a session is offered as ${named}`);

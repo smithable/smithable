@@ -46,6 +46,7 @@ import {
   type ListTree,
   listedModel,
   listTree,
+  mayLack,
   totalsOf,
   withFormulasName,
 } from "./formulas.js";
@@ -80,7 +81,7 @@ import {
 } from "./occupies.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
-import { sortedByName } from "./pages/reading.js";
+import { acceptsTextOrder, sortedAfterRead } from "./pages/reading.js";
 import { payToCreate, workedAmount } from "./payments.js";
 import {
   addable,
@@ -110,11 +111,13 @@ import {
   ownerNamedBySome,
   ownerOf,
   parentRefs,
+  recordPages,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  severalPages,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -464,6 +467,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
+  // On several pages: the one this viewer may open, its address given with the places.
+  const formAsked = formPage !== undefined && severalPages(model.name, ir, auth);
   const reservation =
     capacity && perModel
       ? `
@@ -474,7 +479,7 @@ export const ${reserveNames(model).places} = createServerFn()
     const viewer = await currentViewer();
     if (!${perData}.canRead(viewer, id)) return null;
     const own = viewer ? await ${n.data}.ownFor(viewer, id) : [];
-    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);
+    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);${formAsked ? `\n    const at = pageFor(${JSON.stringify(model.name)}, viewer);` : ""}
     return {
       left: Math.max(0, max - taken),
       max,
@@ -484,7 +489,7 @@ export const ${reserveNames(model).places} = createServerFn()
       own,
       // The first of them, for an app's own copy of the block from before it had them all.
       mine: own[0]?.id,
-      canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
+      canBook: allows(${n.access}.create, viewer)${formAsked ? " && at !== undefined" : formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},${formAsked ? `\n      form: at && \`\${at}new?${capacity.per}=\${id}\`,` : ""}
       signedIn: viewer !== null,
     };
   });
@@ -531,7 +536,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
     ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
 }${paid ? 'import { paidAndKept } from "./paid.guard.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
-import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? `\nimport { ${formAsked ? "pageFor" : "pageAccess"} } from "./pages";` : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
@@ -817,7 +822,7 @@ const bookedInOneStep = (model: ModelIR) =>
 /** The form that books a place when the record needs more: its page, which fills in what it is on. */
 function bookingForm(model: ModelIR, ir: SpecIR): { page: PageIR; per: string } | undefined {
   const per = model.capacity?.per;
-  const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+  const [page] = recordPages(model.name, ir);
   return per && page && parentRefs(model, ir).some((p) => p.field.name === per)
     ? { page, per }
     : undefined;
@@ -841,7 +846,7 @@ export function reserveElement(
   const form = oneStep ? undefined : bookingForm(booked, ir);
   const book = oneStep
     ? ` book={${r.book}}`
-    : form
+    : form && !severalPages(booked.name, ir, auth)
       ? ` form={\`${join(form.page.route, "new")}?${form.per}=\${${id}}\`}`
       : "";
   add(bn.module, r.places, ...(oneStep ? [r.book] : []), bn.remove);
@@ -903,7 +908,11 @@ export function dataModule(
     // NOW() is an ISO text; a datetime column is written from a Date, as a form or an import gives it.
     const value = `${defaultsName(model)}.${f.name}(values)`;
     const instant = f.type.kind === "scalar" && f.type.name === "datetime";
-    return `  if (values.${dataKey(f)} === undefined) values.${dataKey(f)} = ${instant ? `new Date(${value})` : value};`;
+    const missing = `  if (values.${dataKey(f)} === undefined)`;
+    // A formula without a value leaves the date empty, never a day in 1970.
+    if (instant && f.defaultFormula && mayLack(f.defaultFormula, model, ir))
+      return `${missing} { const at = ${value}; values.${dataKey(f)} = at ? new Date(at) : null; }`;
+    return `${missing} values.${dataKey(f)} = ${instant ? `new Date(${value})` : value};`;
   });
   // Before them, the plain defaults that they read.
   const theyRead = new Set(
@@ -1512,7 +1521,7 @@ const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} }
     : ""
 }export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
@@ -1954,7 +1963,7 @@ function apiFunctions(c: ApiBlock): string {
         \`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`,
       );
     const pick = { sum, average: avg, smallest: min, largest: max }[how];
-    const value = db.select({ v: pick(column) }).from(${n.table}).where(condition).get()?.v;
+    const value = db.select({ v: pick(finite(column)) }).from(${n.table}).where(condition).get()?.v;
     if (value === null || value === undefined) return null;
     return money ? Number(value) / 100 : Number(value);
   },
@@ -1981,7 +1990,7 @@ function apiFunctions(c: ApiBlock): string {
     const row = db
       .select({ id: ${n.table}.id, title: ${n.table}.${titleColumn} })
       .from(${n.table})
-      .where(and(condition, isNotNull(column)))
+      .where(and(condition, isNotNull(finite(column))))
       .orderBy(how === "largest" ? desc(column) : asc(column), asc(${n.table}.id))
       .limit(1)
       .get();
@@ -2027,7 +2036,7 @@ function apiFunctions(c: ApiBlock): string {
     const column = Object.hasOwn(NUMBERS, field) ? NUMBERS[field] : undefined;
     if (how !== "count" && !column)
       throw new BadInput(\`\${how} needs a number field: \${[...Object.keys(NUMBERS), ...COMPUTED].join(", ") || "there are none"}.\`);
-    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](column);
+    const pick = how === "count" || !column ? count() : { sum, average: avg, smallest: min, largest: max }[how](finite(column));
     return named(
       db
         .select({ value: key, number: pick })
@@ -2618,6 +2627,18 @@ ${indent}}`
       ? `tx.update(${n.table}).set({ deletedAt: when, deletedBy: personOf(viewer) }).where(and(eq(${n.table}.id, ${id}), isNull(${n.table}.deletedAt))).returning().get()`
       : `tx.delete(${n.table}).where(eq(${n.table}.id, ${id})).returning().get()`;
   const goneAction = trashing ? "trashed" : "deleted";
+  const nameBefore = (id: string, indent: string) =>
+    composedName(model)
+      ? `${indent}const named = tx.query.${n.tableKey}.findFirst({ where: eq(${n.table}.id, ${id}), ...${nameColumns(ir, model)} }).sync();
+${indent}const title = named ? ${nameFunction(model)}(${self}.shownRefs(viewer, [named])[0] ?? named) : String(${id});
+`
+      : "";
+  const auditTitle = composedName(model)
+    ? "title"
+    : longTitle(model)
+      ? `titleOf(gone.${titleKey})`
+      : `gone.${titleKey}`;
+
   // With the title, for the facts a refused delete carries.
   const selectTitled =
     group.length && titleField(model) !== "id"
@@ -2652,9 +2673,9 @@ ${indent}}`
         if (!current) throw new AccessDenied(viewer !== null);
         // A delete from the record's page, refused when the record changed since the page showed it.
         if (seen !== undefined && current.updatedAt.getTime() !== seen) throw new BadInput(w.changedSinceShown);${signedIn ? `\n        check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("        ", "!byGrant && ")}${cancelCheck("id", "        ")}
-${whole("[id]", "        ")}${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}        const gone = ${goneBy("id")};
+${whole("[id]", "        ")}${needed.length ? `${keepBefore("[id]").replace("\n      ", "        ")}${keepBefore("[id]") ? "\n" : ""}` : ""}${groupCheck("id", "row", "        ")}${trashing ? "        const when = new Date();\n" : ""}${nameBefore("id", "        ")}        const gone = ${goneBy("id")};
         if (gone) {
-          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
+          audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: id, title: ${auditTitle} });${tell('"deleted"', "gone").replace("\n        ", "\n          ")}${sends ? `\n          ${trashing ? `endLinks(tx, viewer, "${model.name}", id, "trashed");` : `removeCopies(tx, "${model.name}", id);`}` : ""}${groupTrash("id", "          ")}
         }${keepAfter("[id]", (c) => `eq(${c}, \`${model.name}:\${id}\`)`).replaceAll("\n      ", "\n        ")}
       });
     } catch (error) {
@@ -2700,9 +2721,9 @@ ${
           // viewer's reach meanwhile is refused, and so is one past its deadline (T819).
           const current = tx.select().from(${n.table}).where(and(eq(${n.table}.id, row.id), ${self}.readable(viewer))).get();
           if (!current) throw new AccessDenied(viewer !== null);${signedIn ? `\n          check(${n.access}.delete, viewer, ${ownerOf(model, n, "current")});` : ""}${closedCheck("          ")}${cancelCheck("row.id", "          ")}
-${groupCheck("row.id", "row", "          ")}          const gone = ${goneBy("row.id")};
+${groupCheck("row.id", "row", "          ")}${nameBefore("row.id", "          ")}          const gone = ${goneBy("row.id")};
           if (gone) {
-            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${longTitle(model) ? `titleOf(gone.${titleKey})` : `gone.${titleKey}`} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
+            audit(tx, viewer, { action: "${goneAction}", model: "${model.name}", record: row.id, title: ${auditTitle} });${tell('"deleted"', "gone").replace("\n        ", "\n            ")}${sends ? `\n            ${trashing ? `endLinks(tx, viewer, "${model.name}", row.id, "trashed");` : `removeCopies(tx, "${model.name}", row.id);`}` : ""}${groupTrash("row.id", "            ")}
           }
         } catch (error) {
           const refused = refusal(error);
@@ -2896,6 +2917,7 @@ ${publicWhere ? `    if (scope === "public") return ${publicWhere};\n` : ""}    
 
 /** What a model's list page reads of it (docs/design/paging.md). */
 interface PageBlock {
+  t: Texts;
   model: ModelIR;
   n: ReturnType<typeof names>;
   ir: SpecIR;
@@ -2930,7 +2952,7 @@ function pageFunction(c: PageBlock): string {
       totals.length
         ? `
     // The list's totals row, over every record that fits, not only this page (intents.md §5).
-    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(\${${n.table}.${k}}), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
+    const sums = db.select({ ${totals.map((k) => `${k}: sql<number>\`coalesce(sum(case when abs(\${${n.table}.${k}}) < 9e999 then \${${n.table}.${k}} end), 0)\``).join(", ")} }).from(${n.table}).where(condition).get() ?? { ${totals.map((k) => `${k}: 0`).join(", ")} };`
         : ""
     }
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
@@ -2956,7 +2978,7 @@ const listsByName = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
     (p) =>
       p.pattern.kind === "crud" &&
       p.pattern.model === model.name &&
-      sortedByName(model, ux.pages[p.id]),
+      (sortedAfterRead(model, ux.pages[p.id]) || acceptsTextOrder(model, ux.pages[p.id])),
   );
 
 /** Whether a page lets the model's list be read one record after another (`table.read`). */
@@ -2969,9 +2991,9 @@ const readsList = (model: ModelIR, ir: SpecIR, ux: UxIR) =>
 const orderType = (byName: boolean) =>
   byName ? "SQL | { by: string; descending?: boolean }" : "SQL";
 
-/** sorted: the whole list in an order no query can give (`sortedByName`). */
+/** sorted: the whole list in an order no query can give (`sortedAfterRead`). */
 function sortedFunction(c: PageBlock): string {
-  const { n, ownedAuto, listWith, asListed } = c;
+  const { n, ownedAuto, listWith, asListed, t } = c;
   const self = n.data;
   return `
   /**
@@ -2984,7 +3006,7 @@ function sortedFunction(c: PageBlock): string {
       where: and(${self}.readable(viewer), where),${withClause(listWith, "      ")}
       orderBy: (t, { desc }) => desc(t.id),
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return sortRows(", ", by, descending)")}
+    ${asListed("rows", "return sortRows(", `, by, descending, ${JSON.stringify(t.language ?? "en")})`)}
   },
 `;
 }
@@ -4291,7 +4313,7 @@ interface ImportsBlock extends DataBlock {
   drizzle: string[];
   lined: boolean;
   referenced: boolean;
-  /** One of its lists is sorted whole (`sortedByName`). */
+  /** One of its lists is sorted whole (`sortedAfterRead`). */
   byName: boolean;
   composedRefs: ReturnType<typeof references>;
   mails: boolean;
@@ -4450,7 +4472,7 @@ ${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || by
   .join(
     "",
   )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
-${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
+${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? `import { ${workedAmount(model.fields.find((f) => f.name === payEntry.amount) as FieldIR) ? "amountToPay, " : ""}askPayment } from "#/kit/payments.server";` + '\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[
   ...others,
@@ -4482,9 +4504,11 @@ function tallyFunction(c: NamesBlock): string {
   async tally(viewer: Viewer | null, by: { key?: SQLWrapper; part?: SQLWrapper; value?: SQLWrapper } = {}, where?: SQL) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const { key = sql\`null\`, part = sql\`null\`, value = sql\`1\` } = by;
+    // A stored number that is none (Infinity, from a division by zero before it had no value) counts as empty.
+    const number = sql\`case when abs(\${value}) < 9e999 then \${value} end\`;
     const groups = [by.key, by.part].flatMap((group) => (group ? [sql\`\${group}\`] : []));
     return db
-      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${value}), 0)\`, count: sql<number>\`count(\${value})\` })
+      .select({ key: sql<unknown>\`\${key}\`, part: sql<unknown>\`\${part}\`, records: count(), total: sql<number>\`coalesce(sum(\${number}), 0)\`, count: sql<number>\`count(\${number})\` })
       .from(${n.table})
       .where(and(${self}.readable(viewer), where))
       .groupBy(...groups)

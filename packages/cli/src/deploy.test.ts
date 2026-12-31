@@ -442,7 +442,7 @@ test("a deploy puts back only a copy the new version wrote, whatever the clock s
   expect(copyThere(() => ({ status: 1, stdout: "" }), "i", "v")).toBeUndefined();
 });
 
-test.each(["stop", "remove", "neither", "preflight"])(
+test.each(["stop", "stop candidate", "remove", "neither", "preflight"])(
   "Docker deploy checks quiescence during %s recovery",
   async (failure) => {
     const dir = tempDir("deploy-switch-");
@@ -453,6 +453,7 @@ test.each(["stop", "remove", "neither", "preflight"])(
     let parked = false,
       running = true,
       started = false,
+      created = false,
       madeCopy = false;
     const reply = (status = 0, stdout = "") => ({ status, stdout, stderr: "" });
     const calls: string[][] = [];
@@ -464,16 +465,24 @@ test.each(["stop", "remove", "neither", "preflight"])(
           return reply(0, running || started ? "running" : "exited");
         if (args.includes("name=^/app-previous$"))
           return reply(0, parked ? `${old} ${running ? "running" : "exited"}` : "");
-        return reply(0, started ? `${next} running` : parked ? "" : `${old} running`);
+        return reply(
+          0,
+          started ? `${next} running` : created ? `${next} exited` : parked ? "" : `${old} running`,
+        );
       }
       if (command === "rename" && id === old) parked = third === "app-previous";
+      if (command === "stop" && id === next) {
+        if (failure === "stop candidate") return reply(1);
+        started = false;
+        return reply();
+      }
       if (command === "stop") {
         if (failure === "stop") return reply(1);
         running = false;
         madeCopy = true;
       }
       if (command === "run" && args.includes("-d")) {
-        started = true;
+        started = created = true;
         return reply(failure === "preflight" ? 0 : 1);
       }
       if (command === "logs" && failure === "preflight") {
@@ -481,7 +490,7 @@ test.each(["stop", "remove", "neither", "preflight"])(
       }
       if (command === "rm" && args.includes(next)) {
         if (failure === "remove") return reply(1);
-        started = false;
+        created = false;
       }
       if (command === "run" && args.includes("--entrypoint")) {
         if (args.at(-1)?.includes("console.log(['there'"))
@@ -512,19 +521,144 @@ test.each(["stop", "remove", "neither", "preflight"])(
       expect(calls.some((args) => args.includes("-d"))).toBe(false);
       expect(messages).toContain("could not confirm that the previous container stopped");
     } else {
-      expect(reads).toHaveLength(failure === "neither" ? 2 : 1);
+      expect(reads).toHaveLength(failure === "neither" || failure === "remove" ? 2 : 1);
       expect(calls.findIndex((args) => args.includes("--entrypoint"))).toBeGreaterThan(
         calls.findIndex(([cmd]) => cmd === "stop"),
       );
-      if (failure === "remove") expect(messages).toContain("No data was restored");
-      else if (failure === "preflight") {
-        expect(calls).toContainEqual(["rm", "-f", next]);
+      if (failure === "stop candidate") expect(messages).toContain("No data was restored");
+      else if (failure === "remove") {
+        expect(messages).toContain("could not remove");
+        expect(calls).not.toContainEqual(["start", old]);
+      } else if (failure === "preflight") {
+        expect(calls).toContainEqual(["rm", next]);
         expect(calls).toContainEqual(["start", old]);
         expect(messages).toContain("The previous version runs again");
       } else {
         expect(reads[1]?.at(-1)).toContain(`1.${"c".repeat(64)}`);
         expect(calls).toContainEqual(["start", old]);
       }
+    }
+  },
+);
+
+test.each(["parked", "starting", "busy", "restore failed", "other run", "healthy"])(
+  "Docker deploy resumes a switch interrupted while %s",
+  async (phase) => {
+    const dir = tempDir("deploy-resume-");
+    writeFileSync(join(dir, "package.json"), '{"name":"app"}');
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: App\nmodels: {}\n");
+    const previous = "a".repeat(64),
+      candidate = "b".repeat(64);
+    const earlier = `there 1.${"c".repeat(64)}`;
+    const calls: string[][] = [];
+    let parked = false,
+      running = true,
+      started = false,
+      cut = false;
+    let labels: string[] = [];
+    const reply = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const counts = () => signals.map((s) => process.listenerCount(s));
+    const before = counts();
+    let during: number[] = [];
+    fakeDocker.run = (args) => {
+      calls.push(args);
+      const [command, id, third] = args;
+      if (command === "ps") {
+        if (args.includes("volume=app-data"))
+          return reply(running || started || (cut && phase === "busy") ? "running" : "exited");
+        if (args.includes("name=^/app-previous$"))
+          return reply(parked ? `${previous} ${running ? "running" : "exited"}` : "");
+        if (!parked) return reply(`${previous} running`);
+        const filter = args.find((s) => s.startsWith("label="));
+        if (filter && !labels.includes(filter.slice(6))) return reply();
+        return reply(labels.length ? `${candidate} ${started ? "running" : "exited"}` : "");
+      }
+      if (command === "rename" && id === previous) parked = third === "app-previous";
+      if (command === "stop" && id === previous) {
+        running = false;
+        during = counts();
+        if (!cut && phase === "parked") throw new Error("cut");
+      }
+      if (command === "run" && args.includes("--entrypoint")) {
+        if (args.at(-1)?.includes("console.log(['there'")) return reply(earlier);
+        return reply(phase === "restore failed" ? "" : "restored");
+      }
+      if (command === "run" && args.includes("-d")) {
+        labels = args.filter((_, i) => args[i - 1] === "--label");
+        started = true;
+        if (!cut) throw new Error("cut");
+      }
+      if (command === "inspect")
+        return reply(
+          labels
+            .find((s) => s.startsWith("smithable.rollback="))
+            ?.slice("smithable.rollback=".length),
+        );
+      if (command === "rm" && id === previous) return { ...reply(), status: 1 };
+      if (command === "stop" && id === candidate) started = false;
+      if (command === "rm" && args.includes(candidate)) labels = [];
+      if (command === "start" && id === previous) running = true;
+      return reply();
+    };
+    let messages = "";
+    const write = (s: string) => {
+      messages += s;
+    };
+    const run = () => deploy(dir, { out: write, err: write }, { target: "docker", port: 1 });
+    const health = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: phase === "healthy" ? 200 : 503 }));
+    try {
+      await expect(run()).rejects.toThrow("cut");
+      cut = true;
+      if (phase === "other run") labels = labels.filter((s) => !s.startsWith("smithable.deploy="));
+      if (phase === "starting") {
+        health.mockImplementationOnce(async (_, init) => {
+          const signal = init?.signal;
+          if (!signal) throw new Error("Missing health deadline");
+          return new Promise<Response>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+        });
+      }
+      calls.length = 0;
+      if (phase === "healthy") {
+        await run();
+        expect(calls).toContainEqual(["rm", previous]);
+        expect(calls).not.toContainEqual(["start", previous]);
+      } else {
+        expect(await run()).toBe(1);
+        expect(calls.some(([cmd, ...args]) => cmd === "rm" && args.includes(previous))).toBe(false);
+        expect(calls.some((args) => args.includes("-d"))).toBe(false);
+        if (phase === "other run") {
+          expect(
+            calls.some(([cmd]) => ["rm", "stop", "start", "rename", "run"].includes(cmd ?? "")),
+          ).toBe(false);
+        } else if (phase === "busy" || phase === "restore failed") {
+          expect(running).toBe(false);
+          expect(calls.some(([cmd]) => cmd === "rm")).toBe(false);
+        } else {
+          expect(calls).toContainEqual(["start", previous]);
+          expect(parked).toBe(false);
+          expect(messages).toContain("previous version runs again");
+        }
+        if (phase === "starting") {
+          expect(health.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+          const restore = calls.findIndex((a) => a.at(-1)?.includes(earlier.slice(6)));
+          expect(restore).toBeGreaterThan(calls.findIndex(([cmd]) => cmd === "stop"));
+          expect(restore).toBeLessThan(calls.findIndex(([cmd]) => cmd === "start"));
+        }
+      }
+      if (phase !== "parked") {
+        expect(health).toHaveBeenCalled();
+        for (const [, init] of health.mock.calls) expect(init?.signal).toBeInstanceOf(AbortSignal);
+      }
+      expect(during).toEqual(before.map((n) => n + 1));
+      expect(counts()).toEqual(before);
+    } finally {
+      health.mockRestore();
+      fakeDocker.run = undefined;
     }
   },
 );

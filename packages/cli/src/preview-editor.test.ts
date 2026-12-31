@@ -52,6 +52,7 @@ function page(
       click: () => clicked.push("sign-in"),
     },
   ];
+  let signInShown = true;
   const ticks: (() => void)[] = [];
   const signOutShown = { on: true };
   const session: { value: unknown } = { value: { user: { id: "admin" } } };
@@ -120,7 +121,9 @@ function page(
     getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
     querySelector: (selector: string) =>
       selector === '[data-dev-role="admin"]'
-        ? (signInButtons[0] ?? null)
+        ? signInShown
+          ? signInButtons[0]
+          : null
         : sections.some((name) => selector.includes(`"${name}"`))
           ? { getBoundingClientRect: () => ({ top: 300 }) }
           : null,
@@ -265,6 +268,9 @@ function page(
     /** The sign-in page's button, off while a sign-in is under way. */
     signingIn: (busy: boolean) => {
       for (const b of signInButtons) b.disabled = busy;
+    },
+    showSignIn: (shown: boolean) => {
+      signInShown = shown;
     },
     /** Whether the page offers Sign out (it is gone once a sign-out worked). */
     offersSignOut: (shown: boolean) => {
@@ -537,6 +543,71 @@ test("a sign-in press that came to nothing is made again, three times in all (T5
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("the first sign-in waits for its button to appear after hydration (T7031)", () => {
+  const p = page("/sign-in", {}, false, [], "?redirect=%2Fcustomers");
+  p.showSignIn(false);
+  p.tick();
+  expect(p.clicked).toEqual([]);
+  p.showSignIn(true);
+  p.tick();
+  expect(p.clicked).toEqual(["sign-in"]);
+});
+
+test("the first sign-in reloads an unhydrated page once, within its limits (T7031)", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const storage: Record<string, string> = {};
+    const load = (kept: Record<string, string>, search = "?redirect=%2Fcustomers") => {
+      const p = page("/sign-in", kept, false, [], search);
+      p.body.dataset.hydrated = undefined;
+      return p;
+    };
+    const wait = (p: ReturnType<typeof page>, ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      p.tick();
+    };
+    const first = load(storage);
+    wait(first, 19_900);
+    expect(first.reloads).toEqual([]);
+    wait(first, 100);
+    expect(first.reloads).toHaveLength(1);
+    expect(first.clicked).toEqual([]);
+    const again = load(storage);
+    wait(again, 20_000);
+    expect(again.reloads).toEqual([]);
+
+    const signedOut = load({ "smithable:signed-out": "1" });
+    const leaving = load({});
+    leaving.signOut();
+    const sample = load({}, "?as=sample-maja&redirect=/");
+    for (const p of [signedOut, leaving, sample]) {
+      wait(p, 20_000);
+      expect(p.reloads).toEqual([]);
+    }
+    const spent = load({
+      "smithable:signed-in-again": JSON.stringify([1, 2, 3].map(() => Date.now())),
+    });
+    wait(spent, 20_000);
+    expect(spent.reloads).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the first sign-in and later arrivals share the same attempt limit (T7031)", () => {
+  const storage: Record<string, string> = {};
+  const sent = page("/", storage);
+  sent.navigate("/sign-in?redirect=%2F");
+  sent.tick();
+  expect(sent.clicked).toEqual(["sign-in"]);
+  const loads = [1, 2, 3].map(() => {
+    const p = page("/sign-in", storage, false, [], "?redirect=%2F");
+    p.tick();
+    return p.clicked.length;
+  });
+  expect(loads).toEqual([1, 1, 0]);
 });
 
 test("sent to sign-in by the app itself, the preview signs in again (T3621)", () => {

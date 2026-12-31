@@ -11,7 +11,7 @@ afterEach(() => {
 });
 
 /** The CRM with a stand-in model that keeps what it is asked, and a way to call a route. */
-function studio(answers: object[]) {
+function studio(answers: object[], paused?: { reason: "shared"; until: string }) {
   const dir = tempDir("smithable-ask-routes-");
   for (const name of ["smithable.yml", "smithable.auth.yml", "smithable.ux.yml"])
     cpSync(new URL(`../../../examples/crm/${name}`, import.meta.url), join(dir, name));
@@ -24,6 +24,7 @@ function studio(answers: object[]) {
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     asked.push(String(init.body));
+    if (paused) return Response.json({ error: { type: "paused", ...paused } }, { status: 402 });
     return Response.json({
       choices: [{ message: { content: JSON.stringify(answers.shift()) } }],
       usage: { prompt_tokens: 1, completion_tokens: 1 },
@@ -79,4 +80,16 @@ test("a question the rules leave asks no model until it is asked again, with the
   });
   expect(asked).toHaveLength(2);
   expect(asked[1]).toContain("To a bucket.");
+});
+
+test("the search phrase model can report a building pause in one call", async () => {
+  const paused = { reason: "shared", until: "2027-01-01T00:00:00Z" } as const;
+  const { post, asked } = studio([], paused);
+  const request = "How do I make backups?";
+  expect(await post("/api/ask", { request, rulesOnly: true })).toEqual({ kind: "unsettled" });
+  expect(await post("/api/docs-phrases", { text: request })).toMatchObject({
+    kind: "paused",
+    paused,
+  });
+  expect(asked).toHaveLength(1);
 });

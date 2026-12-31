@@ -3,14 +3,15 @@
 // which names one move from the list with values for its text slots and a line of why. The
 // list is the only thing it may choose from; any other answer is a miss and the turn is lost.
 import type { FieldValue, Move } from "@smithable/core";
-import { completeJson, type Provider, type Usage } from "./provider.js";
+import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
 
 /** A move as the app's door lists it now: the records it may be made on, each reference's choices. */
 export type OpenMove = Move & { records?: number[]; candidates?: Record<string, number[]> };
 
 export type MoveChoice =
   | { move: string; values: Record<string, FieldValue>; why: string; usage: Usage[] }
-  | { miss: string; usage: Usage[] };
+  | { miss: string; usage: Usage[] }
+  | { paused: Paused; usage: Usage[] };
 
 const SYSTEM = `You play one person using a web app, as a sample user in its preview, so the app's owner sees it in use.
 You get the person's name and a description of them, the app in plain words, what they did last, and the moves open to them now. Pick the one move this person would most likely make next, and fill its text slots with what they would type: real-sounding names, notes and messages in the app's language, never placeholders.
@@ -90,6 +91,7 @@ ${moves.map(moveLine).join("\n")}`;
       usage,
     )) as typeof answer;
   } catch (error) {
+    if (error instanceof PausedError) return { paused: error.paused, usage };
     return { miss: `The model did not answer (${(error as Error).message}).`, usage };
   }
   const move = moves.find((m) => m.id === answer.move);

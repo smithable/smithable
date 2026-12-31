@@ -335,6 +335,7 @@ const LEFT_OUT: Record<string, string> = {
   "smithable.yml:models.*.fields.*.examples.**": "values: the card holds no record values",
   "smithable.yml:models.*.fields.*.min": "a field's bounds: in What it does (Studio)",
   "smithable.yml:models.*.fields.*.max": "a field's bounds",
+  "smithable.yml:models.*.fields.*.numberFormat": "how a numeric value is displayed to a reader",
   "smithable.yml:models.*.fields.*.by": "who fills a field in: the table is per kind of record",
   "smithable.yml:models.*.fields.*.locked":
     "when a field is locked: the table is per kind of record",

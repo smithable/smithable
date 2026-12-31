@@ -27,6 +27,7 @@ import {
   LANGUAGE_NAMES,
   nameFrom,
   ownWords,
+  type Paused,
   readDescription,
   readEdit,
   STARTER_TEXTS,
@@ -98,6 +99,7 @@ import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-p
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { formAsAnswered } from "./new-visitor-form.js";
+import { pausedText } from "./paused.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
 import { withBuildSetup } from "./project-mutation.js";
@@ -121,6 +123,7 @@ import {
 } from "./starters.gen.js";
 import { changeTree } from "./tree-files.js";
 import { loadSpec } from "./validate.js";
+import { SavedAnswerMiss, type SavedAnswers, savedAnswers } from "./website-answers.js";
 import { assetReview, type WebsiteAsset, writeAssetManifest } from "./website-assets.js";
 import { repairWebsiteCopy } from "./website-copy.js";
 import {
@@ -304,12 +307,47 @@ export async function create(
     onModelProgress?: (progress?: ModelProgress) => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
+    onPaused?: (paused: Paused) => void;
     onDiagnostic?: (message: string) => void;
     /** `smithable content`: stop once the files are drafted, with what was picked (T2340). */
     stopAt?: "content";
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
+    /** Build from the answers a stopped run saved, with no model call (--retry-saved). */
+    retrySaved?: boolean;
+    /** Save no model answers for a retry (--no-saved-answers). */
+    noSavedAnswers?: boolean;
   } = {},
+): Promise<number> {
+  const run: { saved?: SavedAnswers } = {};
+  let made = false;
+  try {
+    const code = await createApp(dir, io, starter, options, run);
+    made = code === 0;
+    return code;
+  } catch (error) {
+    if (!(error instanceof SavedAnswerMiss)) throw error;
+    io.err(`${error.message}\n`);
+    return 1;
+  } finally {
+    // A retry that missed has said why; what it has left is no use to say again.
+    const kept = !made && !run.saved?.failure() && run.saved?.kept();
+    if (kept)
+      io.err(
+        `The model's answers are kept for 24 hours in ${kept}; the first smithable command after that deletes them. Run the same command with --retry-saved to build from them without a model call, or remove the folder to delete them now.\n`,
+      );
+  }
+}
+
+const NO_RETRY =
+  "--retry-saved cannot be used for this run: it needs --from <website>, sample content and a set up model, on your own machine. Nothing was asked of a model.\n";
+
+async function createApp(
+  dir: string,
+  io: Io,
+  starter: string | undefined,
+  options: NonNullable<Parameters<typeof create>[3]>,
+  run: { saved?: SavedAnswers },
 ): Promise<number> {
   if ((options.from || options.websiteInput) && options.describe) {
     io.err("Choose a website input or a description, not both.\n");
@@ -392,8 +430,28 @@ export async function create(
     const { ownPictures } = siteConsent(options);
     const consent = await askSiteConsent(io, options);
     if (consent !== true) return consent;
+    // Only a sample import on this machine keeps answers; elsewhere there is nothing to retry from.
+    if (
+      options.contentMode !== "full" &&
+      !options.stopAt &&
+      !hostedLevel() &&
+      !options.noSavedAnswers &&
+      URL.canParse(options.from)
+    ) {
+      const day = process.env.SMITHABLE_TODAY ?? "";
+      run.saved = savedAnswers({
+        site: options.from,
+        dir,
+        retry: options.retrySaved === true,
+        day: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : new Date().toISOString().slice(0, 10),
+        tell: (line) => io.err(`${line}\n`),
+      });
+    }
     try {
-      const site = await readSite(options.from, { allowAssets: ownPictures });
+      const site = await readSite(options.from, {
+        allowAssets: ownPictures,
+        ...(run.saved ? { personalKey: run.saved.personalKey } : {}),
+      });
       pages = websitePages(site.bundle.pages, options.contentMode === "full");
       if (options.contentMode === "full") layout = sourceLayout(site.bundle.pages);
       sourcePages = site.bundle.pages;
@@ -429,6 +487,11 @@ export async function create(
       io.err(`${error.message}\n`);
       return 1;
     }
+  }
+  // Without its saved answers a retry would be an ordinary run, which pays for its calls.
+  if (options.retrySaved && !run.saved) {
+    io.err(NO_RETRY);
+    return 1;
   }
   let website: WebsiteContext | undefined;
   let websiteAssets: WebsiteAsset[] = [];
@@ -548,16 +611,33 @@ export async function create(
         rawAvailable,
         privacy.personalMap,
         privacy.model.contentMode === "full",
+        run.saved,
       )
     : rawAvailable;
+  // With no model set up, nothing would ask for the answers and the run would go on without them.
+  if (run.saved?.retry && !available.length) {
+    io.err(NO_RETRY);
+    return 1;
+  }
   const budget = generationBudget(available, options);
   const { providers } = budget;
   const budgetFailed = () => {
+    // A retry's missing answer stops like a spent budget, though a caller took it for a failure.
+    const missed = run.saved?.failure();
+    if (missed) {
+      io.err(`${missed.message}\n`);
+      return true;
+    }
     const refused = budget.failure();
     if (!refused) return false;
     options.onBudget?.(refused.bound);
     io.err(`${refused.message}\n`);
     return true;
+  };
+  const buildingPaused = (paused: Paused) => {
+    options.onPaused?.(paused);
+    io.err(`${pausedText(paused, { firstBuild: true })}\n`);
+    return 1;
   };
   options.onStage?.("preparing");
   if (options.websiteInput) {
@@ -612,6 +692,7 @@ export async function create(
       providers,
       askIn: askIn(description),
     });
+    if (asked.paused) return buildingPaused(asked.paused);
     if (budgetFailed()) return 1;
     // A model that failed is said, so a slow local model is not mistaken for no questions.
     if (asked.failure) io.err(`No questions were asked: ${asked.failure}\n`);
@@ -759,6 +840,7 @@ export async function create(
           });
     // A draft no model answered says why below, not "No model was used".
     if (outcome.usage.length || outcome.kind !== "failed") io.out(`${usageLine(outcome.usage)}\n`);
+    if (outcome.kind === "failed" && outcome.paused) return buildingPaused(outcome.paused);
     if (budgetFailed()) return 1;
     if (outcome.kind === "failed") {
       const next = nextModelHint(providers, process.env, policyDir);
@@ -969,10 +1051,12 @@ export async function create(
           // A site's own words may still be in the spec before the copy repair.
           ir: privacy ? sampleSpec(ir, privacy.personalMap) : ir,
           ...(texts && !privacy ? { content: texts } : {}),
-          // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784).
-          ...(/^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
-            ? { today: process.env.SMITHABLE_TODAY }
-            : {}),
+          // A replay asks on the day it was recorded (SMITHABLE_TODAY, T784), a retry on its run's.
+          ...(run.saved
+            ? { today: run.saved.day }
+            : /^\d{4}-\d{2}-\d{2}$/.test(process.env.SMITHABLE_TODAY ?? "")
+              ? { today: process.env.SMITHABLE_TODAY }
+              : {}),
           providers,
         });
         if (drafted.usage.length) io.out(`${usageLine(drafted.usage)}\n`);
@@ -1303,6 +1387,7 @@ export async function create(
     },
     Boolean(options.installed),
   );
+  if (built === 0) run.saved?.done();
   if (built === 0 && saved && cache) {
     try {
       removePreviews(cache);
@@ -1696,6 +1781,11 @@ export async function clarify(
         providers: providersFor(process.env, dir),
         askIn: askIn(description),
       }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
+  if (asked.paused) {
+    if (json) io.out(`${JSON.stringify({ questions: [], paused: asked.paused })}\n`);
+    else io.err(`${pausedText(asked.paused, { firstBuild: true })}\n`);
+    return 1;
+  }
   // Our own question too, as Studio and the terminal ask it: only its yes shows visitors records.
   const questions =
     known?.edit.kind === "same"
@@ -1818,6 +1908,7 @@ export async function openQuestions(
   questions: { about?: string; question: string; options: string[] }[];
   /** The forms the description names are the team's own to send, as the model read it. */
   teamSendsForm?: true;
+  paused?: Paused;
   /** Whether a model was asked: its call takes a few seconds. */
   asked: boolean;
 }> {
@@ -1855,6 +1946,7 @@ export async function openQuestions(
     ),
     askIn: askIn(description),
   }).catch(() => ({ questions: [], usage: [] }) as Awaited<ReturnType<typeof clarifyProject>>);
+  if (answer.paused) return { asked: true, questions: [], paused: answer.paused };
   const chosen = answer.starter ? starterFor(description, answer.starter) : undefined;
   return {
     ...(chosen ? { starter: chosen.name, ...(chosen.note ? { note: chosen.note } : {}) } : {}),

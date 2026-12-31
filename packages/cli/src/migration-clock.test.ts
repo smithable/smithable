@@ -384,7 +384,10 @@ function server(dir: string, meet: string) {
     join(dir, "src/kit/visitor.ts"),
     'export const dataDir = "data", demo = false, visitor = () => undefined;\n',
   );
-  writeFileSync(join(dir, "src/kit/people-match.ts"), "export const fold = (text) => text;\n");
+  writeFileSync(
+    join(dir, "src/kit/people-match.ts"),
+    "export const fold = (text) => text;\nexport const sortKey = fold;\n",
+  );
   writeFileSync(
     join(dir, "package.json"),
     '{"name":"app","type":"module","imports":{"#/*":"./src/*.ts"}}',
