@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { LOSS_NO, type Proposal, partOf, searchPhrases } from "@smithable/ai";
+import { LOSS_NO, PausedError, type Proposal, partOf, searchPhrases } from "@smithable/ai";
 import {
   applyProposal,
   goBackFirst,
@@ -66,10 +66,16 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const cheapest = providersFor(process.env, dir)[0];
     if (!cheapest || typeof text !== "string" || !text.trim()) return json({ phrases: [] });
     const usage: Parameters<typeof searchPhrases>[2] = [];
-    const phrases = await searchPhrases(cheapest, text, usage);
+    const result = await searchPhrases(cheapest, text, usage).then(
+      (phrases) => ({ phrases }),
+      (error: unknown) => {
+        if (!(error instanceof PausedError)) throw error;
+        return { kind: "paused", paused: error.paused, id: randomUUID(), usage: usageLine(usage) };
+      },
+    );
     if (usage.length)
       logTokens(dir, { source: "docs-phrases", request: text.slice(0, 200), usage });
-    return json({ phrases });
+    return json(result);
   }
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so

@@ -66,7 +66,7 @@ import {
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
-import { ModelTimeoutError, type Provider, REPAIRS, type Usage } from "./provider.js";
+import { ModelTimeoutError, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
   closeShared,
@@ -954,6 +954,8 @@ export async function draftProjectByOperations(options: {
         // The first answer's choices; a correction round repeats them or not, it does not matter.
         if (assumptions.length === 0) assumptions = assumptionsOf(answer);
       } catch (error) {
+        if (error instanceof PausedError)
+          return { kind: "failed", message: error.message, paused: error.paused, usage };
         problem = error instanceof Error ? error.message : String(error);
         // The round about a valid draft's flaws failing leaves the draft as it was, and what it
         // lacks is still to be added.
@@ -1154,15 +1156,17 @@ async function draftByVote(
   options: Parameters<typeof draftProjectByOperations>[0],
 ): Promise<Draft & { operations?: Step[] }> {
   const drafts: (Draft & { operations?: Step[] })[] = [];
-  for (const n of [1, 2, 3])
-    drafts.push(
-      await draftProjectByOperations({
-        ...options,
-        harness: undefined,
-        repairs: 0,
-        attempt: `Draft ${n} of 3`,
-      }),
-    );
+  for (const n of [1, 2, 3]) {
+    const draft = await draftProjectByOperations({
+      ...options,
+      harness: undefined,
+      repairs: 0,
+      attempt: `Draft ${n} of 3`,
+    });
+    drafts.push(draft);
+    if (draft.kind === "failed" && draft.paused)
+      return { ...draft, usage: drafts.flatMap((d) => d.usage) };
+  }
   const usage = drafts.flatMap((d) => d.usage);
   const made = drafts.filter((d) => d.kind === "draft");
   if (made.length === 0) return { ...drafts[0], usage } as Draft;

@@ -15,11 +15,11 @@ export async function askInOrder(
 ): Promise<Proposal> {
   const question = asksTheDocs(text);
   const index = docsIndex();
-  const search = (phrases: string[] | Promise<string[]>) =>
-    Promise.all([index, phrases]).then(
-      ([found, words]) => {
+  const search = (phrases: string[]) =>
+    index.then(
+      (found) => {
         // A question gets five parts, a change three: its prompt is small (T844 D).
-        const hits = searchDocs(found, text, words, question ? 5 : 3);
+        const hits = searchDocs(found, text, phrases, question ? 5 : 3);
         if (question) onDocs(hits);
         return hits;
       },
@@ -33,11 +33,17 @@ export async function askInOrder(
     void search([]);
     return ruled;
   }
-  // The request waits a moment for the docs, not longer: Smith answers without them then.
+  // Give the phrases and index one deadline. A phrase refusal before it ends the request.
+  const docs = question
+    ? api
+        .docsPhrases(text)
+        .then(async (result) => ("kind" in result ? result : await search(result.phrases)))
+    : search([]);
   const found = await Promise.race([
-    search(question ? api.docsPhrases(text) : []),
+    docs,
     new Promise<DocsHit[]>((done) => setTimeout(() => done([]), 2500)),
   ]);
+  if (!Array.isArray(found)) return found;
   return api.ask(text, {
     ...around,
     docs: found.map(({ title, url, text, score }) => ({ title, url, text, score })),

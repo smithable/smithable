@@ -205,6 +205,9 @@ models:
   test.each([
     ["IF(total > 100, 0, 5)", "number"],
     ['status = "paid"', "bool"],
+    ["isBlank(status)", "bool"],
+    ["ISBLANK(total)", "bool"],
+    ["ISBLANK(issuedOn)", "bool"],
     ['DATEADD(issuedOn, 30, "day")', "date"],
     ["DAYS(TODAY(), issuedOn)", "number"],
     ["DAYS(NOW(), issuedOn)", "number"],
@@ -223,6 +226,8 @@ models:
     ["total + paid", ["+ needs a number, not a bool.", undefined]],
     ["DAYS(total, NOW())", ["DAYS needs a date, not a number.", undefined]],
     ["IF(total, 1, 2)", ["The condition of IF needs a bool, not a number.", undefined]],
+    ["ISBLANK()", ["ISBLANK takes 1 value.", undefined]],
+    ["ISBLANK(total, issuedOn)", ["ISBLANK takes 1 value.", undefined]],
     [
       "lines.amount",
       [

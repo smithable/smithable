@@ -5,7 +5,7 @@
 import type { Language } from "@smithable/core";
 import { questionsNote } from "./language.js";
 import { asksForm } from "./promises.js";
-import { completeJson, type Provider, type Usage } from "./provider.js";
+import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
 
 export interface Question {
   question: string;
@@ -25,6 +25,7 @@ export interface Clarification {
   usage: Usage[];
   /** Why the model gave no questions, when its call failed (a timeout, say): shown, not hidden. */
   failure?: string;
+  paused?: Paused;
 }
 
 const SYSTEM = `Someone describes an app they want in one or two sentences. Smithable will draft it from a starter app that serves as the example of the format, adapted to the description.
@@ -129,6 +130,7 @@ export async function clarifyProject(options: {
       usage,
     };
   } catch (error) {
+    if (error instanceof PausedError) return { questions: [], usage, paused: error.paused };
     return {
       questions: [],
       usage,

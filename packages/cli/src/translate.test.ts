@@ -1,10 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { draftTranslation } from "@smithable/ai";
+import { draftTranslation, PausedError, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import * as ask from "./ask.js";
 import { ensureRepository } from "./git.js";
 import { runOperation } from "./op.js";
+import { pausedText } from "./paused.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { translate } from "./translate.js";
@@ -33,18 +34,21 @@ function project() {
   return { dir, target };
 }
 
-function oneModel() {
-  return vi.spyOn(ask, "providersFor").mockReturnValue([
-    {
-      name: "test",
-      tier: "local",
-      location: "local",
-      price: { input: 0, output: 0 },
-      async complete() {
+function oneModel(complete?: Provider["complete"]) {
+  const first: Provider = {
+    name: "test",
+    tier: "local",
+    location: "local",
+    price: { input: 0, output: 0 },
+    complete:
+      complete ??
+      (async () => {
         throw new Error("The draft is supplied by the test.");
-      },
-    },
-  ]);
+      }),
+  };
+  return vi
+    .spyOn(ask, "providersFor")
+    .mockReturnValue(complete ? [first, { ...first, name: "fallback" }] : [first]);
 }
 
 test("a draft leaves edited source and filled target texts alone", async () => {
@@ -99,25 +103,29 @@ test("a draft leaves edited source and filled target texts alone", async () => {
   }
 });
 
-test("what a draft left empty is said with why, and a pause as a pause", async () => {
+test("a paused translation calls the model once and gives the building-pause message", async () => {
+  const { dir, target } = project();
+  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+  const complete = vi.fn().mockRejectedValue(new PausedError(paused));
+  const providers = oneModel(complete);
+  vi.mocked(draftTranslation).mockImplementationOnce(
+    (await vi.importActual<typeof import("@smithable/ai")>("@smithable/ai")).draftTranslation,
+  );
+  try {
+    const io = captureIo();
+    expect(await translate(dir, io, "sv")).toBe(1);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(io.stderr).toBe(`${pausedText(paused)}\n`);
+    expect(readFileSync(target, "utf8")).toBe("smithableContent: 0.1\n");
+  } finally {
+    providers.mockRestore();
+  }
+});
+
+test("what a draft left empty is said with why", async () => {
   const { dir, target } = project();
   const providers = oneModel();
-  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
   try {
-    vi.mocked(draftTranslation).mockResolvedValueOnce({
-      texts: {},
-      missing: { paused: ["models.Item.label", "models.Item.pluralLabel"] },
-      paused,
-      models: [],
-      usage: [],
-    });
-    const stopped = captureIo();
-    expect(await translate(dir, stopped, "sv")).toBe(1);
-    expect(stopped.stderr).toContain(
-      "nothing was changed. Still empty: 2 (free building is paused)",
-    );
-    expect(stopped.stderr).toContain("Your free building for this day is used up");
-
     vi.mocked(draftTranslation).mockResolvedValueOnce({
       texts: { "models.Item.label": "Vara" },
       missing: {

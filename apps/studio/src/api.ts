@@ -970,10 +970,9 @@ export const api = {
   previewRestart: (why?: string) => call<{ ok: boolean }>("/api/preview/restart", { why }),
   /** Search phrases for a question (T755): none when no model is set up. */
   docsPhrases: (text: string) =>
-    call<{ phrases: string[] }>("/api/docs-phrases", { text }).then(
-      (r) => r.phrases,
-      () => [] as string[],
-    ),
+    call<{ phrases: string[] } | Extract<Proposal, { kind: "paused" }>>("/api/docs-phrases", {
+      text,
+    }).catch(() => ({ phrases: [] as string[] })),
   /** A request, with the conversation so far and the docs' parts found for it (A 152). */
   ask: (request: string, around: AskAround = {}) =>
     call<Proposal>("/api/ask", { request, ...around }),

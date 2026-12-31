@@ -804,7 +804,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
       },
       {
         // Server-side ranges and formula functions are used by several spec sections.
-        files: ["src/kit/filter.ts", "src/kit/formula.ts"],
+        files: ["src/kit/date-order.ts", "src/kit/filter.ts", "src/kit/formula.ts"],
       },
       {
         // Record forms and controls, including forms in actions and calculators.

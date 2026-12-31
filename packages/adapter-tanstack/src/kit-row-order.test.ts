@@ -1,5 +1,22 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+
+vi.mock("../templates/src/kit/refusal", () => ({ BadInput: Error }));
+
+vi.mock("drizzle-orm", () => {
+  const chunk = (value: string | { name: string }) =>
+    typeof value === "string" ? value : value.name;
+  return {
+    asc: (value: string | { name: string }) => `${chunk(value)} asc`,
+    desc: (value: string | { name: string }) => `${chunk(value)} desc`,
+    gt: () => undefined,
+    gte: () => undefined,
+    lt: () => undefined,
+    lte: () => undefined,
+    sql: (parts: TemplateStringsArray, ...values: (string | { name: string })[]) =>
+      String.raw({ raw: parts }, ...values.map(chunk)),
+  };
+});
 
 test("empty values stay last when sorting records in either direction", async () => {
   const path: string = "../templates/src/kit/model.ts";
@@ -47,4 +64,47 @@ test("SQLite sorts Swedish names once across pages with stable ties", async () =
     "Örjan",
   ]);
   expect(sortKey("a\u030ake", "sv")).toBe(sortKey("Åke", "sv"));
+});
+
+test("date sorts in lists and queries keep blanks together at the end of paged results", async () => {
+  const conditionPath: string = "../templates/src/kit/condition.ts";
+  const filterPath: string = "../templates/src/kit/filter.ts";
+  type Columns = Record<string, { name: string; dataType: string }>;
+  const { sortOf } = (await import(conditionPath)) as {
+    sortOf(columns: Columns, sort: string, dates: string[]): string;
+  };
+  const { orderOf } = (await import(filterPath)) as {
+    orderOf(columns: Columns, sort: string, language: string | undefined, dates: string[]): string;
+  };
+  using db = new DatabaseSync(":memory:");
+  db.exec(`
+    create table records (id integer primary key, due text, starts integer);
+    insert into records values
+      (1, null, null), (2, '2026-01-01', -1000), (3, '2026-12-01', 1000),
+      (4, '', null), (5, '2026-01-01', -1000), (6, null, null);
+  `);
+  const columns = {
+    due: { name: "due", dataType: "string" },
+    starts: { name: "starts", dataType: "date" },
+  };
+  const dates = Object.keys(columns);
+  for (const name of dates) {
+    for (const [prefix, expected] of [
+      ["", [5, 2, 3, 6, 4, 1]],
+      ["-", [3, 5, 2, 6, 4, 1]],
+    ] as const) {
+      for (const order of [
+        orderOf(columns, `${prefix}${name}`, "en", dates),
+        orderOf(columns, `${prefix}${name}`, undefined, dates),
+        sortOf(columns, `${prefix}${name}`, dates),
+      ]) {
+        const page = db.prepare(
+          `select id from records order by ${order}, id desc limit 2 offset ?`,
+        );
+        expect([0, 2, 4].flatMap((offset) => page.all(offset).map((row) => row.id))).toEqual(
+          expected,
+        );
+      }
+    }
+  }
 });
