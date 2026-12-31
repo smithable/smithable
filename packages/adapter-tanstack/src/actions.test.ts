@@ -590,7 +590,7 @@ test("a role that may not change everyone's records gets no names for a User fie
   );
   const data = file("src/generated/task.server.ts");
   expect(data).toContain(
-    "return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;",
+    "return allows(taskAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;",
   );
   expect(file("src/generated/task.ts")).toContain(
     "export const taskUserOptions = createServerFn().handler(async () => taskData.people(await currentViewer()));",

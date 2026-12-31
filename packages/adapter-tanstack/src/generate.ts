@@ -744,7 +744,7 @@ const SECTION_GENERATORS: SectionGenerator[] = [
                 "src/generated/users.server.ts",
                 usersServerModule(ir, auth, t, people.length > 0),
               ),
-              generated("src/generated/users.test.ts", usersTestSource(ir, auth)),
+              generated("src/generated/users.test.ts", usersTestSource(ir, auth, users)),
             ]
           : []),
         // Keys for the API, made on the users page (docs/design/integrations.md §2).

@@ -253,6 +253,23 @@ public: { pages: [customer], read: [Customers], write: [Note] }
     ]);
   });
 
+  test("two roles that differ only in capital letters are refused, admin's too", () => {
+    const refused = (roles: string) =>
+      validateAuth({
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\nroles: { ${roles} }\ndefaultRole: reader\n`,
+      })
+        .diagnostics.filter((d) => d.severity === "error")
+        .map((d) => `${d.code}: ${d.message}`);
+    const say = (one: string, other: string) =>
+      `duplicate-name: The roles "${one}" and "${other}" differ only in capital letters; give one of them another name.`;
+    expect(refused("reader: {}, frontDesk: {}, desk: {}")).toEqual([]);
+    expect(refused("reader: {}, frontDesk: {}, frontdesk: {}")).toEqual([
+      say("frontDesk", "frontdesk"),
+    ]);
+    expect(refused("reader: {}, adMin: {}, admin: {}")).toEqual([say("admin", "adMin")]);
+  });
+
   test("risky combinations are warnings, never silent changes", () => {
     expect(
       codes(

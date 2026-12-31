@@ -142,7 +142,9 @@ function ${component}() {
         roles={ROLE_OPTIONS}
         grantable={grantable}
         users={users}
-        invitations={invitations}
+        invitations={invitations}${
+          auth.signIn !== "none" && auth.signIn.selfSignUp ? "\n        openSignUp" : ""
+        }
         onInvite={(email, role) => then(inviteUser({ data: { email, role: role as Role } }))}
         onSetRole={(userId, role) => then(changeRole({ data: { userId, role: role as Role } }))}
         onRemove={(userId, heirId) => then(remove({ data: { userId, heirId } }))}

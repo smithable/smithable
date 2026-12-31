@@ -417,7 +417,7 @@ test("whose record it is is chosen only by a role that may change everyone's", (
   // The people to choose from, or null for a viewer who can only make their own: the form then
   // leaves the field out (the server makes them the owner whatever is sent).
   expect(file("src/generated/tool.ts")).toContain(
-    "return (!!viewer && (!!viewer.system || toolAccess.write.roles.includes(viewer.role))) ? userChoices() : null;",
+    "return (!!viewer && (!!viewer.system || toolAccess.write.roles.includes(viewer.role))) ? userChoices(viewer) : null;",
   );
   // A server function never calls another (in a production build the inner call is looked up as a
   // request and not found): the owner choices come from the server-only module.
@@ -425,7 +425,7 @@ test("whose record it is is chosen only by a role that may change everyone's", (
     'import { userChoices } from "./user-choices.server";',
   );
   expect(file("src/generated/user-choices.server.ts")).toContain(
-    "export const userChoices = () =>",
+    "export const userChoices = (viewer: Viewer | null) =>",
   );
   // The owner's choices come from it, and another User field's by the same test (T3261): nobody
   // else gets names from the server, and the open list of everyone is gone.
@@ -433,7 +433,7 @@ test("whose record it is is chosen only by a role that may change everyone's", (
     "keeperId: await toolUserOptions(), lenderId: await toolOwnerOptions()",
   );
   expect(file("src/generated/tool.server.ts")).toContain(
-    "return allows(toolAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices() : null;",
+    "return allows(toolAccess.write, viewer) && !!(viewer?.system || viewer?.proven) ? userChoices(viewer) : null;",
   );
   expect(file("src/generated/tool.ts")).toContain(
     "export const toolUserOptions = createServerFn().handler(async () => toolData.people(await currentViewer()));",

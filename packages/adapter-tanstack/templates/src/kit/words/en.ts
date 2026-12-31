@@ -646,6 +646,7 @@ export const w = {
   noPlacesLeft: "No places left.",
   noValue: (label: string) =>
     `${label} has no value to send, so nothing was changed and nothing was sent.`,
+  noNameYet: "No name yet",
   nobodyYet: "Nobody yet. Invite the first person above.",
   notAllowed: "You are not allowed to do this.",
   needsPerson: "A person must do this, since it says who did it. A key cannot.",
@@ -794,6 +795,9 @@ export const w = {
   records: "Records",
   remove: "Remove",
   removeUser: "Remove user",
+  removedRole: (role: string) => `${role} (removed role)`,
+  removedUserMayReturn:
+    "They are signed out and lose their role. Sign-up is open here, so they can come back.",
   removedUserNote: "They can no longer sign in. They can be invited again.",
   replace: "Replace",
   required: "Required",

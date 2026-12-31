@@ -53,11 +53,14 @@ interface UsersProps {
   roles: RoleOption[];
   /**
    * The roles the viewer may give, take or remove (an administrator any; a manager those whose
-   * rights are its own); unsaid, all. Others are shown, never offered.
+   * rights are its own); unsaid, all. Others are shown, never offered. A role the app no longer
+   * has is nobody's to give, and an administrator's to take away.
    */
   grantable?: string[];
   users: UserRow[];
   invitations: InvitationRow[];
+  /** Whether anyone may sign up: someone removed can then come back without an invitation. */
+  openSignUp?: boolean;
   /** Resolves to whether the invitation stayed in the outbox (the preview sends no mail). */
   onInvite: (email: string, role: string) => Promise<{ kept?: boolean } | undefined>;
   onSetRole: (userId: string, role: string) => Promise<unknown>;
@@ -68,6 +71,9 @@ interface UsersProps {
   onResend: (invitationId: string) => Promise<{ kept?: boolean } | undefined>;
   onWithdraw: (invitationId: string) => Promise<unknown>;
 }
+
+/** What a person is called: their name, or their address while they have given none. */
+const called = (u: UserRow) => u.name || u.email;
 
 const date = (value: Date | string) => instantText(value, undefined, { year: true });
 
@@ -96,6 +102,7 @@ export function Users({
   grantable,
   users,
   invitations,
+  openSignUp,
   onInvite,
   onSetRole,
   onRemove,
@@ -106,6 +113,8 @@ export function Users({
   const [email, setEmail] = useState("");
   // Whether the viewer may give, take or remove a role; and the roles it may give.
   const may = (value: string) => !grantable || grantable.includes(value);
+  const gone = (value: string) => !roles.some((r) => r.value === value);
+  const mayTake = (value: string) => may(value) || (gone(value) && may("admin"));
   const offered = roles.filter((r) => may(r.value));
   const [picked, setRole] = useState(
     offered.find((r) => r.value !== "admin")?.value ?? offered[0]?.value ?? "",
@@ -136,7 +145,8 @@ export function Users({
             : w.adminGivesThemOver
           : undefined;
   const confirmRemove = useRef<HTMLDialogElement>(null);
-  const label = (value: string) => roles.find((r) => r.value === value)?.label ?? value;
+  const label = (value: string) =>
+    roles.find((r) => r.value === value)?.label ?? w.removedRole(value);
   const chosen = roles.find((r) => r.value === role);
 
   async function run(action: () => Promise<unknown>, done?: string | (() => string)) {
@@ -178,16 +188,21 @@ export function Users({
 
   // The same controls in the table and in the phone cards.
   const roleControl = (u: UserRow) =>
-    u.id === viewerId || !may(u.role) ? (
+    u.id === viewerId || !mayTake(u.role) ? (
       <span>{label(u.role)}</span>
     ) : (
       <NativeSelect
-        aria-label={w.roleOf(u.name)}
+        aria-label={w.roleOf(called(u))}
         className="h-9 w-auto"
         value={u.role}
         disabled={busy}
         onChange={(e) => run(() => onSetRole(u.id, e.target.value))}
       >
+        {gone(u.role) && (
+          <option value={u.role} disabled>
+            {label(u.role)}
+          </option>
+        )}
         {offered.map((r) => (
           <option key={r.value} value={r.value}>
             {r.label}
@@ -197,7 +212,7 @@ export function Users({
     );
   const removeButton = (u: UserRow) =>
     u.id !== viewerId &&
-    may(u.role) && (
+    mayTake(u.role) && (
       <Button
         type="button"
         variant="outline"
@@ -228,36 +243,40 @@ export function Users({
       <Badge variant="warning">{w.invitedUntil(date(i.expiresAt))}</Badge>
     );
   const invitationActions = (i: InvitationRow) =>
-    may(i.role) && (
+    mayTake(i.role) && (
       <div className="flex flex-wrap gap-2 md:justify-end">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-description={i.email}
-          disabled={busy || expired(i)}
-          onClick={() => copy(i.link)}
-        >
-          {w.copyLink}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-description={i.email}
-          disabled={busy}
-          onClick={() => {
-            let kept = false;
-            return run(
-              async () => {
-                kept = Boolean((await onResend(i.id))?.kept);
-              },
-              () => (kept ? w.invitationKept(i.email) : w.invitationSentAgain(i.email)),
-            );
-          }}
-        >
-          {w.resend}
-        </Button>
+        {!gone(i.role) && (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-description={i.email}
+              disabled={busy || expired(i)}
+              onClick={() => copy(i.link)}
+            >
+              {w.copyLink}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-description={i.email}
+              disabled={busy}
+              onClick={() => {
+                let kept = false;
+                return run(
+                  async () => {
+                    kept = Boolean((await onResend(i.id))?.kept);
+                  },
+                  () => (kept ? w.invitationKept(i.email) : w.invitationSentAgain(i.email)),
+                );
+              }}
+            >
+              {w.resend}
+            </Button>
+          </>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -425,7 +444,7 @@ export function Users({
       )}
       <ConfirmDialog
         dialog={confirmRemove}
-        title={w.removeWho(removing?.name ?? w.thisUser)}
+        title={w.removeWho(removing ? called(removing) : w.thisUser)}
         action={w.removeUser}
         waits={removeWaits}
         onConfirm={() => {
@@ -433,13 +452,15 @@ export function Users({
           if (removing) run(() => onRemove(removing.id, heir || undefined));
         }}
       >
-        <p className="mt-2 text-muted-foreground">{w.removedUserNote}</p>
+        <p className="mt-2 text-muted-foreground">
+          {openSignUp ? w.removedUserMayReturn : w.removedUserNote}
+        </p>
         {removing && Array.isArray(uses) && uses.length > 0 && (
           <div data-part="uses" className="mt-4 space-y-3">
             <ul className="list-disc space-y-1 pl-5 text-sm">
               {uses.map((u) => {
                 const noun = u.count === 1 ? u.noun[0] : u.noun[1];
-                const name = removing.name || removing.email;
+                const name = called(removing);
                 return (
                   <li key={`${u.noun[0]}-${u.field}`}>
                     {u.field
@@ -462,7 +483,7 @@ export function Users({
                     .filter((other) => other.id !== removing.id)
                     .map((other) => (
                       <option key={other.id} value={other.id}>
-                        {other.name || other.email}
+                        {called(other)}
                       </option>
                     ))}
                 </NativeSelect>
