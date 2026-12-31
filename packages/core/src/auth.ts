@@ -1204,31 +1204,35 @@ function checkGrants(
       `New users get the role ${auth.defaultRole}, which may not open the onboarding page ${onboarding.id}: they never see it.`,
       `Add ${onboarding.id} to the pages of ${auth.defaultRole}.`,
     );
-  const closed = ir.pages.filter((p) => !auth.public.pages.includes(p.id));
-  // A role for keys: with an api block, a role granted something on a model the API offers is
-  // used through the API (docs/design/integrations.md §2) and needs no page.
+  for (const role of rolesWithoutPages(ir, auth))
+    ctx.warning(
+      roleNodes.get(role.name) ?? at,
+      "role-opens-nothing",
+      `${role.name} can open no page: a role opens only the pages its "pages" lists.`,
+      `Add "pages: all" (or a list of pages) under roles.${role.name} in smithable.auth.yml.`,
+    );
+}
+
+/** The roles warned about by role-opens-nothing. A role for API keys needs no page. */
+export function rolesWithoutPages(ir: SpecIR, auth: AuthIR): RoleIR[] {
+  if (auth.signIn === "none" || ir.pages.every((p) => auth.public.pages.includes(p.id))) return [];
   const offered = !auth.api
     ? []
     : auth.api.models === "all"
-      ? models.filter((m) => !auth.api?.except.includes(m))
+      ? ir.models.map((m) => m.name).filter((m) => !auth.api?.except.includes(m))
       : auth.api.models;
-  const keyed = (grants: RoleGrants) =>
-    (["read", "create", "write", "delete"] as const).some((k) => {
-      const g = grants[k];
-      return g === "all" ? offered.length > 0 : (g ?? []).some((n) => offered.includes(n));
+  // A review grant opens the moderation page even without a pages grant.
+  const reviewers = ir.pages.flatMap((p) =>
+    p.pattern.kind === "review" ? pageAccess(p, auth).roles : [],
+  );
+  return auth.roles.filter(({ name, grants }) => {
+    if (reviewers.includes(name)) return false;
+    if (grants === "all" || grants.pages === "all" || grants.pages?.length) return false;
+    return !(["read", "create", "write", "delete"] as const).some((key) => {
+      const names = grants[key];
+      return names === "all" ? offered.length > 0 : names?.some((name) => offered.includes(name));
     });
-  for (const role of auth.roles) {
-    if (role.grants === "all" || !closed.length) continue;
-    const opens = role.grants.pages === "all" || (role.grants.pages?.length ?? 0) > 0;
-    if (!opens && keyed(role.grants)) continue;
-    if (!opens)
-      ctx.warning(
-        roleNodes.get(role.name) ?? at,
-        "role-opens-nothing",
-        `${role.name} can open no page: a role opens only the pages its "pages" lists.`,
-        `Add "pages: all" (or a list of pages) under roles.${role.name} in smithable.auth.yml.`,
-      );
-  }
+  });
 }
 
 /**
