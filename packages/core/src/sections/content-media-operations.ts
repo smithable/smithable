@@ -43,7 +43,7 @@ export const setSectionPicture: Operation<{
     "smithable.content.yml:pages.*.*.caption",
   ],
   summary:
-    "Set a landing section's picture, or a gallery, features or media-and-text item picture by its place, to a file under public/images/ with what it shows. No src removes it. Media-and-text items can be added in order, up to three. Give a records section a picture only when the person asks for it or the source page has it.",
+    "Set a landing section's picture, or a gallery, features or media-and-text item picture by its place, to a file under public/images/ with what it shows. No src removes it. Media-and-text items can be added in order, up to three. For a records section, use a picture the app has that shows what the list is about.",
   schema: {
     type: "object",
     required: ["page", "section"],
