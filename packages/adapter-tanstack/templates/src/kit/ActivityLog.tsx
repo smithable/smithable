@@ -281,7 +281,7 @@ function TargetSummary({
   waiting?: number;
   app: AppUi;
 }) {
-  const last = lines.find((l) => ["called", "call not made", "call not made yet"].includes(l.action));
+  const last = lines.find((l) => /^call(ed| not made)/.test(l.action));
   return (
     <p data-part="target-summary" className="text-sm">
       <span className="font-semibold">{w.callsTo(target)}</span>{" "}
