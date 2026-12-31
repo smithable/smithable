@@ -6,7 +6,9 @@ import { generateApp } from "./generate.js";
 type El = { type: string; props: Record<string, unknown> };
 const jsx = (type: unknown, props: Record<string, unknown>): unknown =>
   typeof type === "function" ? type(props) : { type, props };
+const ids = vi.hoisted(() => ({ made: 0 }));
 vi.mock("react", () => ({
+  useId: () => `id${ids.made++}`,
   useEffect: () => undefined,
   useRef: () => ({ current: null }),
   useState: (initial: unknown) => [initial, () => undefined],
@@ -288,9 +290,65 @@ test("a split chart of averages with no number says so; an average of 0 is drawn
   expect(all(none, "table")).toEqual([]);
   expect(all(none, "p")).toHaveLength(1);
   const zero = split({ a: 0, b: null });
-  expect(all(zero, "svg")).toHaveLength(1);
+  expect(all(zero, "svg").filter((e) => e.props.role === "img")).toHaveLength(1);
   expect(all(zero, "p")).toEqual([]);
   expect(all(zero, "td").map((t) => text(t.props.children))).toEqual(["", "0", "—"]);
+});
+
+/** What tells a filled mark from the others: its color, and the lines, dots or checks on it. */
+const sign = (chart: El, fill: unknown) => {
+  const id = /^url\(#(.+)\)$/.exec(String(fill))?.[1];
+  if (!id) return String(fill);
+  const found = all(chart, "pattern").filter((p) => p.props.id === id);
+  expect(found, String(fill)).toHaveLength(1);
+  return `${all(found[0], "rect")[0]?.props.fill} ${all(found[0], "path")[0]?.props.d}`;
+};
+const methods = { a: "Drip", b: "Spin", c: "Soak", d: "Air", e: "Oven" };
+const splitBy = (view: string, series: string[], parts: Record<string, number | null>) =>
+  kit.Chart({
+    view,
+    label: "By method",
+    kind: "int",
+    app,
+    buckets: [{ key: "s", value: 1, parts }],
+    labels: { s: "Slate" },
+    series,
+    seriesLabels: methods,
+  });
+/** Each series' sign, as its bar has it (by its hover's name) and as its square in the legend. */
+const signs = (chart: El) => ({
+  bars: Object.fromEntries(
+    all(chart, "rect")
+      .filter((r) => all(r, "title").length)
+      .map((r) => [/, (\w+):/.exec(text(all(r, "title")[0]))?.[1], sign(chart, r.props.fill)]),
+  ),
+  key: Object.fromEntries(
+    all(chart, "li").map((li) => [text(li), sign(chart, all(li, "rect")[0]?.props.fill)]),
+  ),
+});
+
+test.each(["groupedBar", "stackedBar"])(
+  "a %s tells its series apart without colour, on its bars and in its legend (T5648)",
+  (view) => {
+    const all5 = signs(splitBy(view, ["a", "b", "c", "d", "e"], { a: 1, b: 2, c: -3, d: 4, e: 5 }));
+    expect(all5.bars).toEqual(all5.key);
+    // Five signs, none alike with the color taken off: the first plain, the others marked.
+    const marks = Object.values(all5.key).map((s) => String(s).replace(/^var\(--chart-\d\) ?/, ""));
+    expect(new Set(marks).size).toBe(5);
+    expect(marks[0]).toBe("");
+    // A series keeps its sign when others are not shown, or have no number.
+    const fewer = signs(splitBy(view, ["b", "e"], { b: 2, e: null }));
+    expect(fewer.key).toEqual({ Spin: all5.key.Spin, Oven: all5.key.Oven });
+    expect(fewer.bars).toEqual({ Spin: all5.bars.Spin });
+  },
+);
+
+test("two split charts on one page share no pattern ids", () => {
+  const ids = () =>
+    all(splitBy("groupedBar", ["b", "c"], { b: 1, c: 2 }), "pattern").map((p) => p.props.id);
+  const both = [...ids(), ...ids()];
+  expect(both).toHaveLength(4);
+  expect(new Set(both).size).toBe(4);
 });
 
 test("a pie and a donut read without colour: a line between slices, and each number in the key", () => {

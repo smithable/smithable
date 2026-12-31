@@ -1,4 +1,4 @@
 {
-  "limit": 500,
-  "reason": "Closed pie and donut sectors meet without overlapping strokes."
+  "limit": 516,
+  "reason": "A split bar tells its series apart by a pattern too, on the bars and in the legend."
 }
