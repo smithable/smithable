@@ -95,9 +95,10 @@ T5914 smithable.theme.yml.defaults.sections. calculator|callToAction|contact|faq
 T5914 smithable.theme.yml.defaults.sections.calculator. band|rhythm
 T5914 smithable.theme.yml.defaults.sections.calculator.band= inverse|muted|none|primary
 T5914 smithable.theme.yml.defaults.sections.calculator.rhythm= airy|compact|standard
-T5914 smithable.theme.yml.defaults.sections.callToAction. band|field|rhythm
+T5914 smithable.theme.yml.defaults.sections.callToAction. band|field|layout|rhythm
 T5914 smithable.theme.yml.defaults.sections.callToAction.band= inverse|muted|none|primary
 T5914 smithable.theme.yml.defaults.sections.callToAction.field= aurora|none|rays-bold|rays-soft|shapes-fan|shapes-horizon|shapes-slopes|soft-pools
+T5914 smithable.theme.yml.defaults.sections.callToAction.layout= contact|picture|standard
 T5914 smithable.theme.yml.defaults.sections.callToAction.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.defaults.sections.contact. band|cards|rhythm
 T5914 smithable.theme.yml.defaults.sections.contact.band= inverse|muted|none|primary
@@ -105,9 +106,9 @@ T5914 smithable.theme.yml.defaults.sections.contact.cards= glass-clear|glass-fro
 T5914 smithable.theme.yml.defaults.sections.contact.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.defaults.sections.faq. band|columns|heading|layout|rhythm
 T5914 smithable.theme.yml.defaults.sections.faq.band= inverse|muted|none|primary
-T5914 smithable.theme.yml.defaults.sections.faq.columns= 1|2
+T5914 smithable.theme.yml.defaults.sections.faq.columns= 1|2|4
 T5914 smithable.theme.yml.defaults.sections.faq.heading= above|aside
-T5914 smithable.theme.yml.defaults.sections.faq.layout= accordion|list
+T5914 smithable.theme.yml.defaults.sections.faq.layout= accordion|list|rows
 T5914 smithable.theme.yml.defaults.sections.faq.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.defaults.sections.features. band|cards|columns|rhythm
 T5914 smithable.theme.yml.defaults.sections.features.band= inverse|muted|none|primary
@@ -159,8 +160,9 @@ T5914 smithable.theme.yml.defaults.sections.testimonials.band= inverse|muted|non
 T5914 smithable.theme.yml.defaults.sections.testimonials.cards= glass-clear|glass-frosted|none
 T5914 smithable.theme.yml.defaults.sections.testimonials.layout= cards|carousel|one
 T5914 smithable.theme.yml.defaults.sections.testimonials.rhythm= airy|compact|standard
-T5914 smithable.theme.yml.defaults.sections.text. band|measure|rhythm
+T5914 smithable.theme.yml.defaults.sections.text. band|heading|measure|rhythm
 T5914 smithable.theme.yml.defaults.sections.text.band= inverse|muted|none|primary
+T5914 smithable.theme.yml.defaults.sections.text.heading= above|aside
 T5914 smithable.theme.yml.defaults.sections.text.measure= reading|wide
 T5914 smithable.theme.yml.defaults.sections.text.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.density= comfortable|compact|standard
@@ -268,7 +270,7 @@ T5914 smithable.ux.yml.pages.*.sections.*.focal= bottom|center|left|right|top
 T5914 smithable.ux.yml.pages.*.sections.*.heading= above|aside
 T5914 smithable.ux.yml.pages.*.sections.*.height= auto|full
 T5914 smithable.ux.yml.pages.*.sections.*.image= left|right
-T5914 smithable.ux.yml.pages.*.sections.*.layout= accordion|cards|carousel|centered|collage|contactBand|cover|grid|inset|ledger|list|one|photo|plain|split|stacked|stage|standard|tiles|week
+T5914 smithable.ux.yml.pages.*.sections.*.layout= accordion|cards|carousel|centered|collage|contact|contactBand|cover|grid|inset|ledger|list|one|photo|picture|plain|rows|split|stacked|stage|standard|tiles|week
 T5914 smithable.ux.yml.pages.*.sections.*.mark= logo|title
 T5914 smithable.ux.yml.pages.*.sections.*.measure= reading|wide
 T5914 smithable.ux.yml.pages.*.sections.*.overlay= brand|dark|paper
