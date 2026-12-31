@@ -77,10 +77,13 @@ export function UpcomingStops({
   const refreshAt = schedule?.refreshAt;
   useEffect(() => {
     if (refreshAt == null) return;
-    const timer = setTimeout(
-      () => void router.invalidate(),
-      Math.min(refreshAt - now().getTime(), 2_147_483_647),
-    );
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = () => {
+      const remaining = refreshAt - now().getTime();
+      if (remaining <= 0) void router.invalidate();
+      else timer = setTimeout(refresh, Math.min(remaining, 2_147_483_647));
+    };
+    refresh();
     return () => clearTimeout(timer);
   }, [router, refreshAt]);
   const stops = schedule?.stops;

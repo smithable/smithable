@@ -7,7 +7,11 @@ import { localServiceDay, servingWeek } from "./service";
 
 export async function load(caller: Caller | null) {
   const { date, weekday } = localServiceDay(now(), app.timeZone);
-  const [windows, venue] = await Promise.all([serviceHours.list(caller), venues.first(caller)]);
+  const result = await Promise.all([serviceHours.list(caller), venues.first(caller)]).catch(
+    () => null,
+  );
+  if (!result) return null;
+  const [windows, venue] = result;
   const week = servingWeek(windows);
   return {
     date,

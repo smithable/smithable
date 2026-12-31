@@ -12,6 +12,12 @@ export function VisitToday({
   text,
   data: visit,
 }: CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }) {
+  if (!visit)
+    return (
+      <Section id={name} texts={texts} title={title} text={text}>
+        <p className="text-muted-foreground">Service hours could not load. Please try again.</p>
+      </Section>
+    );
   const phone = visit.phone?.replace(/^(\+\d{1,3})\s*\(0\)/, "$1").replace(/[^+\d]/g, "");
 
   return (

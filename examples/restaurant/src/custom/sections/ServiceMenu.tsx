@@ -120,7 +120,11 @@ export function ServiceMenu({
             </div>
           </>
         ) : (
-          <p className="text-muted-foreground">No menu is published for today.</p>
+          <p className="text-muted-foreground">
+            {menu === null
+              ? "No menu is published for today."
+              : "The menu could not load. Please try again."}
+          </p>
         )}
       </div>
     </Section>
