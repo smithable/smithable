@@ -15,9 +15,11 @@ import {
   type AuthIR,
   applyOperations,
   humanize,
+  modelAccess,
   pageModel,
   partSections,
   patternInfo,
+  rolesWithoutPages,
   type SpecIR,
   stagePage,
   validateAuth,
@@ -690,7 +692,8 @@ export function publicExports(
   };
 }
 
-/** In a new draft, publishing a list need not offer its download. A submitter's
+/** Give a role left without pages the lists for its readable records.
+ * Publishing a list need not offer its download. A submitter's
  * ownership also need not give them the team's actions on a request. */
 export function draftOffers(files: Record<string, string>): {
   files: Record<string, string>;
@@ -706,6 +709,36 @@ export function draftOffers(files: Record<string, string>): {
   const auth = validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth;
   if (!auth || auth.signIn === "none") return { files, assumptions };
   const steps: Parameters<typeof applyOperations>[1] = [];
+  // After the first build settles record access, give a role left without pages the lists
+  // for its grants. A grant to add or change records alone doesn't let it read others' records.
+  for (const { name, grants } of rolesWithoutPages(ir, auth)) {
+    if (grants === "all") continue;
+    const readable = ir.models.filter(
+      (model) =>
+        modelAccess(model, auth).read.roles.includes(name) &&
+        (["read", "create", "write", "delete"] as const).some(
+          (key) => grants[key] === "all" || grants[key]?.includes(model.name),
+        ),
+    );
+    const pages = ir.pages.flatMap(({ id, pattern }) =>
+      pattern.kind === "crud" &&
+      !auth.public.pages.includes(id) &&
+      // "all" and "none" have their own meaning in the grant operation.
+      id !== "all" &&
+      id !== "none" &&
+      readable.some((m) => m.name === pattern.model)
+        ? [id]
+        : [],
+    );
+    if (!pages.length) continue;
+    steps.push({ op: "grant", args: { role: name, what: "pages", names: pages } });
+    assumptions.push({
+      part: "roles",
+      question: `Which pages can ${name} open?`,
+      chosen: `${name} can open ${pages.join(", ")} because they can already read those records.`,
+      options: ["Choose other pages"],
+    });
+  }
   const lists = ir.pages.filter(
     (p) =>
       p.pattern.kind === "crud" &&
