@@ -1,0 +1,8 @@
+id: public-legal-page
+title: An app with only its privacy page open to visitors advertised a public site to search engines and listed a visitor page on its app card.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:legal]
+migration: none
