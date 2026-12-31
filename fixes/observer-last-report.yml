@@ -1,0 +1,10 @@
+id: observer-last-report
+title: A header over a hero, a compact header or a film could keep an old state when the browser reported two changes at once, as when a picture is taken of the whole page.
+severity: fix
+exposure: none
+introduced: 4b0b686bc
+affects:
+  kit:
+    - src/kit/Film.tsx
+    - src/kit/Landing.tsx
+migration: none
