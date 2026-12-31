@@ -9,6 +9,7 @@ import { parseDocument } from "yaml";
 import {
   modelAccess,
   pageAccess,
+  publicSitePages,
   readAccess,
   readingRoles,
   reviewRoles,
@@ -454,12 +455,10 @@ export function appCard(input: CardInput): CardFacts {
       ...(role ? { role } : {}),
       ...(description ? { description } : {}),
       models: access,
-      pages: ir.pages
-        .filter((p) => {
-          const a = pageAccess(p, auth);
-          return a.public || (signed && a.roles.includes(role));
-        })
-        .map((p) => p.id),
+      pages: (signed
+        ? ir.pages.filter((p) => pageAccess(p, auth).roles.includes(role))
+        : publicSitePages(ir, auth)
+      ).map((p) => p.id),
       actions,
       reviews: signed
         ? ir.models

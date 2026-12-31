@@ -77,7 +77,12 @@ describe.each(names)("%s", (name) => {
         }
       for (const page of ir.pages) {
         const said = explainAccess(ir, auth, as, { kind: "page", page: page.id }, "open").verdict;
-        expect([row.role, page.id, said === "allowed"]).toEqual([
+        // An open legal notice alone is reachable but absent from the visitor row.
+        const noticeOnly =
+          row.role === undefined &&
+          page.pattern.kind === "legal" &&
+          !ir.pages.some((p) => p.pattern.kind !== "legal" && auth.public.pages.includes(p.id));
+        expect([row.role, page.id, said === "allowed" && !noticeOnly]).toEqual([
           row.role,
           page.id,
           row.pages.includes(page.id),

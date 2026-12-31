@@ -1,4 +1,4 @@
-import type { UxIR } from "@smithable/core";
+import { publicSitePages, type UxIR } from "@smithable/core";
 import { hasSignIn, viewerModule } from "../../auth.js";
 import {
   appIcons,
@@ -181,7 +181,7 @@ export const app: SectionGenerator = {
       ? [generated("src/routes/p.$token.tsx", payLinkRoute())]
       : []),
     generated("src/routes/robots[.]txt.ts", robotsRoute(ir, auth, options.content?.languages)),
-    ...(auth.public.pages.length
+    ...(publicSitePages(ir, auth).length
       ? [generated("src/routes/sitemap[.]xml.ts", sitemapRoute(ir, auth, t))]
       : []),
     generated("tests/smoke.spec.ts", smokeTests(ir, t, auth, ux)),

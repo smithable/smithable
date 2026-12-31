@@ -226,6 +226,35 @@ test("the short presentation says what the app is for and who uses it, in one pa
   );
 });
 
+test("the short presentation of an internal app with a public notice names only its users", () => {
+  const desk = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Desk }
+models:
+  Ticket: { fields: { subject: string! } }
+pages:
+  tickets: { crud: Ticket }
+  notice: { route: /information, legal: privacy }
+`,
+  }).ir as SpecIR;
+  const rules = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: all, agent: { pages: all } }
+public: { pages: [notice] }
+`,
+    },
+    desk,
+  ).auth as AuthIR;
+  expect(brief(desk, rules)[0]?.text).toBe(
+    "This is Desk, an app with tickets. People sign in as agent.",
+  );
+});
+
 // Smith's walk through the preview (T3184): the way in first, then the open pages, then the rest.
 test("the walk shows a few main pages, the way in first, each with who it is for", () => {
   expect(walk(ir, auth, content)).toEqual([

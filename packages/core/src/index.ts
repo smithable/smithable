@@ -7,6 +7,7 @@ export {
   modelAccess,
   ownedThrough,
   pageAccess,
+  publicSitePages,
   readingRoles,
   reviewRoles,
   roleMay,

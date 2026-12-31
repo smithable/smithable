@@ -41,6 +41,7 @@ The sentences are the kit's words (`legal*` in `words/en.ts` and `sv.ts`), so th
 ## 3. How it behaves
 
 - `addPrivacyPage [page] [route]` adds it at `/privacy`, lists it under `public.pages`, and one per app. It is not a menu entry: the site's footer links it beside the cookie settings, and the consent bar links it. In an app without a public landing page it renders in the app's shell.
+- When the only public page is a legal notice, anyone with its address can read it. Search engines get the same `robots.txt` as for a closed app, there is no sitemap, and the app card lists no pages for visitors. When another page is public too, both are listed.
 - `smithable validate` warns when the operator's name is missing (`operator-unknown`), and the page itself says the details are not filled in yet, so a maker cannot publish a page that pretends.
 - A first build adds it with the landing page (the draft guidance says so); the operator's details come from the maker afterwards, or from the hosted service's account when that is built.
 
