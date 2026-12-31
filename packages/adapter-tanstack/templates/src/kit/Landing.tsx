@@ -20,7 +20,7 @@ import { buttonVariants } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { cn } from "#/lib/utils";
 import { AiMarked, HeroMark, type PictureKind } from "./AiMark";
-import { AppearancePicker } from "./AppearancePicker";
+import { SettingsButton } from "./AppearancePicker";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { ConsentSettings } from "./Consent";
@@ -1047,7 +1047,7 @@ function LandingLayoutView({
               <BuiltWith by={site?.builtWith} />
               {account}
               <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 hover:underline" />
-              <AppearancePicker icon />
+              <SettingsButton />
             </div>
           </div>
         ) : (
@@ -1063,7 +1063,7 @@ function LandingLayoutView({
             <BuiltWith by={site?.builtWith} />
             {account}
             <ConsentSettings className="inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 text-left hover:underline" />
-            <AppearancePicker icon />
+            <SettingsButton />
           </div>
         )}
       </footer>

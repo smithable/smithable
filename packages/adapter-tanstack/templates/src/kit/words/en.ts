@@ -73,7 +73,6 @@ export const w = {
   apiIsAt: "The API is at",
   appearance: "Appearance",
   /** The footer's button: what is chosen, and what a click chooses. */
-  appearanceButton: (now: string, next: string) => `Appearance: ${now}. Switch to ${next}`,
   appearanceDark: "Dark",
   appearanceLight: "Light",
   appearanceSystem: "System",
@@ -968,6 +967,7 @@ export const w = {
   you: "(you)",
   youAreBooked: "You're booked",
   yourEmail: "Your email",
+  settings: "Settings",
   yourName: "Your name",
   yourTimeZone: "Your time zone",
   yourClock: "Your clock",
