@@ -323,12 +323,12 @@ export function migrationProblem(
       const tags = files.slice(again.from, i).map((f) => f.tag);
       const what =
         tags.length > 1 ? `Migrations ${tags.join(", ")} are` : `Migration ${tags[0]} is`;
-      return `${what} listed twice as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
+      return `${what} listed more than once as applied (${REPEATED_MIGRATIONS}); the change is stopped.`;
     }
     // Refused either way; the same row again has a plainer name (T5057).
     const last = rows[i - 1];
     if (last && row.hash === last.hash && Number(row.created_at) === Number(last.created_at))
-      return stop(files[i - 1]?.tag ?? `#${i - 1}`, "is listed twice as applied");
+      return stop(files[i - 1]?.tag ?? `#${i - 1}`, "is listed more than once as applied");
     if (!file) return stop(`#${i}`, "is applied in the database but not in the journal");
     return stop(file.tag, "is not what the database applied at its place in the journal");
   }
