@@ -246,5 +246,72 @@
     "kind": "sample",
     "tags": ["sample", "second-hand-clothes", "clothes", "photo-real"],
     "uses": ["filler"]
+  },
+  {
+    "id": "books-open-b",
+    "kind": "sample",
+    "tags": ["sample", "books", "reading", "indoor", "calm"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "hairdresser-cutting-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "hairdresser",
+      "salon",
+      "scissors",
+      "haircut",
+      "beauty",
+      "barber",
+      "service"
+    ]
+  },
+  {
+    "id": "beauty-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "service", "beauty", "barber", "shave"]
+  },
+  {
+    "id": "logo-car-c",
+    "kind": "logo",
+    "tags": ["logo", "mark", "car", "garage", "mechanic", "driving", "taxi"]
+  },
+  {
+    "id": "hero-garage-b",
+    "kind": "hero",
+    "tags": ["hero", "garage", "car", "repair", "mechanic", "indoor"]
+  },
+  {
+    "id": "city-traffic-2-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "city",
+      "street",
+      "traffic",
+      "cars",
+      "trees",
+      "road",
+      "transport",
+      "urban"
+    ]
+  },
+  {
+    "id": "car-vintage-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "car",
+      "vintage",
+      "classic",
+      "racing",
+      "motorsport",
+      "garage",
+      "transport"
+    ]
   }
 ]

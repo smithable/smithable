@@ -230,6 +230,45 @@ test("second-hand clothes are still a marketplace subject", () => {
   expect(picked.models.Item?.map(({ id }) => id)).toContain("second-hand-clothes-p1");
 });
 
+test.each([
+  [
+    "Hair by Anna",
+    "Treatment",
+    "A hairdresser where customers book a haircut",
+    "hairdresser-cutting-p",
+  ],
+  ["Tiger Taxi", "Ride", "A taxi firm where people book a ride", undefined],
+])("booking an offering at %s does not retrieve books", (name, model, description, hero) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp(name, model) });
+  expect(picked.hero?.id).toBe(hero);
+  expect(picked.models[model]?.some((entry) => entry.tags.includes("books"))).toBe(false);
+});
+
+test("a book mentioned as a noun is still a subject", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "A book a month, sent to your door",
+  });
+  expect(picked.hero?.id).toBe("bookshelf-4-p");
+});
+
+test.each([
+  ["Used Cars Turku", "We sell used cars", "car"],
+  ["Book Nook", "Book Nook is a second-hand bookshop", "bookshop"],
+])("%s prefers pictures of the goods it sells", (name, description, tag) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp(name) });
+  expect(picked.hero?.tags.some((word) => words(word).includes(tag))).toBe(true);
+});
+
+test("a photo field does not make traffic as relevant as a repair garage", () => {
+  const options = {
+    description: "A car repair shop where customers book a time",
+    ...picturedApp("Fix It", "Job"),
+  };
+  expect(eligiblePictures(businessLibrary, options).heroes.good.map(({ id }) => id)).toEqual([
+    "hero-garage-b",
+  ]);
+});
+
 test("a food truck's stops do not get pictures of its meals", () => {
   const picked = pickPictures(businessLibrary, {
     description: "Food truck pickup",

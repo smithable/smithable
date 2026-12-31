@@ -66,6 +66,7 @@ const GENERIC = new Set([
   "dark",
   "people",
   "nature",
+  "photo-real",
 ]);
 
 // These words describe a business or what it does in general, rather than a picture's subject.
@@ -309,14 +310,17 @@ function withoutAppName(description: string, name: string): string {
 }
 
 function businessWords(description: string): Map<string, number> {
-  // Booking a table or keeping an enquiry book does not make books a trade.
+  // Singular “book” needs noun context. A request to book something names the thing being booked.
+  const withBooks = description.replace(/\bbook\b/gi, (word, at: number) => {
+    const before = description.slice(0, at);
+    const after = description.slice(at + word.length);
+    const determiner =
+      /\b(?:a|the|my|our|your|their|its|which|each|every|this|that|second[ -]hand)\s+$/i;
+    const bookBusiness = /^\s+(?:club|shop|store|fair|swap)\b/i;
+    return determiner.test(before) || bookBusiness.test(after) ? word : " ";
+  });
   const described = wordCounts(
-    description
-      .replace(
-        /\bto book\b|\bbook(?= (?:(?:a|an|the|your) )?(?:[a-z]+ )?(?:appointments?|classes|courts?|lessons?|sessions?|slots?|tables?|times?|visits?)\b)/gi,
-        " ",
-      )
-      .replace(/\b(enquiry|inquiry|order) book\b/gi, "$1")
+    withBooks
       .replace(/\brepair desk\b/gi, " ")
       .replace(/\bsports bar\b|\bfood[ -]truck(?: pickup)?\b/gi, " "),
   );
@@ -375,6 +379,13 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
     described.has("marketplace") ||
     described.has("second-hand") ||
     (described.has("used") && (described.has("sell") || described.has("buy")));
+  const goods = new Set(
+    [...description.matchAll(/\b(?:used|second[ -]hand)\s+(\p{L}+)(?:\s+and\s+(\p{L}+))?/giu)]
+      .flatMap(([, first, next]) => words(`${first} ${next ?? ""}`))
+      .filter(
+        (word) => !GENERIC_OFFERING.has(word) && !["thing", "good", "stuff", "item"].includes(word),
+      ),
+  );
   const secondHand = new Set(["second-hand", "marketplace"]);
   const heroCandidates = index.filter((e) => e.kind === "hero" || e.uses?.includes("hero"));
   const samples = index.filter((e) => e.kind === "sample");
@@ -383,6 +394,8 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   );
   const forDescription = (entries: PictureEntry[]) => {
     if (market) {
+      const goodsPictures = entries.filter((entry) => subjectFit(entry, goods) > 0);
+      if (goodsPictures.length) return goodsPictures;
       const marketPictures = entries.filter((entry) => subjectFit(entry, secondHand) > 0);
       if (marketPictures.length) return marketPictures;
     }
