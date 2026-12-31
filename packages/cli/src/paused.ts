@@ -3,8 +3,12 @@ import type { Paused } from "@smithable/ai";
 /** Why free building is paused and when it resumes, with the options that apply here. */
 export function pausedText(paused: Paused, { firstBuild = false } = {}): string {
   const until = new Date(paused.until).toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
   });
   const why =
     paused.reason === "shared"
