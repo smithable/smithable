@@ -324,6 +324,16 @@ omission is automatic, [] is none, status/amount take one and dates at most two.
 removing a selected field diagnoses the dependent choice. Existing summary+activity and compact
 queue compositions in CRM/invoicing cover workflow needs; no new page kind or tab group is justified.
 
+#### Lower edges of section bands
+
+| Growth question | Reason for `edge` in a section's UX |
+| --- | --- |
+| Common across applications? | A portfolio, a shop and an events site can each use a shaped join to separate the introduction, listings and contact details. |
+| Deterministic? | The upper section chooses straight, curve or slant. The two sections supply the surfaces and the adapter reserves space between their contents. |
+| Reduces ambiguity or AI use? | A single choice identifies both the boundary and its shape, including which section carries the choice when sections move. |
+| Technology-neutral? | The choice describes a shape. The renderer owns the drawing and sizing. |
+| Better than scoped text and custom code? | One operation can set or undo it. Shared rendering follows both theme modes and handles narrow screens without per-page code or added content. |
+
 ### 2.5 Mechanics
 
 - A JSON Schema for the manifest is published (at its `$id`, https://docs.smithable.ai/schema/smithable-0.1.json, with the spec reference on docs.smithable.ai, built by `pnpm site`) for editor autocomplete and for Studio's own completion. Its keys carry `title` (a plain label where the name is technical), `examples` (a form's placeholder) and three keywords of Smithable's own, `x-hidden`, `x-semantic` and `x-docs`, for the forms Studio builds from the schema (studio-v3.md §5); validators ignore them (Ajv in strict mode wants them declared with `addVocabulary`).

@@ -330,6 +330,8 @@ export interface SectionLook {
   /** Records' and an FAQ's heading on a wide screen: over the content, or beside it at the start. */
   heading?: "above" | "aside";
   band?: Band;
+  /** How this band meets the next section. */
+  edge?: "straight" | "curve" | "slant";
   /** A field behind the text, a field look by name (look-plugins.ts) or none: a plain hero, an
    * inverse mediaText, a call to action. */
   field?: string;

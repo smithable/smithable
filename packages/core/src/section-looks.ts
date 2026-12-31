@@ -8,7 +8,7 @@ export const MEDIA_LOOKS = {
   aspect: ["landscape", "portrait", "square"],
   focal: ["center", "top", "bottom", "left", "right"],
 } as const;
-const RHYTHM = { rhythm: RHYTHMS };
+const FRAME = { rhythm: RHYTHMS, edge: ["straight", "curve", "slant"] } as const;
 /** The hero layouts whose picture is cut to the hero's own shape, which a phone makes tall. */
 export const HERO_ACROSS: readonly string[] = ["cover", "photo", "centered", "tiles"];
 export const BANDS = ["none", "muted", "inverse", "primary"] as const;
@@ -45,7 +45,7 @@ export const SECTION_LOOKS: Partial<
   >
 > = {
   mediaText: {
-    ...RHYTHM,
+    ...FRAME,
     ...MEDIA_LOOKS,
     measure: READING_MEASURES,
     layout: ["split", "stacked", "collage"],
@@ -71,10 +71,10 @@ export const SECTION_LOOKS: Partial<
     // A stage hero's preview stands on a card.
     cards: CARDS,
   },
-  features: { ...RHYTHM, columns: [3, 2, 4, 5, 6], band: BANDS, cards: CARDS },
+  features: { ...FRAME, columns: [3, 2, 4, 5, 6], band: BANDS, cards: CARDS },
   // Records' columns: the first (3) is for cards; a grid's own is 4 (RECORD_GRID_COLUMNS), a list has none.
   records: {
-    ...RHYTHM,
+    ...FRAME,
     layout: ["cards", "list", "grid", "ledger", "week", "dates"],
     columns: [3, 2, 4, 5, 6],
     // Where the section's own picture stands, when the content file gives it one.
@@ -87,16 +87,16 @@ export const SECTION_LOOKS: Partial<
     sort: "sort",
     cards: CARDS,
   },
-  testimonials: { ...RHYTHM, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
-  pricing: { ...RHYTHM, highlight: "text", band: BANDS, cards: CARDS },
+  testimonials: { ...FRAME, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
+  pricing: { ...FRAME, highlight: "text", band: BANDS, cards: CARDS },
   // An FAQ's columns are its list's (every answer shown); the accordion is one column.
-  faq: { ...RHYTHM, layout: ["accordion", "list"], columns: [1, 2], heading: HEADING, band: BANDS },
-  gallery: { ...RHYTHM, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
-  callToAction: { ...RHYTHM, band: BANDS, field: FIELDS },
-  contact: { ...RHYTHM, band: BANDS, cards: CARDS },
+  faq: { ...FRAME, layout: ["accordion", "list"], columns: [1, 2], heading: HEADING, band: BANDS },
+  gallery: { ...FRAME, ...MEDIA_LOOKS, columns: [3, 2, 4, 5, 6], band: BANDS },
+  callToAction: { ...FRAME, band: BANDS, field: FIELDS },
+  contact: { ...FRAME, band: BANDS, cards: CARDS },
   footer: { layout: ["standard", "contactBand"] },
-  text: { ...RHYTHM, measure: READING_MEASURES, band: BANDS },
-  calculator: { ...RHYTHM, band: BANDS },
+  text: { ...FRAME, measure: READING_MEASURES, band: BANDS },
+  calculator: { ...FRAME, band: BANDS },
 };
 
 /**

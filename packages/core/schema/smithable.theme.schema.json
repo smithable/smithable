@@ -841,6 +841,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "fit": {
                   "enum": [
                     "cover",
@@ -1007,6 +1014,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "columns": {
                   "enum": [
                     3,
@@ -1042,6 +1056,13 @@
                     "standard",
                     "compact",
                     "airy"
+                  ]
+                },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
                   ]
                 },
                 "layout": {
@@ -1104,6 +1125,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "layout": {
                   "enum": [
                     "cards",
@@ -1139,6 +1167,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "band": {
                   "enum": [
                     "none",
@@ -1165,6 +1200,13 @@
                     "standard",
                     "compact",
                     "airy"
+                  ]
+                },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
                   ]
                 },
                 "layout": {
@@ -1204,6 +1246,13 @@
                     "standard",
                     "compact",
                     "airy"
+                  ]
+                },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
                   ]
                 },
                 "fit": {
@@ -1258,6 +1307,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "band": {
                   "enum": [
                     "none",
@@ -1291,6 +1347,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "band": {
                   "enum": [
                     "none",
@@ -1319,6 +1382,13 @@
                     "airy"
                   ]
                 },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
+                  ]
+                },
                 "measure": {
                   "enum": [
                     "reading",
@@ -1344,6 +1414,13 @@
                     "standard",
                     "compact",
                     "airy"
+                  ]
+                },
+                "edge": {
+                  "enum": [
+                    "straight",
+                    "curve",
+                    "slant"
                   ]
                 },
                 "band": {

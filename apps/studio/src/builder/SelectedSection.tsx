@@ -59,6 +59,7 @@ const KEYS: Record<string, string> = {
   image: "Picture side",
   height: "Height",
   band: "Background",
+  edge: "Lower band edge",
   cards: "Cards",
   mark: "Heading",
 };
@@ -140,6 +141,7 @@ export function selectedSection(
     }
     const all = looks[key];
     if (!Array.isArray(all)) return [];
+    if (key === "edge" && (!look.band || look.band === "none")) return [];
     if (key === "mark" && !spec.content?.logo)
       return look.mark === "logo" ? [{ key, values: ["title"], current: "logo" }] : [];
     if (

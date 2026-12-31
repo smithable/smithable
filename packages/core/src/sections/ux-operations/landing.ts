@@ -260,7 +260,7 @@ export const setSectionLook: Operation<{
 }> = {
   name: "setSectionLook",
   summary:
-    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
+    'Choose how a landing section looks, e.g. hero layout split|centered|plain|cover|photo, records layout cards|list|grid, features/records/gallery columns 2-6, faq layout accordion|list and columns 1|2, records and faq heading above|aside (aside: the title beside the content on a wide screen), any section but the hero and footer band none|muted|inverse|primary and edge straight|curve|slant; a plain hero, an inverse mediaText or a call to action field none|aurora|rays-soft|rays-bold|soft-pools; a hero, features, records, testimonials, pricing or contact section cards none|glass-frosted|glass-clear (section "page": a field or cards for every section of the page that takes them); and a landing page\'s header (section "header": the top bar with the app\'s name and menu) position sticky (the default: the menu sticks and stays at the top when the page scrolls) or scrolling, away with the page, and look none|translucent|floating-glass ("default" removes it).',
   sets: [
     "smithable.ux.yml:pages.*.sections.*.rhythm",
     "smithable.ux.yml:pages.*.sections.*.fit",
@@ -271,6 +271,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.layout",
     "smithable.ux.yml:pages.*.sections.*.image",
     "smithable.ux.yml:pages.*.sections.*.band",
+    "smithable.ux.yml:pages.*.sections.*.edge",
     "smithable.ux.yml:pages.*.sections.*.overlay",
     "smithable.ux.yml:pages.*.sections.*.field",
     "smithable.ux.yml:pages.*.sections.*.field.*",
@@ -308,7 +309,7 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight or band, as the section takes (records and faq also heading; records also image for where their picture stands, right, left or behind, and sort; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight, band or edge, as the section takes (records and faq also heading; records also image for where their picture stands, right, left or behind, and sort; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
       },
       value: lookArgument(
         'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field or a start and an end for a records section\'s line ("startsAt endsAt"), a field or "-field" (largest or latest first) for its sort, or "default".',

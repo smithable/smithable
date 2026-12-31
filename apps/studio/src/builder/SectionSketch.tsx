@@ -322,6 +322,10 @@ function drawing(kind: string, key: string, value: string): React.ReactNode {
       HERO.split
     );
   if (key === "height") return HEIGHTS[value];
+  if (key === "edge") {
+    const bottom = value === "curve" ? "Q32 5 0 24" : value === "slant" ? "L0 14" : "H0";
+    return <path fill={accent} d={`M0 0H64V24${bottom}Z`} />;
+  }
   if (key === "band" && BANDS[value])
     return (
       <>
