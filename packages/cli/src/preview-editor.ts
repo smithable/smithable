@@ -88,7 +88,8 @@ translated.live = true;
  * changed one has no mark, and then keeps the ordinary refresh.
  */
 function landingWithBackgrounds(code: string, shared: boolean): string | undefined {
-  if (!LANDING_VIEW.test(code)) return undefined;
+  // One kept in a comment is not the one drawn.
+  if (!LANDING_VIEW.test(code.replace(/\/\*[\s\S]*?\*\//g, ""))) return undefined;
   const marked = code.replaceAll(
     "{...sectionHooks(texts)}",
     "{...sectionHooks(texts)} data-sm-background={translated.live ? texts : undefined}",

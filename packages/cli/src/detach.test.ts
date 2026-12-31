@@ -206,6 +206,11 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
     expect(loaded(changed)).toBeUndefined();
     expect(loaded(changed.replaceAll("sectionHooks(", "hooks ("))).toBeUndefined();
   }
+  // The kit's own function kept in a comment, and another in its place.
+  const own = /^export function Hero\([\s\S]*?^\}$/m.exec(drawn)?.[0] ?? "";
+  expect(own).toContain(view);
+  const beside = own.replace(view, "  return HeroView(props);");
+  expect(loaded(drawn.replace(own, `/*\n${own}\n*/\n${beside}`))).toBeUndefined();
   rmSync(hero);
 
   const io = captureIo();
