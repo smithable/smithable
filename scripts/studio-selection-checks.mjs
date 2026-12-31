@@ -247,12 +247,19 @@ export async function checkStudioSelection(browser, base, shot) {
         const element = await or(target.elementHandle({ timeout: ms }), ms);
         if (!element || (await unless?.isVisible())) return null;
         const marked = await element
-          .evaluate((node, selector) => {
-            const html = node.ownerDocument.documentElement;
-            if (!html.matches(selector)) return false;
-            html.setAttribute("data-sm-clicked", "");
-            return true;
-          }, root)
+          .ownerFrame()
+          .then(async (owner) => {
+            // The locator may have resolved in a different frame since the wait.
+            const iframe = await owner?.frameElement();
+            if (!iframe || !(await iframe.evaluate((node) => node.isConnected && !node.inert)))
+              return false;
+            return element.evaluate((node, selector) => {
+              const html = node.ownerDocument.documentElement;
+              if (!node.isConnected || !html.matches(selector)) return false;
+              html.setAttribute("data-sm-clicked", "");
+              return true;
+            }, root);
+          })
           // Gone with its page: the next page is looked at.
           .catch(() => false);
         if (marked) return element;
@@ -336,7 +343,7 @@ export async function checkStudioSelection(browser, base, shot) {
         ({ element, failed } = await clickSelecting(target, options));
         if (await shown()) return;
       }
-      const fresh = frame.locator(UNCLICKED);
+      const fresh = livePreview(page).locator(UNCLICKED);
       // Whichever comes first: the form, late, or a new page to click again on.
       const next = await Promise.any([
         // The preview has opened before, so a reload takes the shorter wait.
