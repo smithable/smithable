@@ -1,4 +1,4 @@
-import { applyOperation, type ProjectFiles, validateSpec } from "@smithable/core";
+import { applyOperation, type ProjectFiles, validateAuth, validateSpec } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
 import { openButtons } from "./draft-access.js";
@@ -1993,4 +1993,54 @@ pages:
   expect(stageActions(approval)).toEqual([]);
   const twoLists = { ...files, spec: `${files.spec}  inbox: { crud: Message }\n` };
   expect(stageActions(twoLists)).toEqual([]);
+});
+
+describe("a grant written before what it names (T7180)", () => {
+  const grant = (role: string, what: string, names?: string[]) => ({
+    op: "grant",
+    args: { role, what, ...(names ? { names } : {}) },
+  });
+  const roles = { op: "setRoles", args: { roles: { staff: "", guest: "" }, defaultRole: "guest" } };
+  const daycare = [
+    { op: "addModel", args: { model: "Dog", fields: { name: "string!" } } },
+    { op: "addModel", args: { model: "Report", fields: { dog: "Dog!" } } },
+    { op: "addPage", args: { page: "dogs", model: "Dog" } },
+    { op: "addPage", args: { page: "reports", model: "Report" } },
+  ];
+  const grantsOf = async (operations: { op: string; args: Record<string, unknown> }[]) => {
+    const draft = await draftProjectByOperations({
+      description: "a dog daycare",
+      providers: [answering({ operations: [roles, ...operations] })],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    const ir = validateSpec({ path: "smithable.yml", text: draft.files["smithable.yml"] ?? "" }).ir;
+    const auth = validateAuth(
+      { path: "smithable.auth.yml", text: draft.files["smithable.auth.yml"] ?? "" },
+      ir,
+    ).auth;
+    return (role: string) => auth?.roles.find((r) => r.name === role)?.grants;
+  };
+
+  test("waits until the last page and model it names are added", async () => {
+    const grants = await grantsOf([
+      grant("staff", "pages", ["dogs", "reports"]),
+      grant("staff", "write", ["Report"]),
+      ...daycare,
+    ]);
+    expect(grants("staff")).toEqual({ pages: ["dogs", "reports"], write: ["Report"] });
+  });
+
+  test("never undoes a later grant that replaces it, nor opens what was never added", async () => {
+    const narrowed = await grantsOf([
+      grant("staff", "pages", ["dogs", "reports"]),
+      grant("guest", "read", ["Dog"]),
+      grant("staff", "pages", ["privacy"]),
+      grant("guest", "none"),
+      ...daycare,
+    ]);
+    expect(narrowed("staff")).toEqual({});
+    expect(narrowed("guest")).toEqual({});
+    const missing = await grantsOf([...daycare, grant("staff", "pages", ["dogs", "invoices"])]);
+    expect(missing("staff")).toEqual({});
+  });
 });

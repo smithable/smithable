@@ -167,6 +167,17 @@ function neverFills(files: ProjectFiles): string | undefined {
   return found && `${found.message} ${found.hint ?? ""}`.trim();
 }
 
+/** Whether a step adds one of these pages, models or actions. */
+const adds = ({ op, args }: Step, names: unknown) =>
+  Array.isArray(names) &&
+  /^add(?:Model|Action|\w*Page)$/.test(op) &&
+  names.includes(op === "addModel" ? args.model : op === "addAction" ? args.action : args.page);
+
+/** Whether a later grant sets what an earlier one did: the same part of the role, or all of it. */
+const replaces = (later: Step, earlier: Step) =>
+  later.args.role === earlier.args.role &&
+  [earlier.args.what, "all", "none"].includes(later.args.what as string);
+
 /**
  * Applies steps in order: a slip in the field shorthand is mended, a step already applied or
  * already there is skipped, a model referred to before it is added is added first, and a step
@@ -325,6 +336,19 @@ function applyAll(
         deferred.add(JSON.stringify(step));
         queue.unshift({ op: "addUsersPage", args: {} }, step);
         continue;
+      }
+      // A grant before the page, model or action it names: it waits until the last of them is
+      // added. Never past a later grant that replaces it (T7180).
+      if (step.op === "grant" && /There is no (?:page|model|action) named/.test(message)) {
+        const added = queue.findLastIndex((q) => adds(q, step.args.names));
+        const replaced = queue
+          .slice(0, added + 1)
+          .some((q) => q.op === "grant" && replaces(q, step));
+        if (added !== -1 && !replaced && !deferred.has(JSON.stringify(step))) {
+          deferred.add(JSON.stringify(step));
+          queue.splice(added + 1, 0, step);
+          continue;
+        }
       }
       const later = missing
         ? queue.findIndex((q) => q.op === "addModel" && q.args.model === missing)

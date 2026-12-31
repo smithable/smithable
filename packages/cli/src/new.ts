@@ -70,6 +70,7 @@ import {
   noSignInAssumption,
   publicExports,
   publicNote,
+  publicReading,
   publicRecords,
   starterFor,
   withOpenButtons,
@@ -895,6 +896,7 @@ async function createApp(
   // and no answer, a starter stays as it is. A site's pages stay public; its records are private
   // until the owner says otherwise, as some may be what its visitors sent in.
   const given = website ? (answeredAlone ?? "") : (description ?? edited ?? answeredAlone);
+  const shown = publicReading(files);
   const kept = keptPrivate(files, given);
   files = kept.files;
   // The form the owner said visitors may send, where the draft gave none; the buttons lead to it.
@@ -932,7 +934,7 @@ async function createApp(
         draft.assumptions = [...lead, own.assumption, ...rest.slice(lead.length)];
       }
       if (!starterOnly) {
-        const offers = draftOffers(files);
+        const offers = draftOffers(files, shown);
         if (offers.refused) {
           io.err(`${offers.refused}\n`);
           return 1;

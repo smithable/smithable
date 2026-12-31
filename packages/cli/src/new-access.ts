@@ -692,10 +692,100 @@ export function publicExports(
   };
 }
 
-/** Give a role left without pages the lists for its readable records.
+/**
+ * The kinds of record a role may change or delete for everyone and yet not read, which it is given
+ * to read in a first build (T7180): the draft let everybody read them, and closing that left the
+ * role with a list that shows it nothing. The default role is everyone who signs in, so it gets
+ * back only what the draft had let visitors read, and only where people join by invitation.
+ */
+function unseen(ir: SpecIR, auth: AuthIR, shown: readonly string[]) {
+  if (auth.defaultAccess !== "private" || auth.signIn === "none") return [];
+  const invited = !auth.signIn.selfSignUp;
+  return auth.roles.flatMap(({ name, grants }) => {
+    if (grants === "all" || name === "admin") return [];
+    const models = ir.models
+      .filter((model) => {
+        const may = modelAccess(model, auth);
+        return (
+          // What visitors may read only in part (published ones) is not all of it.
+          !(may.read.public && !may.read.where) &&
+          !may.read.roles.includes(name) &&
+          (may.write.roles.includes(name) || may.delete.roles.includes(name)) &&
+          (name !== auth.defaultRole || (invited && shown.includes(model.name)))
+        );
+      })
+      .map((model) => model.name);
+    if (!models.length) return [];
+    // Every kind to change, also ones added later: every kind to see. Never for the default role.
+    const every = name !== auth.defaultRole && [grants.write, grants.delete].includes("all");
+    return [{ name, models, read: every ? ["all"] : [...(grants.read ?? []), ...models] }];
+  });
+}
+
+/** The kinds of record a draft lets visitors read, all of each. */
+export function publicReading(files: Record<string, string>): string[] {
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+  const open =
+    ir &&
+    validateAuth({ path: "smithable.auth.yml", text: files["smithable.auth.yml"] ?? "" }, ir).auth
+      ?.public;
+  return open ? open.read.filter((model) => !open.readWhere[model]) : [];
+}
+
+/** Give a role left without pages the lists for its readable records, and one that may change
+ * records it cannot see the reading of them.
  * Publishing a list need not offer its download. A submitter's
- * ownership also need not give them the team's actions on a request. */
-export function draftOffers(files: Record<string, string>): {
+ * ownership also need not give them the team's actions on a request.
+ * `shown`: the kinds of record the draft let visitors read, before they were kept private;
+ * left out where the person said themselves who sees whose records: no reading is added then. */
+export function draftOffers(
+  given: Record<string, string>,
+  shown?: readonly string[],
+): {
+  files: Record<string, string>;
+  assumptions: Assumption[];
+  refused?: string;
+} {
+  const seen = shown ? withReading(given, shown) : { files: given, assumptions: [] };
+  const offers = listsOffered(seen.files);
+  return { ...offers, assumptions: [...seen.assumptions, ...offers.assumptions] };
+}
+
+/** The files with that reading granted, each role's said. */
+function withReading(
+  files: Record<string, string>,
+  shown: readonly string[],
+): { files: Record<string, string>; assumptions: Assumption[] } {
+  const spec = files["smithable.yml"];
+  const authText = files["smithable.auth.yml"];
+  const ir = spec ? validateSpec({ path: "smithable.yml", text: spec }).ir : undefined;
+  const auth =
+    ir && authText
+      ? validateAuth({ path: "smithable.auth.yml", text: authText }, ir).auth
+      : undefined;
+  const blind = ir && auth ? unseen(ir, auth, shown) : [];
+  if (!spec || !blind.length) return { files, assumptions: [] };
+  const result = applyOperations(
+    { spec, auth: authText },
+    blind.map(({ name, read }) => ({
+      op: "grant",
+      args: { role: name, what: "read", names: read },
+    })),
+  );
+  // Refused, the role stays as the draft left it, with the validator's warning.
+  if (!result.ok || result.files.auth === undefined) return { files, assumptions: [] };
+  return {
+    files: { ...files, "smithable.auth.yml": result.files.auth },
+    assumptions: blind.map(({ name, models }) => ({
+      part: "roles",
+      question: `May ${name} see everyone's ${models.join(", ")} records?`,
+      chosen: `Yes: ${name} may change or delete them, so they see them too.`,
+      options: [`${name} may only see their own`],
+    })),
+  };
+}
+
+function listsOffered(files: Record<string, string>): {
   files: Record<string, string>;
   assumptions: Assumption[];
   refused?: string;
@@ -730,7 +820,16 @@ export function draftOffers(files: Record<string, string>): {
         ? [id]
         : [],
     );
-    if (!pages.length) continue;
+    if (!pages.length) {
+      // Nothing is opened by guessing: asked (T7180).
+      assumptions.push({
+        part: "roles",
+        question: `Which pages can ${name} open?`,
+        chosen: `None yet, so ${name} sees nothing after signing in. Choose them in Who can, under No code.`,
+        options: [],
+      });
+      continue;
+    }
     steps.push({ op: "grant", args: { role: name, what: "pages", names: pages } });
     assumptions.push({
       part: "roles",
