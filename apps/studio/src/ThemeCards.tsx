@@ -45,7 +45,7 @@ export function ThemeCards({
         const said =
           t.name === inUse
             ? wide
-              ? "Chosen for you"
+              ? "Chosen"
               : "In use"
             : current
               ? "Trying on"
