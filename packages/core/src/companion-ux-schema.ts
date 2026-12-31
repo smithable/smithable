@@ -106,15 +106,17 @@ const look = Object.fromEntries(
                                       ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
                                       : option === "band"
                                         ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
-                                        : option === "measure"
-                                          ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
-                                          : option === "field"
-                                            ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
-                                            : option === "cards"
-                                              ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
-                                              : option === "mark" || kind === "footer"
-                                                ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
-                                                : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
+                                        : option === "edge"
+                                          ? "The lower edge of a band where it meets the next section. Unsaid, straight."
+                                          : option === "measure"
+                                            ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                            : option === "field"
+                                              ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
+                                              : option === "cards"
+                                                ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
+                                                : option === "mark" || kind === "footer"
+                                                  ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                                  : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
                     },
         ]),
       ),

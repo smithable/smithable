@@ -724,6 +724,7 @@ ${values.join("\n")}
           key !== "by" &&
           key !== "figure" &&
           key !== "line" &&
+          key !== "edge" &&
           key !== "rhythm" &&
           key !== "measure" &&
           key !== "mark",
@@ -1214,13 +1215,18 @@ ${values.join("\n")}
     if (!parts.length && ledTo.has(`${page.id}/${section.name}`))
       return [`<div id=${attr(sectionAnchor(partSections(page), section))} />`];
     const look = ux.pages[page.id]?.looks?.[section.name];
-    if (!parts.length || (!look?.rhythm && !look?.measure)) return parts;
-    imports.add("#/kit/Landing", "SectionPresentation");
-    return [
-      `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
-      ...parts,
-      "</SectionPresentation>",
-    ];
+    if (!parts.length || !look) return parts;
+    if (look.rhythm || look.measure) {
+      imports.add("#/kit/Landing", "SectionPresentation");
+      parts.unshift(
+        `<SectionPresentation${look.rhythm ? ` rhythm=${attr(look.rhythm)}` : ""}${look.measure ? ` measure=${attr(look.measure)}` : ""}>`,
+      );
+      parts.push("</SectionPresentation>");
+    }
+    // Keep the edge outside the presentation wrapper, next to the following section.
+    return look.edge && look.edge !== "straight"
+      ? [`<div className="contents" data-band-edge=${attr(look.edge)}>`, ...parts, "</div>"]
+      : parts;
   };
   const footerSection = sections.find((s) => s.kind === "footer");
   const footerTexts = footerSection ? text(footerSection.name) : undefined;

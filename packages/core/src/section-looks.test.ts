@@ -215,6 +215,26 @@ test("a section's band is none, muted, inverse or primary, on every kind but the
   expect(set.files.ux).toContain("band: inverse");
 });
 
+test("only band-capable sections take named edges, independently of band colour", () => {
+  for (const [kind, looks] of Object.entries(SECTION_LOOKS))
+    expect(looks?.edge, kind).toEqual(looks?.band ? ["straight", "curve", "slant"] : undefined);
+  const read = ux("{ features: { band: primary, edge: curve }, faq: { edge: slant } }");
+  expect(read.diagnostics).toEqual([]);
+  expect(read.ux?.pages.home?.looks).toEqual({
+    features: { band: "primary", edge: "curve" },
+    faq: { edge: "slant" },
+  });
+  const errors = ux('{ hero: { edge: curve }, faq: { edge: "polygon(0 0)" } }').diagnostics;
+  expect(errors.map((d) => d.code)).toEqual(["unknown-key", "invalid-value"]);
+  const choice = { page: "home", section: "features", key: "edge" };
+  const set = applyOperation({ spec }, "setSectionLook", { ...choice, value: "slant" });
+  if (!set.ok) throw new Error(set.message);
+  expect(set.files.ux).toContain("edge: slant");
+  const reset = applyOperation(set.files, "setSectionLook", { ...choice, value: "inherit" });
+  if (!reset.ok) throw new Error(reset.message);
+  expect(reset.files.ux ?? "").not.toContain("edge:");
+});
+
 test("a band whose text would not read on its surface is a warning, in the mode it fails in", () => {
   const modern = themeNamed("modern");
   if (!modern) throw new Error("no modern");

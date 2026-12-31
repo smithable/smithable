@@ -76,9 +76,19 @@ test("a picked section offers the looks that arrange it, each with its current v
     ...spec,
     ux: {
       ...spec.ux,
-      pages: { home: { looks: { classes: { layout: "cards", cards: "glass-clear" } } } },
+      pages: {
+        home: {
+          looks: {
+            classes: { layout: "cards", cards: "glass-clear", band: "primary", edge: "curve" },
+          },
+        },
+      },
     },
   } as typeof spec);
+  expect(cards?.choices.find((choice) => choice.key === "edge")).toMatchObject({
+    current: "curve",
+    values: ["straight", "curve", "slant"],
+  });
   expect(cards?.choices.find((choice) => choice.key === "cards")).toMatchObject({
     current: "glass-clear",
     values: ["none", "glass-frosted", "glass-clear"],

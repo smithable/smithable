@@ -13,6 +13,13 @@ export const LOOK_FILES: Record<string, string> = {
   bar: "src/kit/looks/bar.css",
 };
 
+export const EDGE_FILE = "src/kit/looks/band-edges.css";
+export function usesBandEdges(ux: UxIR): boolean {
+  return Object.values(ux.pages).some((page) =>
+    Object.values(page.looks ?? {}).some((look) => look.edge && look.edge !== "straight"),
+  );
+}
+
 /** The landing footer's fade, in the kit: only with a field that moves (T4038). */
 export const FOOT_FILE = "src/kit/looks/foot.css";
 
@@ -50,6 +57,7 @@ export function looksCss(ux: UxIR, themes?: readonly ThemeIR[]): string {
     const file = LOOK_FILES[name];
     return file ? [`@import "./${file.slice("src/".length)}";`] : [];
   });
+  if (usesBandEdges(ux)) files.push(`@import "./${EDGE_FILE.slice("src/".length)}";`);
   if (footFades(ux, themes)) files.push(`@import "./${FOOT_FILE.slice("src/".length)}";`);
   return `/* The looks this app uses (generated): each look plugin's stylesheet in src/kit/looks/. */\n${files.join("\n")}${files.length ? "\n" : ""}`;
 }

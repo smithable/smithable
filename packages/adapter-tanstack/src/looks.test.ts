@@ -52,6 +52,34 @@ test("a look plugin's stylesheet comes only with a look the app uses, imported b
   expect(plain.find((f) => f.path === "src/looks.css")?.content).not.toContain("@import");
 });
 
+test("band edges ship only on request and compose with section spacing and inverse bands", () => {
+  const page = (edge: string) => `smithableUx: 0.1
+pages:
+  home:
+    sections:
+      features: { band: primary, rhythm: compact${edge} }
+      faq: { band: inverse, edge: straight }
+      callToAction: { band: muted }
+`;
+  const plain = generate(page("").replace(", edge: straight", ""));
+  expect(generate(page(", edge: straight"))).toEqual(plain);
+  const path = "src/kit/looks/band-edges.css";
+  expect(plain.some((f) => f.path === path)).toBe(false);
+  const input = page(", edge: curve").replace("edge: straight", "edge: slant");
+  const files = generate(input);
+  const get = (name: string) => files.find((f) => f.path === name)?.content ?? "";
+  const route = get("src/routes/index.tsx");
+  expect(route).toMatch(
+    /data-band-edge="curve">\s*<SectionPresentation rhythm="compact">\s*<Features/,
+  );
+  expect(route).toMatch(/data-band-edge="slant">\s*<Faq/);
+  expect(route).not.toMatch(/<(Features|Faq)\s[^>]* edge=/);
+  expect(get("src/looks.css")).toContain('@import "./kit/looks/band-edges.css"');
+  expect(get(path)).toContain("var(--band-surface, var(--background))");
+  expect(get(path)).toContain("pointer-events: none");
+  expect(generate(input)).toEqual(files);
+});
+
 test("short and long field settings produce identical files", () => {
   const short = `smithableUx: 0.1
 field: aurora
