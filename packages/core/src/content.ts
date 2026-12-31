@@ -153,6 +153,8 @@ export interface SectionContent {
   /** A short line over the title (a hero's or a section's), e.g. what the section is. */
   eyebrow?: string;
   title?: string;
+  /** Its words in the site's menu, where a link there leads to it; the section's name when not given. */
+  menu?: string;
   subtitle?: string;
   text?: string;
   button?: string;
@@ -421,7 +423,11 @@ export function validateContent(
         ctx,
         value,
         `"menus"`,
-        [...ir.navigation, ...(ir.siteNavigation ?? [])].map((m) => m.name),
+        [
+          ...[...ir.navigation, ...(ir.siteNavigation ?? [])].map((m) => m.name),
+          // The words of the site header's filled button, also while there is none.
+          "button",
+        ],
         "menu",
       )) {
         content.menus[menu.key] = readTexts(ctx, menu.value, `menu "${menu.key}"`, ["label"]);

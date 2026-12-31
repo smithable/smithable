@@ -81,6 +81,7 @@ export {
   followSections,
   isOwnSection,
   LANDING_SECTIONS,
+  linkedSections,
   partSections,
   readSections,
 } from "./patterns/sections.js";

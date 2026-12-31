@@ -9,6 +9,7 @@ import {
   type JsonSchema,
   type SpecIR,
   validateAuth,
+  writtenLink,
 } from "@smithable/core";
 import {
   createContext,
@@ -576,6 +577,16 @@ function Value({
         Boolean(parentControl.kinds?.includes(key)) &&
         value !== undefined);
     const word = reference.word;
+    // A link to a part of a page is picked by one name and written as the two it stands for.
+    const linkName = (link: unknown) => {
+      const { page, section } = Object(link) as { page?: unknown; section?: unknown };
+      return page && section ? `${page}.${section}` : link;
+    };
+    const named = !reference.links
+      ? value
+      : Array.isArray(value)
+        ? value.map(linkName)
+        : linkName(value);
     return (
       <div className="space-y-2">
         {word && (
@@ -594,8 +605,8 @@ function Value({
             label={kindLabel(path) && reference.create === "model" ? "Kind of record" : short}
             options={reference.options}
             value={
-              typeof value === "string" || Array.isArray(value)
-                ? (value as string | string[])
+              typeof named === "string" || Array.isArray(named)
+                ? (named as string | string[])
                 : undefined
             }
             multiple={reference.multiple}
@@ -610,7 +621,11 @@ function Value({
                   path[0] !== "navigation" &&
                   path[0] !== "siteNavigation"
                   ? undefined
-                  : next,
+                  : reference.links && next
+                    ? Array.isArray(next)
+                      ? next.map(writtenLink)
+                      : writtenLink(next)
+                    : next,
               )
             }
             create={
@@ -911,7 +926,14 @@ function Value({
               }
             />
           ) : (
-            (adder(path) ?? <AddEntry label={short} onAdd={(name) => write([...path, name], {})} />)
+            (adder(path) ?? (
+              <AddEntry
+                label={short}
+                onAdd={(name) =>
+                  write([...path, name], controlOf(control.entry)?.kind === "list" ? [] : {})
+                }
+              />
+            ))
           )}
         </div>
       );
@@ -952,10 +974,21 @@ function Value({
           {set.map(([key, s]) => (
             <Key key={key} name={key} schema={s} value={own[key]} path={[...path, key]} />
           ))}
-          {entry &&
+          {/* Lists by names of the maker's own (the site menu's groups) are added, renamed and
+              removed as where there is no named key beside them. */}
+          {entry && controlOf(entry)?.kind === "list" ? (
+            <Value
+              schema={{ type: "object", additionalProperties: entry }}
+              value={Object.fromEntries(extra.map((key) => [key, own[key]]))}
+              path={path}
+              labelOverride={label}
+            />
+          ) : (
+            entry &&
             extra.map((key) => (
               <Key key={key} name={key} schema={entry} value={own[key]} path={[...path, key]} />
-            ))}
+            ))
+          )}
           {unset.length > 0 && (
             <details>
               <summary className="cursor-pointer text-xs text-quiet">

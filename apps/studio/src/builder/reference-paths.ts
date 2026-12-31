@@ -1,5 +1,12 @@
 import type { JsonSchema } from "@smithable/core";
-import { type AuthIR, type Channel, humanize, type SpecIR, validateSpec } from "@smithable/core";
+import {
+  type AuthIR,
+  type Channel,
+  humanize,
+  linkedSections,
+  type SpecIR,
+  validateSpec,
+} from "@smithable/core";
 import { stringify } from "yaml";
 import {
   type FieldUse,
@@ -59,6 +66,8 @@ export interface ReferenceControl {
   /** A literal alternative to the list, such as all or none. */
   word?: string;
   create?: "model" | "page" | "action";
+  /** The names are the site's links: "home.prices" is written { page: home, section: prices }. */
+  links?: true;
 }
 
 /** Dependent references change together. The complete group uses the original writer on Save. */
@@ -105,6 +114,25 @@ export function referenceControl(
     ((path.length === 1 && (Array.isArray(value) || value === undefined)) || path.length === 2)
   )
     return offer({ kind: "page" }, true);
+  // The site's menu leads to a page or a part of one; its groups are added by their names.
+  if (
+    area === "siteNavigation" &&
+    ((path.length === 1 && Array.isArray(value)) || path.length === 2)
+  )
+    return {
+      options: referenceOptions({ kind: "page" }, ir, auth).flatMap((option) => {
+        const page = ir.pages.find((p) => p.id === option.value);
+        return [
+          option,
+          ...(page ? linkedSections(page) : []).map((section) => ({
+            value: `${option.value}.${section}`,
+            label: `${option.label}: ${humanize(section)}`,
+          })),
+        ];
+      }),
+      multiple: entry !== "button" || Array.isArray(value),
+      links: true,
+    };
   if (area === "models" && model) {
     if (path.length === 3) {
       if (key === "ownedBy") return field(entry, "owner");

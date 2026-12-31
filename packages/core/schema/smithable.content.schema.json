@@ -203,6 +203,10 @@
                     "type": "string",
                     "description": "The section's heading."
                   },
+                  "menu": {
+                    "type": "string",
+                    "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
+                  },
                   "subtitle": {
                     "type": "string",
                     "description": "A hero's line under the heading."
@@ -736,6 +740,10 @@
                   "title": {
                     "type": "string",
                     "description": "The section's heading."
+                  },
+                  "menu": {
+                    "type": "string",
+                    "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
                   },
                   "subtitle": {
                     "type": "string",
@@ -1291,6 +1299,10 @@
                     "type": "string",
                     "description": "The section's heading."
                   },
+                  "menu": {
+                    "type": "string",
+                    "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
+                  },
                   "subtitle": {
                     "type": "string",
                     "description": "A hero's line under the heading."
@@ -1814,6 +1826,10 @@
               "title": {
                 "type": "string",
                 "description": "The document's title; a section's heading."
+              },
+              "menu": {
+                "type": "string",
+                "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
               },
               "subtitle": {
                 "type": "string",
@@ -2383,6 +2399,10 @@
                     "type": "string",
                     "description": "The section's heading."
                   },
+                  "menu": {
+                    "type": "string",
+                    "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
+                  },
                   "subtitle": {
                     "type": "string",
                     "description": "A hero's line under the heading."
@@ -2925,6 +2945,10 @@
                     "type": "string",
                     "description": "The section's heading."
                   },
+                  "menu": {
+                    "type": "string",
+                    "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
+                  },
                   "subtitle": {
                     "type": "string",
                     "description": "A hero's line under the heading."
@@ -3459,6 +3483,10 @@
             "title": {
               "type": "string",
               "description": "The section's heading."
+            },
+            "menu": {
+              "type": "string",
+              "description": "Its words in the public site's menu, where siteNavigation leads to it; the section's name in words when not given."
             },
             "subtitle": {
               "type": "string",
@@ -4048,7 +4076,7 @@
     "menus": {
       "title": "Menu headings",
       "type": "object",
-      "description": "A named menu's heading: { admin: { label: Administration } }.",
+      "description": "A named menu's heading: { admin: { label: Administration } }; button is the words of the site header's filled button.",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

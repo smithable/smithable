@@ -1,3 +1,4 @@
 {
-  "limit": 1100
+  "limit": 1120,
+  "reason": "The site header's filled button in the bar and in both phone menus, and links to a section (T7021)."
 }

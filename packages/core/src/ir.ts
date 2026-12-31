@@ -29,6 +29,8 @@ export interface SpecIR {
   navigation: MenuIR[];
   /** The public site's menu: its groups, and `main` for the links that stand alone; unsaid, flat. */
   siteNavigation?: MenuIR[];
+  /** Where the filled button of the public site's header leads: a page, or "page.section". */
+  siteButton?: string;
   /** The values of plugin sections, by key (ARCHITECTURE §5.1). */
   extensions?: Record<string, unknown>;
 }
@@ -1017,6 +1019,7 @@ export type RecipientIR =
 
 export interface MenuIR {
   name: string;
+  /** Page ids; in the public site's menu also a section of a page, "page.section". */
   pages: string[];
 }
 
