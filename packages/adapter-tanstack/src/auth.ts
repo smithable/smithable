@@ -381,11 +381,17 @@ export async function currentViewer(): Promise<Viewer | null> {
   }
   return `${HEADER}import { getRequestHeaders } from "@tanstack/react-start/server";
 import type { Viewer } from "#/kit/access";
+import { currentRun } from "#/kit/caller.server";
 import { traceWho } from "#/kit/trace.server";
 import { auth } from "#/lib/auth";
 
-/** The signed-in user of the current request, or null; the access line names them. */
+/**
+ * The signed-in user of the current request, or null; the access line names them. In a timer or a
+ * job, whom that runs as: the app itself.
+ */
 export async function currentViewer(): Promise<Viewer | null> {
+  const run = currentRun();
+  if (run) return run.viewer;
   const session = await auth.api.getSession({ headers: getRequestHeaders() });
   if (!session) return null;
   const { id, name, email, role, emailVerified } = session.user;

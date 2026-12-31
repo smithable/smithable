@@ -181,9 +181,9 @@ export function ReleaseReview({
       <>
         <p>
           What the app keeps beside the records from before a rename (activity, reviews, mail
-          threads, number series) stays under the old name, because that name has stood for
-          something else too. The records themselves are complete, and there is nothing you need to
-          do.
+          threads, number series, what went to the trash together) stays under the old name, because
+          that name has stood for something else too. The records themselves are complete, and there
+          is nothing you need to do.
         </p>
         <ul className="list-disc space-y-1 pl-5 break-words" data-review-left-names>
           {review.leftNames?.map((name) => (
