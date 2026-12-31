@@ -7,7 +7,8 @@ import { runTimer } from "#/generated/timers.server";
 import { caller } from "#/kit/testing";
 
 const HOUR = 60 * 60 * 1000;
-const yesterday = () => new Date(Date.now() - 30 * HOUR).toISOString().slice(0, 10);
+// Yesterday in UTC makes the one-day timer due at today's midnight, inside its run window.
+const yesterday = () => new Date(Date.now() - 24 * HOUR).toISOString().slice(0, 10);
 
 /** Mail cannot be queued: as an app that stops there, nothing of its step is written. */
 const noMail = () =>
