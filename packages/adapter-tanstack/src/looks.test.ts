@@ -201,7 +201,7 @@ test("the compact header follows inverse bands even without a field", () => {
   const withBand = generate(
     "smithableUx: 0.1\npages:\n  home:\n    header: { compact: scroll }\n    sections: { faq: { band: inverse } }\n",
   );
-  for (const path of ["src/kit/Landing.tsx", "src/styles.css"]) {
+  for (const path of ["src/kit/LandingLayout.tsx", "src/styles.css"]) {
     const file = (files: typeof withBand) => files.find((f) => f.path === path)?.content;
     expect(file(withBand)).toContain("data-on-inverse");
     expect(file(generate(productUx))).toContain("data-on-inverse");
@@ -210,7 +210,8 @@ test("the compact header follows inverse bands even without a field", () => {
 });
 
 test("the compact header's card is solid: no page text shows through it", () => {
-  const kit = generate(productUx).find((f) => f.path === "src/kit/Landing.tsx")?.content ?? "";
+  const kit =
+    generate(productUx).find((f) => f.path === "src/kit/LandingLayout.tsx")?.content ?? "";
   const card = /small &&\s*"(mx-3 [^"]+)"/.exec(kit)?.[1]?.split(" ") ?? [];
   expect(card.filter((c) => c.startsWith("bg-"))).toEqual(["bg-card"]);
 });
@@ -288,7 +289,7 @@ test("hero-shapes' stylesheet draws three looks from the theme's own tokens, pas
   expect(css).not.toMatch(/@keyframes|animation:|url\(|<script/);
   expect(css).toContain("--field-travel: none;");
   // The Landing kit says the same by the look's name, and draws the layer's three shapes.
-  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
+  const landing = TEMPLATES["src/kit/LandingHero.tsx"] ?? "";
   expect(landing).toContain('field?.startsWith("shapes-")');
   expect(landing).toContain('data-field-tone={onField ? (washed ? "wash" : "light") : undefined}');
   expect(landing).toMatch(/<span>\s*<i \/>\s*<i \/>\s*<i \/>\s*<\/span>/);

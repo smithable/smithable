@@ -110,7 +110,7 @@ test("the name is a wordmark in the shell and the landing header, with or withou
   const file = generate("smithableContent: 0.1\nlogo: { src: images/logo.webp, alt: A lotus }\n");
   // Both of each part's branches (with a mark and without) set the name as the wordmark.
   expect(file("src/kit/AppShell.tsx").match(/data-part="wordmark"/g)).toHaveLength(2);
-  expect(file("src/kit/Landing.tsx").match(/data-part="wordmark"/g)).toHaveLength(2);
+  expect(file("src/kit/LandingLayout.tsx").match(/data-part="wordmark"/g)).toHaveLength(2);
   const css = file("src/styles.css");
   const rule = /\[data-part="wordmark"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
   expect(rule).toContain("font-family: var(--font-heading, inherit)");

@@ -18,7 +18,9 @@ describe("list dividers", () => {
   });
 
   it("colours the ledger's and the edited rows' lines with it", () => {
-    expect(kit("Landing.tsx")).toContain("border-b border-divider py-4 last:border-border");
+    expect(kit("LandingRecordCards.tsx")).toContain(
+      "border-b border-divider py-4 last:border-border",
+    );
     expect(kit("InlineRows.tsx")).toContain('<TableBody className="[&>tr]:border-divider">');
   });
 

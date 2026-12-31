@@ -34,7 +34,7 @@ test("a hero's wash is an eased gradient in the stylesheet, from the color and s
 });
 
 test("the hero names its wash (brand or paper) and the stylesheet gives each its color and strengths", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingHero.tsx");
   // No Tailwind gradient (and no stretch of flat color) is left on the wash.
   expect(landing).not.toContain("--wash-mid");
   expect(landing).not.toContain("bg-linear-to-t via-[calc(100%_-_var(--text-top))]");
@@ -48,7 +48,7 @@ test("the hero names its wash (brand or paper) and the stylesheet gives each its
 
 // T6558: the bar's strip was the primary itself, gone behind the bar's own words on a wide window.
 test("a bar over a hero has its whole strip behind its words at every width, the brand's as strong as the hero's own wash", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingLayout.tsx");
   const strip = landing.split('data-wash={over === "brand" ? "brand" : undefined}')[1];
   const looks = strip?.split("clear ?")[0]?.match(/"-bottom-8 [^"]+"/g) ?? [];
   // Dark, paper and brand: each keeps its color to the bar's foot and clears in the 2rem under it.
@@ -70,14 +70,15 @@ test("a bar over a hero has its whole strip behind its words at every width, the
   // On the wash a button answers the pointer with its outline: a tint would take from the contrast.
   expect(landing).not.toMatch(/hover:bg-(?:primary-)?foreground\/10!/);
   // The header's button and the hero's second one.
-  expect(
-    landing.match(/hover:border-primary-foreground! .*dark:hover:border-foreground!/g),
-  ).toHaveLength(2);
+  for (const source of [landing, kit("src/kit/LandingHero.tsx")])
+    expect(
+      source.match(/hover:border-primary-foreground! .*dark:hover:border-foreground!/g),
+    ).toHaveLength(1);
 });
 
 // T6066: no dark film over a picture. White words have a shade of their own, only as dark as needed.
 test("a hero with white words lays nothing over its picture but the shade under them", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingHero.tsx");
   for (const layout of ["cover", "photo", "tiles", "centered"]) {
     const hero = landing.split(`data-layout="${layout}"`)[1]?.split("</section>")[0] ?? "";
     expect(hero).toContain("{text}");
@@ -184,7 +185,7 @@ test("only a picture at an address that always gives the same file is measured",
 });
 
 test("a brand or paper hero fades both the picture and film below lg", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingHero.tsx");
   expect(landing.match(/const ROOM_FOOT =\s*"([^"]+)"/)?.[1]).toBe(
     "max-lg:[&>:is(img,video)]:[mask-image:linear-gradient(to_top,transparent,black_6rem)]",
   );
@@ -197,7 +198,7 @@ test("a brand or paper hero fades both the picture and film below lg", () => {
 
 // T5925: a hero only as high as its content draws its picture in a band below lg; so its film.
 test("a washed hero's picture and film take their box from one rule", () => {
-  const landing = kit("src/kit/Landing.tsx");
+  const landing = kit("src/kit/LandingHero.tsx");
   const media = /\n {2}media:\s*"([^"]+)"/.exec(landing)?.[1]?.split(" ") ?? [];
   expect(media).toHaveLength(3);
   for (const rule of media) expect(rule).toContain("[&>:is(img,video)]:");

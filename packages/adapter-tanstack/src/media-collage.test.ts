@@ -77,7 +77,7 @@ test("three extra media pictures appear only in the collage layout", () => {
   expect(route).toContain('layout="collage"');
   for (const alt of ["The workshop", "Tools", "Workbench", "Door"])
     expect(route).toContain(`alt: "${alt}"`);
-  const kit = generated.find(({ path }) => path === "src/kit/Landing.tsx")?.content;
+  const kit = generated.find(({ path }) => path === "src/kit/LandingMediaText.tsx")?.content;
   expect(kit).toContain('const collage = layout === "collage"');
   expect(kit).toContain("alt={photo.alt}");
 
@@ -91,7 +91,8 @@ test("three extra media pictures appear only in the collage layout", () => {
 
 test("the collage uses the rendered image width with a fallback for each picture count", () => {
   const files = operation({ spec, content }, "setSectionLook", { key: "layout", value: "collage" });
-  const kit = generate(files).find(({ path }) => path === "src/kit/Landing.tsx")?.content ?? "";
+  const kit =
+    generate(files).find(({ path }) => path === "src/kit/LandingMediaText.tsx")?.content ?? "";
   expect(kit).toMatch(/sizes=\{photo.srcSet && collageSizes\}\s+loading="lazy"/);
   expect(kit).toMatch(/pictures.length < 2\s+\? "auto, 100vw"/);
   expect(kit).toContain(

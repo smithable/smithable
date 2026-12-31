@@ -112,7 +112,7 @@ test("taking a detach back keeps the deployment key and can still undo a databas
 test("only Studio preview loads the background bridge and detach keeps plain Landing source", () => {
   const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
   dirs.push(dir);
-  const path = "src/kit/Landing.tsx";
+  const path = "src/kit/LandingSection.tsx";
   const landing = join(dir, path);
   const source = kitSources[path];
   if (!source) throw new Error("Missing Landing template");
@@ -137,8 +137,19 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   const preview = studio.load(landing);
   expect(preview).toContain('"data-sm-background": texts');
   expect(preview).toContain('window.addEventListener("section-background", refresh)');
-  expect(preview).toContain("return HeroView(usePreviewBackground(props));");
-  expect(preview).toContain("return TextSectionView(usePreviewBackground(props));");
+  // The sections' one way to their texts subscribes; what it was is still what gives them.
+  expect(preview).toContain("function inLanguage<P>(props: P): P {");
+  expect(preview?.match(/export function translated</g)).toHaveLength(1);
+  expect(preview).toContain("return inLanguage(background ? { ...props, ...background } : props);");
+  // Each kind of section takes its props through it, once and as the first thing it does.
+  const kinds = Object.entries(kitSources).filter(([file]) =>
+    /^src\/kit\/Landing(?!Layout)\w*\.tsx$/.test(file),
+  );
+  expect(
+    kinds.flatMap(([, text]) =>
+      [...text.matchAll(/ {2}return (\w+)View\(translated\(props\)\);/g)].map(([, kind]) => kind),
+    ),
+  ).toHaveLength(12);
   expect(other.load(landing)).toBeUndefined();
   expect(studio.load(`${landing}?raw`)).toBeUndefined();
   expect(readFileSync(landing, "utf8")).toBe(source);
@@ -146,7 +157,10 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   // A modified renderer keeps its ordinary refresh and does not acknowledge a background patch.
   writeFileSync(
     landing,
-    source.replace("return HeroView(translated(props));", "return HeroView(props);"),
+    source.replace(
+      "export function translated<P>(props: P): P {",
+      "export function said<P>(props: P): P {",
+    ),
   );
   expect(studio.load(landing)).toBeUndefined();
   writeFileSync(landing, source);
@@ -154,9 +168,9 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
   const io = captureIo();
   expect(detach(dir, io), io.stderr).toBe(0);
   const detached = readFileSync(landing, "utf8");
-  expect(detached).toContain("return HeroView(translated(props));");
+  expect(detached).toContain("export function translated<P>(props: P): P {");
   expect(detached).not.toMatch(
-    /data-sm-background|"section-background"|sectionBackgrounds|usePreviewBackground/,
+    /data-sm-background|"section-background"|sectionBackgrounds|inLanguage/,
   );
 });
 

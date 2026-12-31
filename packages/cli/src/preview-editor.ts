@@ -53,8 +53,7 @@ import { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
 const ID = "virtual:smithable-editor";
 const LANDING_SECTION = '  "data-section": texts?.split(".").at(-1),';
-const LANDING_VIEWS =
-  /return (MediaText|Section|TextSection|Hero|Features|RecordCards|Pricing|Testimonials|Faq|CallToAction|Contact|Gallery)View\(translated\(props\)\);/g;
+const LANDING_TEXTS = "\nexport function translated<P>(props: P): P {";
 
 const BACKGROUND_HOOK = `
 type PreviewBackground = { band: Band } | { field: string };
@@ -64,33 +63,36 @@ const subscribeBackground = (refresh: () => void) => {
 };
 const noBackground = () => undefined;
 
-function usePreviewBackground<T extends { texts?: string }>(props: T): T {
+export function translated<P>(props: P): P {
+  const { texts } = props as { texts?: string };
   const background = useSyncExternalStore(
     subscribeBackground,
     () => {
       const { sectionBackgrounds } = window as Window & {
         sectionBackgrounds?: ReadonlyMap<string, PreviewBackground>;
       };
-      return props.texts ? sectionBackgrounds?.get(props.texts) : undefined;
+      return texts ? sectionBackgrounds?.get(texts) : undefined;
     },
     noBackground,
   );
-  return translated(background ? { ...props, ...background } : props);
+  return inLanguage(background ? { ...props, ...background } : props);
 }
 `;
 
-/** Add subscriptions to the stock sections in Studio's in-memory module only. */
+/**
+ * Add subscriptions to the stock sections in Studio's in-memory module only. Every section draws
+ * its props through the shared module's `translated`, once and first, so that is where they go.
+ */
 function landingWithBackgrounds(code: string): string | undefined {
   // A changed kit can still use the ordinary refresh. Only acknowledge sections we can update.
-  if (!code.includes(LANDING_SECTION) || [...code.matchAll(LANDING_VIEWS)].length !== 12)
-    return undefined;
+  if (!code.includes(LANDING_SECTION) || !code.includes(LANDING_TEXTS)) return undefined;
   const landing = code
     .replace(
       LANDING_SECTION,
       `${LANDING_SECTION}
   "data-sm-background": texts,`,
     )
-    .replace(LANDING_VIEWS, "return $1View(usePreviewBackground(props));");
+    .replace(LANDING_TEXTS, "\nfunction inLanguage<P>(props: P): P {");
   return `import { useSyncExternalStore } from "react";
 ${landing}
 ${BACKGROUND_HOOK}`;
@@ -301,7 +303,7 @@ export function smithableEditor(
       const file = slashes(id.split("?")[0] ?? "");
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
-      if (options.holdUpdates && !id.includes("?") && file === `${source}kit/Landing.tsx`)
+      if (options.holdUpdates && !id.includes("?") && file === `${source}kit/LandingSection.tsx`)
         return landingWithBackgrounds(readFileSync(file, "utf8"));
       return id === `\0${ID}`
         ? RUNTIME +

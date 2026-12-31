@@ -416,20 +416,16 @@ test("sign-in announces the existing server message once when submission fails",
 });
 
 test("the gallery hover follows the motion preference and the down cue stays still", () => {
-  const landing = TEMPLATES["src/kit/Landing.tsx"];
-  expect(landing).toContain("motion-safe:hover:scale-(--picture-grow)");
-  expect(landing).not.toContain(
+  const gallery = TEMPLATES["src/kit/LandingGallery.tsx"];
+  expect(gallery).toContain("motion-safe:hover:scale-(--picture-grow)");
+  expect(gallery).not.toContain(
     '"aspect-[3/2] w-full object-cover transition-transform hover:scale-',
   );
-  expect(landing).not.toContain("animate-bounce");
+  expect(TEMPLATES["src/kit/LandingHero.tsx"]).not.toContain("animate-bounce");
 });
 
 test("the gallery's frame stands still while its picture grows", () => {
-  const landing = TEMPLATES["src/kit/Landing.tsx"] ?? "";
-  const gallery = landing.slice(
-    landing.indexOf("function GalleryView("),
-    landing.indexOf("type MediaLook"),
-  );
+  const gallery = TEMPLATES["src/kit/LandingGallery.tsx"] ?? "";
   const [frame = ""] = gallery.match(/<span\s+data-part="picture-frame"[^>]*>/) ?? [];
   expect(frame).toContain("overflow-hidden");
   expect(frame).toContain("rounded-[var(--picture-radius,var(--radius-lg))]");
