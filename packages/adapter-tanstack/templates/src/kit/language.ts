@@ -11,6 +11,8 @@ export interface Offered {
   others: readonly string[];
   /** The public pages’ addresses, without a prefix: "/" or a route like "/menu" and below. */
   public: readonly string[];
+  /** Where the public page at "/" has addresses under it (an article's, a record's): the app's others, a folder of them ending in "/". */
+  own?: readonly string[];
 }
 
 /** The language a path names by its first segment, and the path without it. */
@@ -21,11 +23,15 @@ export function fromPath(pathname: string, offered: Offered): { language?: strin
     : { path: pathname };
 }
 
+/** Whether an address is `at`, or under it ("/menu" and "/menu/3"; "/api/" has nothing at itself). */
+const within = (path: string, at: string) =>
+  path === at || path.startsWith(at.endsWith("/") ? at : `${at}/`);
+
 /** Whether a page is public: its address is one of the public pages’, or under one. */
-export function isPublic(path: string, offered: Offered): boolean {
-  return offered.public.some((p) =>
-    p === "/" ? path === "/" : path === p || path.startsWith(`${p}/`),
-  );
+export function isPublic(path: string, { public: pages, own }: Offered): boolean {
+  if (pages.some((p) => (p === "/" ? path === "/" : within(path, p)))) return true;
+  // The router takes an address in capital letters for the same one.
+  return own !== undefined && !own.some((p) => within(path.toLowerCase(), p.toLowerCase()));
 }
 
 /** The language a Cookie header (or document.cookie) chose, if it is one the app has (its own too). */
