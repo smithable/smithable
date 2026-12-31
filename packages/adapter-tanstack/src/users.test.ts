@@ -242,7 +242,9 @@ test("the page says whether someone removed can come back by themselves", () => 
 test("the app's own test tries a role that is gone, and a choice of someone without a name", () => {
   const own = file(files(authOf(OPEN)), "src/generated/users.test.ts");
   expect(own).toContain("a role the app no longer has is an administrator's to take away");
-  expect(own).toContain('import { userChoices, withAddresses } from "#/generated/user-choices.server";');
+  expect(own).toContain(
+    'import { userChoices, withAddresses } from "#/generated/user-choices.server";',
+  );
   expect(own).toContain("One accepted after its role went gives the default role");
 });
 
