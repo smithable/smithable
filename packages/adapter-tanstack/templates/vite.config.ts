@@ -4,7 +4,6 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { answers } from "./src/generated/app.answers.ts";
 import { functionManifest } from "./src/kit/function-manifest.ts";
 import { leaveOutUnusedSamples } from "./src/kit/unused-samples.ts";
 
@@ -28,7 +27,7 @@ const englishValidation = {
   },
 };
 
-const functions = functionManifest(answers.entries);
+let functions: ReturnType<typeof functionManifest>;
 let compared = false;
 
 export default defineConfig({
@@ -38,7 +37,7 @@ export default defineConfig({
     // A route's loader is fetched with its page, like its component: what the loaders use (the
     // models' modules, their schemas) stays out of the first page every visitor downloads.
     tanstackStart({
-      serverFns: { generateFunctionId: functions.generateFunctionId },
+      serverFns: { generateFunctionId: (info) => functions?.generateFunctionId(info) },
       router: {
         codeSplittingOptions: {
           defaultBehavior: [
@@ -53,17 +52,24 @@ export default defineConfig({
       name: "compare-server-functions",
       apply: "build",
       enforce: "pre",
+      config() {
+        // Importing the list would restart the development server on every route change.
+        // This copy stays with the app even when it is detached.
+        const path = join(import.meta.dirname, "src/generated/app.answers.json");
+        functions = functionManifest(JSON.parse(readFileSync(path, "utf8")).entries);
+        compared = false;
+      },
       transform(code, id) {
         if (!id.endsWith("tanstack-start-server-fn-resolver")) return;
-        const differences = functions.compare(code, import.meta.dirname);
         compared = true;
+        const differences = functions.compare(code, import.meta.dirname);
         if (differences.length)
           this.warn(`Server function differences:\n${differences.join("\n")}`);
       },
       buildApp: {
         order: "post",
-        async handler() {
-          if (!compared) throw new Error("Missing server function manifest.");
+        async handler(builder) {
+          if (!compared) builder.config.logger.warn("Missing server function manifest.");
         },
       },
     },

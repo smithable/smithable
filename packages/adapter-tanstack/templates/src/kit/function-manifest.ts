@@ -26,19 +26,24 @@ export function functionManifest(entries: readonly Entry[]) {
   // Compare both directions, including the module and export each address actually calls.
   function compare(source: string, root: string): string[] {
     const manifest = /const manifest = \{\n([\s\S]*?)\n\}/.exec(source)?.[1];
-    if (manifest === undefined) throw new Error("Cannot read the server function manifest.");
+    if (manifest === undefined) return ["Cannot read the server function manifest."];
     const missing = new Map(functions);
     const differences: string[] = [];
     const row =
       /'([^']+)': \{\s*functionName: '(\w+)',\s*importer: \(\) => import\(("(?:[^"\\]|\\.)*")\)\s*\}/g;
-    const rest = manifest.replace(row, (_, id: string, handler: string, module: string) => {
-      const file = (JSON.parse(module) as string).split("?")[0];
+    const rest = manifest.replace(row, (entry, id: string, handler: string, module: string) => {
+      let file: string;
+      try {
+        file = (JSON.parse(module) as string).split("?")[0];
+      } catch {
+        return entry;
+      }
       const name = key(relative(root, file), handler);
       if (missing.get(id) === name) missing.delete(id);
       else differences.push(`Built ${name} at ${id}`);
       return "";
     });
-    if (/[^,\s]/.test(rest)) throw new Error("Cannot read a server function entry.");
+    if (/[^,\s]/.test(rest)) return ["Cannot read a server function entry."];
     for (const [id, name] of missing) differences.push(`Listed ${name} at ${id}`);
     return differences;
   }

@@ -55,9 +55,10 @@ const entries: Entry[] = JSON.parse(json).entries;
 const named = (name: string) => entries.find((e) => e.name === name);
 
 test("the two copies agree on pages, file fields, incoming calls and API methods", () => {
-  expect(source("src/generated/app.answers.ts")).toContain(
-    `export const answers = ${json.trim()};`,
-  );
+  const config = source("vite.config.ts");
+  expect(config).toContain('"src/generated/app.answers.json"');
+  expect(config).not.toMatch(/^import .*app\.answers|\.smithable\/answers/m);
+  expect(source("src/generated/app.answers.json")).toBe(json);
   expect(new Set(entries.map((e) => e.name)).size).toBe(entries.length);
   expect(named("page:tasks")).toMatchObject({
     path: "/tasks",
@@ -125,6 +126,9 @@ test("a function keeps its address across page order and the resolver pairs each
   expect(compare(`${row},\n${row}`)).toHaveLength(1);
   expect(compare(row.replace(id, "second"))).toHaveLength(2);
   expect(compare(row.replace("finish-all.ts", "other.ts"))).toHaveLength(2);
-  expect(() => compare("unknown")).toThrow("Cannot read");
+  expect(compare("unknown")).toEqual(["Cannot read a server function entry."]);
+  expect(manifest.compare("unknown", "/app")).toEqual([
+    "Cannot read the server function manifest.",
+  ]);
   expect(() => functionManifest([entry, entry])).toThrow("Repeated");
 });

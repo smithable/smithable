@@ -26,7 +26,7 @@ import {
 } from "../data/server-names.js";
 import { importNames } from "../import-module.js";
 import { customPageSource } from "../pages/custom.js";
-import { type GenContext, type GeneratedFile, HEADER, names } from "../shared.js";
+import { type GenContext, type GeneratedFile, names } from "../shared.js";
 import { generated } from "./file.js";
 import { importedPath, localImports } from "./imports.js";
 
@@ -360,7 +360,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
   const json = `{\n  "entries": [\n    ${rows}\n  ],\n  "hooks": ${JSON.stringify(hooks)}\n}`;
   return [
     generated(".smithable/answers.json", `${json}\n`),
-    generated("src/generated/app.answers.ts", `${HEADER}export const answers = ${json};\n`),
+    generated("src/generated/app.answers.json", `${json}\n`),
   ];
 }
 
