@@ -201,10 +201,10 @@ test("--lint builds for a Studio or example change, and leaves the starter tests
     example.out,
     /starter are left to CI's units job: packages\/cli\/src\/from\.test\.ts\n/,
   );
-  // CI's units job runs every test, with no path and no filter, so those too.
+  // CI's units run every test, divided with no path and no filter, so those too.
   const ci = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-  const units = ci.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith("units:"));
-  assert.match(units, /\n {6}- run: pnpm test\n/);
+  const units = ci.split(/\n {2}(?=[\w-]+:\n)/).find((job) => job.startsWith("units-part:"));
+  assert.match(units, /\n {6}- run: pnpm test --shard=\$\{\{ matrix\.part \}\}\/\S+ \S+ \}\}\n/);
 });
 
 test("a changed example spec runs core's example snapshots", () => {

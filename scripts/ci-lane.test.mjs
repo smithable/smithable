@@ -12,6 +12,8 @@ const { parse } = createRequire(new URL("../packages/core/package.json", import.
 const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const { on, jobs, concurrency } = parse(text(".github/workflows/ci.yml"));
 const SHORT = ["scope", "secrets", "policy", "lint", "build", "units"];
+/** The jobs that do the short checks' work: `units` only says how its parts ended. */
+const WORK = ["secrets", "policy", "lint", "build", "units-part"];
 const RULES = ["lane-scope.mjs", "sensitive-read.mjs", "sensitive-paths.txt", "speech-paths.mjs"];
 const made = [];
 after(() => {
@@ -204,7 +206,7 @@ test("a push to main while the lane is closed runs the short checks and nothing 
     jobs.site.if,
     /&& \(github\.event_name != 'push' \|\| needs\.scope\.outputs\.full == 'true'\) &&/,
   );
-  for (const name of SHORT.filter((name) => name !== "scope"))
+  for (const name of WORK)
     assert.equal(jobs[name].if, "needs.scope.outputs.basics == 'true'", name);
 });
 
@@ -235,7 +237,7 @@ test("every run of a pull request reports check, also one a label started", () =
 });
 
 test("the short checks are jobs of their own that always run, the long ones wait for the lane's word", () => {
-  for (const name of SHORT.slice(1)) {
+  for (const name of WORK) {
     assert.equal(jobs[name].needs, "scope", name);
     assert.equal(jobs[name].if, "needs.scope.outputs.basics == 'true'", name);
   }
@@ -253,7 +255,6 @@ test("the short checks are jobs of their own that always run, the long ones wait
     assert.ok(jobs["full-result"].needs.includes(name), name);
   const commands = (name) => jobs[name].steps.map((s) => s.run ?? "").join("\n");
   assert.match(commands("lint"), /^pnpm lint$/m);
-  assert.match(commands("units"), /^pnpm test$/m);
   assert.match(commands("build"), /^pnpm build$/m);
   assert.match(commands("site"), /^pnpm site$/m);
 });
@@ -281,6 +282,25 @@ test("short-result is green only when every short check ended in success", () =>
   for (const name of SHORT)
     for (const result of NOT_GREEN)
       assert.equal(report("short-result", { [name]: result }), false, `${name} ${result}`);
+});
+
+test("the unit tests are divided over two jobs, and units is green only when both passed (T5239)", () => {
+  const { strategy, steps } = jobs["units-part"];
+  // Each part once, and the count from the list itself: a part left out would be tests that nobody runs.
+  assert.deepEqual(strategy, { "fail-fast": false, matrix: { part: [1, 2] } });
+  assert.match(
+    steps.at(-1).run,
+    /^pnpm test --shard=\$\{\{ matrix\.part \}\}\/\$\{\{ strategy\.job-total \}\}$/,
+  );
+  assert.deepEqual(jobs.units.needs, ["scope", "units-part"]);
+  // It reports a failed part, and is not skipped with it.
+  assert.match(
+    jobs.units.if,
+    /^\$\{\{ !cancelled\(\) && needs\.scope\.outputs\.basics == 'true' \}\}$/,
+  );
+  assert.equal(report("units"), true);
+  for (const result of NOT_GREEN)
+    assert.equal(report("units", { "units-part": result }), false, result);
 });
 
 test("full-result after a merge asks for every long check, Studio's smoke test and the site too", () => {
@@ -414,7 +434,7 @@ test("every checkout of the whole history has a limit and one more try", () => {
     "policy",
     "lint",
     "build",
-    "units",
+    "units-part",
     "site",
     "full-plan",
   ]);
