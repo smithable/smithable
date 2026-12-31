@@ -147,7 +147,7 @@ export function MovementButton({
         // the hero's foot.
         framed
           ? "left-3"
-          : 'right-3 [[data-shortcuts]_&]:bottom-16 sm:[[data-hero]:has([data-part="ai-mark"])_&]:right-30 max-sm:[[data-hero]:has([data-part="ai-mark"])_&]:mb-8',
+          : 'right-3 [[data-shortcuts]_&]:bottom-16 sm:[[data-hero]:has([data-part="ai-mark"])_&]:right-30 max-sm:[[data-hero]:has([data-part="ai-mark"])_&]:mb-6',
       )}
     >
       {paused ? <Play aria-hidden className="size-3" /> : <Pause aria-hidden className="size-3" />}
