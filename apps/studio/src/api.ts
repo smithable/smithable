@@ -449,6 +449,21 @@ export interface PictureStyles {
   }[];
 }
 
+/**
+ * What suits the app, as whoever runs Studio worked it out (looks-together.md §10). Studio only
+ * shows it: without it the picker has every theme and asks nothing about pictures.
+ */
+export interface LookChoices {
+  /** The themes that suit it, the best first: at most three. */
+  themes?: string[];
+  /** What the app is for, as the picker says it: "a bakery". */
+  subject?: string;
+  /** Real photographs fit every place, or Studio asks which kind may stand in. */
+  photographs?: "fit" | "missing";
+  /** One subject in each AI kind, shown beside the question. */
+  examples?: { kind: PictureKind; src: string; alt: string }[];
+}
+
 /** A hosted workspace waking: starting, preparing its packages first, or every one busy. */
 export type Waking = "starting" | "preparing" | "busy" | undefined;
 let wakingNow: Waking;
@@ -769,6 +784,8 @@ export const api = {
   lookGeneration: () => call<{ generation?: unknown }>("/api/look-generation"),
   pictureStyles: (project: string) =>
     call<PictureStyles>(`/api/picture-styles?project=${encodeURIComponent(project)}&language=en`),
+  lookChoices: (project: string) =>
+    call<LookChoices>(`/api/look-choices?project=${encodeURIComponent(project)}`),
   inkWashOffer: (project: string, revision: string) =>
     call<{ offer?: InkWashOffer; pending?: true }>(
       `/api/ink-wash?${new URLSearchParams({ project, revision })}`,

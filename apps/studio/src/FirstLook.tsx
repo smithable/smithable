@@ -1,15 +1,16 @@
-import { humanize, type PictureKind } from "@smithable/core";
+import { humanize } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
-import { BadgeNote, badgeLine, kindChoices, startingKind, styleKind } from "./AiBadge";
-import { api, type PictureStyles, type Project } from "./api";
-import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
+import { styleKind } from "./AiBadge";
+import { api, type LookChoices, type PictureStyles, type Project } from "./api";
+import { KIND_WORDS } from "./badge-words";
 import { SMITHS } from "./builder/chat-style";
 import { SmithFace } from "./builder/SmithFace";
 import type { Spec } from "./engine";
 import { areaSuggestions, type LookChange, themeChosen, triedThemeCss } from "./first-look";
+import { PictureKindCards } from "./PictureKindCards";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
-import { Button, cx, WindowCloseButton } from "./ui";
+import { Button, cx, Tabs, WindowCloseButton } from "./ui";
 
 /**
  * The first visit's picker: a theme card is only tried on in the preview, its CSS put into the
@@ -75,12 +76,25 @@ export function FirstLook({
     };
   }, [project.lookProject]);
   const havePictures = Boolean(pictures?.offer && pictures.styles.length);
-  // The kind of pictures before their style (picture-kinds.md §1).
-  const [chosenKind, setKind] = useState<PictureKind>();
-  const styles = pictures?.styles ?? [];
-  const kind = chosenKind ?? startingKind(styles, selectedStyle);
-  const kinds = kindChoices(styles);
-  const ofKind = kinds.find((c) => c.kind === kind)?.styles ?? [];
+  // What suits the app, when whoever runs Studio says so; without it every theme, and no question.
+  const [choices, setChoices] = useState<LookChoices>({});
+  useEffect(() => {
+    let active = true;
+    api.lookChoices(project.lookProject ?? "").then(
+      (result) => active && setChoices(result),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [project.lookProject]);
+  // The kind of pictures is a step of its own only when photographs are missing; else it waits in
+  // the looks window, which holds both and is opened from the line over the buttons.
+  const asked = havePictures && choices.photographs === "missing";
+  const [all, setAll] = useState(false);
+  const best = choices.themes ?? [...new Set(suggested.flatMap((look) => look.preset ?? []))];
+  const subject = choices.subject ?? (area && humanize(area).toLowerCase());
+  const current = pictures?.styles.find((s) => s.id === pictures.current);
   const [closing, setClosing] = useState(false);
   const keeping = useRef(false);
   const [error, setError] = useState<string>();
@@ -209,7 +223,7 @@ export function FirstLook({
             tabIndex={-1}
             className="text-lg font-semibold outline-none"
           >
-            Choose a look
+            {all ? "Looks" : pictureStep ? "Choose the pictures" : "Choose a look"}
           </h2>
           <div className="ml-auto">
             <WindowCloseButton
@@ -219,182 +233,64 @@ export function FirstLook({
             />
           </div>
         </div>
-        <p className={cx(SMITHS, "mt-2 max-w-full")}>Hi, I’m Smith. Let’s give your app a look.</p>
+        {all ? (
+          <div className="mt-3">
+            <Tabs
+              tabs={[
+                ["theme", "Theme"],
+                ["pictures", "Pictures"],
+              ]}
+              value={pictureStep ? "pictures" : "theme"}
+              onChange={(tab) => setPictureStep(tab === "pictures")}
+            />
+          </div>
+        ) : (
+          <p className={cx(SMITHS, "mt-2 max-w-full")}>
+            {pictureStep
+              ? `I have no real photographs that suit ${choices.subject ?? "your app"} yet. What may I use instead?`
+              : choices.themes?.length
+                ? `Hi, I’m Smith. I chose a look for ${choices.subject ?? "your app"}. Try the others in the preview.`
+                : "Hi, I’m Smith. Let’s give your app a look."}
+          </p>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-4">
-        {havePictures && (
-          <fieldset className="mb-3 flex gap-2" aria-label="Look steps">
-            <Button variant="ghost" disabled={closing} onClick={() => setPictureStep(false)}>
-              Theme
-            </Button>
-            <Button variant="ghost" disabled={closing} onClick={() => setPictureStep(true)}>
-              Pictures
-            </Button>
-          </fieldset>
-        )}
         {!pictureStep ? (
-          <>
-            <h3 className="mb-3 text-sm font-medium">Which look feels right?</h3>
-            {area && suggested.length > 0 && (
-              <fieldset disabled={closing} className="mb-4">
-                <h4 className="mb-2 text-xs font-medium text-muted">
-                  Suggested for {humanize(area).toLowerCase()}
-                </h4>
-                <ul aria-label="Suggested looks" className="grid grid-cols-2 gap-2">
-                  {suggested.map((look) => {
-                    const name = look.preset ?? "";
-                    const pressed = selected === name && selectedFont === look.font;
-                    // The face the preview shows: the look's, else the one the app sets itself, else
-                    // the preset's own.
-                    const face =
-                      look.font ??
-                      spec.ux?.theme.font ??
-                      project.themes.find((t) => t.name === name)?.font ??
-                      "";
-                    return (
-                      <li key={`${name} ${look.font ?? ""}`}>
-                        <button
-                          type="button"
-                          aria-pressed={pressed}
-                          aria-label={`Try ${humanize(name)} with ${face}`}
-                          onClick={() => !pressed && void choose(name, look.font)}
-                          className={cx(
-                            "w-full rounded-md border px-2 py-1.5 text-left text-xs",
-                            pressed
-                              ? "border-accent bg-accent-soft ring-4 ring-accent/40"
-                              : "border-line hover:border-line-strong",
-                          )}
-                        >
-                          <span className="block font-medium">{humanize(name)}</span>
-                          <span className="block text-quiet">{face}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
+          <fieldset disabled={closing}>
+            <ThemeCards
+              themes={project.themes}
+              preset={selectedFont ? "" : selected}
+              inUse={preset}
+              best={best}
+              {...(subject ? { subject } : {})}
+              onChoose={(theme) => {
+                void choose(theme);
+              }}
+            />
+          </fieldset>
+        ) : (
+          <fieldset disabled={closing}>
+            {asked && !all && (
+              <p className="mb-3 text-sm text-muted">The same yoga class, made in both ways:</p>
             )}
-            <fieldset disabled={closing}>
-              <ThemeCards
-                themes={project.themes}
-                preset={selectedFont ? "" : selected}
-                inUse={preset}
-                onChoose={(theme) => {
-                  void choose(theme);
+            {pictures && (
+              <PictureKindCards
+                pictures={pictures}
+                aiBadge={aiBadge}
+                {...(asked && !all ? { examples: choices.examples ?? [] } : {})}
+                selected={selectedStyle}
+                onSelect={(style) => {
+                  setSelectedStyle(style);
+                  setPictureError(undefined);
                 }}
               />
-            </fieldset>
-            {!pictures && (
-              <p role="status" className="mt-3 text-sm text-muted">
-                Reading picture styles…
-              </p>
             )}
-            {pictures?.error && <p className="mt-3 text-sm text-muted">{pictures.error}</p>}
-          </>
-        ) : (
-          <>
-            <h3 className="mb-3 text-sm font-medium">Choose an image style</h3>
-            <p className="mb-3 text-sm text-muted">
-              The same subjects, in another style. Pictures change only when you keep this look.
-            </p>
-            <fieldset disabled={closing} className="mb-3">
-              <legend className="mb-2 text-sm font-medium">{BADGE_WORDS.kindLabel}</legend>
-              <div className="flex flex-wrap gap-2">
-                {kinds.map((c) => (
-                  <button
-                    key={c.kind}
-                    type="button"
-                    aria-pressed={kind === c.kind}
-                    disabled={!c.styles.length}
-                    className={cx(
-                      "rounded-md border px-3 py-1.5 text-sm disabled:opacity-60",
-                      kind === c.kind ? "border-accent ring-2 ring-accent/40" : "border-line",
-                    )}
-                    onClick={() => {
-                      // A style chosen under another kind is let go: Keep keeps what is shown.
-                      setKind(c.kind);
-                      if (c.kind !== kind) setSelectedStyle(pictures?.current);
-                    }}
-                  >
-                    {KIND_WORDS[c.kind]}
-                    {!c.styles.length && (
-                      <span className="ml-1 text-xs text-muted">({BADGE_WORDS.notYet})</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              {kind === "ai-realistic" && (
-                <div className="mt-2">
-                  <BadgeNote />
-                </div>
-              )}
-            </fieldset>
-            <fieldset disabled={closing}>
-              <ul aria-label="Picture styles" className="space-y-3">
-                {ofKind.map((style) => (
-                  <li key={style.id}>
-                    <button
-                      type="button"
-                      aria-label={`Use ${style.name} pictures`}
-                      aria-pressed={selectedStyle === style.id}
-                      className={cx(
-                        "w-full overflow-hidden rounded-md border text-left",
-                        selectedStyle === style.id
-                          ? "border-accent ring-2 ring-accent/40"
-                          : "border-line hover:border-line-strong",
-                      )}
-                      onClick={() => {
-                        setSelectedStyle(style.id);
-                        setPictureError(undefined);
-                      }}
-                    >
-                      <span className="grid grid-cols-3 gap-1 p-2">
-                        {style.previews.map((picture) => (
-                          <img
-                            key={picture.src}
-                            src={picture.src}
-                            alt={picture.alt}
-                            className="h-20 w-full rounded object-cover"
-                            width={120}
-                            height={80}
-                          />
-                        ))}
-                      </span>
-                      <span className="block p-3 text-sm">
-                        <span className="font-medium">{style.name}</span>
-                        {pictures?.current === style.id && (
-                          <span className="ml-2 text-xs text-accent">In use</span>
-                        )}
-                        <span className="mt-1 block text-muted">{style.line}</span>
-                        <span className="mt-1 block text-xs text-quiet">
-                          {style.generated === 0
-                            ? "Photographs by people"
-                            : style.generated === style.total
-                              ? "Made by an image model"
-                              : `${style.generated} of ${style.total} made by an image model`}
-                        </span>
-                        {style.kept > 0 && (
-                          <span className="mt-1 block text-xs">
-                            {style.kept} of your own{" "}
-                            {style.kept === 1 ? "picture stays" : "pictures stay"}.
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                    <details className="mt-1 text-xs text-muted">
-                      <summary className="cursor-pointer">More</summary>
-                      {badgeLine(aiBadge, styleKind(style))} Photographs keep their credit.
-                    </details>
-                  </li>
-                ))}
-              </ul>
-            </fieldset>
             {pictureError && (
               <p role="alert" className="mt-3 text-sm text-danger">
                 {pictureError}
               </p>
             )}
-          </>
+          </fieldset>
         )}
         {pictures?.current && !pictures.styles.some((style) => style.id === pictures.current) && (
           <p className="mt-3 text-sm text-muted">
@@ -413,19 +309,50 @@ export function FirstLook({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line p-4">
+      {havePictures && !asked && !all && (
+        <p className="flex shrink-0 items-center gap-2 border-t border-line px-4 pt-3 text-sm">
+          <span className="text-muted">Pictures:</span>
+          {current ? KIND_WORDS[styleKind(current)] : "as they are"}
+          <button
+            type="button"
+            className="ml-auto underline underline-offset-2"
+            disabled={closing}
+            onClick={() => {
+              setAll(true);
+              setPictureStep(true);
+            }}
+          >
+            Change
+          </button>
+        </p>
+      )}
+      <div
+        className={cx(
+          "flex shrink-0 flex-wrap items-center gap-3 px-4 pb-4",
+          havePictures && !asked && !all ? "pt-3" : "border-t border-line pt-4",
+        )}
+      >
         <Button
           disabled={closing}
           onClick={() => {
-            if (havePictures && !pictureStep) setPictureStep(true);
+            if (asked && !pictureStep && !all) setPictureStep(true);
             else void finish(true);
           }}
         >
-          {havePictures && !pictureStep ? "Next: Pictures" : "Keep this look"}
+          {asked && !pictureStep && !all ? "Next: pictures" : "Keep this look"}
         </Button>
-        <Button variant="ghost" disabled={closing} onClick={() => void finish(false)}>
-          Cancel
-        </Button>
+        {asked && pictureStep && !all ? (
+          <Button variant="ghost" disabled={closing} onClick={() => setPictureStep(false)}>
+            Back
+          </Button>
+        ) : (
+          <Button variant="ghost" disabled={closing} onClick={() => void finish(false)}>
+            Cancel
+          </Button>
+        )}
+        {asked && !all && (
+          <span className="ml-auto text-xs text-muted">{pictureStep ? "2 of 2" : "1 of 2"}</span>
+        )}
       </div>
     </section>
   );
