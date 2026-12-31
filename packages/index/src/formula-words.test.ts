@@ -57,6 +57,7 @@ test("a yes/no field standing alone as a condition is said to be yes", () => {
     "the price if the rush is no, otherwise the fee",
   );
   expect(words("NOT(rush)")).toBe("not the rush");
+  expect(words("ISBLANK(dueOn)")).toBe("the due on is empty");
   expect(words("IF(total > 100, paid, packed)")).toBe(
     "the paid if the total is more than 100, otherwise the packed",
   );

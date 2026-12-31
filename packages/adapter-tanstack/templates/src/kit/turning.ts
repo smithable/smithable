@@ -36,7 +36,10 @@ export function inOrder<R extends { id: number }>(
   field?: string,
   descending = false,
 ): R[] {
-  const value = (row: R) => (row as Record<string, unknown>)[field ?? "id"] as number | null;
+  const value = (row: R) => {
+    const stored = (row as Record<string, unknown>)[field ?? "id"] as number | "" | null;
+    return stored === "" ? null : stored;
+  };
   return [...rows].sort((a, b) => {
     const [x, y] = [value(a) ?? null, value(b) ?? null];
     // Dates that are objects are compared by their time.

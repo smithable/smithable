@@ -15,6 +15,7 @@ import {
   or,
   type SQL,
 } from "drizzle-orm";
+import { dateOrder } from "./date-order";
 import { BadInput } from "./refusal";
 
 /** A record's values as your own code gives them: what may be empty may be left out, so a field added later breaks nothing. */
@@ -85,7 +86,11 @@ export function limitOf(limit: number | undefined): number | undefined {
 }
 
 /** "field" from low to high, "-field" from high to low, among the columns that can be sorted. */
-export function sortOf(columns: Record<string, Column>, sort: string | undefined): SQL | undefined {
+export function sortOf(
+  columns: Record<string, Column>,
+  sort: string | undefined,
+  dates: readonly string[] = [],
+): SQL | undefined {
   if (!sort) return undefined;
   const name = sort.replace(/^-/, "");
   const column = Object.hasOwn(columns, name) ? columns[name] : undefined;
@@ -93,5 +98,7 @@ export function sortOf(columns: Record<string, Column>, sort: string | undefined
     throw new BadInput(
       `There is no field "${name}" to sort by. Fields: ${Object.keys(columns).join(", ")}.`,
     );
-  return sort.startsWith("-") ? desc(column) : asc(column);
+  const descending = sort.startsWith("-");
+  if (dates.includes(name)) return dateOrder(column, descending);
+  return descending ? desc(column) : asc(column);
 }

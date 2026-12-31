@@ -54,6 +54,7 @@ import {
   importedAs,
   importList,
   indexPath,
+  isDated,
   keyOf,
   literal,
   modelNamed,
@@ -373,6 +374,7 @@ function writeLanding(
     const model = modelNamed(ir, name);
     const n = names(model, t);
     imports.add(`${n.module}.server`, n.data);
+    if (order?.sql?.startsWith("dateOrder(")) imports.add("#/kit/date-order", "dateOrder");
     const condition = allOf([
       narrowed(name),
       more,
@@ -422,10 +424,8 @@ function writeLanding(
       const listPage = listPageOf(s.model as string);
       const order = day
         ? day.formula
-          ? {
-              code: `(a, b) => Number(new Date(a.${day.name} ?? 0)) - Number(new Date(b.${day.name} ?? 0))`,
-            }
-          : { sql: `asc(${names(model, t).table}.${day.name})` }
+          ? { code: computedOrder(day.name, false) }
+          : { sql: `dateOrder(${names(model, t).table}.${day.name}, false)` }
         : listOrder(ux, listPage?.id, model, t);
       // Dates are those to come, asked for when the page is read: from this moment, or for a date
       // alone from today in the app's time zone. One with an end stays until it is over.
@@ -1495,6 +1495,9 @@ export const site: LandingSite = ${literal({
 /** An order in the query, or, by a computed field, which is no column, as a comparator of its rows. */
 type Order = { sql: string; code?: undefined } | { code: string; sql?: undefined } | undefined;
 
+const computedOrder = (key: string, down: boolean, date = true) =>
+  `(a, b) => { const x = a.${key}; const y = b.${key}; const aEmpty = x == null${date ? ' || x === ""' : ""}; const bEmpty = y == null${date ? ' || y === ""' : ""}; if (aEmpty || bEmpty) return Number(aEmpty) - Number(bEmpty); return (x < y ? -1 : x > y ? 1 : 0) * ${down ? -1 : 1}; }`;
+
 /**
  * A list page's own order: the ux file's sort, else none, the newest first. Records without a
  * value come last, whichever way the list runs.
@@ -1506,10 +1509,9 @@ export function listOrder(ux: UxIR, pageId: string | undefined, model: ModelIR, 
   if (!sort || !field || (field.type.kind === "relation" && field.type.many)) return undefined;
   const key = dataKey(field);
   const down = sort.startsWith("-");
-  if (field.formula)
-    return {
-      code: `(a, b) => { const x = a.${key}; const y = b.${key}; if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; return (x < y ? -1 : x > y ? 1 : 0) * ${down ? -1 : 1}; }`,
-    };
+  const dated = isDated(field);
+  if (field.formula) return { code: computedOrder(key, down, dated) };
+  if (dated) return { sql: `dateOrder(${names(model, t).table}.${key}, ${down})` };
   const column = `\${${names(model, t).table}.${key}}`;
   return { sql: `sql\`${column} is null, ${column}${down ? " desc" : ""}\`` };
 }

@@ -289,7 +289,7 @@ pages:
     /"largest": await plotData\.list\(viewer\)\.then\(\(rows\) => rows\.sort\(\(a, b\) => \{ const x = a\.area;.*\* -1; \}\)\.slice\(0, 4\)\),/,
   );
   expect(route).toContain(
-    '"week": await visitData.list(viewer, undefined, 6, asc(schema.visits.day)),',
+    '"week": await visitData.list(viewer, undefined, 6, dateOrder(schema.visits.day, false)),',
   );
   // A list of other records orders nothing, as on the list page: the newest first.
   expect(by("visits")).toContain('"largest": await plotData.list(viewer, undefined, 4),');
