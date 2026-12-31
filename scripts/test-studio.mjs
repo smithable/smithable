@@ -43,6 +43,7 @@ import {
   checkAppOwnsPhoneSwipe,
   codeModeOn as codeModeOnIn,
   focusReturned,
+  livePreview,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -512,10 +513,14 @@ try {
   const pick = async (target, position, timeout) => {
     const select = page.getByRole("button", { name: "Select", exact: true });
     if ((await select.getAttribute("aria-pressed")) !== "true") await select.click();
-    await preview.locator("html[data-sm-selecting]").waitFor({ state: "attached", timeout });
+    await livePreview(page)
+      .locator("html[data-sm-selecting]")
+      .waitFor({ state: "attached", timeout });
     // After a change the preview reloads, and a click on the outgoing page selects nothing
     // (T1767): the clicked page is marked, and only a new page gets a second click.
-    await preview.locator("html").evaluate((html) => html.setAttribute("data-sm-clicked", ""));
+    await livePreview(page)
+      .locator("html")
+      .evaluate((html) => html.setAttribute("data-sm-clicked", ""));
     await target.click({ position, timeout });
     // The selection mark sits on the target, on a box around it, or on a part inside it (a
     // menu link's item).
@@ -527,7 +532,7 @@ try {
           { timeout: 2000 },
         )
         .catch(() => false);
-    const fresh = preview.locator("html[data-sm-selecting]:not([data-sm-clicked])");
+    const fresh = livePreview(page).locator("html[data-sm-selecting]:not([data-sm-clicked])");
     const until = async (ms, orReloaded) => {
       for (const end = Date.now() + ms; Date.now() < end; ) {
         if (await picked()) return "picked";
@@ -2425,7 +2430,7 @@ try {
     async () => {
       const before = (await project()).files.spec;
       await openPreview("/customers");
-      await preview
+      await livePreview(page)
         .locator("html[data-sm-selecting]")
         .waitFor({ state: "attached", timeout: 60000 * P });
       // The column's heading: a row is headed too, by the cell with the record's name.
@@ -2454,7 +2459,7 @@ try {
     "a column moves with Alt and an arrow; a record's value says where it comes from (A 231)",
     async () => {
       await page.getByRole("button", { name: "Select", exact: true }).click();
-      await preview
+      await livePreview(page)
         .locator("html[data-sm-selecting]")
         .waitFor({ state: "attached", timeout: 60000 * P });
       // The keyboard's way of the drag before: the selected column one place to the right.
@@ -2496,7 +2501,7 @@ try {
         .nth(1)
         .and(preview.locator('[data-sm-concept="field:Customer.email"]'))
         .waitFor({ timeout: 60000 * P });
-      await preview
+      await livePreview(page)
         .locator("html[data-sm-selecting]")
         .waitFor({ state: "attached", timeout: 60000 * P });
       // A value in the table is selected as its field, never changed in place as text; Studio
@@ -2533,7 +2538,7 @@ try {
       // with it: the whole edit is made again then (the same title again changes nothing).
       for (let attempt = 1; ; attempt++) {
         await openPreview("/customers");
-        await preview
+        await livePreview(page)
           .locator("html[data-sm-selecting]")
           .waitFor({ state: "attached", timeout: 60000 * P });
         await title.click({ timeout: 60000 * P });
@@ -3184,7 +3189,7 @@ try {
       // The page in select mode before the pick: one the dev server reloads after the last change
       // shows its fields before its editor knows the mode, so a click then is a plain click.
       for (let attempt = 1; ; attempt++) {
-        await preview
+        await livePreview(page)
           .locator("html[data-sm-selecting]")
           .waitFor({ state: "attached", timeout: 60000 * P });
         await preview
@@ -3279,7 +3284,7 @@ try {
       // The page in the frame is in select mode before anything is clicked: a click before it is
       // the app's own (a new frame after Go hears of select mode only once it has loaded).
       const selecting = () =>
-        preview
+        livePreview(page)
           .locator("html[data-sm-selecting]")
           .waitFor({ state: "attached", timeout: 60000 * P });
       await selecting();
@@ -3948,7 +3953,7 @@ try {
         await page
           .locator('iframe[title="App preview"]:not([data-walk-before])')
           .waitFor({ timeout: 60000 * P });
-        await preview
+        await livePreview(page)
           .locator("html[data-sm-selecting] body[data-hydrated=true]")
           .waitFor({ timeout: 60000 * P });
       };
@@ -4538,7 +4543,7 @@ try {
       const alt = page.getByLabel("What it shows", { exact: true });
       // A click in a preview that reloads under it (the picture just set) selects nothing: again.
       for (let i = 0; ; i++) {
-        await preview
+        await livePreview(page)
           .locator("html[data-sm-selecting]")
           .waitFor({ state: "attached", timeout: 60000 * P });
         await picture.dispatchEvent("click");
@@ -4591,7 +4596,7 @@ try {
       // Closing the form ends that selection, not Select: the next click selects again.
       if ((await select.getAttribute("aria-pressed")) !== "true")
         throw new Error("closing the form turned Select off");
-      await preview
+      await livePreview(page)
         .locator("html[data-sm-selecting]")
         .waitFor({ state: "attached", timeout: 10000 * P });
       // Escape with nothing selected ends Select.
