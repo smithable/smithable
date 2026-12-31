@@ -1,5 +1,6 @@
 import { type applyOperation, type Effect, PEOPLE_PATH } from "@smithable/core";
 import { SPEC_FILES } from "./managed.js";
+import type { OpFlags } from "./op-flags.js";
 
 /**
  * A change given as the files it ends with, not as an operation: the undo of an earlier change
@@ -24,6 +25,10 @@ export interface FilesPlan {
    * with the question, and again in the transaction that migrates.
    */
   records?: string[];
+  /** What it writes beside the managed files: pictures with their records, a page's own code. */
+  brings?: OpFlags["files"];
+  /** It touches no record: undoing it puts no database back and asks nothing about records added since. */
+  filesOnly?: true;
   /** The commit's subject (the trace reads it) and the lines of its body before the trailers. */
   subject: string;
   body: string;

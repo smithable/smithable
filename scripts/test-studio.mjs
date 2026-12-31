@@ -3800,7 +3800,7 @@ try {
     await customers
       // The notice shows until the files' refresh says the page is its own, which under load may come first.
       .getByText(
-        /the page is now src\/custom\/pages\/customers\.tsx|This is code: the app's maker writes it/,
+        /The page is now src\/custom\/pages\/customers\.tsx|This is code: the app's maker writes it/,
       )
       // Either says it, and both may show at once.
       .first()

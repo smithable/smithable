@@ -23,7 +23,12 @@ import "./managed.js";
 import "./op-recovery.js";
 import { sectionLibraryPicture } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
-import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
+import {
+  ProjectBusyError,
+  ProjectLockError,
+  sayLongWork,
+  withProjectMutation,
+} from "./project-mutation.js";
 import { projectRevision } from "./project-revision.js";
 import { afterFailure, recordFailure } from "./report.js";
 import "./rules.js";
@@ -43,6 +48,7 @@ import { applyAndCheckpoint, FAILED } from "./op-apply.js";
 import type { OpFlags } from "./op-flags.js";
 import type { FilesPlan, PlanBuilder } from "./op-plan.js";
 import { recoverRuntime } from "./op-recovery.js";
+import type { UpdateFirst } from "./runtime-preflight.js";
 
 /** `smithable op <name> [args…]`: applies an operation, regenerates, migrates and checkpoints. */
 export function op(
@@ -139,6 +145,20 @@ export function op(
     return ended;
   });
 }
+
+/** What the host of a command that is a change of files is told of the update before it (updateFirst's own). */
+export const updateTold = (
+  dir: string,
+  { outcome, runtimeChecking, runtimeProgress }: UpdateFirst = {},
+): Pick<OpFlags, "outcome" | "runtimeChecking" | "runtimeProgress"> => ({
+  ...(outcome ? { outcome } : {}),
+  ...(runtimeProgress ? { runtimeProgress } : {}),
+  runtimeChecking: (checking) => {
+    // It runs the app's own tests, which may never end: nobody waits behind them without a word.
+    if (checking) sayLongWork(dir, "The app has been updating to this version of Smithable");
+    runtimeChecking?.(checking);
+  },
+});
 
 export async function runFilesChange(
   dir: string,

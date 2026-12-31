@@ -3,6 +3,7 @@ import {
   type FieldIR,
   findOperation,
   humanize,
+  kebab,
   listed,
   type ModelIR,
   parseFieldShorthand,
@@ -127,6 +128,18 @@ export function describeChange(
       });
       return said.length ? `${v("Visitors may", "Let visitors")} ${said.join(", ")}` : undefined;
     }
+    // The host's own (cli's proposal.ts and customize.ts): never proposed, only told.
+    case "reloadPicture": {
+      const [, name, n] = /^samples\/([a-z0-9-]+)-(\d+)\.webp$/.exec(str("file")) ?? [];
+      const shown = name && ir.models.find((m) => kebab(m.name) === name);
+      if (shown) return `${w.pluralLabel(shown)}: put another picture in place of picture ${n}`;
+      if (str("file") === "logo.webp") return "Put another mark on every page";
+      return name ? undefined : "Put another picture at the top of the landing page";
+    }
+    case "reloadSamples":
+      return model && `${w.pluralLabel(model)}: wrote new sample records`;
+    case "customizePage":
+      return `Made the ${humanize(str("page"))} page's code your own`;
     case "nameRecords": {
       const one = str("one").trim();
       const several = str("several").trim() || plural(one);

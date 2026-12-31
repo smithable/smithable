@@ -451,9 +451,8 @@ test("samples made while another change is cut off are not committed over it", a
     },
   };
   const io = captureIo();
-  const regenerate = async () => 0;
-  expect(await reloadSamples(dir, io, "Customer", { providers: [model], regenerate })).toBe(1);
-  expect(io.stderr).toContain("Another change was interrupted meanwhile");
+  expect(await reloadSamples(dir, io, "Customer", { providers: [model] })).toBe(1);
+  expect(io.stderr).toContain(QUESTION);
   expect(head()).toBe(before);
   expect(read("samples/Customer.yml")).toContain("Ada");
   held();
