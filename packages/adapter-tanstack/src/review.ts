@@ -20,11 +20,13 @@ import {
 import { hasSignIn } from "./auth.js";
 import {
   dataKey,
+  firstOpen,
   guard,
   HEADER,
   indexPath,
   join,
   names,
+  recordPages,
   SCHEMA_IMPORT,
   type Texts,
 } from "./shared.js";
@@ -35,9 +37,16 @@ const isMany = (f: FieldIR) => isPictures(f) || isFiles(f);
 /** The models with review, in spec order. */
 export const reviewed = (ir: SpecIR): ModelIR[] => ir.models.filter((m) => m.review);
 
-/** The first crud page of a model, for the link from a waiting file to its record. */
-function recordRoute(ir: SpecIR, model: ModelIR): string | undefined {
-  return ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === model.name)?.route;
+/** The link from a waiting file to its record, for the reviewers: on a page of theirs, or none. */
+function recordHref(ir: SpecIR, model: ModelIR, auth: AuthIR): string {
+  const pages = recordPages(model.name, ir);
+  const theirs = hasSignIn(auth)
+    ? new Set(reviewRoles(model.name, auth).map((role) => firstOpen(pages, auth, role)))
+    : new Set(pages.slice(0, 1));
+  const [page] = theirs;
+  if (theirs.size > 1)
+    return `(id, viewer) => ((at) => at && \`\${at}\${id}\`)(pageFor(${JSON.stringify(model.name)}, viewer))`;
+  return page ? `(id) => \`${join(page.route, "")}\${id}\`` : "() => undefined";
 }
 
 /**
@@ -66,7 +75,6 @@ export function reviewServerModule(ir: SpecIR, t: Texts, auth: AuthIR): string {
   const entry = (m: ModelIR) => {
     const n = names(m, t);
     const title = titleField(m);
-    const route = recordRoute(ir, m);
     const fields = fieldsOf(m);
     return `  ${JSON.stringify(m.name)}: {
     label: ${JSON.stringify(n.label)},
@@ -80,7 +88,7 @@ export function reviewServerModule(ir: SpecIR, t: Texts, auth: AuthIR): string {
           .all()
           .map((r) => [r.id, String(r.title ?? r.id)]),
       ),
-    ${route ? `href: (id) => \`${route === "/" ? "" : route}/\${id}\`,` : "href: () => undefined,"}
+    href: ${recordHref(ir, m, auth)},
     fields: {
 ${fields.map((f: FieldIR) => `      ${JSON.stringify(f.name)}: { label: ${JSON.stringify(t.field(m, f).label ?? humanize(f.name))}, kind: "${storesFiles(f) ? "file" : "picture"}" },`).join("\n")}
     },
@@ -146,7 +154,7 @@ interface Reviewed {
   label: string;
   reviewers: string[];
   titles(ids: number[]): Map<number, string>;
-  href(id: number): string | undefined;
+  href(id: number, viewer: Viewer | null): string | undefined;
   fields: Record<string, { label: string; kind: "picture" | "file" }>;
   usedElsewhere(file: string, id: number, field: string): boolean;
   takeOut(id: number, field: string, file: string): { smaller?: { file: string }[] } | undefined;
@@ -214,7 +222,7 @@ export function reviewList(
         model: r.model,
         label: model.label,
         title,
-        href: model.href(r.recordId),
+        href: model.href(r.recordId, viewer),
         fieldLabel: field.label,
         kind: field.kind,
         sender: (r.uploadedBy && senders.get(r.uploadedBy)) || "—",

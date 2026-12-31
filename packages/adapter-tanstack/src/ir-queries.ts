@@ -8,6 +8,7 @@ import {
   type PageIR,
   pageAccess,
   pageModel,
+  roleMay,
   type SpecIR,
   type StandardActionIR,
   type TimerIR,
@@ -70,12 +71,62 @@ export function references(
 }
 
 /**
+ * The pages a model's records open on, in the order they are tried: those of everyone's records
+ * before one of the viewer's own (`mine`), or after it for who is told of their own (`own`).
+ */
+export function recordPages(model: string, ir: SpecIR, own = false): PageIR[] {
+  const pages = ir.pages.filter((p) => p.pattern.kind === "crud" && pageModel(p) === model);
+  const rank = (p: PageIR) => (p.mine ? (own ? 0 : 3) : p.favorites === "only" ? 2 : 1);
+  return pages.sort((a, b) => rank(a) - rank(b));
+}
+
+/** The first of the pages that a role, or a visitor (null), may open. */
+export function firstOpen(pages: PageIR[], auth: AuthIR, who: string | null): PageIR | undefined {
+  return pages.find((p) => {
+    const rule = pageAccess(p, auth);
+    return who === null ? rule.public : roleMay(rule, who);
+  });
+}
+
+/** Whether a model's records open on several pages of an app with sign-in, so who asks decides. */
+export const severalPages = (model: string, ir: SpecIR, auth: AuthIR | undefined): boolean =>
+  auth !== undefined && hasSignIn(auth) && recordPages(model, ir).length > 1;
+
+/**
+ * Where a link on `from` to a model's records leads: the page itself when everyone who opens
+ * `from` gets the same one (none: no link), or "asked" when it depends on who they are, which the
+ * generated pageFor answers when the page is shown.
+ */
+export function doorTo(
+  model: string,
+  ir: SpecIR,
+  auth: AuthIR | undefined,
+  from: PageIR,
+): PageIR | "asked" | undefined {
+  return leadsTo(recordPages(model, ir), auth, from);
+}
+
+/** doorTo's answer for any pages, in the order they are tried. */
+export function leadsTo(
+  pages: PageIR[],
+  auth: AuthIR | undefined,
+  from: PageIR,
+): PageIR | "asked" | undefined {
+  if (!auth || !hasSignIn(auth)) return pages[0];
+  const rule = pageAccess(from, auth);
+  const found = new Set(
+    [...rule.roles, ...(rule.public ? [null] : [])].map((who) => firstOpen(pages, auth, who)),
+  );
+  return found.size > 1 ? "asked" : [...found][0];
+}
+
+/**
  * The models with a trash, each with its list page (the first crud page of it): the Team page's
  * Trash shows them all (docs/design/admin.md).
  */
 export function trashedLists(ir: SpecIR): { model: ModelIR; page: PageIR }[] {
   return ir.models.flatMap((model) => {
-    const page = ir.pages.find((p) => p.pattern.kind === "crud" && p.pattern.model === model.name);
+    const [page] = recordPages(model.name, ir);
     return model.trash && page ? [{ model, page }] : [];
   });
 }
@@ -94,9 +145,7 @@ export function adminPage(ir: SpecIR): PageIR | undefined {
 export function parentRefs(model: ModelIR, ir: SpecIR) {
   return references(model).flatMap((field) => {
     const parent = modelNamed(ir, field.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === parent.name,
-    )?.route;
+    const route = recordPages(parent.name, ir)[0]?.route;
     return route && lists(parent).some((l) => l.type.model === model.name)
       ? [{ field, route }]
       : [];
@@ -110,9 +159,7 @@ export function parentRefs(model: ModelIR, ir: SpecIR) {
 export function addable(model: ModelIR, ir: SpecIR, threads: string[] = []) {
   return lists(model).flatMap((list) => {
     const target = modelNamed(ir, list.type.model);
-    const route = ir.pages.find(
-      (p) => p.pattern.kind === "crud" && pageModel(p) === target.name,
-    )?.route;
+    const route = recordPages(target.name, ir)[0]?.route;
     const ref = parentRefs(target, ir).find((p) => p.field.type.model === model.name)?.field;
     // A thread adds by its reply box, an inline list by its empty row: no page of the related
     // model needed.

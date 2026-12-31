@@ -1,0 +1,64 @@
+# Records on two pages, one for the desk and one for whoever made them, the maker's named first:
+# every link goes to the page its reader may open. Type-checked and tested by
+# scripts/typecheck-app.sh, and read in both page orders by page-links.test.ts.
+smithable: 0.1
+app: { name: Hall Desk, timezone: Europe/Mariehamn }
+models:
+  Hall:
+    fields:
+      name: string!
+      seats: int! = 4
+      requests: Request[]
+      visits: Visit[]
+  Request:
+    fields:
+      title: string!
+      hall: Hall!
+      dueOn: date
+      email: email
+      photo: picture
+      notes: Note[]
+    review: [photo]
+  Note:
+    fields:
+      request: Request!
+      text: string!
+  Visit:
+    fields:
+      hall: Hall! unique
+      guests: int!
+    capacity: { per: hall, max: hall.seats }
+timers:
+  morning: { every: day, at: "06:30" }
+outgoing:
+  newRequest: { when: Request created, to: mail, recipient: desk }
+  receipt: { when: Request created, to: mail, recipient: email }
+  changed: { when: Request changed, to: [mail, push], recipient: owner }
+  deskList:
+    when: morning
+    list: { model: Request, columns: [title] }
+    to: mail
+    recipient: desk
+  auditList:
+    when: morning
+    list: { model: Request, columns: [title] }
+    to: mail
+    recipient: auditor
+pages:
+  myRequests:
+    crud: Request
+    mine: true
+  requests:
+    crud: Request
+    contact: owner
+  myVisits: { crud: Visit, mine: true }
+  visits: { crud: Visit }
+  halls: { crud: Hall }
+  notes: { crud: Note }
+  overview:
+    dashboard:
+      due: { list: Request, when: dueOn, within: 60 days }
+      latest: { list: Request }
+  week: { calendar: { model: Request, starts: dueOn } }
+  photos: { review: all }
+  team: { users: manage }

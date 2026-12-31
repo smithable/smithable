@@ -74,9 +74,9 @@ async function contactOf(
   owner: string | undefined = "owner@shop.example",
   headers = new Headers(),
 ) {
-  // Run as JavaScript: the types of its one inner function are left out.
+  // Run as JavaScript: the types of its inner functions are left out.
   const source = (/const contactProject = [\s\S]*?\n {2}\}\);\n/.exec(page)?.[0] ?? "").replace(
-    /\b(path|more): string\b/g,
+    /\b(path|more|page|id): (?:string \| undefined|string|number)\b/g,
     "$1",
   );
   const kit = (await import(kitPath)) as Record<string, unknown>;
@@ -107,6 +107,8 @@ async function contactOf(
         from: () => ({ where: () => ({ get: () => (owner ? { email: owner } : undefined) }) }),
       }),
     },
+    // The owner is a member, whose role opens no page of these.
+    pageFor: () => undefined,
     projectData: { get: async () => row, ownerOf: () => "u1" },
     enquiryData: {
       create: async (_viewer: unknown, values: Record<string, unknown>) => {
