@@ -15,7 +15,14 @@ import { post, proxied, proxyRefusal } from "./call.server";
 import { dayText } from "./format";
 import { log } from "./log.server";
 import { type Mail, mailAddress, mailConfigured, noMailbox, refusedBy, sendMail } from "./mail";
-import { notAllowed, pauseAfter, privateAddress, targetSettings, withoutTokens } from "./outgoing";
+import {
+  notAllowed,
+  pauseAfter,
+  privateAddress,
+  stopping,
+  targetSettings,
+  withoutTokens,
+} from "./outgoing";
 import { timerMessage } from "./timer-work.server";
 import { outsideTrace } from "./trace.server";
 import { w } from "./words";
@@ -100,7 +107,10 @@ export interface Thread {
   keep(messageId: string): void;
 }
 
-/** A new message id at the sender's own domain, with its angle brackets. */
+/**
+ * A new message id at the sender's own domain, with its angle brackets. Kept with the mail, so one
+ * that goes twice (stopped before its result was written) is the same mail to who gets it.
+ */
 function messageId(): string {
   const domain = /@([^@\s]+)$/.exec(mailAddress() ?? "")?.[1] ?? "localhost";
   return `<${randomUUID()}@${domain}>`;
@@ -279,7 +289,7 @@ export function queueMail(
         const viewed = address === undefined ? s : s.split(VIEW_MARK).join(address);
         return paying === undefined ? viewed : viewed.split(PAY_MARK).join(paying);
       };
-      const id = thread ? messageId() : undefined;
+      const id = messageId();
       const queued = tx
         .insert(outgoingMail)
         .values({
@@ -289,9 +299,9 @@ export function queueMail(
           to: email,
           subject: at(subject),
           text: at(text),
-          ...(thread && id
+          messageId: id,
+          ...(thread
             ? {
-                messageId: id,
                 inReplyTo: thread.inReplyTo ?? null,
                 references: thread.references.join(" ") || null,
                 replyTo: thread.replyTo ?? null,
@@ -308,7 +318,7 @@ export function queueMail(
           { id: person.id, email },
           happening,
         );
-      if (thread && id) thread.keep(id);
+      thread?.keep(id);
     });
     if (fresh) {
       onNew?.();
@@ -357,6 +367,7 @@ export function queueContact(mail: Mail, kept?: { model: string; record: number 
             to,
             subject: mail.subject,
             text: mail.text,
+            messageId: messageId(),
             replyTo: mail.replyTo ?? null,
           })
           .run();
@@ -444,6 +455,7 @@ const outbox = everyInstance.appOutbox;
 
 /** Sends a bounded batch of each transport; each has its own process-wide guard. */
 export async function sendDue(now = Date.now()): Promise<number> {
+  if (stopping()) return 0;
   const results = await Promise.allSettled([
     sendMails(now),
     drainCalls(now),
@@ -514,7 +526,8 @@ async function recordDelivery(
         }
         return;
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, delay).unref?.());
+      // Holds a stop: what went out is written down before the process ends.
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
       delay = Math.min(30_000, delay * 2);
     }
   }
@@ -543,6 +556,7 @@ async function sendMails(now: number): Promise<number> {
       .all();
     more = due.length === BATCH;
     for (const mail of due) {
+      if (stopping()) break;
       if (outbox.unrecorded?.has(`mail:${mail.id}`)) continue;
       const its = eq(outgoingMail.id, mail.id);
       // Its record was forgotten in the log since the batch was read: it is not sent.
@@ -734,6 +748,7 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
     .limit(BATCH)
     .all();
   for (const call of due) {
+    if (stopping()) break;
     if (outbox.unrecorded?.has(`call:${call.id}`)) continue;
     // Its record was forgotten in the log since the batch was read: it is not made.
     const its = eq(outgoingCall.id, call.id);

@@ -11,7 +11,7 @@ import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { post, proxyRefusal } from "./call.server";
 import { mailAddress } from "./mail";
-import { pauseAfter } from "./outgoing";
+import { pauseAfter, stopping } from "./outgoing";
 import { type Happening, type Recipient, refusedAddress, sendSoon } from "./outgoing.server";
 import { encryptPush, newPushKeys, type PushKeys, vapidHeader } from "./push-crypto.server";
 
@@ -160,7 +160,10 @@ async function sendPushes(now: number): Promise<number> {
       .orderBy(asc(outgoingPush.nextAt))
       .limit(BATCH)
       .all();
-    for (const row of due) await sendOne(row, now);
+    for (const row of due) {
+      if (stopping()) break;
+      await sendOne(row, now);
+    }
     return due.length;
   } finally {
     state.appPushSending = false;

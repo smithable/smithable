@@ -3,6 +3,10 @@
 
 const MINUTE = 60_000;
 
+/** Whether the server was asked to stop (server.mjs): nothing more is begun, and it waits as due. */
+export const stopping = (): boolean =>
+  (globalThis as { [asked: symbol]: unknown })[Symbol.for("app.stopping")] === true;
+
 /**
  * Whether an entry counts for what happened (`what`: created, deleted, changed or an action's
  * name). With a condition, a creation, deletion or action counts when the record fits it, and a

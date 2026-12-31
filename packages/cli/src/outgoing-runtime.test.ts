@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { validateSpec } from "@smithable/core";
@@ -11,6 +12,7 @@ const { timerMessage } = (await import(
 const state = globalThis as typeof globalThis & { appOutbox?: unknown };
 afterEach(() => {
   delete state.appOutbox;
+  Reflect.deleteProperty(globalThis, Symbol.for("app.stopping"));
   vi.useRealTimers();
 });
 
@@ -35,7 +37,8 @@ const mailAddress = new Function(
 
 // The rule that limits what a target may be sent, as the generated apps get it.
 const kitPath: string = "../../adapter-tanstack/templates/src/kit/outgoing.ts";
-const { notAllowed, pauseAfter } = (await import(kitPath)) as {
+const { notAllowed, pauseAfter, stopping } = (await import(kitPath)) as {
+  stopping: () => boolean;
   notAllowed: unknown;
   pauseAfter: (tries: number) => number;
 };
@@ -148,6 +151,7 @@ function fixture() {
       "targetSettings",
       "notAllowed",
       "pauseAfter",
+      "stopping",
       "withoutTokens",
       "createHmac",
       "randomUUID",
@@ -190,6 +194,7 @@ function fixture() {
       }),
       notAllowed,
       pauseAfter,
+      stopping,
       (text: string) => text,
       () => ({ update: () => ({ digest: () => "signature" }) }),
       randomUUID,
@@ -470,6 +475,62 @@ test("a mail to no mailbox is given up at once; what can be lifted is tried agai
       ]);
     }
 });
+
+test("a mail that goes twice has one Message-ID, an entry's and a contact form's", async () => {
+  const { rows, sendMail, load } = fixture();
+  const kit = load();
+  const happening = { entry: "made", model: "Request", record: 1, subject: "Made", fields: [] };
+  kit.queueMail(kit.db, null, happening, [{ id: "u1", email: "ada@example.com" }], true);
+  kit.queueContact({ to: "owner@shop.example", subject: "Hello", text: "Hello" });
+  for (const [i, row] of rows.mail.entries()) row.id = i + 1;
+  const ids = () => sendMail.mock.calls.map(([mail]) => (mail as { messageId?: string }).messageId);
+  await kit.sendDue();
+  // Stopped before the result was written: the rows are as they were.
+  for (const row of rows.mail) row.sentAt = undefined;
+  await kit.sendDue();
+  expect(ids()).toHaveLength(4);
+  expect(ids()[0]).toMatch(/^<[0-9a-f-]{36}@[a-z.]+>$/);
+  expect(ids().slice(2)).toEqual(ids().slice(0, 2));
+  expect(new Set(ids()).size).toBe(2);
+});
+
+// The lines of the server itself that hear the signal (templates/server.mjs).
+const serverSource = readFileSync(
+  new URL("../../adapter-tanstack/templates/server.mjs", import.meta.url),
+  "utf8",
+);
+const signalled = /^for \(const signal of [\s\S]*?\n {2}\}\);\n/m.exec(serverSource)?.[0] ?? "";
+
+test.each(["SIGTERM", "SIGINT"])(
+  "asked to stop by %s, the outbox finishes what is under way and begins nothing new",
+  async (signal) => {
+    const { rows, row, post, sendMail, load } = fixture();
+    const server = new EventEmitter();
+    new Function("process", signalled)(server);
+    rows.mail.push(row(1), row(2));
+    rows.call.push(row(1), row(2));
+    const release: (() => void)[] = [];
+    sendMail.mockImplementation(() => new Promise<void>((done) => release.push(() => done())));
+    post.mockImplementation(() => new Promise<number>((done) => release.push(() => done(200))));
+    const { sendDue } = load();
+    const sending = sendDue();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([sendMail.mock.calls.length, post.mock.calls.length]).toEqual([1, 1]);
+    expect(stopping()).toBe(false);
+    server.emit(signal);
+    expect(stopping()).toBe(true);
+    for (const done of release) done();
+    await sending;
+    await sendDue();
+    expect([sendMail.mock.calls.length, post.mock.calls.length]).toEqual([1, 1]);
+    for (const [first, second] of [rows.mail, rows.call]) {
+      expect(first?.sentAt).toBeInstanceOf(Date);
+      // Untouched: due, so the next start sends it.
+      expect(second).toMatchObject({ tries: 0 });
+      expect(second?.sentAt ?? second?.failedAt).toBeUndefined();
+    }
+  },
+);
 
 test("calls to a target with no address wait, said once in Activity and counted, and go when it is set (T5012)", async () => {
   const { rows, row, post, load, audited } = fixture();

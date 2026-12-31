@@ -201,6 +201,25 @@ afterEach(() => {
 const OVER = "Over the day's limit of texts: Send again works tomorrow.";
 const UNKNOWN = "The text provider did not answer: it may have sent it. Not tried again by itself.";
 
+test("a server asked to stop finishes the text under way and begins no other", async () => {
+  const asks = Symbol.for("app.stopping");
+  const [first, second] = [queue(phone(0)), queue(phone(1))];
+  provider.mockImplementationOnce(async () => {
+    Reflect.set(globalThis, asks, true);
+    return new Response("{}");
+  });
+  try {
+    await send();
+  } finally {
+    Reflect.deleteProperty(globalThis, asks);
+  }
+  expect(asked()).toEqual([phone(0)]);
+  expect(text(first)?.sentAt).toBeInstanceOf(Date);
+  expect(text(second)).toMatchObject({ sentAt: null, failedAt: null, tries: 0 });
+  await send();
+  expect(asked()).toEqual([phone(0), phone(1)]);
+});
+
 test("an app texts at most SMS_MAX_PER_DAY times a day; the rest are given up and said in Activity", async () => {
   vi.stubEnv("SMS_MAX_PER_DAY", "3");
   const ids = [0, 1, 2, 3].map((n) => queue(phone(n)));

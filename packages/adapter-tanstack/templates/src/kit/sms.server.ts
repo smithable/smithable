@@ -14,7 +14,7 @@ import { notificationChoices, outgoingSms, userPhones } from "#/db/schema";
 import type { Viewer } from "./access";
 import { audit } from "./audit.server";
 import { log } from "./log.server";
-import { pauseAfter } from "./outgoing";
+import { pauseAfter, stopping } from "./outgoing";
 import { type Happening, linkTo, type Recipient, sendSoon } from "./outgoing.server";
 import { BadInput } from "./refusal";
 import { timerMessage } from "./timer-work.server";
@@ -196,7 +196,10 @@ async function sendTexts(now: number): Promise<number> {
       .orderBy(asc(outgoingSms.nextAt))
       .limit(BATCH)
       .all();
-    for (const row of due) await sendOne(row, now);
+    for (const row of due) {
+      if (stopping()) break;
+      await sendOne(row, now);
+    }
     return due.length;
   } finally {
     state.appSmsSending = false;
