@@ -118,7 +118,7 @@ export function Preview({
   onQuietReady?: () => void;
   /** The preview did not come after its tries (true), or came after all (false). */
   onStuck?: (stuck: boolean) => void;
-  /** A change went through and the preview is about to reload with it. */
+  /** Studio is applying a change or the preview is about to reload with it. */
   updating?: boolean;
   /** The reload a change should bring has not come: the page is still the one from before it. */
   late?: boolean;
@@ -224,8 +224,9 @@ export function Preview({
   // the app's server for seconds), instead of an empty panel.
   // Only a hydrated page that has applied Select mode replaces the previous frame.
   const [shown, setShown] = useState<{ key: string; src: string; opened: number }>();
-  const now = useRef({ frameKey, opened, url });
-  now.current = { frameKey, opened, url };
+  const [spokenFrame, setSpokenFrame] = useState<string>();
+  const now = useRef({ frameKey, opened, url, spokenFrame });
+  now.current = { frameKey, opened, url, spokenFrame };
   // Only across a change to the app: after Go the page asked for comes, not the last one (whose
   // location messages would otherwise put the old address back).
   const stale = shown && shown.key !== frameKey && shown.opened === opened ? shown : undefined;
@@ -258,8 +259,6 @@ export function Preview({
   // Error pages in a row: a request that arrived while the server rebuilt after a change gets
   // a 500 page, which answers but has no editor; it is loaded again, a few times.
   const errors = useRef(0);
-  // The page's editor spoke, if only to say that the app failed: then its script did start.
-  const spoke = useRef(false);
   // A page whose script has not started after the tries (its route file answered 500 for longer,
   // T5409) is said, and loaded again after longer and longer: on a busy machine it may only be slow,
   // and starting the preview again would throw away what it has compiled.
@@ -284,14 +283,15 @@ export function Preview({
   }, [version]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (isPreviewMessage(e) && e.data.type === "ready") {
+      if (!isPreviewMessage(e)) return;
+      if (e.data.type === "ready") {
         ready.current = true;
         errors.current = 0;
         setSilent(false);
         onStuck?.(false);
       }
-      if (isPreviewMessage(e) && (e.data.type === "ready" || e.data.type === "errored"))
-        spoke.current = true;
+      if (e.data.type === "ready" || e.data.type === "errored")
+        setSpokenFrame(now.current.frameKey);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -303,17 +303,14 @@ export function Preview({
     ready.current = false;
     // Only for the frame that loaded: one made since has its own.
     const still = () => !ready.current && now.current.frameKey === frameKey;
-    const again = () => {
-      spoke.current = false;
-      setAttempt((n) => n + 1);
-    };
+    const again = () => setAttempt((n) => n + 1);
     setTimeout(async () => {
       if (!still()) return;
       if (!(await answers()) || errors.current++ < 3) return again();
       if (!still()) return;
       onStuck?.(true);
       // The app's own failure is on the page, which tries again by itself.
-      if (spoke.current) return;
+      if (now.current.spokenFrame === frameKey) return;
       setSilent(true);
       setTimeout(() => still() && again(), Math.min(15_000 * 2 ** (errors.current - 3), 240_000));
     }, 8000);
@@ -514,15 +511,18 @@ export function Preview({
   const replacing = waitingForFrame && (server === "up" || Boolean(stale));
   const awaitingReady = waitingForFrame && (answer.server === "up" || Boolean(stale));
   const timedOut = waitingForFrame && expired === reloadKey;
+  // When the page has spoken, let the maker see and use it after the wait, including its own
+  // error screen. A silent page still leaves the last good page and Studio's recovery in place.
+  const showUnconfirmed = timedOut && spokenFrame === frameKey && server === "up";
   // Automatic retries share the deadline for the same reload.
   useEffect(() => {
     if (!awaitingReady || timedOut) return;
     const timer = setTimeout(() => setExpired(reloadKey), PREVIEW_READY_MS);
     return () => clearTimeout(timer);
   }, [awaitingReady, reloadKey, timedOut]);
-  const reloading = !timedOut && (updating || replacing);
+  const reloading = !showUnconfirmed && !silent && (updating || replacing);
   const showUpdating = reloading && !quietlyReplacing;
-  const blocked = updating || waitingForFrame;
+  const blocked = !showUnconfirmed && (updating || waitingForFrame);
   // How wide the app is shown (T216 a): the pane's width as a rule, or a tablet's or a phone's, so
   // a narrow pane beside Smith is not taken for the app; kept for this browser.
   const [width, setWidth] = useState(keptWidth);
@@ -796,6 +796,7 @@ export function Preview({
                   className={cx(
                     "pointer-events-none absolute inset-0 h-full w-full border-0",
                     !quietlyReplacing && "opacity-60",
+                    showUnconfirmed && "invisible",
                   )}
                 />
               )}
@@ -817,14 +818,15 @@ export function Preview({
                   className={cx(
                     "absolute inset-0 h-full w-full border-0",
                     blocked && "pointer-events-none",
-                    stale ? "opacity-0" : blocked && "opacity-60",
+                    stale && !showUnconfirmed ? "opacity-0" : blocked && "opacity-60",
                   )}
                 />
               )}
-              {timedOut && (!silent || server !== "up") && (
-                <div className="absolute inset-0 z-10 grid place-content-center gap-3 bg-panel p-6 text-center text-sm">
-                  <p role="status">The preview did not finish loading.</p>
+              {showUnconfirmed && (
+                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-line bg-panel p-3 text-sm">
+                  <p role="status">Studio is still waiting for the preview to finish loading.</p>
                   <Button
+                    className="shrink-0"
                     onClick={() => {
                       setExpired(undefined);
                       errors.current = 0;
@@ -835,14 +837,11 @@ export function Preview({
                   </Button>
                 </div>
               )}
-              {silent && server === "up" && (
+              {silent && !showUnconfirmed && server === "up" && (
                 <div
                   role="status"
                   data-preview-silent
-                  className={cx(
-                    "absolute inset-x-0 bottom-0 grid place-items-center border-t border-line bg-panel p-4 text-sm",
-                    timedOut && "top-0 z-10",
-                  )}
+                  className="absolute inset-x-0 bottom-0 grid place-items-center border-t border-line bg-panel p-4 text-sm"
                 >
                   <Stuck
                     said="The preview's page has not started yet. Studio keeps trying."
@@ -854,7 +853,7 @@ export function Preview({
                   />
                 </div>
               )}
-              {late && !reloading && !timedOut && (
+              {late && !stale && !reloading && !showUnconfirmed && (
                 <p
                   role="status"
                   className="absolute top-3 left-1/2 z-20 flex w-max max-w-[92%] -translate-x-1/2 items-center gap-2 rounded-full bg-fg/90 py-1 pr-1 pl-3 text-xs text-panel"
@@ -877,7 +876,7 @@ export function Preview({
                   </button>
                 </p>
               )}
-              {!timedOut && (runtimeProgress || checkingRuntime || showUpdating) && (
+              {!showUnconfirmed && (runtimeProgress || checkingRuntime || showUpdating) && (
                 <p
                   role="status"
                   className={cx(

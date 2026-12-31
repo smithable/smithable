@@ -86,14 +86,46 @@ test("the replacement blocks input immediately and waits for its latest Select m
   expect(container.querySelector('iframe[title="Previous preview"]')).toBeNull();
 });
 
-test("a silent preview offers a retry after the wait and recovers when ready", async () => {
+test("a ready preview that has not confirmed Select mode becomes usable at the deadline", async () => {
   const frame = await render(0);
   const request = ready(frame);
   await act(() => vi.advanceTimersByTimeAsync(15_000));
   expect(container.textContent).toContain("Retry preview");
   expect(container.querySelector('section[aria-busy="true"]')).toBeNull();
-  expect(inert()).toBe(true);
+  expect(inert()).toBe(false);
   reply(frame, { type: "select-mode-applied", request });
   expect(container.textContent).not.toContain("Retry preview");
   expect(inert()).toBe(false);
+});
+
+test("an errored first load remains visible at the deadline", async () => {
+  const frame = await render(0);
+  reply(frame, { type: "errored", tries: 1 });
+  expect(inert()).toBe(true);
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(inert()).toBe(false);
+  expect(container.querySelector('iframe[title="App preview"]')?.classList).not.toContain(
+    "opacity-0",
+  );
+  expect(container.textContent).toContain("Retry preview");
+});
+
+test("a frame that never speaks leaves the last good page in place", async () => {
+  const old = await render(0);
+  reply(old, { type: "select-mode-applied", request: ready(old) });
+  await render(1);
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(container.querySelector('iframe[title="Previous preview"]')).not.toBeNull();
+  expect(inert()).toBe(true);
+  expect(container.textContent).not.toContain("Retry preview");
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const frame = container.querySelector('iframe[title="App preview"]');
+    await act(async () => {
+      frame?.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+  }
+  expect(container.querySelector("[data-preview-silent]")).not.toBeNull();
+  expect(container.querySelector('iframe[title="Previous preview"]')).not.toBeNull();
 });
