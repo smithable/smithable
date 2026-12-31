@@ -13,6 +13,7 @@ import { hasSignIn, roleLabels } from "./auth.js";
 import { liveListWith, windowedLists } from "./data.js";
 import { aggregatedLists, formulasModule, formulasName } from "./formulas.js";
 import { hasKeys } from "./keys.js";
+import { changesOwnName } from "./people-names.js";
 import { creatorOwned, HEADER, literal, names, type Texts, tableRef } from "./shared.js";
 
 /**
@@ -139,6 +140,7 @@ import { ${hasKeys(ir, auth) ? "and, asc, count, eq, isNull" : "asc, count, eq"}
 import { db } from "#/db";
 import { ${hasKeys(ir, auth) ? "apiKey, invitation, user" : "invitation, user"} } from "#/db/schema";${uses.length ? '\nimport * as schema from "#/db/schema";' : ""}
 import { app } from "#/generated/app";${worked.map((m) => `\nimport { ${formulasName(m)} } from "${formulasModule(m)}";`).join("")}
+import { forgetNames } from "#/generated/names.server";
 import { pageAccess } from "#/generated/pages";${sampled ? '\nimport { SAMPLE_PEOPLE } from "#/generated/people";' : ""}
 import { ROLE_LABELS } from "#/generated/roles";
 import { AccessDenied, check, personOf, type Viewer } from "#/kit/access";
@@ -437,6 +439,7 @@ ${uses
       // The invitations they sent go with them: none is accepted after its sender has left.
       for (const gone of tx.delete(invitation).where(eq(invitation.invitedById, userId)).returning().all())
         audit(tx, by, { action: "invitation withdrawn", model: "User", details: { email: gone.email, role: gone.role, why: "its sender was removed" } });
+      forgetNames(tx, userId);
       tx.delete(user).where(eq(user.id, userId)).run();
       audit(tx, by, { action: "user removed", model: "User", title: target.name, details: { user: userId, email: target.email, role: target.role } });
     });
@@ -491,6 +494,7 @@ import { AccessDenied } from "#/kit/access";
 ${other ? 'import { forgetInLog } from "#/kit/audit.server";\n' : ""}import { outbox } from "#/kit/mail";
 ${codes ? 'import { signInRefusal } from "#/kit/refusal";\n' : ""}import { w } from "#/kit/words";
 import { auth } from "#/lib/auth";
+import { nameUser } from "#/generated/names.server";
 import { pageAccess } from "#/generated/pages";
 ${choices ? 'import { userChoices, withAddresses } from "#/generated/user-choices.server";\n' : ""}import { invite, listUsers, removeUser, resendInvitation, ROLES, setRole, withdrawInvitation } from "./users.server";
 
@@ -781,12 +785,16 @@ ${
     .returning()
     .get();
   await setRole(admin, colleague.id, "admin");
+  nameUser(admin, colleague.id, "Colleague Married");
   expect(db.select({ role: user.role }).from(user).where(eq(user.id, colleague.id)).get()?.role).toBe("admin");
   await removeUser(admin, colleague.id);
   expect(db.select().from(user).where(eq(user.id, colleague.id)).get()).toBeUndefined();
   // What touches security keeps its values in the audit log: from what to what, and who.
   expect(audited("role changed").at(-1)).toMatchObject({ who: admin.id, role: "admin", details: { user: colleague.id, from: ${JSON.stringify(other)}, to: "admin" } });
   expect(audited("user removed").at(-1)).toMatchObject({ who: admin.id, details: { user: colleague.id, email: "users-test-colleague@${domain}" } });
+  // Their earlier names went with them: only the line that removed them says who they were.
+  expect(audited("name changed").at(-1)).toMatchObject({ who: admin.id, details: { user: colleague.id } });
+  expect(JSON.stringify(audited("name changed"))).not.toContain("Colleague");
   // Forget in the log: every line naming them goes blank, by id or by address (an invitation).
   db.insert(auditLog).values({ who: admin.id, action: "invited", details: { email: "users-test-colleague@${domain}", role: "admin" } }).run();
   forgetInLog(admin, { user: colleague.id });
@@ -820,7 +828,13 @@ export function usersReadme(ir: SpecIR, auth: AuthIR, detached = false): string 
   return `
 ## Users and invitations
 
-The ${page} page lists who has access and lets administrators invite people by email address with a role, change roles, and remove users. An invitation mail carries a link to the sign-in page; the invited address then signs in with a configured provider and has the invited role. The link is also shown on the page, for sending by hand when the app has no mail settings (see Mail). Invitations are valid for 14 days and can be resent or withdrawn.
+The ${page} page lists who has access and lets administrators invite people by email address with a role, change roles, correct a person's name, and remove users. An invitation mail carries a link to the sign-in page; the invited address then signs in with a configured provider and has the invited role. The link is also shown on the page, for sending by hand when the app has no mail settings (see Mail). Invitations are valid for 14 days and can be resent or withdrawn.
+
+Each person has one name, the one others see. ${
+    changesOwnName(auth)
+      ? "People change their own from the menu, and an administrator corrects anyone's on the page."
+      : "Only administrators change names, on the page or their own from the menu."
+  } Every change is in the audit log with the name before and after, which are blanked after 90 days and when the person is removed.
 ${
   closed
     ? `

@@ -752,6 +752,14 @@ test("Who can: sign-in, the administrators, the roles, Ask and the API, each thr
     "setSignUp",
     { who: "invited" },
   ]);
+  expect(operationFor(a, ["signIn", "changeOwnName"], undefined)).toEqual([
+    "setNameChange",
+    { who: "people" },
+  ]);
+  expect(operationFor(a, ["signIn", "changeOwnName"], false)).toEqual([
+    "setNameChange",
+    { who: "admins" },
+  ]);
   expect(operationFor(a, ["signIn", "providers"], ["email", "google"])).toEqual([
     "setProviders",
     { providers: ["email", "google"] },

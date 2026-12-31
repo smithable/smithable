@@ -572,6 +572,7 @@ const NO_NAME = new Set([
   "setLanguage",
   "setLogo",
   "setSignUp",
+  "setNameChange",
   "setDomains",
   "setDefaultAccess",
   "setAdmins",

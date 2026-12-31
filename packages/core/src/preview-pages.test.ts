@@ -26,8 +26,8 @@ test("discovery never treats reserved, cross-route or external links as records"
 });
 
 test("native sign-in is inventoried as a platform state without a fabricated spec page id", () => {
-  expect(previewPages([], {}, { signIn: { providers: [], selfSignUp: false } })).toEqual([
-    { id: "auth:sign-in", label: "Sign in / viewer", kind: "sign-in", path: "/sign-in" },
-  ]);
+  expect(
+    previewPages([], {}, { signIn: { providers: [], selfSignUp: false, changeOwnName: true } }),
+  ).toEqual([{ id: "auth:sign-in", label: "Sign in / viewer", kind: "sign-in", path: "/sign-in" }]);
   expect(previewPages([], {}, { signIn: "none" })).toEqual([]);
 });

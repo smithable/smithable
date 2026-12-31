@@ -163,6 +163,21 @@ describe("the seven benchmark tasks", () => {
     expect(matchRequest(ir(), "Anyone can sign up", ROLES, auth)).toBeUndefined();
     expect(matchRequest(ir(), "Only invited people may sign in", ROLES)).toBeUndefined();
   });
+  test("Only administrators may change names; people may change their own", () => {
+    const auth = (changeOwnName: boolean) =>
+      ({ signIn: { providers: ["google"], changeOwnName } }) as unknown as Parameters<
+        typeof matchRequest
+      >[3];
+    const asked = (text: string, own: boolean) =>
+      matchRequest(ir(), text, ROLES, auth(own))?.operations;
+    expect(asked("Only administrators may change names.", true)).toEqual([
+      { op: "setNameChange", args: { who: "admins" } },
+    ]);
+    expect(asked("People may change their own name", false)).toEqual([
+      { op: "setNameChange", args: { who: "people" } },
+    ]);
+    expect(asked("People may change their own name", true)).toBeUndefined();
+  });
   test("Only admins may delete customers", () => {
     // Sales keep deleting products (and, as everyone, their own customers).
     const o = ops("Only admins may delete customers.");

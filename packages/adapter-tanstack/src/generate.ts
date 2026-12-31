@@ -62,6 +62,7 @@ import { placesPictures } from "./pages/landing.js";
 import "./pages/legal.js";
 import { askingPages, leadingPages, TAKEN } from "./pages/root.js";
 import "./payments.js";
+import { namesModule, namesTestSource } from "./people-names.js";
 import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
 import { schemaModule, seedModule, tableClash } from "./schema.js";
@@ -781,6 +782,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // The sample users the development door acts as (docs/design/sample-users.md §5).
         ...(people.length ? [generated("src/generated/people.ts", peopleModule(people))] : []),
         generated("src/generated/roles.ts", rolesModule(auth)),
+        generated("src/generated/names.server.ts", namesModule(auth)),
+        generated("src/generated/names.test.ts", namesTestSource(auth)),
         // The app card for the administrators (docs/design/app-card.md §4), in src/lib: a model's
         // files are named after it in src/generated, and a model may be called Card.
         generated(

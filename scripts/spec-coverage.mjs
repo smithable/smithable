@@ -115,6 +115,7 @@ const checks = [
   ["api", "apiAuthFlow", "facebook-button", ["smithable.auth.yml.signIn.providers[]=facebook"]],
   ["api", "apiAuthFlow", "default-member", ["smithable.auth.yml.defaultRole"]],
   ["api", "apiAuthFlow", "listed-owner", ["smithable.auth.yml.admins"]],
+  ["api", "apiAuthFlow", "names-by-admins", ["smithable.auth.yml.signIn.changeOwnName"]],
   ["api", "apiAuthFlow", "except-note", ["smithable.auth.yml.api.except"]],
   ["api", "apiAuthFlow", "delete-tool", ["smithable.auth.yml.api.assistants.delete"]],
   ["api", "apiAuthFlow", "no-actions", ["smithable.auth.yml.roles.*.actions=none"]],

@@ -338,6 +338,19 @@ export function SignIn({ auth, run }: { auth: AuthIR; run: Run }) {
           className="w-56"
         />
       </div>
+      <div className="flex items-center justify-between gap-3">
+        <span>Who may change a person's name</span>
+        <Select
+          aria-label="Who may change a person's name"
+          value={signIn.changeOwnName ? "people" : "admins"}
+          onChange={(e) => void run("setNameChange", { who: e.target.value })}
+          options={[
+            ["people", "Each person their own"],
+            ["admins", "Only administrators"],
+          ]}
+          className="w-56"
+        />
+      </div>
       {auth.defaultAccess === "shared" && signIn.selfSignUp && !signIn.allowedDomains && (
         <p role="note" className="text-xs text-warning">
           Anyone with an account can sign up and see all records: choose who may sign up, the email

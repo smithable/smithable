@@ -411,6 +411,7 @@ signIn:
   providers: [email, google]       # email = a code by mail; order = button order; "signIn: none" = no sign-in
   allowedDomains: [acme.com]       # optional: only this Google Workspace domain
   selfSignUp: true                 # false = only invited email addresses
+  changeOwnName: true              # false = only administrators change people's names
 defaultAccess: private             # shared | private; required when sign-in is enabled
 roles:
   admin: all                       # the whole app; always
