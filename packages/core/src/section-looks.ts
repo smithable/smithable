@@ -25,7 +25,7 @@ const CARDS = CARDS_LOOKS;
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
  * name), "unit" for text or false (a ledger's or dates' figure), "models" for a list of the spec's models
- * (a hero's facts), "fields" for one or two of the section's model's fields (a card's line), or
+ * (a hero's facts), "fields" for one to three of the section's model's fields (a card's line), or
  * "sort" for one its records are ordered by, "-field" the largest first. The first value of a layout
  * is the kind's own look, used when none is given.
  */

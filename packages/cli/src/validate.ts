@@ -8,6 +8,8 @@ import {
   BUSINESS_TEXTS,
   type ContentIR,
   cardCover,
+  cardLine,
+  cardSpan,
   cardText,
   cardTexts,
   carriesExplained,
@@ -825,7 +827,9 @@ function specExplanation(
       );
       const sort = list && ux?.pages[list.id]?.sort;
       const look = ux?.pages[page.id]?.looks?.[section.name];
-      const line = [look?.line ?? []].flat().join(" to ");
+      const model = ir.models.find((m) => m.name === section.model);
+      const span = model && cardSpan(cardLine(model, look?.line));
+      const line = [look?.line ?? []].flat().join(span ? " to " : ", ");
       const own = look?.sort && `in an order of its own (sort ${look.sort})`;
       say(
         `${page.id} ${section.name}: ${look?.layout === "week" ? "by day (a week)" : own ? own : sort ? `in ${list?.id}'s order (sort ${sort})` : "newest first (by rule; the list page's sort says otherwise)"}; ${line ? `second line ${line} (line)` : "no second line (line)"}`,
