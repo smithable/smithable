@@ -1,9 +1,10 @@
 // Smithable app kit: the sign-in card: an address and then a code by mail, a button per other
 // sign-in provider, and in development signing in as any role without contacting a provider.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Input, Label } from "#/components/ui/input";
+import { focusIfLost, useAfterDraw } from "./focus";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -52,6 +53,10 @@ export function SignIn({
   const [sentTo, setSentTo] = useState<string>();
   const [address, setAddress] = useState(invitation?.email ?? "");
   const [code, setCode] = useState("");
+  // The address and the code replace each other, and the focus goes along.
+  const addressField = useRef<HTMLInputElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+  const afterDraw = useAfterDraw();
   // Back from a provider's page can show this one as it was left, its buttons off.
   useEffect(() => {
     const back = (e: PageTransitionEvent) => e.persisted && setBusy(false);
@@ -118,6 +123,7 @@ export function SignIn({
                 </span>
               </Label>
               <Input
+                ref={codeField}
                 id="sign-in-code"
                 inputMode="numeric"
                 autoComplete="one-time-code"
@@ -137,6 +143,7 @@ export function SignIn({
                 setSentTo(undefined);
                 setCode("");
                 setFailure(undefined);
+                afterDraw(() => focusIfLost(() => addressField.current));
               }}
             >
               {w.useAnotherAddress}
@@ -154,6 +161,7 @@ export function SignIn({
               try {
                 await onSendCode(address.trim());
                 setSentTo(address.trim());
+                afterDraw(() => focusIfLost(() => codeField.current));
               } catch (error) {
                 setFailure(refusalText(error, w.couldNotSendCode));
               }
@@ -169,6 +177,7 @@ export function SignIn({
                 </span>
               </Label>
               <Input
+                ref={addressField}
                 id="sign-in-email"
                 type="email"
                 autoComplete="email"

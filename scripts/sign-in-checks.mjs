@@ -115,11 +115,20 @@ export async function checkSignInButtons(browser, dir, base, { P = 1, to = "/cus
     await off(true, "while a code is sent");
     await settle();
     const code = card.locator("#sign-in-code");
+    // Each step replaces the other, and its field takes the focus.
+    const focused = (id) =>
+      page.waitForFunction((at) => document.activeElement?.id === at, id, { polling: 20 });
+    await focused("sign-in-code");
+    await button("Use another address").press("Enter");
+    await focused("sign-in-email");
+    await card.getByLabel("Email address").press("Enter");
+    await settle();
+    await focused("sign-in-code");
     await code.fill("123456");
     await code.press("Enter");
     await code.press("Enter");
     await off(true, "while a code is looked at");
-    assert.deepEqual(await calls(), ["send", "code"]);
+    assert.deepEqual(await calls(), ["send", "send", "code"]);
     await settle();
     await off(false, "after a code that left the page here");
 
