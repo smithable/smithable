@@ -11,6 +11,7 @@ import {
   pageAccess,
   pageIcon,
   pageModel,
+  publicSitePages,
   roleMay,
   type SpecIR,
   type UxIR,
@@ -868,10 +869,10 @@ function articleEntries(
 export function robotsRoute(ir: SpecIR, auth: AuthIR, t: Texts, languages: string[] = []): string {
   // "/" is the start of every address: that page alone, and with a link's own marks ("/?from=mail").
   // Another language's pages stand under its code, as in the sitemap: "/sv", "/sv/items".
+  const pages = publicSitePages(ir, auth);
   const unders = ["", ...languages.map((code) => `/${code}`)];
   const allowed = unders.flatMap((under) =>
-    ir.pages
-      .filter((p) => auth.public.pages.includes(p.id))
+    pages
       .flatMap((p) =>
         p.route === "/"
           ? [
@@ -938,7 +939,7 @@ export const Route = createFileRoute("/robots.txt")({
  * visitor, so only what visitors may read). Only made when something is public.
  */
 export function sitemapRoute(ir: SpecIR, auth: AuthIR, t: Texts): string {
-  const pages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  const pages = publicSitePages(ir, auth);
   const blogs = publicBlogs(ir, auth);
   const imports = [
     ...new Set(

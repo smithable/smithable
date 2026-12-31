@@ -38,6 +38,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import fc from "fast-check";
 import { chromium } from "playwright";
 import {
+  formForVisitors,
   seeded,
   validateAuth,
   validateContent,
@@ -11538,25 +11539,21 @@ async function robotsCheck(base) {
 }
 
 /**
- * /sitemap.xml with public pages: every public page's address at the site's own origin, a public
- * blog's published posts with their dates and nothing unpublished, and robots.txt naming it;
- * without public pages, no sitemap. A public page carries its description for search engines.
+ * /sitemap.xml for a public site: every public page's address at the site's own origin, a public
+ * blog's published posts with their dates and nothing unpublished, and robots.txt naming it.
+ * A legal notice alone is reachable without advertising the app to search engines.
  */
-async function sitemapCheck(dir, base) {
-  // Read as the engine reads it: any YAML spelling of the public list.
-  const declared = validateAuth({
-    path: "smithable.auth.yml",
-    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
-  }).auth?.public.pages;
-  const publicPages = declared?.length ? declared.join(",") : undefined;
+async function sitemapCheck(dir, base, ir, auth) {
+  const pages = ir.pages.filter((p) => auth.public.pages.includes(p.id));
+  const site = pages.some((p) => p.pattern.kind !== "legal");
   const robots = await (await fetch(`${base}/robots.txt`)).text();
   const response = await fetch(`${base}/sitemap.xml`);
   const problems = [];
-  if (!publicPages) {
+  if (!site) {
     if (response.status !== 404)
-      problems.push(`a sitemap without public pages (${response.status})`);
+      problems.push(`a sitemap without a public site (${response.status})`);
     if (robots.includes("Sitemap:"))
-      problems.push("robots.txt names a sitemap without public pages");
+      problems.push("robots.txt names a sitemap without a public site");
   } else {
     const text = await response.text();
     if (
@@ -11572,22 +11569,16 @@ async function sitemapCheck(dir, base) {
     ).text();
     if (forged.includes("elsewhere.example"))
       problems.push("a made-up X-Forwarded-Host went into the sitemap");
-    const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-    for (const id of publicPages
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)) {
-      const route = new RegExp(`^  ${id}:[\\s\\S]*?\\n    route: (\\S+)`, "m").exec(spec)?.[1];
-      if (route && !text.includes(`<loc>${base}${route === "/" ? "/" : route}</loc>`))
-        problems.push(`${id} (${route}) missing`);
+    for (const page of pages) {
+      const route = formForVisitors(page, auth) ? join(page.route, "new") : page.route;
+      if (!text.includes(`<loc>${base}${route}</loc>`))
+        problems.push(`${page.id} (${route}) missing`);
     }
     // A public blog: what its list page links to is in the sitemap (with a date), each entry
     // answers a visitor, and nothing more is listed than the list shows.
-    const blog = /^ {2}(\S+):\n(?: {4}.*\n)*? {4}route: (\S+)\n(?: {4}.*\n)*? {4}articles:/m.exec(
-      spec,
-    );
-    if (blog && publicPages.includes(blog[1])) {
-      const route = blog[2];
+    const blog = pages.find((p) => p.pattern.kind === "articles");
+    if (blog) {
+      const route = blog.route;
       const prefix = route === "/" ? "/" : `${route}/`;
       const listPage = await (await fetch(`${base}${route}`)).text();
       const linked = new Set(
@@ -11625,7 +11616,7 @@ async function sitemapCheck(dir, base) {
   }
   const ok = problems.length === 0;
   console.log(
-    `  ${ok ? "✓" : "✗"} sitemap.xml: ${publicPages ? "the public pages, a public blog's published posts, named by robots.txt, the page's description in its head" : "none without public pages"}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
+    `  ${ok ? "✓" : "✗"} sitemap.xml: ${site ? "the public pages, a public blog's published posts, named by robots.txt, the page's description in its head" : "none without a public site"}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
   if (!ok) failures.push("sitemap.xml");
 }
@@ -11814,23 +11805,19 @@ async function aiMarkCheck(dir, base) {
 
 /**
  * A privacy page (legal: privacy): written from the app, naming the operator from the content
- * file, with its parts. A public one is linked from the site's footer and never from the menu; an
- * internal tool's is behind sign-in, where no visitor reads it.
+ * file, with its parts. A public home page links to a public notice in its footer.
  */
-async function legalCheck(dir, base) {
+async function legalCheck(dir, base, ir, auth) {
+  const notice = ir.pages.find((p) => p.pattern.kind === "legal");
+  if (!notice) return;
+  const { id, route } = notice;
   const spec = readFileSync(join(dir, "smithable.yml"), "utf8");
-  const page =
-    /^ {2}(\S+):\n(?: {4}.*\n)*? {4}route: (\S+)\n(?: {4}.*\n)*? {4}legal: privacy/m.exec(spec);
-  if (!page) return;
-  const [, id, route] = page;
   const problems = [];
   const content = readFileSync(join(dir, "smithable.content.yml"), "utf8");
   const operator = new RegExp(`^  ${id}:[\\s\\S]*?      name: (.+)$`, "m").exec(content)?.[1];
-  const auth = validateAuth({
-    path: "smithable.auth.yml",
-    text: readFileSync(join(dir, "smithable.auth.yml"), "utf8"),
-  }).auth;
-  const visible = !auth || auth.signIn === "none" || auth.public.pages.includes(id);
+  const isPublic = (p) => auth.signIn === "none" || auth.public.pages.includes(p.id);
+  const visible = isPublic(notice);
+  const linked = visible && ir.pages.some((p) => p.route === "/" && isPublic(p));
   const response = await fetch(`${base}${route}`);
   let html = await response.text();
   if (visible && response.status !== 200) problems.push(`${route} answers ${response.status}`);
@@ -11858,12 +11845,16 @@ async function legalCheck(dir, base) {
   // signing in (T4665).
   if (/^ {4}contact: (owner|\{ to:)/m.test(spec) !== html.includes("what you write is mailed"))
     problems.push("a contact form's mail is not told as the app has it");
-  if (visible) {
+  if (linked) {
     const home = await (await fetch(`${base}/`)).text();
     if (!home.includes(`href="${route}"`)) problems.push("the home page does not link to it");
   }
   const ok = problems.length === 0;
-  const where = visible ? "linked from the footer" : "read only after sign-in";
+  const where = linked
+    ? "linked from the footer"
+    : visible
+      ? "open by address"
+      : "read only after sign-in";
   console.log(
     `  ${ok ? "✓" : "✗"} privacy page: written from the app, the operator named, ${where}${ok ? "" : `\n    ${problems.join("\n    ")}`}`,
   );
@@ -14993,18 +14984,18 @@ for (const [index, example] of examples.entries()) {
         () => demoVisitorsFlow(dir, port + APP_PORT.demoVisitors),
       );
 
+    const { ir } = validateSpec({
+      path: "smithable.yml",
+      text: readFileSync(join(dir, "smithable.yml"), "utf8"),
+    });
+    const auth = validateAuth(
+      { path: "smithable.auth.yml", text: readFileSync(join(dir, "smithable.auth.yml"), "utf8") },
+      ir,
+    ).auth;
     // A door secret as a host would give one: a production build still has no door (A 180).
     let stop = await serve(dir, port, "production", { DEV_DOOR_SECRET: DOOR_SECRET });
     try {
       const base = `http://localhost:${port}`;
-      const { ir } = validateSpec({
-        path: "smithable.yml",
-        text: readFileSync(join(dir, "smithable.yml"), "utf8"),
-      });
-      const auth = validateAuth(
-        { path: "smithable.auth.yml", text: readFileSync(join(dir, "smithable.auth.yml"), "utf8") },
-        ir,
-      ).auth;
       // An app without sign-in (signIn: none, the product starter) has every page open and no
       // sign-in page: its pages answer without a session, and the sign-in checks do not apply.
       // Read as the engine reads it, so any YAML spelling counts.
@@ -16098,7 +16089,7 @@ test("a key adding a posting names its poster, or is told to", async () => {
           }
         },
       );
-    // In a copy, which shares the packages: the app itself stays as the flows below expect it.
+    // In a copy so the app itself stays as the flows below expect it.
     if (example === "support")
       step(
         "removing a member and merging records keep what a record requires as it is, in an app with a few kinds more",
@@ -16111,7 +16102,9 @@ test("a key adding a posting names its poster, or is told to", async () => {
               filter: (path) =>
                 !["node_modules", "data", ".git"].some((n) => path === join(dir, n)),
             });
-            symlinkSync(join(dir, "node_modules"), join(more, "node_modules"));
+            // With a link, pnpm can refresh the original app's packages to point into this
+            // copy, leaving the app without Vite when the copy is removed.
+            run("pnpm", ["install", "--prefer-offline"], more);
             const spec = join(more, "smithable.yml");
             const kinds = readFileSync(join(own, "models.yml"), "utf8");
             const asked = readFileSync(spec, "utf8")
@@ -16127,7 +16120,6 @@ test("a key adding a posting names its poster, or is told to", async () => {
               join(own, "members-and-merge.app-test.ts"),
               join(more, "src/generated/members-and-merge.test.ts"),
             );
-            // A pnpm run must never refresh the installation through the link to the original app.
             const env = { PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false" };
             run("pnpm", ["typecheck"], more, env);
             run(
@@ -16232,8 +16224,8 @@ test("the session cookie's name and attributes", async () => {
       ).catch(() => {});
       await visualChecks(dir, base);
       await robotsCheck(base);
-      await sitemapCheck(dir, base);
-      await legalCheck(dir, base);
+      await sitemapCheck(dir, base, ir, auth);
+      await legalCheck(dir, base, ir, auth);
       await logoCheck(dir, base);
       await aiMarkCheck(dir, base);
       if (example === "records") {

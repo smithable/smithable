@@ -7,6 +7,7 @@ import {
   isUpload,
   type ModelIR,
   type PageIR,
+  type SpecIR,
   type UniqueScope,
   USER_MODEL,
 } from "./ir.js";
@@ -246,6 +247,15 @@ export function pageAccess(page: PageIR, auth: AuthIR): Allowed {
     roles: auth.signIn === "none" ? [] : isPublic ? auth.roles.map((r) => r.name) : roles,
     owner: false,
   };
+}
+
+/**
+ * The pages to list for visitors on the app card and for search engines. A legal notice
+ * alone doesn't make a public site. Its own route still follows pageAccess.
+ */
+export function publicSitePages(ir: SpecIR, auth: AuthIR): PageIR[] {
+  const pages = ir.pages.filter((p) => pageAccess(p, auth).public);
+  return pages.some((p) => p.pattern.kind !== "legal") ? pages : [];
 }
 
 /**
