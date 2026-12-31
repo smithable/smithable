@@ -145,6 +145,14 @@ test("a draft starts with the starter's access default and sees the starter as i
   // The starter's roles and access are part of the example: its auth file is shown too.
   expect(prompts[0]).toContain("smithable.auth.yml:\n```yaml\nsmithableAuth: 0.1");
   expect(draftOperations().map((o) => o.name)).toContain("setDefaultAccess");
+  const look = listed.find((line) => line.startsWith("- setSectionLook:"));
+  expect(look).toContain("never against a photograph, at most twice per page");
+  expect(look).toContain(
+    "faq rows or 4 columns, callToAction picture and contact, and text heading aside only when",
+  );
+  expect(listed.find((line) => line.startsWith("- setSectionPicture:"))).toContain(
+    "shows what the list is about",
+  );
   // Each operation a draft may use is listed once, with its arguments or by name.
   for (const { name, summary } of draftOperations())
     expect(listed.filter((line) => line === `- ${name}: ${summary}`)).toHaveLength(1);
