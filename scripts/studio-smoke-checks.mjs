@@ -5,6 +5,7 @@ import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
   codeModeOn,
+  livePreview,
   openFormEntry,
   openPreviewAddress,
   openSettings,
@@ -50,7 +51,7 @@ async function checkBuilder(page, phone) {
   const address = await openPreviewAddress(page);
   await address.fill("/customers/new");
   await address.press("Enter");
-  const frame = page.frameLocator('iframe[title="App preview"]');
+  const frame = livePreview(page);
   const select = page.getByRole("button", { name: "Select", exact: true });
   await select.click();
   await frame.locator("html[data-sm-selecting]").waitFor({ state: "attached" });
