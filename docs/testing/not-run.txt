@@ -163,13 +163,14 @@ T5952 smithable.theme.yml.defaults.sections.pricing. edge
 T5952 smithable.theme.yml.defaults.sections.pricing.edge= curve|slant|straight
 T5914 smithable.theme.yml.defaults.sections.pricing.cards= glass-clear|glass-frosted|none
 T5914 smithable.theme.yml.defaults.sections.pricing.rhythm= airy|compact|standard
-T5914 smithable.theme.yml.defaults.sections.records. band|cards|columns|heading|layout|rhythm
+T5914 smithable.theme.yml.defaults.sections.records. band|cards|columns|heading|image|layout|rhythm
 T5914 smithable.theme.yml.defaults.sections.records.band= inverse|muted|none|primary
 T5952 smithable.theme.yml.defaults.sections.records. edge
 T5952 smithable.theme.yml.defaults.sections.records.edge= curve|slant|straight
 T5914 smithable.theme.yml.defaults.sections.records.cards= glass-clear|glass-frosted|none
 T5914 smithable.theme.yml.defaults.sections.records.columns= 2|3|4|5|6
 T5914 smithable.theme.yml.defaults.sections.records.heading= above|aside
+T5914 smithable.theme.yml.defaults.sections.records.image= behind|left|right
 T5914 smithable.theme.yml.defaults.sections.records.layout= cards|dates|grid|ledger|list|week
 T5914 smithable.theme.yml.defaults.sections.records.rhythm= airy|compact|standard
 T5914 smithable.theme.yml.defaults.sections.testimonials. band|cards|layout|rhythm
@@ -274,7 +275,7 @@ T5914 smithable.ux.yml.pages.*.record.read.sound= false
 T5914 smithable.ux.yml.pages.*.record.read.text= false
 T5914 smithable.ux.yml.pages.*.record.read.turn= hand|sound|timed
 T5914 smithable.ux.yml.pages.*.record.summary. amount|dates|status
-T5914 smithable.ux.yml.pages.*.sections.*. aspect|band|by|cards|columns|eyebrow|facts|field|fit|focal|heading|height|highlight|image|layout|line|mark|measure|overlay|phoneFocal|rhythm|stage
+T5914 smithable.ux.yml.pages.*.sections.*. aspect|band|by|cards|columns|eyebrow|facts|field|fit|focal|heading|height|highlight|image|layout|line|mark|measure|overlay|phoneFocal|rhythm|sort|stage
 T5914 smithable.ux.yml.pages.*.sections.*. figure
 T5914 smithable.ux.yml.pages.*.sections.*.aspect= landscape|portrait|square
 T5914 smithable.ux.yml.pages.*.sections.*.band= inverse|muted|none|primary
@@ -291,7 +292,7 @@ T5914 smithable.ux.yml.pages.*.sections.*.fit= contain|cover
 T5914 smithable.ux.yml.pages.*.sections.*.focal= bottom|center|left|right|top
 T5914 smithable.ux.yml.pages.*.sections.*.heading= above|aside
 T5914 smithable.ux.yml.pages.*.sections.*.height= auto|full
-T5914 smithable.ux.yml.pages.*.sections.*.image= left|right
+T5914 smithable.ux.yml.pages.*.sections.*.image= behind|left|right
 T5914 smithable.ux.yml.pages.*.sections.*.layout= accordion|cards|carousel|centered|collage|contactBand|cover|grid|inset|ledger|list|one|photo|plain|split|stacked|stage|standard|tiles|week
 T5914 smithable.ux.yml.pages.*.sections.*.mark= logo|title
 T5914 smithable.ux.yml.pages.*.sections.*.measure= reading|wide

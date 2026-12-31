@@ -44,6 +44,7 @@ const valuesOf = (values: NonNullable<(typeof SECTION_LOOKS)[string]>[string]): 
   if (values === "text" || values === "page") return ["aName"];
   if (values === "unit") return ["min", false];
   if (values === "models") return [["Customer", "Order"]];
+  if (values === "sort") return ["price", "-price"];
   if (values === "fields") return ["startsAt", ["startsAt", "endsAt"]];
   return [...values];
 };

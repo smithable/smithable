@@ -4,6 +4,9 @@ import type { LinkProps } from "@tanstack/react-router";
 import { cn } from "#/lib/utils";
 import type { PictureKind } from "./AiMark";
 import type { Rule } from "./access";
+/* section-picture */
+import { BesidePicture, type PlacedPicture, pictureSection } from "./LandingPicture";
+/* end-section-picture */
 import { textMarker } from "./model";
 import { tx } from "./words";
 
@@ -235,6 +238,9 @@ function SectionView({
   text,
   layout,
   heading,
+  /* section-picture */
+  picture,
+  /* end-section-picture */
   children,
 }: Banded & {
   id: string;
@@ -247,6 +253,10 @@ function SectionView({
   children: React.ReactNode;
   texts?: string;
   background?: LandingImage;
+  /* section-picture */
+  /** A picture with a place of its own: beside the section's content or behind it. */
+  picture?: PlacedPicture;
+  /* end-section-picture */
   /** A short line over the title, e.g. what the section is ("Popular dishes"). */
   eyebrow?: string;
 }) {
@@ -284,8 +294,14 @@ function SectionView({
       data-layout={layout}
       {...frame(band, "py-10 sm:py-12", cardLook)}
       {...pictureFrame(background)}
+      /* section-picture */
+      {...pictureSection(picture, pictureFrame, frame(band, "py-10 sm:py-12").className)}
+      /* end-section-picture */
     >
       {background && <SectionBackdrop image={background} />}
+      {/* section-picture */}
+      {picture?.at === "behind" && <SectionBackdrop image={picture} />}
+      {/* end-section-picture */}
       {heading === "aside" && (title || eyebrow || text) ? (
         // One column up to lg. Beside its content the heading starts at the start, also where the
         // theme centres headings.
@@ -302,6 +318,9 @@ function SectionView({
           <div className={text ? "mt-8" : title ? "mt-6" : undefined}>{children}</div>
         </>
       )}
+      {/* section-picture */}
+      {picture && picture.at !== "behind" && <BesidePicture picture={picture} />}
+      {/* end-section-picture */}
     </section>
   );
 }
