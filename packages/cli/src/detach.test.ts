@@ -163,7 +163,27 @@ test("only Studio preview loads the background bridge and detach keeps plain Lan
     ),
   );
   expect(studio.load(landing)).toBeUndefined();
+  writeFileSync(
+    landing,
+    source.replace("return SectionView(translated(props));", "return SectionView(props);"),
+  );
+  expect(studio.load(landing)).toBeUndefined();
   writeFileSync(landing, source);
+
+  // So does one section changed in its own file, while the others are as they were.
+  const hero = join(dir, "src/kit/LandingHero.tsx");
+  const drawn = kitSources["src/kit/LandingHero.tsx"] ?? "";
+  writeFileSync(hero, drawn);
+  expect(studio.load(hero)).toBeUndefined();
+  const changed = drawn.replace("return HeroView(translated(props));", "return HeroView(props);");
+  expect(changed).not.toBe(drawn);
+  writeFileSync(hero, changed);
+  const unmarked = studio.load(hero);
+  expect(unmarked).toContain('...sectionHooks(...given), "data-sm-background": undefined');
+  expect(unmarked?.match(/\bsectionHooks\(/g)).toHaveLength(1);
+  expect(unmarked).toContain("{...unmarkedHooks(texts)}");
+  expect(other.load(hero)).toBeUndefined();
+  rmSync(hero);
 
   const io = captureIo();
   expect(detach(dir, io), io.stderr).toBe(0);

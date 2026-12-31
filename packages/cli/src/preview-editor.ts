@@ -54,6 +54,7 @@ import { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 const ID = "virtual:smithable-editor";
 const LANDING_SECTION = '  "data-section": texts?.split(".").at(-1),';
 const LANDING_TEXTS = "\nexport function translated<P>(props: P): P {";
+const LANDING_VIEW = /return \w+View\(translated\(props\)\);/;
 
 const BACKGROUND_HOOK = `
 type PreviewBackground = { band: Band } | { field: string };
@@ -85,7 +86,8 @@ export function translated<P>(props: P): P {
  */
 function landingWithBackgrounds(code: string): string | undefined {
   // A changed kit can still use the ordinary refresh. Only acknowledge sections we can update.
-  if (!code.includes(LANDING_SECTION) || !code.includes(LANDING_TEXTS)) return undefined;
+  if (!code.includes(LANDING_SECTION) || !code.includes(LANDING_TEXTS) || !LANDING_VIEW.test(code))
+    return undefined;
   const landing = code
     .replace(
       LANDING_SECTION,
@@ -96,6 +98,16 @@ function landingWithBackgrounds(code: string): string | undefined {
   return `import { useSyncExternalStore } from "react";
 ${landing}
 ${BACKGROUND_HOOK}`;
+}
+
+/** A changed section that no longer draws through `translated` does not say it shows a background. */
+function sectionWithoutBackgrounds(code: string): string | undefined {
+  if (LANDING_VIEW.test(code) || !code.includes("sectionHooks(")) return undefined;
+  return `${code.replaceAll("sectionHooks(", "unmarkedHooks(")}
+function unmarkedHooks(...given: Parameters<typeof sectionHooks>) {
+  return { ...sectionHooks(...given), "data-sm-background": undefined };
+}
+`;
 }
 
 /**
@@ -303,8 +315,12 @@ export function smithableEditor(
       const file = slashes(id.split("?")[0] ?? "");
       if (options.holdUpdates && file.startsWith(source) && !compiled.has(file))
         compiled.set(file, fileStamp(file));
-      if (options.holdUpdates && !id.includes("?") && file === `${source}kit/LandingSection.tsx`)
-        return landingWithBackgrounds(readFileSync(file, "utf8"));
+      if (options.holdUpdates && !id.includes("?") && file.startsWith(`${source}kit/Landing`)) {
+        const code = readFileSync(file, "utf8");
+        return file === `${source}kit/LandingSection.tsx`
+          ? landingWithBackgrounds(code)
+          : sectionWithoutBackgrounds(code);
+      }
       return id === `\0${ID}`
         ? RUNTIME +
             (look
