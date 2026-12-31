@@ -473,6 +473,8 @@ export class StudioRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The project cannot be read until this is answered: a change was cut off half way. */
+    readonly cutOff?: { digest: string; question: string },
   ) {
     super(message);
   }
@@ -526,10 +528,14 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     throw new Error((refused && text.trim()) || LOST);
   }
   if (!response.ok) {
-    const answer = parsed as { output?: string; message?: string };
+    const answer = parsed as {
+      output?: string;
+      message?: string;
+      cutOff?: { digest: string; question: string };
+    };
     const said = answer.output || answer.message;
     if (!said) console.warn(`${path} answered ${response.status} without a reason.`);
-    throw new StudioRequestError(said || NOT_SAID, response.status);
+    throw new StudioRequestError(said || NOT_SAID, response.status, answer.cutOff);
   }
   return parsed as T;
 }
@@ -672,6 +678,8 @@ export interface OwnCodeList {
 }
 
 export const api = {
+  /** The answer to the question about an interrupted change: it goes back. */
+  goBack: (digest: string) => call<Result>("/api/recover", { digest }),
   modelUsage: () => call<ModelUsage | Record<string, never>>("/api/model-usage"),
   project: () =>
     call<Project>("/api/project").then((p) => {
