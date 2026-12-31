@@ -543,7 +543,17 @@ pages:
     expect(assetReview(p.dir)).toEqual(after);
     expect(proposalOf(p.dir).pictures).toEqual([next]);
     expect(readFileSync(join(p.images, "CREDITS.md"), "utf8")).toContain("Example Artist");
-    expect(await undo(p.dir, io)).toBe(0);
+    // Undone under a later change, the list goes back with the picture, and comes again.
+    const reload = git(p.dir, ["rev-parse", "HEAD"]).out;
+    writeFileSync(join(p.dir, "notes.md"), "mine");
+    git(p.dir, ["add", "-A"]);
+    git(p.dir, ["commit", "-qm", "smithable: a later change"]);
+    expect(await undoChange(p.dir, io, reload), said.join("")).toBe(0);
+    expect(assetReview(p.dir).diagnostics).toEqual([]);
+    expect(assetReview(p.dir).manifestDigest).toBe(before.manifestDigest);
+    expect(await redo(p.dir, io), said.join("")).toBe(0);
+    expect(assetReview(p.dir)).toEqual(after);
+    expect(await undoChange(p.dir, io, git(p.dir, ["rev-parse", "HEAD"]).out)).toBe(0);
     writeFileSync(join(p.images, file), "changed");
     expect(proposalOf(p.dir).pictures).toEqual([]);
     expect(await reloadPicture(p.dir, io, file, { fetchFn })).toBe(1);

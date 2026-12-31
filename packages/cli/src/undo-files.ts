@@ -8,6 +8,7 @@ import type { ImportedRows } from "./database.js";
 import { git, gitRead } from "./git.js";
 import { isManaged, showAt } from "./managed.js";
 import { creditsText, type PictureRecords, readRecords, recordsText } from "./picture-style.js";
+import { WEBSITE_ASSETS } from "./website-assets.js";
 
 const IMAGES = "public/images/";
 const RECORDS = `${IMAGES}pictures.json`;
@@ -28,7 +29,7 @@ function writtenBy(dir: string, sha: string) {
 
 /**
  * The pictures one change wrote, as they were before it: those it replaced or took away with their
- * bytes, those it brought as null, and their entries in pictures.json and CREDITS.md. A brought one
+ * bytes, those it brought as null, and their entries in pictures.json, CREDITS.md and the website's list. A brought one
  * stays while the project's `texts`, as they are after the undo, still name it. A picture that was
  * replaced again since is a conflict. The folder is clean, so HEAD is what is there.
  */
@@ -48,10 +49,16 @@ export function revertedPictures(
     } else if (!names(path).some((name) => texts.some((text) => text.includes(name))))
       files.push({ path, bytes: null });
   }
-  if (files.length)
-    files.push(
-      ...recordsMoved(dir, sha, `${sha}^`, (key) => files.some((f) => f.path === IMAGES + key)),
-    );
+  if (!files.length) return { files };
+  files.push(
+    ...recordsMoved(dir, sha, `${sha}^`, (key) => files.some((f) => f.path === IMAGES + key)),
+  );
+  // The list of the website's pictures names each file, so it goes back with them.
+  const [was, left] = [`${sha}^`, sha].map((rev) => showAt(dir, rev, WEBSITE_ASSETS));
+  if (was !== left) {
+    if (showAt(dir, "HEAD", WEBSITE_ASSETS) !== left) return { conflict: WEBSITE_ASSETS };
+    files.push({ path: WEBSITE_ASSETS, bytes: typeof was === "string" ? Buffer.from(was) : null });
+  }
   return { files };
 }
 

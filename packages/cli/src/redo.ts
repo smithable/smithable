@@ -11,7 +11,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import type { Io } from "./io.js";
-import { managedOnDisk, showAt, validateManaged } from "./managed.js";
+import { managedOnDisk, validateManaged } from "./managed.js";
 import { hostRecord, type MediaSource } from "./media-cache.js";
 import {
   type FilesPlan,
@@ -27,7 +27,6 @@ import { projectRevision } from "./project-revision.js";
 import { restore } from "./restore.js";
 import { revertedFiles } from "./undo.js";
 import { broughtPictures, revertedPictures } from "./undo-files.js";
-import { WEBSITE_ASSETS } from "./website-assets.js";
 
 interface RedoFlags {
   /** The answer to a loss: a change that takes values away asks again, with today's records. */
@@ -187,7 +186,7 @@ async function redoLocked(
 
 /**
  * An undone change of files alone, as its undo taken back: its texts merged into what is there now,
- * its pictures with their records, and the list of the website's pictures.
+ * its pictures with their records.
  */
 function madeAgain(
   dir: string,
@@ -202,12 +201,6 @@ function madeAgain(
   const pictures = revertedPictures(dir, undo, after);
   if ("conflict" in pictures) return conflict(pictures.conflict);
   for (const { path, bytes } of pictures.files) if (!bytes) files[path] = null;
-  const listed = showAt(dir, `${undo}^`, WEBSITE_ASSETS);
-  const left = showAt(dir, undo, WEBSITE_ASSETS);
-  if (listed !== left) {
-    if (showAt(dir, "HEAD", WEBSITE_ASSETS) !== left) return conflict(WEBSITE_ASSETS);
-    files[WEBSITE_ASSETS] = listed;
-  }
   const problems = validateManaged(dir, files);
   if (problems.length)
     return `This change cannot be redone: it does not fit the app as it is now.\n${problems.map((p) => `  ${p}`).join("\n")}`;

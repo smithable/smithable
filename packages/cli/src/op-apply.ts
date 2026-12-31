@@ -1270,8 +1270,11 @@ export async function applyAndCheckpoint(
         : "";
     // A look is presentation only: its snapshot rolls back a failed apply, but its undo puts no
     // database back and asks nothing about records added since, a sign-in among them (T2846).
-    // So is a plan of files alone.
-    const lookOnly = name === "applyTheme" || name === "removeLookOverride" || plan?.filesOnly;
+    // So is a plan of files alone, unless a migration ran with it.
+    const lookOnly =
+      name === "applyTheme" ||
+      name === "removeLookOverride" ||
+      (plan?.filesOnly && migration.outcome !== "applied");
     const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan?.body ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
