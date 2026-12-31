@@ -16337,9 +16337,9 @@ test("the session cookie's name and attributes", async () => {
         await onboardingFlow(base);
         await recordDocumentFlow(dir, base);
         await isolationFlow(dir, base);
-        await invoicePaymentFlow(dir, base);
-        // Last: it changes the project's files by an operation while the app runs.
+        // A manual generate must pick up the payment migration even after a live text edit.
         await actionWordsFlow(dir, base);
+        await invoicePaymentFlow(dir, base);
       }
     } finally {
       stop();

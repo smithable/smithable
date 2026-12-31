@@ -4,14 +4,16 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { generateApp } from "@smithable/adapter-tanstack";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { databasePath } from "./database.js";
-import { generate } from "./generate.js";
+import { generate, generateProject } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
 import { handEdits } from "./hand-edits.js";
+import * as shell from "./io.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import * as tree from "./tree-files.js";
 import { loadSpec } from "./validate.js";
 
 const SPEC = `smithable: 0.1
@@ -91,6 +93,42 @@ const untouched = (dir: string) => {
   expect(git(dir, ["status", "--porcelain"]).out.trim()).toBe("");
   expect(place(dir)).toEqual({ place: "Hall" });
 };
+
+test("generate by hand signals the dev server only after publishing a new migration", async () => {
+  const dir = project(SPEC.replace("place: string", "place: string\n      code: string"));
+  const io = captureIo();
+  const added = "0001_code";
+  const journal = "meta/_journal.json";
+  const signalled: string[] = [];
+  const mark = tree.markChanged;
+  vi.spyOn(tree, "markChanged").mockImplementation((path) => {
+    expect(readFileSync(join(dir, "drizzle", journal), "utf8")).toContain(added);
+    expect(readFileSync(join(dir, "drizzle", `${added}.sql`), "utf8")).toContain("ADD COLUMN");
+    signalled.push(path);
+    mark(path);
+  });
+  vi.spyOn(shell, "exec").mockReturnValue(0);
+  vi.spyOn(shell, "execQuiet").mockImplementation((_command, args) => {
+    const out = join(dir, args[args.indexOf("--out") + 1] as string);
+    const list = JSON.parse(readFileSync(join(out, journal), "utf8"));
+    if (list.entries.length === 1) {
+      list.entries.push({ idx: 1, tag: added, when: Date.now() });
+      writeFileSync(join(out, journal), JSON.stringify(list));
+      writeFileSync(join(out, `${added}.sql`), "ALTER TABLE faults ADD COLUMN code text;");
+      writeFileSync(join(out, "meta/0001_snapshot.json"), JSON.stringify(SNAPSHOT));
+    }
+    return 0;
+  });
+  try {
+    const run = () => generateProject(dir, io, { tools: true, force: false, installed: true });
+    expect(await run(), io.stderr).toBe(0);
+    expect(signalled).toEqual([join(dir, "src/db/index.ts")]);
+    expect(await run(), io.stderr).toBe(0);
+    expect(signalled).toHaveLength(1);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
 
 const CASES: [string, string, string][] = [
   ["a field renamed", RENAMED, "smithable op renameField Fault <old> <new>"],
