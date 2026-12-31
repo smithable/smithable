@@ -4,6 +4,7 @@ import {
   type Allowed,
   type AuthIR,
   actionAccess,
+  camel,
   modelAccess,
   roleMay,
   type SpecIR,
@@ -53,8 +54,10 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     const one = {
       content: { "application/json": { schema: { $ref: `#/components/schemas/${model.name}` } } },
     };
+    const plural = camel(path);
     paths[`/api/v1/${path}`] = {
       get: {
+        operationId: `${plural}List`,
         summary: `${n.pluralLabel} the key's role may read`,
         description: `The same list as CSV is at /api/v1/${path}.csv, at most 10,000 records (when X-Rows is below X-Total-Count it is cut); page through this one for all of them. The CSV puts an apostrophe before text a spreadsheet could read as a formula; JSON is the exact form.`,
         parameters: [
@@ -74,11 +77,27 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
         responses: {
           200: {
             description: `A page of ${n.pluralLabel.toLowerCase()}: every one the key's role reads, else those anyone may read; 403 when it may read none`,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["items", "page", "pages", "total"],
+                  properties: {
+                    items: { type: "array", items: { $ref: `#/components/schemas/${model.name}` } },
+                    page: { type: "integer" },
+                    pages: { type: "integer" },
+                    total: { type: "integer" },
+                    sums: { type: "object", additionalProperties: { type: ["number", "null"] } },
+                  },
+                },
+              },
+            },
           },
           401: problem,
         },
       },
       post: {
+        operationId: `${plural}Add`,
         summary: `Add a ${n.label.toLowerCase()}`,
         requestBody: one,
         responses: {
@@ -92,6 +111,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     paths[`/api/v1/${path}/{id}`] = {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
       get: {
+        operationId: `${plural}Get`,
         summary: `One ${n.label.toLowerCase()}`,
         responses: {
           200: { description: "The record", ...one },
@@ -107,6 +127,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
         },
       },
       patch: {
+        operationId: `${plural}Change`,
         summary: `Change a ${n.label.toLowerCase()} (the fields given)`,
         requestBody: one,
         responses: {
@@ -117,6 +138,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
         },
       },
       delete: {
+        operationId: `${plural}Delete`,
         summary: model.trash
           ? `Move a ${n.label.toLowerCase()} to the trash; with permanent=true, remove one in the trash for good`
           : `Delete a ${n.label.toLowerCase()}`,
@@ -140,6 +162,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
       paths[`/api/v1/${path}/{id}/restore`] = {
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
         post: {
+          operationId: `${plural}Restore`,
           summary: `Take a ${n.label.toLowerCase()} out of the trash`,
           responses: { 200: { description: "Restored", ...one }, 401: problem, 404: problem },
         },
@@ -150,6 +173,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     paths[`/api/v1/${path}/{id}/actions/${action.name}`] = {
       parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
       post: {
+        operationId: `action_${action.name}`,
         summary: action.intent ?? action.name,
         ...(action.merge || action.split
           ? {
@@ -207,6 +231,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     const path = models.find((m) => m.model.name === action.on)?.path;
     paths[`/api/v1/${path}/actions/${action.name}`] = {
       post: {
+        operationId: `action_${action.name}`,
         summary: action.intent ?? action.name,
         requestBody: {
           required: true,
@@ -241,6 +266,7 @@ export function apiModule(ir: SpecIR, auth: AuthIR, t: Texts): string {
     const others = action.input.filter((f) => f.name !== action.rows.field).map((f) => f.name);
     paths[`/api/v1/${path}/actions/${action.name}`] = {
       post: {
+        operationId: `action_${action.name}`,
         summary: action.intent ?? action.name,
         requestBody: {
           required: true,

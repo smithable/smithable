@@ -1,0 +1,8 @@
+id: openapi-list-schema
+title: An app's OpenAPI document omitted operation IDs and the response schema for paginated lists.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/api.server.ts]
+migration: none

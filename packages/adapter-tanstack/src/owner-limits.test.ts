@@ -281,6 +281,59 @@ test("the API's description names an excepted model to nobody", async () => {
   }
 });
 
+test("the API describes paginated lists and gives each visible operation a stable name", async () => {
+  type Operation = {
+    operationId?: string;
+    responses: Record<number, { content: Record<string, { schema: unknown }> }>;
+  };
+  const { call } = apiApp();
+  for (const key of [true, false]) {
+    const document = (await (
+      await call("GET", "/api/v1/openapi.json", undefined, key)
+    )?.json()) as {
+      paths: Record<string, Record<string, Operation>>;
+      components: { schemas: Record<string, unknown> };
+    };
+    const { paths, components } = document;
+    const list = paths["/api/v1/payslips"]?.get;
+    expect(list?.operationId).toBe("payslipsList");
+    const schema = list?.responses[200]?.content["application/json"]?.schema;
+    expect(schema).toEqual({
+      type: "object",
+      required: ["items", "page", "pages", "total"],
+      properties: {
+        items: { type: "array", items: { $ref: "#/components/schemas/Payslip" } },
+        page: { type: "integer" },
+        pages: { type: "integer" },
+        total: { type: "integer" },
+        sums: { type: "object", additionalProperties: { type: ["number", "null"] } },
+      },
+    });
+    expect(components.schemas.Payslip).toBeDefined();
+    expect(paths["/api/v1/payslips"]?.post?.operationId).toBe("payslipsAdd");
+    const record = paths["/api/v1/payslips/{id}"];
+    expect(record?.get?.operationId).toBe("payslipsGet");
+    if (key) {
+      expect(record?.patch?.operationId).toBe("payslipsChange");
+      expect(record?.delete?.operationId).toBe("payslipsDelete");
+      expect(paths["/api/v1/payslips/{id}/restore"]?.post?.operationId).toBe("payslipsRestore");
+      expect(paths["/api/v1/payslips/{id}/actions/approve"]?.post?.operationId).toBe(
+        "action_approve",
+      );
+    } else {
+      expect(record?.patch).toBeUndefined();
+      expect(record?.delete).toBeUndefined();
+      expect(paths["/api/v1/payslips/{id}/restore"]).toBeUndefined();
+      expect(paths["/api/v1/payslips/{id}/actions/approve"]).toBeUndefined();
+    }
+    const ids = Object.values(paths)
+      .flatMap((route) => Object.entries(route).filter(([method]) => method !== "parameters"))
+      .map(([, operation]) => operation.operationId);
+    expect(ids).not.toContain(undefined);
+    expect(new Set(ids).size).toBe(ids.length);
+  }
+});
+
 test("assistants are offered no tool on an excepted model, and a call that names it is refused", async () => {
   const open = apiApp();
   for (const [name, args] of TOOLS)

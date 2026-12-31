@@ -102,6 +102,7 @@ test("programs and assistants run it on ids: the API route, its OpenAPI path, an
     "return (await runTag(viewer, tag_input.parse({ ...rest, customers: ids }))) ?? {};",
   );
   expect(of("src/generated/api.server.ts")).toContain('"/api/v1/customers/actions/tag"');
+  expect(of("src/generated/api.server.ts")).toContain('"operationId": "action_tag"');
   const run =
     "return (await runTag(keyed(viewer), tag_input.parse({ ...((args.input ?? {}) as object), customers: args.ids }))) ?? {};";
   expect(of("src/generated/mcp.server.ts")).toContain(run);
