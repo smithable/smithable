@@ -68,6 +68,30 @@ const KIT = [
   "src/styles.css",
 ];
 
+test("loaves is the visible heading and loafs is still the table name", () => {
+  const { ir: bakery } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Rye House }
+models: { Loaf: { fields: { name: string! } } }
+pages:
+  home: { route: /, landing: { hero: {}, bread: { records: Loaf } } }
+  loaves: { crud: Loaf }
+`,
+  });
+  if (!bakery) throw new Error("the bakery does not validate");
+  const { auth: bakeryAuth } = validateAuth(
+    { path: "smithable.auth.yml", text: "smithableAuth: 0.1\nsignIn: none\n" },
+    bakery,
+  );
+  if (!bakeryAuth) throw new Error("the bakery's auth does not validate");
+  const files = generateApp(bakery, { smithableVersion: "0.0.0", auth: bakeryAuth });
+  const read = (path: string) => files.find((file) => file.path === path)?.content;
+  expect(read(ROUTE)).toContain("title={loafUi.pluralLabel}");
+  expect(read("src/generated/loaf.ts")).toContain('pluralLabel: "Loaves"');
+  expect(read("src/db/schema.ts")).toContain('sqliteTable("loafs"');
+});
+
 test("a records section's picture is given with its place; its rows, links and filter are as without it", () => {
   const plain = app("{ layout: list }")(ROUTE) ?? "";
   for (const [look, at] of [
