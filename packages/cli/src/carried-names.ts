@@ -7,15 +7,20 @@ import { join } from "node:path";
 import {
   CARRIED,
   carryFieldSql,
+  carryMarksSql,
   carryModelSql,
   columnOf,
   endLeftLinksSql,
+  hasMarks,
 } from "@smithable/adapter-tanstack";
 import { camel, type SpecIR } from "@smithable/core";
 import { git } from "./git.js";
 import { treeText } from "./secrets.js";
 
-type Tables = Record<string, { columns: Record<string, unknown> }>;
+type Tables = Record<
+  string,
+  { columns: Record<string, unknown>; indexes?: Record<string, unknown> }
+>;
 type Rename =
   | { at: number; kind: "model"; from: string; to: string }
   | { at: number; kind: "field"; table: string; from: string; to: string };
@@ -45,8 +50,15 @@ export function leftBehind(
   // One that carried its rows, and any before a migration that carried them for it, is done.
   const settled = files.findLastIndex((sql) => sql.includes(REPAIRED));
   const open = (r: Rename) => r.at > settled && !files[r.at]?.includes(CARRIED);
+  // The marks of what went to the trash together came along later than the rest did: a kind's
+  // rename may have carried that and left them, where a table had any and one still does.
+  const marks = tables.map((t) => Object.entries(t || {}).some(([n, table]) => hasMarks(n, table)));
+  const marksDone = files.map((sql, at) => !marks[at] || sql.includes("SET `deleted_with`"));
+  const marksSettled = files.findLastIndex((sql, at) => sql.includes(REPAIRED) && marksDone[at]);
+  const marksOpen = (r: Rename) =>
+    r.kind === "model" && r.at > marksSettled && !marksDone[r.at] && marks.at(-1) === true;
   const newest = snapshots.at(-1);
-  if (!newest || !renames.some(open)) return none;
+  if (!newest || !renames.some((r) => open(r) || marksOpen(r))) return none;
 
   /** Where a table is after every rename that comes after place `i` in the list. */
   const tableNow = (table: string, i: number) =>
@@ -62,7 +74,7 @@ export function leftBehind(
   const unsure: string[] = [];
   const carried = new Set<string>();
   renames.forEach((r, i) => {
-    if (r.kind !== "model" || !open(r)) return;
+    if (r.kind !== "model" || !(open(r) || marksOpen(r))) return;
     const now = renames
       .slice(i + 1)
       .reduce((name, o) => (o.kind === "model" && o.from === name ? o.to : name), r.to);
@@ -74,8 +86,10 @@ export function leftBehind(
     if (tables.slice(r.at).some((t) => !t || table in t)) unsure.push(told);
     else {
       names.push(told);
-      sql.push(...carryModelSql(newest, r.from, now));
-      carried.add(now);
+      if (open(r)) {
+        sql.push(...carryModelSql(newest, r.from, now));
+        carried.add(now);
+      } else sql.push(...carryMarksSql(newest, r.from, now));
     }
   });
   // Once every old name is today's: what the app would have done for the links meanwhile.
@@ -127,7 +141,7 @@ export function leftBehind(
 
 /** What an upgrade says of the names it left; Studio's release review says the same of `leftNames`. */
 export const LEFT_NAMES =
-  "What the app keeps beside the records from before a rename (activity, reviews, mail threads, number series) stays under the old name, because that name has stood for something else too. The records themselves are complete.";
+  "What the app keeps beside the records from before a rename (activity, reviews, mail threads, number series, what went to the trash together) stays under the old name, because that name has stood for something else too. The records themselves are complete.";
 
 /** The names as an upgrade's record has them, beside what else it did. */
 export const namesRecord = ({ names, unsure }: { names: string[]; unsure: string[] }) => ({

@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import type { Assumption, Usage } from "@smithable/ai";
+import type { Assumption, Paused, Usage } from "@smithable/ai";
 import { asProject, stopIfAlone } from "./as-project.js";
 import { BETA } from "./beta.js";
 import { reopenDatabase } from "./database.js";
@@ -40,6 +40,7 @@ import {
   withTimeZone,
 } from "./new.js";
 import { publicExports } from "./new-access.js";
+import { pausedText } from "./paused.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { scratchPrefix } from "./stale-work.js";
@@ -293,6 +294,8 @@ export async function replaceProject(
   watchModel?: (model?: ModelProgress) => void,
   /** The process is stopping: a draft that fails now was stopped, and nothing takes its place. */
   stopping?: () => boolean,
+  /** A pause in Studio's questions step has already stopped model calls for this build. */
+  pausedBeforeDraft?: Paused,
 ): Promise<number> {
   if (to.timezone && !knownZone(to.timezone)) {
     io.err(`Unknown time zone "${to.timezone}". Use a name like Europe/Mariehamn.\n`);
@@ -424,9 +427,14 @@ export async function replaceProject(
   try {
     fresh();
     progress("drafting");
+    let paused = pausedBeforeDraft;
+    if (pausedBeforeDraft) said = `${pausedText(pausedBeforeDraft, { firstBuild: true })}\n`;
     const drafted = () =>
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
+        onPaused: (pause) => {
+          paused = pause;
+        },
         ...options,
         policyDir: dir,
         describe: to.describe,
@@ -467,7 +475,7 @@ export async function replaceProject(
     // website's build, which never turns into a starter by itself (Johan, 2026-12-23).
     let made: number;
     try {
-      made = to.interrupted ? 1 : await drafted();
+      made = to.interrupted || pausedBeforeDraft ? 1 : await drafted();
     } catch (error) {
       if (control) throw error;
       said += `${error instanceof Error ? error.message : String(error)}\n`;
@@ -498,8 +506,15 @@ export async function replaceProject(
         io.err(stoppedLine(stopped));
       };
       const starter = to.starter ?? describedStarter(answeredWith(to.describe ?? "", to.answers));
-      const why = to.interrupted ? "making the app was interrupted twice" : draftFailure(said);
-      const instead = `Your description could not be used this time: ${why}. The ${starter} starter is made instead.`;
+      const why = paused
+        ? "free building is paused"
+        : to.interrupted
+          ? "making the app was interrupted twice"
+          : draftFailure(said);
+      const explanation = paused
+        ? pausedText(paused, { firstBuild: true })
+        : `Your description could not be used this time: ${why}.`;
+      const instead = `${explanation} The ${starter} starter is made instead.`;
       try {
         fresh();
         progress("building", undefined, undefined, instead);
@@ -523,13 +538,14 @@ export async function replaceProject(
         tell();
       }
       if (made !== 0) return made;
-      io.err(`Could not make the app from the description (${why}); starting from ${starter}.\n`);
+      if (!paused)
+        io.err(`Could not make the app from the description (${why}); starting from ${starter}.\n`);
       mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
       writeFileSync(
         join(beside, "data", ".smithable", "notice.txt"),
         starterNotice(
           beside,
-          `The description could not be used this time: ${why}. This is the ${starter} starter; your words are in Smith's box, to send again or change.`,
+          `${paused ? explanation : `The description could not be used this time: ${why}.`} This is the ${starter} starter; your words are in Smith's box, to send again or change.`,
         ),
       );
       if (to.describe) writeFileSync(join(beside, DESCRIBED), to.describe.trim());

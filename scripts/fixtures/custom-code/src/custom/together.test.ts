@@ -11,7 +11,7 @@ import {
 } from "#/db/schema";
 import { committed, runDaily } from "#/generated/hooks";
 import { ledger } from "#/generated/plugins/ledger/hooks";
-import type { Caller } from "#/generated/use/caller.server";
+import { type Caller, currentCaller } from "#/generated/use/caller.server";
 import { customers } from "#/generated/use/customer.server";
 import { orders, ordersTogether } from "#/generated/use/order.server";
 import { type Claim, together, type Use } from "#/generated/use/together.server";
@@ -319,6 +319,16 @@ test("a daily job acts as the app itself, in a run of its own", async () => {
     .orderBy(desc(auditLog.id))
     .get();
   expect(line).toMatchObject({ who: "timer:daily", role: "", trace: null, address: null });
+  // Code that asks who is asking, as a page's does, is told the app itself (T5605).
+  const asked: (Caller | null)[] = [];
+  job.run = async () => {
+    const asking = await currentCaller();
+    asked.push(asking);
+    await customers.update(asking, customer, { note: "asked by the job" });
+  };
+  await runDaily();
+  expect(asked).toMatchObject([{ id: "timer:daily", system: true }]);
+  expect((await customers.get(admin, customer))?.note).toBe("asked by the job");
   // One kept from an earlier run counts in no later one.
   const refused: unknown[] = [];
   job.run = async () => {

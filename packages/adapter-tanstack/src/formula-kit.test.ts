@@ -1,4 +1,6 @@
+import { validateSpec } from "@smithable/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { formulaCompiler } from "./formulas.js";
 
 const app = vi.hoisted(() => ({ timeZone: "UTC" }));
 vi.mock("#/generated/app", () => ({ app }));
@@ -31,6 +33,72 @@ const holds = (a: unknown, b: unknown) =>
 const LESS = "<> < <=";
 const EQUAL = "= <= >=";
 const MORE = "<> > >=";
+
+test("generated ISBLANK sees missing values before spreadsheet coercion", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Tasks }
+models:
+  Task:
+    fields:
+      name: string!
+      note: string
+      hours: int
+      done: bool
+      dueOn: date
+      ratio: { type: decimal, formula: '10 / hours' }
+      missingNote: { type: bool, formula: 'ISBLANK(note)' }
+      missingHours: { type: bool, formula: 'ISBLANK(hours)' }
+      missingDone: { type: bool, formula: 'ISBLANK(done)' }
+      missingDate: { type: bool, formula: 'ISBLANK(dueOn)' }
+      missingRatio: { type: bool, formula: 'ISBLANK(ratio)' }
+      overdue: { type: bool, formula: 'AND(NOT(ISBLANK(dueOn)), dueOn < TODAY())' }
+`,
+  });
+  if (!ir?.models[0]) throw new Error(JSON.stringify(diagnostics));
+  const model = ir.models[0];
+  const { compile, stored, valued } = formulaCompiler(model, ir, model);
+  const entries = model.fields.flatMap((f) => {
+    if (!f.formula) return [];
+    const body = valued(f.formula, stored(f, compile(f.formula, model, "r")));
+    return [`${f.name}: (r) => ${body}`];
+  });
+  const read = new Function(
+    "F",
+    `const taskFormulas = { ${entries.join(", ")} };
+    return (row) => Object.fromEntries(Object.entries(taskFormulas).map(([field, fn]) => [field, fn(row)]));`,
+  )(F) as (row: Record<string, unknown>) => Record<string, unknown>;
+  expect(read({})).toMatchObject({
+    missingNote: true,
+    missingHours: true,
+    missingDone: true,
+    missingDate: true,
+    missingRatio: true,
+    overdue: false,
+  });
+  expect(read({ note: "", hours: 0, done: false, dueOn: null })).toMatchObject({
+    missingNote: true,
+    missingHours: false,
+    missingDone: false,
+    missingDate: true,
+    missingRatio: true,
+    overdue: false,
+  });
+  expect(read({ hours: Infinity, dueOn: "" })).toMatchObject({
+    missingHours: true,
+    missingDate: true,
+    overdue: false,
+  });
+  expect(read({ note: " ", hours: 2, done: true, dueOn: "2000-01-01" })).toMatchObject({
+    missingNote: false,
+    missingHours: false,
+    missingDone: false,
+    missingDate: false,
+    missingRatio: false,
+    overdue: true,
+  });
+});
 
 describe("no value", () => {
   test("a division by nothing gives none to all that reads it, and a guard one", () => {

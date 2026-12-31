@@ -98,6 +98,7 @@ import {
   hasFavorites,
   inert,
   inlineLists,
+  isDated,
   join,
   keyOf,
   lists,
@@ -111,11 +112,13 @@ import {
   ownerNamedBySome,
   ownerOf,
   parentRefs,
+  recordPages,
   references,
   relatedTitle,
   SCHEMA_IMPORT,
   sequenceDrizzle,
   sequenceEntries,
+  severalPages,
   shownFields,
   shownTitle,
   shownTitleKey,
@@ -465,6 +468,8 @@ export const ${n.windowOptions} = createServerFn().handler(async () => (${n.data
   const perData = perModel && names(perModel, t).data;
   const oneStep = !capacity || bookedInOneStep(model);
   const formPage = oneStep ? undefined : bookingForm(model, ir)?.page;
+  // On several pages: the one this viewer may open, its address given with the places.
+  const formAsked = formPage !== undefined && severalPages(model.name, ir, auth);
   const reservation =
     capacity && perModel
       ? `
@@ -475,7 +480,7 @@ export const ${reserveNames(model).places} = createServerFn()
     const viewer = await currentViewer();
     if (!${perData}.canRead(viewer, id)) return null;
     const own = viewer ? await ${n.data}.ownFor(viewer, id) : [];
-    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);
+    const { taken, max, closesAt, cancelUntilAt } = ${n.data}.places(id);${formAsked ? `\n    const at = pageFor(${JSON.stringify(model.name)}, viewer);` : ""}
     return {
       left: Math.max(0, max - taken),
       max,
@@ -485,7 +490,7 @@ export const ${reserveNames(model).places} = createServerFn()
       own,
       // The first of them, for an app's own copy of the block from before it had them all.
       mine: own[0]?.id,
-      canBook: allows(${n.access}.create, viewer)${formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},
+      canBook: allows(${n.access}.create, viewer)${formAsked ? " && at !== undefined" : formPage ? ` && allows(pageAccess[${JSON.stringify(formPage.id)}], viewer)` : ""},${formAsked ? `\n      form: at && \`\${at}new?${capacity.per}=\${id}\`,` : ""}
       signedIn: viewer !== null,
     };
   });
@@ -532,7 +537,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
     ? `import { ${[...(inList ? ["closedIn as whyClosed"] : []), ...(mixed.length ? ["closedRows"] : []), ...(shuts.length ? ["listsClosed", "staysWhole"] : []), ...(offersOpen ? ["openOnly"] : [])].join(", ")} } from "./closed.server";\n`
     : ""
 }${paid ? 'import { paidAndKept } from "./paid.guard.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
-import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? '\nimport { pageAccess } from "./pages";' : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
+import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? `\nimport { ${formAsked ? "pageFor" : "pageAccess"} } from "./pages";` : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
 import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
@@ -818,7 +823,7 @@ const bookedInOneStep = (model: ModelIR) =>
 /** The form that books a place when the record needs more: its page, which fills in what it is on. */
 function bookingForm(model: ModelIR, ir: SpecIR): { page: PageIR; per: string } | undefined {
   const per = model.capacity?.per;
-  const page = ir.pages.find((p) => p.pattern.kind === "crud" && pageModel(p) === model.name);
+  const [page] = recordPages(model.name, ir);
   return per && page && parentRefs(model, ir).some((p) => p.field.name === per)
     ? { page, per }
     : undefined;
@@ -842,7 +847,7 @@ export function reserveElement(
   const form = oneStep ? undefined : bookingForm(booked, ir);
   const book = oneStep
     ? ` book={${r.book}}`
-    : form
+    : form && !severalPages(booked.name, ir, auth)
       ? ` form={\`${join(form.page.route, "new")}?${form.per}=\${${id}}\`}`
       : "";
   add(bn.module, r.places, ...(oneStep ? [r.book] : []), bn.remove);
@@ -1922,7 +1927,7 @@ function apiFunctions(c: ApiBlock): string {
   ) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const condition = ${self}.fitting(viewer, options.where, options.search);
-    const order = sortOf(SORTABLE, options.sort);
+    const order = sortOf(SORTABLE, options.sort${stored.some(isDated) ? `, ${literal(stored.filter(isDated).map((f) => f.name))}` : ""});
     const total = db.select({ n: count() }).from(${n.table}).where(condition).get()?.n ?? 0;
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: condition,${withClause(listWith, "      ")}
@@ -2223,13 +2228,13 @@ function articleFunctions(c: ArticlesBlock): string {
   const kept = (where: string) => (seen ? `and(only, ${where})` : where);
   return `
   /** The ${inert(n.pluralLabel.toLowerCase())} the viewer may read for an articles page that fit \`where\`: newest first${byDate.length ? " by `by` (none last)" : ""}, then by creation, or the other way round. */
-  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0) {
+  async articleRows(viewer: Viewer | null, where: SQL | undefined, newest: boolean, ${byParam}limit: number, offset = 0${byDate.length ? ", reverse = false" : ""}) {
     if (readScope(${n.access}.read, viewer) === "none") throw new AccessDenied(viewer !== null);
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
       where: and(${self}.readable(viewer), ${model.window ? `${self}.reading(viewer), ` : ""}where),${withClause(listWith, "      ")}
       orderBy: (t, { asc, desc }) => {
         const o = newest ? desc : asc;
-        return [${byDate.length ? "...(by ? [o(t[by])] : []), " : ""}o(t.id)];
+        return [${byDate.length ? "...(by ? [dateOrder(t[by], newest, reverse)] : []), " : ""}o(t.id)];
       },
       limit,
       offset,
@@ -2245,16 +2250,17 @@ function articleFunctions(c: ArticlesBlock): string {
     if (!row) return null;${
       byDate.length
         ? `
-    const when = (by ? row[by] : null) as never;
-    // Newer: a later date, or the same and made later; without a date, any with one, or made later.
-    const newer = !by ? gt(t.id, row.id) : when == null ? or(isNotNull(t[by]), gt(t.id, row.id)) : or(gt(t[by], when), and(eq(t[by], when), gt(t.id, row.id)));
-    const older = !by ? lt(t.id, row.id) : when == null ? and(isNull(t[by]), lt(t.id, row.id)) : or(lt(t[by], when), and(eq(t[by], when), lt(t.id, row.id)), isNull(t[by]));`
+    const when = (by ? row[by] : null) as string | Date | null;
+    const blank = by ? dateValue(t[by]) : undefined;
+    // Newer: a later date, or the same and made later. Undated articles stay together at the end.
+    const newer = !by || !blank ? gt(t.id, row.id) : when == null || when === "" ? or(isNotNull(blank), gt(t.id, row.id)) : or(gt(t[by], when as never), and(eq(t[by], when as never), gt(t.id, row.id)));
+    const older = !by || !blank ? lt(t.id, row.id) : when == null || when === "" ? and(isNull(blank), lt(t.id, row.id)) : or(lt(t[by], when as never), and(eq(t[by], when as never), lt(t.id, row.id)), isNull(blank));`
         : `
     const newer = gt(t.id, row.id);
     const older = lt(t.id, row.id);`
     }
     const [[next], [previous]] = await Promise.all([
-      ${self}.articleRows(viewer, ${kept("newer")}, false, ${byArg}1),
+      ${self}.articleRows(viewer, ${kept("newer")}, false, ${byArg}1${byDate.length ? ", 0, true" : ""}),
       ${self}.articleRows(viewer, ${kept("older")}, true, ${byArg}1),
     ]);
 ${
@@ -4448,7 +4454,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.date) ? 'import { dateOrder, dateValue } from "#/kit/date-order";\n' : ""}${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called

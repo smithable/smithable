@@ -1,0 +1,8 @@
+id: renamed-together
+title: After a kind of record was renamed, a record restored from the trash came back without the records that went there with it.
+severity: fix
+exposure: Records that went to the trash together were not restored together after a rename. They are still in the trash.
+introduced: unknown
+affects:
+  features: [any]
+migration: additive

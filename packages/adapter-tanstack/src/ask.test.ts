@@ -375,7 +375,7 @@ pages:
   // An administrator opens both pages; staff read both kinds and open only tasks.
   expect(kind("admin", "noteUi")).toMatch(/"\/notes", true\)/);
   expect(kind("staff", "taskUi")).toMatch(/"\/tasks", true\)/);
-  expect(kind("staff", "noteUi")).toMatch(/"\/notes"\)/);
+  expect(kind("staff", "noteUi")).toMatch(/\[\], \[\]\)/);
   expect(kind("staff", "noteUi")).not.toContain("true)");
 });
 

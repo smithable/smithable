@@ -1,0 +1,8 @@
+id: links-to-own-pages
+title: Where a record had several pages, or one that only some may open, links in pages and mails could lead to a page their reader may not open.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:crud]
+migration: none

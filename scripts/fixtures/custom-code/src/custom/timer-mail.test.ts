@@ -3,11 +3,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { db } from "#/db";
 import { auditLog, customers, orders, outgoingMail, shares, timerRuns, trips } from "#/db/schema";
+import { app } from "#/generated/app";
 import { runTimer } from "#/generated/timers.server";
 import { caller } from "#/kit/testing";
 
 const HOUR = 60 * 60 * 1000;
-const yesterday = () => new Date(Date.now() - 30 * HOUR).toISOString().slice(0, 10);
+/** In the app's own zone, so a timer a day after it fell due last midnight, whatever the hour is now. */
+const yesterday = () =>
+  new Date(Date.now() - 24 * HOUR).toLocaleDateString("sv-SE", { timeZone: app.timeZone });
 
 /** Mail cannot be queued: as an app that stops there, nothing of its step is written. */
 const noMail = () =>

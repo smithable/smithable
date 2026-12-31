@@ -27,6 +27,10 @@ function finite<T>(value: T): T {
 
 const div = (a: number, b: number) => finite(a / b);
 
+/** A missing field or an empty result. Zero and false are values. */
+const ISBLANK = (value: Value) =>
+  value == null || value === "" || (typeof value === "number" && !Number.isFinite(value));
+
 /** Another formula's value: a formula that reads one without a value has none itself. */
 function of<T>(value: T | null): T {
   if (value === null) throw new NoValue();
@@ -225,6 +229,7 @@ export const F = {
   t,
   d,
   compare,
+  ISBLANK,
   ROUND,
   PMT,
   TODAY,

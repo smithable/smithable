@@ -21,6 +21,8 @@ import {
   modelNamed,
   names,
   ownerOf,
+  recordPages,
+  severalPages,
 } from "../shared.js";
 
 type ArticlesPage = PageIR & { pattern: PatternOf<"articles"> };
@@ -54,7 +56,7 @@ function shared(page: ArticlesPage, ctx: GenContext) {
     .add(`${n.module}.server`, n.data)
     .add(n.module, `type ${model.name}Row`)
     .add("#/lib/viewer.server", "currentViewer");
-  const crud = ir.pages.find((x) => pageModel(x) === model.name);
+  const [crud] = recordPages(model.name, ir);
   if (crud) imports.add("#/generated/pages", "pageAccess");
   if (dateField) imports.add("#/kit/format", dated ? "dayText" : "instantText");
   if (dateField && !dated) imports.add("#/generated/app", "app");
@@ -205,9 +207,13 @@ function articleRoute(page: ArticlesPage, ctx: GenContext): string {
   // Those who may change it (and open the page records are changed on) get an Edit link.
   // Their right is weighed on the record as kept: a public page's row is as visitors get it.
   const owner = hasSignIn(ctx.auth) ? `, ${looks(ctx.ir) ? "found.owner" : ownerOf(model, n)}` : "";
-  const edit = crud
-    ? `allows(${n.access}.write, viewer${owner}) && allows(pageAccess[${JSON.stringify(crud.id)}], viewer) ? \`${crud.route === "/" ? "" : crud.route}/\${row.id}\` : undefined`
-    : "undefined";
+  const several = severalPages(model.name, ctx.ir, ctx.auth);
+  if (several) imports.add("#/generated/pages", "pageFor");
+  const edit = several
+    ? `allows(${n.access}.write, viewer${owner}) ? ((at) => at && \`\${at}\${row.id}\`)(pageFor(${JSON.stringify(model.name)}, viewer)) : undefined`
+    : crud
+      ? `allows(${n.access}.write, viewer${owner}) && allows(pageAccess[${JSON.stringify(crud.id)}], viewer) ? \`${crud.route === "/" ? "" : crud.route}/\${row.id}\` : undefined`
+      : "undefined";
   return `${HEADER}${imports.render()}${code}
 const getArticle = createServerFn()
   .validator(z.string().max(200))
