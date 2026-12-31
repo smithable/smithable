@@ -1,5 +1,5 @@
 import { applyOperations, explainAccess, readProject } from "@smithable/core";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   checkSpecFiles,
   choiceWithoutBang,
@@ -13,7 +13,7 @@ import {
   toProject,
 } from "./draft.js";
 import { BLANK, draftProjectByOperations } from "./draft-operations.js";
-import type { Provider } from "./provider.js";
+import { PausedError, type Provider } from "./provider.js";
 
 const load = (example: string): SpecFiles => {
   const all = import.meta.glob("../../../examples/*/smithable*.yml", {
@@ -55,6 +55,28 @@ function scripted(answers: unknown[], name = "frontier"): Provider & { prompts: 
 }
 
 describe("starting from a sentence", () => {
+  test.each(["files", "operations", "vote3"] as const)(
+    "%s drafts stop on the first building pause without falling back",
+    async (style) => {
+      const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+      const complete = vi.fn().mockRejectedValue(new PausedError(paused));
+      const fallback = scripted([], "smithable");
+      const providers = [fallback, { ...scripted([]), complete }];
+      const description = "A booking app";
+      const outcome =
+        style === "files"
+          ? await draftProject({ description, providers, starter: starters.booking })
+          : await draftProjectByOperations({
+              description,
+              providers,
+              ...(style === "vote3" ? { harness: style } : {}),
+            });
+      expect(outcome).toMatchObject({ kind: "failed", paused });
+      expect(complete).toHaveBeenCalledOnce();
+      expect(fallback.prompts).toEqual([]);
+    },
+  );
+
   test("a file draft retries ambiguous string separators before validating its files", async () => {
     const text = JSON.stringify(starters.booking).replace(/,(?="smithable\.)/, " ");
     expect(() => JSON.parse(text)).toThrow();

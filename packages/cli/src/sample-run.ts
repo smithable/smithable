@@ -21,6 +21,7 @@ import {
   variantsOf,
 } from "@smithable/core";
 
+import { pausedText } from "./paused.js";
 import {
   canonical,
   compatibleScenario,
@@ -429,6 +430,10 @@ export function sampleRunner(options: {
           provider: providers[0],
         });
         spend(choice.usage);
+        if ("paused" in choice) {
+          if (begun === era) stop(pausedText(choice.paused));
+          return;
+        }
         // A model's answer counts as a move, whether or not one is made: it costs the same.
         hour.push(now());
         asked = true;

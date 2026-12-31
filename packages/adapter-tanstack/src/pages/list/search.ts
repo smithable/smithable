@@ -15,6 +15,7 @@ import {
 import {
   dataKey,
   inert,
+  isDated,
   literal,
   modelNamed,
   names,
@@ -104,16 +105,20 @@ export function searchCode(
   const placeholder = `w.searchBy([${labels.join(", ")}])`;
   if (filtering) {
     const periods = filtering.dates.filter((name) => !sortedBy || name === sortedBy);
+    const dates = (page.sortable ?? []).filter((name) => {
+      const field = model.fields.find((f) => f.name === name);
+      return field ? isDated(field) : name === "createdAt" || name === "updatedAt";
+    });
     const ordered = filtering.columns.length > 0 || periods.length > 0;
     const orders = [
       ...(filtering.columns.length
         ? [
-            `orderOf({ ${filtering.columns.join(", ")} }, data.sort, ${JSON.stringify(t.language ?? "en")})`,
+            `orderOf({ ${filtering.columns.join(", ")} }, data.sort, ${JSON.stringify(t.language ?? "en")}${dates.length ? `, ${literal(dates)}` : ""})`,
           ]
         : []),
       ...(periods.length
         ? [
-            `orderOf({ ${periods.map((name) => `${name}: ${n.table}.${name}`).join(", ")} }, periodSort(${literal(periods)}, data.f))`,
+            `orderOf({ ${periods.map((name) => `${name}: ${n.table}.${name}`).join(", ")} }, periodSort(${literal(periods)}, data.f), undefined, ${literal(periods)})`,
           ]
         : []),
     ];

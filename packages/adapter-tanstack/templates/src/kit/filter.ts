@@ -1,5 +1,6 @@
 // Smithable app kit: the condition for records in a list filter's range (src/kit/Filters.tsx).
 import { and, asc, type Column, desc, gte, lt, lte, type SQL, sql } from "drizzle-orm";
+import { dateOrder } from "./date-order";
 import { now } from "./now";
 import { instantOf, RELATIVE, type Relative, relativeDays } from "./zoned";
 
@@ -61,13 +62,15 @@ export function orderOf(
   columns: Record<string, Column>,
   sort: string | undefined,
   language?: string,
+  dates: readonly string[] = [],
 ): SQL | undefined {
-  const column =
-    sort && Object.hasOwn(columns, sort.replace(/^-/, ""))
-      ? columns[sort.replace(/^-/, "")]
-      : undefined;
-  if (!column || !sort) return undefined;
-  const by = sort.startsWith("-") ? desc : asc;
+  if (!sort) return undefined;
+  const name = sort.replace(/^-/, "");
+  const column = Object.hasOwn(columns, name) ? columns[name] : undefined;
+  if (!column) return undefined;
+  const descending = sort.startsWith("-");
+  if (dates.includes(name)) return dateOrder(column, descending);
+  const by = descending ? desc : asc;
   if (!language) return by(column);
   if (column.dataType === "string")
     return sql`nullif(${column}, '') is null, ${by(sql`sort_key(${column}, ${language})`)}`;
