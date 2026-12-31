@@ -1,0 +1,4 @@
+smithableContent: 0.1
+languages: [sv]
+outgoing:
+  newRequest: { subject: "New: {title}", text: "{title} at {link}" }

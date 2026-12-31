@@ -449,9 +449,12 @@ function LandingLayoutView({
     if (!over) return;
     const hero = document.querySelector("[data-hero]");
     if (!hero) return setOnHero(false);
-    const seen = new IntersectionObserver(([entry]) => setOnHero(Boolean(entry?.isIntersecting)), {
-      rootMargin: "-72px 0px 0px 0px",
-    });
+    const seen = new IntersectionObserver(
+      (entries) => setOnHero(Boolean(entries.at(-1)?.isIntersecting)),
+      {
+        rootMargin: "-72px 0px 0px 0px",
+      },
+    );
     seen.observe(hero);
     return () => seen.disconnect();
   }, [over]);
@@ -469,8 +472,8 @@ function LandingLayoutView({
       '[data-part="header"] > div:not([aria-hidden])',
     );
     if (!top || !bar) return;
-    const seen = new IntersectionObserver(([entry]) =>
-      setCompact((height) => (entry?.isIntersecting ? 0 : height || bar.offsetHeight + 1)),
+    const seen = new IntersectionObserver((entries) =>
+      setCompact((height) => (entries.at(-1)?.isIntersecting ? 0 : height || bar.offsetHeight + 1)),
     );
     seen.observe(top);
     return () => seen.disconnect();

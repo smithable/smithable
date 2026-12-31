@@ -22,11 +22,13 @@ import {
   activityRule,
   adminPage,
   dropUnused,
+  type GeneratedFile,
   HEADER,
   join,
   literal,
   modelNamed,
   names,
+  recordPages,
   type Texts,
   trashedLists,
 } from "../shared.js";
@@ -75,6 +77,38 @@ export function pageHead(page: keyof typeof pageUi, lead?: string) {
   const title = lead ? \`\${lead} · \${own}\` : own;
   const described = ui.description ? [{ name: "description", content: ${read("ui.description")} }] : [];
   return { meta: [{ title }, ...described] };
+}
+`;
+}
+
+/**
+ * Where a page's links depend on who is looking (doorTo), src/generated/pages.ts answers them:
+ * added once the other files are written, for the models they ask of.
+ */
+export function askingPages(files: GeneratedFile[], ir: SpecIR): void {
+  const asked = files
+    .filter((f) => f.zone === "generated")
+    .flatMap((f) => [...f.content.matchAll(/\bpageFor\("(\w+)", /g)].map((m) => m[1] as string));
+  const pages = files.find((f) => f.path === "src/generated/pages.ts");
+  if (!pages || !asked.length) return;
+  const models = ir.models.map((m) => m.name).filter((name) => asked.includes(name));
+  const entries = models.map(
+    (name) =>
+      `  ${name}: ${JSON.stringify(recordPages(name, ir).map((p) => [p.id, join(p.route, "")]))},`,
+  );
+  pages.content = `${pages.content.replace('import type { Rule } from "#/kit/access";', 'import { allows, type Rule, type Viewer } from "#/kit/access";')}
+/** The pages these models' records open on, in the order they are tried: not everyone opens the same one. */
+const RECORD_PAGES: Record<${models.map((m) => JSON.stringify(m)).join(" | ")}, [page: keyof typeof pageAccess, at: string][]> = {
+${entries.join("\n")}
+};
+
+/**
+ * Where a model's records open for the viewer, as the start of their address ("/orders/"): on the
+ * page they come from (\`from\`), or else on the first one they may open. None: no link.
+ */
+export function pageFor(model: keyof typeof RECORD_PAGES, viewer: Viewer | null, from?: string): string | undefined {
+  const open = RECORD_PAGES[model].filter(([page]) => allows(pageAccess[page], viewer));
+  return (open.find(([page]) => page === from) ?? open[0])?.[1];
 }
 `;
 }

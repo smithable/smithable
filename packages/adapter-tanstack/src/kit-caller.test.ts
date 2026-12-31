@@ -1,4 +1,7 @@
+// biome-ignore lint/correctness/noNodejsModules: the test runs on Node and strips the types of generated code
+import { stripTypeScriptTypes } from "node:module";
 import { expect, test, vi } from "vitest";
+import { viewerModule } from "./auth.js";
 
 // The kit's caller.server.ts, as the generated apps get it (a path the build does not follow).
 const path: string = "../templates/src/kit/caller.server.ts";
@@ -10,6 +13,7 @@ const kit = (await import(path)) as {
   contracted<V extends object>(model: string, how: string, values: V): V;
   accepted(caller: unknown): Viewer | null;
   asApp<T>(job: string, run: () => T): T;
+  currentRun(): { viewer: Viewer | null } | undefined;
   testCaller(viewer: Viewer): Viewer;
 };
 const { traced, outsideTrace } = (await import(tracePath)) as {
@@ -120,6 +124,46 @@ test("outside a request and a job nobody is handed a caller, and a request's cou
       expect(() => kit.handOut(member)).toThrow(/within a request or a job/);
     });
   }));
+
+/** The app's own src/lib/viewer.server.ts, where `session` is what the request at hand is signed in as. */
+function viewerOf(session: () => { user: object } | null) {
+  type Auth = Parameters<typeof viewerModule>[0];
+  const source = viewerModule({ signIn: { providers: ["google"] } } as unknown as Auth)
+    .replace(/^import .*$/gm, "")
+    .replace("export async function", "async function");
+  const read = vi.fn(async () => session());
+  const currentViewer = new Function(
+    "currentRun",
+    "traceWho",
+    "getRequestHeaders",
+    "auth",
+    `${stripTypeScriptTypes(source)}\nreturn currentViewer;`,
+  )(
+    kit.currentRun,
+    () => {},
+    () => new Headers(),
+    { api: { getSession: read } },
+  ) as () => Promise<Viewer | null>;
+  return { currentViewer, read };
+}
+
+test("a timer or a job is asked for whom it runs, never for the session its clock began in (T5605)", async () => {
+  // A clock keeps what the request that started it held, its session too.
+  const { currentViewer, read } = viewerOf(() => ({ user: member }));
+  await request(async () => {
+    expect(await currentViewer()).toMatchObject({ id: "u1" });
+    expect(await kit.asApp("daily", currentViewer)).toEqual(app);
+    await outsideTrace(async () => {
+      expect(await kit.asCaller(app, currentViewer)).toEqual(app);
+      // What follows a change nobody is named for: nobody, and not that person.
+      expect(await kit.asCaller(null, currentViewer)).toBeNull();
+      expect(await kit.asCaller(member, currentViewer)).toEqual(member);
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    // In a request the session says who asks, also in code that runs as somebody else.
+    expect(await kit.asCaller(app, currentViewer)).toMatchObject({ id: "u1" });
+  });
+});
 
 test("a test's caller counts in every request of the test, and is made in a test run only", async () => {
   const caller = kit.testCaller(member);
