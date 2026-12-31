@@ -470,6 +470,51 @@ test("the first Reject puts the focus in the reason's field, and Cancel puts it 
   expect(seen.focused).toBe("Reject");
 });
 
+/** The sign-in card on a page of its own, and the submit of the form it shows. */
+async function signIn(onSendCode: () => Promise<unknown>) {
+  vi.stubGlobal("window", new EventTarget());
+  const { SignIn } = await kit("SignIn");
+  const { doc, seen, attach } = page();
+  const invitation = { email: "ada@example.com", role: "member" };
+  const props = { appName: "Example", providers: ["email"], missing: [], codes: true, invitation };
+  const draw = () => render(SignIn as Component, { ...props, onSendCode, onCode: vi.fn() }, attach);
+  const send = () => {
+    const form = all(draw()).find((e) => e.props["data-part"] === "email") as Element;
+    return (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault() {} });
+  };
+  const step = () => all(draw()).find((e) => e.type === "form")?.props["data-part"];
+  return { doc, seen, draw, send, step };
+}
+
+test("signing in, the code's field takes the focus once drawn, and the address on the way back", async () => {
+  const { seen, draw, send, step } = await signIn(vi.fn().mockResolvedValue(undefined));
+  draw();
+  expect(seen.focused).toBeUndefined();
+  await send();
+  early();
+  expect(seen.focused).toBeUndefined();
+  expect(step()).toBe("code");
+  expect(seen.focused).toBe("input");
+  seen.focused = undefined;
+  press(draw(), "Use another address");
+  expect(step()).toBe("email");
+  expect(seen.focused).toBe("input");
+});
+
+test("someone who has moved on while the code was sent, or whose code was not sent, keeps their place", async () => {
+  const moved = await signIn(vi.fn().mockResolvedValue(undefined));
+  moved.doc.activeElement = { matches: () => false, closest: () => null };
+  await moved.send();
+  expect(moved.step()).toBe("code");
+  expect(moved.seen.focused).toBeUndefined();
+  hooks.values.clear();
+  hooks.effects.clear();
+  const refused = await signIn(vi.fn().mockRejectedValue(new Error("Not now")));
+  await refused.send();
+  expect(refused.step()).toBe("email");
+  expect(refused.seen.focused).toBeUndefined();
+});
+
 test("a refused decision says why and puts the focus there", async () => {
   const onDecide = vi.fn().mockRejectedValueOnce(new Error("Not now")).mockResolvedValue(undefined);
   const { seen, draw } = await waiting(onDecide);
