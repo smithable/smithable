@@ -277,7 +277,7 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
 const setSiteButton: Operation<{ page: string; section?: string }> = {
   name: "setSiteButton",
   summary:
-    "Give the public site's header one filled button, beside its menu: the page it opens, or a section of that page; none takes it away. Its label is the text menus.button.label. Use it when there is one main thing for visitors to do, such as book a class.",
+    "Give the public site's header one filled button, beside its menu: the page it opens, or a section of that page; none takes it away. Its label is the text menus.button.label. Use it when there is one main thing for visitors to do, such as book a class. Choose a destination already on the public site. Never widen access for a button.",
   sets: ["smithable.yml:siteNavigation.button", "smithable.yml:siteNavigation.button.**"],
   schema: {
     type: "object",
