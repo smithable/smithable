@@ -2,7 +2,7 @@
 // spec (src/generated/app.answers.json), and at nothing else. The framework decides which route an
 // address means, in every spelling; here a route answers only the methods it is listed with, and
 // a server function only when it is listed.
-import { readFileSync, statSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 import type { AnyRoute } from "@tanstack/react-router";
 
 interface Entry {
@@ -22,6 +22,9 @@ interface Listed {
 
 const FILE = "src/generated/app.answers.json";
 const FUNCTIONS = "/_serverFn/";
+/** The trial: what would be refused is written here, and let through where that can be done. */
+const COUNT = process.env.LISTED_COUNT;
+const letThrough = (answer: Response) => (COUNT ? undefined : answer);
 
 export function listOf(entries: readonly Entry[]): Listed {
   const routes = new Map<string, Set<string>>();
@@ -57,6 +60,7 @@ const INSTEAD =
 
 function refuse(what: string): Response {
   console.warn(`Not on the list of what the app answers: ${what}`);
+  if (COUNT) appendFileSync(COUNT, `${what}\n`);
   return new Response(
     import.meta.env.DEV ? `The app's spec does not name ${what}. ${INSTEAD}` : "Not found",
     {
@@ -77,7 +81,7 @@ export function refusedCall(pathname: string): Response | undefined {
   if (!pathname.startsWith(FUNCTIONS)) return undefined;
   const id = pathname.slice(FUNCTIONS.length).split("/")[0] as string;
   if (listed.functions.has(id)) return undefined;
-  if (!import.meta.env.DEV) return refuse("a server function");
+  if (!import.meta.env.DEV) return letThrough(refuse(`a server function ${id}`));
   let name = id;
   try {
     const made = JSON.parse(Buffer.from(id, "base64url").toString("utf8"));
@@ -86,7 +90,7 @@ export function refusedCall(pathname: string): Response | undefined {
   } catch {
     // Not a name the development server gives.
   }
-  return listed.functions.has(name) ? undefined : refuse(`the server function ${name}`);
+  return listed.functions.has(name) ? undefined : letThrough(refuse(`the server function ${name}`));
 }
 
 type Handler = (ctx: { request: Request; next: () => unknown }) => unknown;
@@ -127,7 +131,8 @@ function hold(route: AnyRoute, id: string, listed: Listed): void {
   const other: Handler = ({ request, next }) =>
     page && (request.method === "GET" || request.method === "HEAD")
       ? next()
-      : refuse(methods ? `${request.method} at ${id}` : `the route ${id}`);
+      : (letThrough(refuse(methods ? `${request.method} at ${id}` : `the route ${id}`)) ??
+        (route.options.component ? next() : new Response("Not found", { status: 404 })));
   route.options.server = {
     ...route.options.server,
     handlers: {

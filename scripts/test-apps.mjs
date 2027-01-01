@@ -102,6 +102,16 @@ process.env.INCOMING_THREADS_ADDRESS = "help@studio.example";
 /** Apps under test; removed at the end, kept for inspection only with SMITHABLE_KEEP_FAILED=1. */
 const dirs = [];
 sweepKeptApps();
+// The trial of T5873: what the apps would have refused, in one list at the end.
+process.env.LISTED_COUNT = join(tmpdir(), `listed-count-${process.pid}.txt`);
+process.on("exit", () => {
+  const path = process.env.LISTED_COUNT;
+  const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : [];
+  const counts = new Map();
+  for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
+  console.log(`LISTED_COUNT ${examples.join(",")}: ${lines.length} in all`);
+  for (const [line, n] of counts) console.log(`LISTED_COUNT ${examples.join(",")} ${n} x ${line}`);
+});
 
 function step(name, fn) {
   try {
