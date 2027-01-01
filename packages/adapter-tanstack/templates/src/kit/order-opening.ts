@@ -109,6 +109,7 @@ export function ordering(
       const until = change(now)?.toISOString() ?? null;
       const taking = open(now);
       return {
+        asOf: now.toISOString(),
         open: taking,
         opens: taking ? null : until,
         until,

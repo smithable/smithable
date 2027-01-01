@@ -1763,7 +1763,10 @@ test("closing holds the details form and the tab keeps its basket", async () => 
   expect(status && childrenMatching(status, (e) => e.props.children === "Sold out")).toHaveLength(
     1,
   );
+  const kept = "Your order is kept. You can send it when we open again.";
+  expect(childrenMatching(status, (e) => e.props.children === kept)).toHaveLength(1);
   expect(page.kept.get("order:/")).toBe('{"1":1}');
   menu.open = true;
+  expect(childrenMatching(page.draw(), (e) => e.props.children === kept)).toHaveLength(0);
   expect(page.form()?.props.hold).toBe(false);
 });

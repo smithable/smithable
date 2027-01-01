@@ -49,6 +49,7 @@ const { numberLocaleOf, numberLocaleFrom } = (await import(numberDisplayPath)) a
 };
 const time = (await import(timePath)) as {
   whenOf(text: string): When;
+  orderTime(instant: string, asOf: string, zone: string): string;
   dateText(
     when: When,
     shown?: {
@@ -220,4 +221,16 @@ test("the generator writes the app's own formats into the kit, the numbers from 
     '= { date: "month-day", week: "sunday", numbers: "point" };',
   );
   expect(formats("", "sv")).toContain('numbers: "comma" };');
+});
+
+test("reopening times use local calendar days across midnight and a clock change", async () => {
+  const opening = (at: string) => time.orderTime(at, "2027-03-27T22:30Z", "Europe/Mariehamn");
+  expect(opening("2027-03-28T08:52Z")).toBe("today at 11:52");
+  expect(opening("2027-03-28T21:15Z")).toBe("tomorrow at 00:15");
+  expect(opening("2027-03-30T08:00Z")).toBe("Tuesday 30 Mar, 11:00");
+  time.clockFrom(() => "12h");
+  expect(opening("2027-03-29T08:00Z")).toBe(`tomorrow at 11:00${NBSP}AM`);
+  const swedishPath: string = "../templates/src/kit/words/sv.ts";
+  const { w } = await import(swedishPath);
+  expect(w.orderReopens(w.orderTomorrow("11:00"))).toBe("Vi öppnar igen i morgon kl. 11:00.");
 });

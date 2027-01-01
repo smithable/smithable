@@ -16,7 +16,7 @@ import { moneyText } from "./format";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
 import type { Once } from "./once";
-import { clockText, dateText, whenAt } from "./time-text";
+import { clockText, dateText, orderTime, whenAt } from "./time-text";
 import { w } from "./words";
 
 /** One thing to choose, as the menu gives it. */
@@ -40,6 +40,8 @@ export interface Menu {
   opens: string | null;
   /** When staff can override hours, refresh at a change and while the page is in use. */
   until?: string | null;
+  /** The server time used for "today" and "tomorrow", also during hydration. */
+  asOf?: string;
   note?: string | null;
   /** The earliest time an order may be wanted for (an ISO time), when the page holds one to it. */
   earliest?: string | null;
@@ -193,8 +195,8 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         ),
       };
   const opens = menu.opens
-    ? menu.until !== undefined
-      ? dateText(whenAt(menu.opens, app.timeZone), { weekday: "long", time: true })
+    ? menu.asOf
+      ? orderTime(menu.opens, menu.asOf, app.timeZone)
       : (({ weekday, hour, minute }) => `${w.weekdays[weekday]} ${clockText(hour, minute)}`)(
           whenAt(menu.opens, app.timeZone),
         )
@@ -267,6 +269,9 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
                     >
                       {menu.note}
                     </p>
+                  )}
+                  {!menu.open && step === "details" && (
+                    <p className="mt-2 text-sm">{w.orderKept}</p>
                   )}
                 </div>
               </div>

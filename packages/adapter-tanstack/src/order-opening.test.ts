@@ -21,6 +21,7 @@ test("a message follows hours and yields to a decision's note without exposing f
   ];
   const menu = (time: string) => ordering(rows, hours, at(time), "UTC").menu(false);
   expect(menu("09:00")).toEqual({
+    asOf: at("09:00").toISOString(),
     open: false,
     note: "Winter menu",
     opens: at("11:00").toISOString(),
