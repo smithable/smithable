@@ -5,6 +5,7 @@ import { useContext, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Dialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { ModelForm } from "./ModelForm";
 import { type AppUi, type ModelUi, type Options, textMarker } from "./model";
 import { RowName } from "./Overflow";
@@ -59,7 +60,7 @@ export function ActionButton({
   const dismissForm = useRef<(() => void) | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [formPending, setFormPending] = useState(false);
+  const [{ dirty, pending }, setDismissStatus] = useState({ dirty: false, pending: false });
   const [options, setOptions] = useState<Options>();
   const asking = useRef<HTMLDialogElement>(null);
   const [question, setQuestion] = useState<{ text: string; offered: boolean }>();
@@ -190,14 +191,15 @@ export function ActionButton({
           ref={dialog}
           aria-label={label}
           heading={<h2 className="text-lg">{label}</h2>}
-          pending={formPending}
+          pending={pending}
+          protectedDraft={dirty}
           onDismiss={(form) => {
             if (dismissForm.current) dismissForm.current();
-            else form.close();
+            else closeDialog(form);
           }}
           onClose={() => {
             setFormOpen(false);
-            setFormPending(false);
+            setDismissStatus({ dirty: false, pending: false });
             opener.current?.focus();
           }}
           className="m-auto w-full max-w-lg border bg-card p-0 text-left whitespace-normal text-card-foreground backdrop:bg-black/50"
@@ -213,13 +215,13 @@ export function ActionButton({
                 {...(options ? { options } : {})}
                 submitLabel={label}
                 dismissRef={dismissForm}
-                onDismissPending={setFormPending}
+                onDismissStatus={setDismissStatus}
                 onSubmit={async (values, sent) => {
                   // A refusal stays in the form, which shows it; done, the dialog closes.
                   await onRun(values as Record<string, unknown>, sent);
-                  dialog.current?.close();
+                  closeDialog(dialog.current);
                 }}
-                onCancel={() => dialog.current?.close()}
+                onCancel={() => closeDialog(dialog.current)}
               />
             )}
           </div>

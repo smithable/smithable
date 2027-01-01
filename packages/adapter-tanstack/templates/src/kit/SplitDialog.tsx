@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Dialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
@@ -51,7 +52,7 @@ export function SplitButton({
     setFailure(undefined);
     try {
       const id = await run([...picked]);
-      dialog.current?.close();
+      closeDialog(dialog.current);
       try {
         sessionStorage.setItem(NOTICE, JSON.stringify({ model, id, from: title }));
       } catch {

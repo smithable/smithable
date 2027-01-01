@@ -5,6 +5,7 @@ import { type ReactNode, useId, useRef, useState } from "react";
 import { cn } from "#/lib/utils";
 import { AppearancePicker } from "./AppearancePicker";
 import { Dialog, DiscardDialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { PersonTime } from "./PersonTime";
 import type { Person } from "./time-text";
 import { w } from "./words";
@@ -28,7 +29,7 @@ export function SettingsButton({
   const [open, setOpen] = useState(false);
   const [{ dirty, busy }, setStatus] = useState({ dirty: false, busy: false });
   const [discard, setDiscard] = useState(false);
-  const close = () => dialog.current?.close();
+  const close = () => closeDialog(dialog.current);
   const dismiss = () => {
     if (busy) return;
     if (dirty) setDiscard(true);
@@ -56,6 +57,7 @@ export function SettingsButton({
         aria-labelledby={titleId}
         data-kit="settings"
         pending={busy}
+        protectedDraft={dirty}
         onDismiss={dismiss}
         onClose={() => {
           setOpen(false);

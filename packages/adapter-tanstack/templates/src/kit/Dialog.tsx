@@ -1,7 +1,15 @@
-import { X } from "lucide-react";
-import { type ComponentProps, type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type RefObject,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Button } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
+import { closeDialog, wasAllowedToClose, watchDialogRequests } from "./dialog-requests";
 import { focusAfter } from "./focus";
 import { w } from "./words";
 
@@ -37,7 +45,9 @@ export function DialogClose({
           {w.close}
         </span>
       )}
-      <X aria-hidden className="size-5" />
+      <span aria-hidden className="font-sans text-2xl leading-none">
+        ×
+      </span>
     </button>
   );
 }
@@ -45,33 +55,56 @@ export function DialogClose({
 /** Native dialogs give the top layer Escape and restore focus to the control that opened it. */
 export function Dialog({
   children,
+  ref,
   heading,
   closeBarClassName,
-  onDismiss = (dialog) => dialog.close(),
+  onDismiss = closeDialog,
   pending,
+  protectedDraft,
   onClose,
   ...props
-}: Omit<ComponentProps<"dialog">, "onCancel"> & {
+}: Omit<ComponentProps<"dialog">, "onCancel" | "ref"> & {
+  ref: RefObject<HTMLDialogElement | null>;
   heading?: ReactNode;
   closeBarClassName?: string;
   onDismiss?: (dialog: HTMLDialogElement) => void;
   pending?: boolean;
+  protectedDraft?: boolean;
 }) {
+  const dismiss = (dialog: HTMLDialogElement) => {
+    if (!pending) onDismiss(dialog);
+  };
+  const dismissWithEscape = useEffectEvent(dismiss);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const dialog = ref.current;
+    return watchDialogRequests(dialog, () => dismissWithEscape(dialog));
+  }, [ref]);
   return (
     <dialog
       {...props}
+      ref={ref}
       className={cn("rounded-xl", props.className)}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
-        event.preventDefault();
         event.stopPropagation();
-        if (!pending) onDismiss(event.currentTarget);
+        if (event.cancelable) {
+          event.preventDefault();
+          dismiss(event.currentTarget);
+        }
       }}
       onClose={(event) => {
         if (event.target !== event.currentTarget) return;
         event.stopPropagation();
         const dialog = event.currentTarget;
+        const allowed = wasAllowedToClose(dialog);
         if (dialog.open) return;
+        // A platform close request may still close a native dialog, e.g. Android Back.
+        if (!allowed && (pending || protectedDraft) && dialog.isConnected) {
+          dialog.showModal();
+          dismiss(dialog);
+          return;
+        }
         const parent = dialog.parentElement?.closest("dialog[open]");
         const menu = dialog.parentElement?.closest("details[open]");
         onClose?.(event);
@@ -106,7 +139,7 @@ export function Dialog({
           onClick={(event) => {
             event.stopPropagation();
             const dialog = event.currentTarget.closest("dialog");
-            if (dialog) onDismiss(dialog);
+            if (dialog) dismiss(dialog);
           }}
         />
       </div>
@@ -125,11 +158,13 @@ export function DiscardDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
+  const answered = useRef(false);
   useLayoutEffect(() => {
     ref.current?.showModal();
   }, []);
   function answer(leave: boolean) {
-    ref.current?.close();
+    answered.current = true;
+    closeDialog(ref.current);
     if (leave) onDiscard();
     else onStay();
   }
@@ -138,6 +173,9 @@ export function DiscardDialog({
       ref={ref}
       aria-labelledby={title}
       onDismiss={() => answer(false)}
+      onClose={() => {
+        if (!answered.current) onStay();
+      }}
       heading={
         <h2 id={title} className="text-lg">
           {w.leaveWithoutSaving}

@@ -363,6 +363,7 @@ export const w = {
   fieldsToFix: (n: number) => (n === 1 ? "1 fält att rätta:" : `${n} fält att rätta:`),
   keepEditing: "Fortsätt redigera",
   discardChanges: "Kasta ändringarna",
+  leaveWithout: "Lämna utan att spara",
   leaveWithoutSaving: "Lämna utan att spara?",
   trashKeepsIt: "Den ligger kvar i papperskorgen i 30 dagar och kan återställas där.",
   checkingPlaces: "Kontrollerar platser…",

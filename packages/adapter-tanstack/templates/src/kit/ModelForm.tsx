@@ -64,7 +64,7 @@ interface ModelFormProps<S extends z.ZodType> {
   onCancel?: () => void;
   /** A containing dialog requests the same guarded dismissal as the form's Cancel button. */
   dismissRef?: Ref<() => void>;
-  onDismissPending?: (pending: boolean) => void;
+  onDismissStatus?: (status: { dirty: boolean; pending: boolean }) => void;
   /** The cancel button's text, e.g. "Back" in a step of an onboarding. */
   cancelLabel?: string;
   /** Deletes the record; `together` takes what points to it along (docs/design/delete-together.md). */
@@ -160,8 +160,8 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // Fields still working on their value (a picture on its way): saving now would leave it out.
   const [working, setWorking] = useState(0);
   const pending = busy || working > 0;
-  const { onDismissPending } = props;
-  useLayoutEffect(() => onDismissPending?.(pending), [onDismissPending, pending]);
+  const { onDismissStatus } = props;
+  useLayoutEffect(() => onDismissStatus?.({ dirty, pending }), [onDismissStatus, dirty, pending]);
   const [discard, setDiscard] = useState(false);
   const dismiss = () => {
     if (!props.dismissRef) return onCancel?.();
@@ -181,9 +181,14 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       !leaving.current && (dirty || [...(props.rows ?? [])].some((row) => row.unsaved())),
     withResolver: true,
   });
-  // An action may still be saving even though the usual form guard lets a successful save navigate.
+  // During a save, the action can navigate to its result. Browser history traversal still waits.
   useBlocker({
-    shouldBlockFn: () => Boolean(props.dismissRef && pending),
+    shouldBlockFn: ({ action }) =>
+      Boolean(
+        props.dismissRef &&
+          pending &&
+          (!leaving.current || (action !== "PUSH" && action !== "REPLACE")),
+      ),
     enableBeforeUnload: () => Boolean(props.dismissRef && pending),
   });
   // Computed fields follow what has been entered so far.

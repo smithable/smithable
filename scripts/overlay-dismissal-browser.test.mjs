@@ -154,10 +154,28 @@ test("generated overlays dismiss only the active layer at both widths", {
           await focusOn(cross(dialog));
           assert.equal(await saved(page), "Original");
 
+          // Repeated requests used to eventually bypass the browser's cancel handler.
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Escape");
+            await discard.waitFor();
+            await page.keyboard.press("Escape");
+            await gone(discard);
+            assert.equal(await field.inputValue(), "Draft record");
+          }
+          // A platform request that closes the native window without a cancelable event.
+          await dialog.evaluate((window) => window.close());
+          await discard.waitFor();
+          await cross(discard).click();
+          assert.equal(await field.inputValue(), "Draft record");
+
           await dialog.getByRole("button", { name: "Edit record", exact: true }).click();
           await dialog.getByRole("status").filter({ hasText: "Wait for the changes" }).waitFor();
-          await page.keyboard.press("Escape");
-          assert.ok(await dialog.isVisible());
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Escape");
+            assert.ok(await dialog.isVisible());
+          }
+          await dialog.evaluate((window) => window.close());
+          await dialog.waitFor();
           assert.ok(await cross(dialog).isDisabled());
           await page.evaluate(() => window.finishOverlayWrite(false));
           await dialog.getByRole("alert").waitFor();
@@ -183,6 +201,17 @@ test("generated overlays dismiss only the active layer at both widths", {
           assert.equal(await menu.getAttribute("open"), null);
         },
       );
+
+      await device.test("an action can navigate to the record it copied while saving", async () => {
+        await page.getByRole("button", { name: "Copy record", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Copy record", exact: true });
+        await dialog.getByRole("textbox", { name: "Record name" }).fill("Copied record");
+        await dialog.getByRole("button", { name: "Copy record", exact: true }).click();
+        await dialog.getByRole("status").filter({ hasText: "Wait for the changes" }).waitFor();
+        await page.evaluate(() => window.finishOverlayWrite(true));
+        await page.waitForURL("**/copied/2");
+        await gone(dialog);
+      });
 
       await device.test("confirmation paths never perform the offered operation", async () => {
         const menu = page.locator('[data-part="more-actions"]').nth(1);

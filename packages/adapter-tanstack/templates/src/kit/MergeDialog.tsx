@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Dialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { formatValue } from "./format";
 import { mergeLabels } from "./merge-labels";
 import type { AppUi, ModelUi } from "./model";
@@ -176,7 +177,7 @@ export function MergeDialog({
     setFailure(undefined);
     try {
       const made = await run(ids, choices, remove);
-      dialog.current?.close();
+      closeDialog(dialog.current);
       if (into === "new") rememberCombined(model, Number(made), titles, remove);
       await onDone({
         kept: { id: ids[0] as number, title: titles[0] ?? "" },

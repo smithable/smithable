@@ -11,7 +11,7 @@ export function PersonTime({
   onStatus,
 }: {
   onTime: (time: Person) => Promise<void>;
-  onStatus: (status: { dirty: boolean; busy: boolean }) => void;
+  onStatus?: (status: { dirty: boolean; busy: boolean }) => void;
 }) {
   const [before, setBefore] = useState(personNow);
   const [time, setTime] = useState(before);
@@ -19,7 +19,7 @@ export function PersonTime({
   const [failure, setFailure] = useState<string>();
   const id = useId();
   const changed = time.zone !== before.zone || time.clock !== before.clock;
-  useLayoutEffect(() => onStatus({ dirty: changed, busy }), [changed, busy, onStatus]);
+  useLayoutEffect(() => onStatus?.({ dirty: changed, busy }), [changed, busy, onStatus]);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);

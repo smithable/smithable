@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label } from "#/components/ui/input";
 import { Dialog, DiscardDialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -32,7 +33,7 @@ export function NameDialog({
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
-  const close = () => dialog.current?.close();
+  const close = () => closeDialog(dialog.current);
   const dismiss = () => {
     if (busy) return;
     if (value !== name) setDiscard(true);
@@ -45,7 +46,7 @@ export function NameDialog({
     setFailure(undefined);
     try {
       await onSave(value.trim());
-      dialog.current?.close();
+      close();
     } catch (error) {
       setFailure(refusalText(error, w.tryAgain));
       setBusy(false);
@@ -60,6 +61,7 @@ export function NameDialog({
       onClose={onClose}
       onDismiss={dismiss}
       pending={busy}
+      protectedDraft={value !== name}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md border bg-card p-0 text-card-foreground backdrop:bg-black/50"
     >
       <form method="post" onSubmit={save} className="space-y-4">

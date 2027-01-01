@@ -1,6 +1,7 @@
 import {
   createBrowserHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterContextProvider,
 } from "@tanstack/react-router";
@@ -217,6 +218,14 @@ function Fixture() {
         }}
         onRun={async (value) => setStored(String(value?.name))}
       />
+      <ActionButton
+        label="Copy record"
+        ask={{ ui, schema: z.object({ name: z.string() }), app, initial: { name: stored } }}
+        onRun={async () => {
+          await waitForSave();
+          await router.navigate({ to: "/copied/$recordId", params: { recordId: "2" } });
+        }}
+      />
       <Overflow all>
         <ActionButton
           label="Send notice"
@@ -351,7 +360,12 @@ function Fixture() {
   );
 }
 
-const router = createRouter({ routeTree: createRootRoute(), history: createBrowserHistory() });
+const rootRoute = createRootRoute();
+const routeTree = rootRoute.addChildren([
+  createRoute({ getParentRoute: () => rootRoute, path: "/overlay.html" }),
+  createRoute({ getParentRoute: () => rootRoute, path: "/copied/$recordId" }),
+]);
+const router = createRouter({ routeTree, history: createBrowserHistory() });
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(

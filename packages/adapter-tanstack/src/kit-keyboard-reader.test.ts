@@ -29,6 +29,8 @@ vi.mock("react", () => {
     useState,
     useRef: (current: unknown) => useState(() => ({ current }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useLayoutEffect: () => {},
+    useImperativeHandle: () => {},
     useId: () => `id${hooks.cursor++}-`,
     lazy: () => "lazy",
     useEffect(effect: () => void, deps: unknown[]) {
@@ -114,6 +116,7 @@ const kit = async (file: string) =>
 
 test("Merge into… goes on from its button, not from a choice in the list", async () => {
   const { MergeButton, MergeDialog } = await kit("MergeDialog");
+  const { Dialog } = await kit("Dialog");
   const draw = () =>
     render(MergeButton as Component, {
       label: "Merge",
@@ -128,13 +131,13 @@ test("Merge into… goes on from its button, not from a choice in the list", asy
         ],
       },
     });
-  const picker = { showModal: vi.fn(), close: vi.fn() };
+  const picker = { open: true, showModal: vi.fn(), close: vi.fn() };
   const list = () => all(draw()).find((e) => e.type === "select") as Element;
   const choose = (value: string) =>
     (list().props.onChange as (event: unknown) => void)({ target: { value } });
   const merging = () => all(draw()).find((e) => e.type === MergeDialog)?.props.sides;
   const open = async () => {
-    const dialog = all(draw()).find((e) => e.type === "dialog") as Element;
+    const dialog = all(draw()).find((e) => e.type === Dialog) as Element;
     (dialog.props.ref as { current: unknown }).current = picker;
     picker.showModal.mockClear();
     press(draw(), "Merge into…");
@@ -861,7 +864,7 @@ test("two questions about deleting together on a page are each named by their ow
   const one = () => {
     const dialog = (TogetherDialog as Component)({ facts, what: "“Acme”", rootLabel: "Customer" });
     hooks.pending.length = 0;
-    const [heading, ...more] = all(dialog).filter((e) => e.props.id !== undefined);
+    const [heading, ...more] = all(dialog.props.heading).filter((e) => e.props.id !== undefined);
     expect(more).toEqual([]);
     expect(dialog.props["aria-labelledby"]).toBe(heading?.props.id);
     return heading?.props.id;
@@ -1021,7 +1024,7 @@ test.each(["ModelForm", "InlineRows"])(
   async (file) => {
     const { TEMPLATES } = await import("./templates.gen.js");
     const source = TEMPLATES[`src/kit/${file}.tsx`] as string;
-    expect(source).toMatch(/import \{ focusField[^}]*\} from "\.\/focus";/);
+    expect(source).toMatch(/import \{[^}]*\bfocusField\b[^}]*\} from "\.\/focus";/);
     expect(source).not.toMatch(/getElementById\([^)]*\)\?\.focus/);
   },
 );

@@ -369,6 +369,7 @@ export const w = {
   fieldsToFix: (n: number) => (n === 1 ? "1 field to fix:" : `${n} fields to fix:`),
   keepEditing: "Keep editing",
   discardChanges: "Discard changes",
+  leaveWithout: "Leave without saving",
   leaveWithoutSaving: "Leave without saving?",
   trashKeepsIt: "It stays in the trash for 30 days, where it can be restored.",
   checkingPlaces: "Checking places…",

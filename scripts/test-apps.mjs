@@ -7496,7 +7496,7 @@ async function statusFlow(base) {
     // It asks for the update's message in a dialog first.
     const dialog = page.getByRole("dialog", { name: "Reopen" });
     await dialog.getByLabel("Message").fill("The errors are back; we are looking again.");
-    await dialog.getByRole("button", { name: "Reopen" }).click();
+    await dialog.getByRole("button", { name: "Reopen", exact: true }).click();
     await row.getByText("Investigating").waitFor({ timeout: 10000 * P });
     await row.getByRole("button", { name: "Reopen" }).waitFor({ state: "detached" });
     const fits = await page
@@ -10993,7 +10993,7 @@ async function sentLinkFlow(dir, base) {
     await withdraw.click();
     await page
       .getByRole("dialog", { name: "Withdraw links" })
-      .getByRole("button", { name: "Withdraw links" })
+      .getByRole("button", { name: "Withdraw links", exact: true })
       .click();
     await withdraw.waitFor({
       state: "detached",
@@ -11090,7 +11090,7 @@ async function copyFlow(dir, base) {
     await first.getByRole("button", { name: "Duplicate", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Duplicate" });
     await dialog.getByLabel("Number").fill("COPY-900");
-    await dialog.getByRole("button", { name: "Duplicate" }).click();
+    await dialog.getByRole("button", { name: "Duplicate", exact: true }).click();
     // The copy's own page, with its number and the lines that came along.
     await page.waitForURL(/\/invoices\/\d+$/);
     await page
@@ -12266,7 +12266,7 @@ async function siteHeaderFlow(base) {
     await more.locator("summary").click();
     await more.getByRole("link").first().waitFor();
     await page.keyboard.press("Escape");
-    const menuButton = page.getByRole("banner").getByRole("button", { name: "Menu" });
+    const menuButton = page.getByRole("banner").locator('button[aria-controls="site-menu"]');
     await rename(was);
     await page.setViewportSize({ width: 390, height: 600 });
     await open(page, base);
@@ -12274,6 +12274,8 @@ async function siteHeaderFlow(base) {
     // Escape closes it from its own button too, where the focus is when it opens.
     await menuButton.press("Enter");
     await phone.waitFor();
+    if ((await menuButton.getAttribute("aria-label")) !== "Close menu")
+      throw new Error("open menu does not offer to close");
     await page.keyboard.press("Escape");
     await phone.waitFor({ state: "hidden" });
     await menuButton.click();

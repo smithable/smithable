@@ -10,6 +10,8 @@ affects:
     - src/kit/Ask.tsx
     - src/kit/Calendar.tsx
     - src/kit/ConfirmDialog.tsx
+    - src/kit/Dialog.tsx
+    - src/kit/dialog-requests.ts
     - src/kit/Filters.tsx
     - src/kit/ImportDialog.tsx
     - src/kit/LandingLayout.tsx
@@ -17,6 +19,7 @@ affects:
     - src/kit/ModelForm.tsx
     - src/kit/NameDialog.tsx
     - src/kit/Overflow.tsx
+    - src/kit/PersonTime.tsx
     - src/kit/PictureDialog.tsx
     - src/kit/Reading.tsx
     - src/kit/SearchBox.tsx
