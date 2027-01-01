@@ -4,7 +4,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { Dialog } from "./Dialog";
 import { type Cleared, type InUse, inUseFacts } from "./refusal";
 import { w } from "./words";
@@ -88,13 +87,15 @@ export function TogetherDialog({
       pending={busy}
       data-part="together"
       aria-labelledby={title}
-      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
-      onClose={onClose}
-    >
-      <Card className="space-y-4 border-0 p-card shadow-none">
+      heading={
         <h2 id={title} className="text-lg">
           {facts.together ? w.moveToTrashAsk(what) : w.cannotDeleteUsed(facts.title, list)}
         </h2>
+      }
+      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
+      onClose={onClose}
+    >
+      <div className="space-y-4">
         <div className="space-y-2 text-muted-foreground">
           {facts.together ? (
             <p>{w.goesWith(list, n)}</p>
@@ -120,7 +121,7 @@ export function TogetherDialog({
             </Button>
           )}
         </div>
-      </Card>
+      </div>
     </Dialog>
   );
 }

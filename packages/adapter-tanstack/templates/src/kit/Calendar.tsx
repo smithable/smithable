@@ -725,13 +725,21 @@ export function Calendar({
         ref={panel}
         onClose={closed}
         aria-labelledby="calendar-record"
-        className="m-auto w-[calc(100%-2.5rem)] max-w-sm rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
-      >
-        {shown ? (
-          <>
+        heading={
+          shown ? (
             <h2 id="calendar-record" className="text-lg">
               {shown.title}
             </h2>
+          ) : search.open !== undefined ? (
+            <p id="calendar-record" role="status">
+              {w.notInCalendar}
+            </p>
+          ) : undefined
+        }
+        className="m-auto w-[calc(100%-2.5rem)] max-w-sm border bg-card p-0 text-card-foreground backdrop:bg-black/50"
+      >
+        {shown && (
+          <>
             {shown.badge && (
               <p data-part="window-mark" className="mt-1 text-sm">
                 {shown.badge}
@@ -741,12 +749,6 @@ export function Calendar({
             {shown.said && <p className="mt-1 text-sm">{shown.said}</p>}
             {details && <div className="mt-4">{details(shown.id)}</div>}
           </>
-        ) : (
-          search.open !== undefined && (
-            <p id="calendar-record" role="status">
-              {w.notInCalendar}
-            </p>
-          )
         )}
         <div className="mt-6 flex justify-end">
           <Button type="button" variant="outline" onClick={() => panel.current?.close()}>

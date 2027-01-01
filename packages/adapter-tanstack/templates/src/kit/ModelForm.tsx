@@ -772,11 +772,13 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               ref={confirmTell}
               aria-labelledby={`${formId}tell`}
               onClose={() => focusAfter(() => saveButton.current)}
-              className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
+              heading={
+                <h2 id={`${formId}tell`} className="text-lg">
+                  {initial ? w.saveTheChange : w.saveAnyway}
+                </h2>
+              }
+              className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
             >
-              <h2 id={`${formId}tell`} className="text-lg">
-                {initial ? w.saveTheChange : w.saveAnyway}
-              </h2>
               <ul className="mt-2 space-y-1">
                 {telling?.changes.map((c) => (
                   <li key={c.label}>

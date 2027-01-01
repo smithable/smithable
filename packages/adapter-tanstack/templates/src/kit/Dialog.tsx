@@ -60,6 +60,7 @@ export function Dialog({
   return (
     <dialog
       {...props}
+      className={cn("rounded-xl", props.className)}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
@@ -86,11 +87,12 @@ export function Dialog({
     >
       <div
         className={cn(
-          "sticky top-0 z-20 flex items-center justify-end gap-2 bg-card text-card-foreground",
+          "sticky top-0 z-20 flex items-start justify-end gap-2 rounded-t-[inherit] bg-card text-card-foreground",
+          heading && "items-center py-1 ps-card pe-1",
           closeBarClassName,
         )}
       >
-        {heading && <div className="mr-auto">{heading}</div>}
+        {heading && <div className="me-auto min-w-0 wrap-break-word">{heading}</div>}
         {pending && (
           <span role="status" className="rounded-md bg-card px-2 text-sm text-card-foreground">
             {w.finishingChanges}
@@ -108,7 +110,7 @@ export function Dialog({
           }}
         />
       </div>
-      {children}
+      {heading ? <div className="p-card pt-0">{children}</div> : children}
     </dialog>
   );
 }
@@ -136,12 +138,14 @@ export function DiscardDialog({
       ref={ref}
       aria-labelledby={title}
       onDismiss={() => answer(false)}
-      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+      heading={
+        <h2 id={title} className="text-lg">
+          {w.leaveWithoutSaving}
+        </h2>
+      }
+      className="m-auto w-[calc(100%-2.5rem)] max-w-md border bg-card p-0 text-card-foreground backdrop:bg-black/50"
     >
-      <h2 id={title} className="text-lg">
-        {w.leaveWithoutSaving}
-      </h2>
-      <p className="mt-2 text-muted-foreground">{w.editsWillBeLost}</p>
+      <p className="text-muted-foreground">{w.editsWillBeLost}</p>
       <div className="mt-6 flex flex-wrap justify-end gap-3">
         <Button type="button" variant="outline" onClick={() => answer(false)}>
           {w.keepEditing}

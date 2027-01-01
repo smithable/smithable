@@ -67,10 +67,10 @@ export function SettingsButton({
             {w.settings}
           </h2>
         }
-        className="m-auto w-[calc(100%-2.5rem)] max-w-sm rounded-xl border bg-card p-card text-left text-sm text-card-foreground backdrop:bg-black/50"
+        className="m-auto w-[calc(100%-2.5rem)] max-w-sm border bg-card p-0 text-left text-sm text-card-foreground backdrop:bg-black/50"
       >
         {open && (
-          <div className="mt-4 space-y-5">
+          <div className="space-y-5">
             <AppearancePicker />
             {onTime && <PersonTime onTime={onTime} onStatus={setStatus} />}
             {children}

@@ -16,6 +16,16 @@ const focusOn = (locator) => locator.and(locator.page().locator(":focus")).waitF
 const gone = (locator) => locator.waitFor({ state: "hidden" });
 const saved = (page) => page.locator('[data-fixture="saved"]').innerText();
 
+async function headingBesideClose(dialog, name) {
+  const heading = await dialog.getByRole("heading", { name, exact: true }).boundingBox();
+  const button = await cross(dialog).boundingBox();
+  const box = await dialog.boundingBox();
+  assert.ok(heading && button && box);
+  assert.ok(heading.x + heading.width < button.x);
+  assert.ok(Math.abs(heading.y + heading.height / 2 - button.y - button.height / 2) <= 8);
+  assert.ok(box.x + box.width - button.x - button.width <= 8);
+}
+
 async function shot(page, name) {
   const directory = process.env.OVERLAY_EVIDENCE;
   if (!directory) return;
@@ -84,7 +94,11 @@ test("generated overlays dismiss only the active layer at both widths", {
     ["phone", { width: 390, height: 720 }],
   ]) {
     await t.test(size, async (device) => {
-      const page = await browser.newPage({ viewport, hasTouch: size === "phone" });
+      const page = await browser.newPage({
+        viewport,
+        hasTouch: size === "phone",
+        reducedMotion: "reduce",
+      });
       const dismissWithPointer = (element) => (size === "phone" ? element.tap() : element.click());
       device.after(() => page.close());
       page.setDefaultTimeout(7500);
@@ -122,10 +136,17 @@ test("generated overlays dismiss only the active layer at both widths", {
           const box = await dialog.boundingBox();
           assert.ok(header && box && header.y >= box.y && header.y < box.y + 75);
           assert.ok(header.width >= 44 && header.height >= 44);
+          await headingBesideClose(dialog, "Edit record");
+          const radii = await dialog.evaluate((window) => [
+            getComputedStyle(window).borderTopRightRadius,
+            getComputedStyle(window.firstElementChild).borderTopRightRadius,
+          ]);
+          assert.ok(radii.every((radius) => Number.parseFloat(radius) > 0));
           await shot(page, `${size}-editor-scrolled`);
           await dismissWithPointer(cross(dialog));
           const discard = page.getByRole("dialog", { name: "Leave without saving?" });
           await discard.waitFor();
+          await headingBesideClose(discard, "Leave without saving?");
           await shot(page, `${size}-discard`);
           await page.keyboard.press("Escape");
           await gone(discard);

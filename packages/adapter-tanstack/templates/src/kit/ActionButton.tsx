@@ -4,7 +4,6 @@
 import { useContext, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { Dialog } from "./Dialog";
 import { ModelForm } from "./ModelForm";
 import { type AppUi, type ModelUi, type Options, textMarker } from "./model";
@@ -159,13 +158,13 @@ export function ActionButton({
         <Dialog
           ref={asking}
           aria-label={label}
+          heading={<h2 className="text-lg">{label}</h2>}
           onClose={() => {
             if (!dialog.current?.open) opener.current?.focus();
           }}
-          className="m-auto w-full max-w-md whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-md border bg-card p-0 text-left whitespace-normal text-card-foreground backdrop:bg-black/50"
         >
-          <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg">{label}</h2>
+          <div className="space-y-4">
             <p className="text-sm">{question?.text}</p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => asking.current?.close()}>
@@ -183,13 +182,14 @@ export function ActionButton({
                 </Button>
               )}
             </div>
-          </Card>
+          </div>
         </Dialog>
       )}
       {ask && (
         <Dialog
           ref={dialog}
           aria-label={label}
+          heading={<h2 className="text-lg">{label}</h2>}
           pending={formPending}
           onDismiss={(form) => {
             if (dismissForm.current) dismissForm.current();
@@ -200,13 +200,10 @@ export function ActionButton({
             setFormPending(false);
             opener.current?.focus();
           }}
-          className="m-auto w-full max-w-lg whitespace-normal bg-transparent p-0 backdrop:bg-black/50"
+          className="m-auto w-full max-w-lg border bg-card p-0 text-left whitespace-normal text-card-foreground backdrop:bg-black/50"
         >
-          <Card className="space-y-4 rounded-xl p-card text-left">
-            <div className="space-y-1">
-              <h2 className="text-lg">{label}</h2>
-              {help && <p className="text-sm text-muted-foreground">{help}</p>}
-            </div>
+          <div className="space-y-4">
+            {help && <p className="text-sm text-muted-foreground">{help}</p>}
             {formOpen && (
               <ModelForm
                 ui={ask.ui}
@@ -225,7 +222,7 @@ export function ActionButton({
                 onCancel={() => dialog.current?.close()}
               />
             )}
-          </Card>
+          </div>
         </Dialog>
       )}
     </span>

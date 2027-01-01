@@ -6,7 +6,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { parseCsv } from "./csv-read";
 import { Dialog } from "./Dialog";
 import { type ImportRefusal, importable } from "./import";
@@ -138,12 +137,12 @@ export function ImportDialog({
         ref={dialog}
         pending={busy}
         aria-label={w.importTitle(tx(ui.pluralLabel))}
+        heading={<h2 className="text-lg">{w.importTitle(tx(ui.pluralLabel))}</h2>}
         // The list loads again with what went in (or came back out).
         onClose={() => (done || undone || stopped) && void router.invalidate()}
-        className="m-auto w-full max-w-2xl bg-transparent p-0 backdrop:bg-black/50"
+        className="m-auto w-full max-w-2xl border bg-card p-0 text-card-foreground backdrop:bg-black/50"
       >
-        <Card className="space-y-4 rounded-xl p-card text-left">
-          <h2 className="text-lg">{w.importTitle(tx(ui.pluralLabel))}</h2>
+        <div className="space-y-4 text-left">
           {!done && (
             <div className="space-y-1">
               <input
@@ -287,7 +286,7 @@ export function ImportDialog({
               </Button>
             )}
           </div>
-        </Card>
+        </div>
       </Dialog>
     </>
   );

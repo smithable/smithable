@@ -4,7 +4,6 @@
 // new) makes a new record from them instead, which they stay beside unless the person removes them.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { Dialog } from "./Dialog";
 import { formatValue } from "./format";
 import { mergeLabels } from "./merge-labels";
@@ -202,14 +201,12 @@ export function MergeDialog({
       pending={busy}
       data-kit="merge-dialog"
       aria-label={tx(label)}
+      heading={<h2 className="text-lg">{tx(label)}</h2>}
       onClose={onClose}
-      className="m-auto w-full max-w-2xl bg-transparent p-0 backdrop:bg-black/50"
+      className="m-auto w-full max-w-2xl border bg-card p-0 text-card-foreground backdrop:bg-black/50"
     >
-      <Card className="space-y-4 rounded-xl p-card text-left">
-        <div className="space-y-1">
-          <h2 className="text-lg">{tx(label)}</h2>
-          {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
-        </div>
+      <div className="space-y-4 text-left">
+        {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
         {into === "chosen" && (
           <label className="grid gap-1 text-sm">
             <span className="font-medium">{w.mergeKeeps}</span>
@@ -319,7 +316,7 @@ export function MergeDialog({
             {tx(label)}
           </Button>
         </div>
-      </Card>
+      </div>
     </Dialog>
   );
 }
@@ -398,10 +395,10 @@ export function MergeButton({
         <Dialog
           ref={picker}
           aria-label={w.mergeInto}
-          className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
+          heading={<h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>}
+          className="m-auto w-full max-w-md border bg-card p-0 text-card-foreground backdrop:bg-black/50"
         >
-          <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>
+          <div className="space-y-4 text-left">
             <select
               aria-label={w.mergeIntoWhich(dialog.ui.label)}
               className="h-9 w-full rounded-md border border-input bg-background px-2"
@@ -436,7 +433,7 @@ export function MergeButton({
                 {w.next}
               </Button>
             </div>
-          </Card>
+          </div>
         </Dialog>
       )}
       {open && (

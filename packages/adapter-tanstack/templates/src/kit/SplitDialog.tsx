@@ -3,7 +3,6 @@
 // record, which says where it came from and offers Undo.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { Dialog } from "./Dialog";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
@@ -88,13 +87,11 @@ export function SplitButton({
         ref={dialog}
         pending={busy}
         aria-label={tx(label)}
-        className="m-auto w-full max-w-lg bg-transparent p-0 backdrop:bg-black/50"
+        heading={<h2 className="text-lg">{tx(label)}</h2>}
+        className="m-auto w-full max-w-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
       >
-        <Card className="space-y-4 rounded-xl p-card text-left">
-          <div className="space-y-1">
-            <h2 className="text-lg">{tx(label)}</h2>
-            {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
-          </div>
+        <div className="space-y-4 text-left">
+          {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{w.splitWhich(plural)}</legend>
             {children.map((c) => (
@@ -131,7 +128,7 @@ export function SplitButton({
               {tx(label)}
             </Button>
           </div>
-        </Card>
+        </div>
       </Dialog>
     </span>
   );
