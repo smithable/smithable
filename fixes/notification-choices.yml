@@ -1,0 +1,8 @@
+id: notification-choices
+title: Notification settings could be saved before the account address was confirmed.
+severity: security
+exposure: Someone confirming their address could inherit choices made earlier.
+introduced: unknown
+affects:
+  kit: [src/kit/push.server.ts, src/kit/sms.server.ts]
+migration: none
