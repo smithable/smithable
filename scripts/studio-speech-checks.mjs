@@ -721,6 +721,8 @@ async function checkSmithCall(page) {
     window.speechFixture.utterances.some((u) => u.text === "I heard you with Smith hidden."),
   );
   assert.equal(heard, "Hi Smith");
+  const spoken = await page.evaluate(() => window.speechFixture.utterances.map((u) => u.text));
+  assert.ok(!spoken.includes(before), "an answer from before the call was said again");
   await speaking.waitFor();
   await endHidden.click();
   await endHidden.waitFor({ state: "hidden" });
