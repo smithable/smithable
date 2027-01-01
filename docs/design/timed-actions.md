@@ -158,8 +158,19 @@ removal of what it names, as outgoing does.
   time had come, which test-apps uses on the starters (a reminder lands in the outbox, an
   overdue invoice changes status, a post publishes). It says how many of the timer's runs failed, and
   then ends with 1.
-- Hosted apps have their process up, so the tick is the app's; a detached app keeps it, since it
-  is in-app code with no host cron.
+- The tick is the app's, in-app code with no host cron, so a detached app keeps it. It needs the
+  process up, and a host may stop an app nobody visits. So after each tick the app works out when
+  it is next due, by its records as they are then: the earliest of every record timer's first time
+  ahead, every clock timer's next minute and the daily jobs' next time. The kit's
+  `next-due.server.ts` keeps it in `DATA_DIR/next-due.json`, `{ "v": 1, "next": <UTC> }`, or `null`
+  when there is none. It is written whole, only when the time changes, and not before every clock
+  has said its own after a start. Nothing else is in the file. A host reads it once the app has
+  stopped and may wake the app a little before; it is a hint the app wrote, so the host checks
+  it as any outside text. A run that failed is not in it: its tries come in the minutes after.
+- The daily jobs in `src/custom/hooks.ts` keep their last time in `DATA_DIR/daily-jobs.json`, so
+  a day passes between them however often the app restarts. They run at the same hour each day,
+  once for the days an app was down, a minute after it starts. The time is saved before they run: a
+  process that stops in them does not run them twice.
 
 ## 6. Settings a timer reads
 

@@ -28,12 +28,13 @@ export function hooksModule(ir: SpecIR, t: Texts, plugins: readonly SpecPlugin[]
 // day. Your reactions go in src/custom/hooks.ts (send an email, update another record, call a
 // service); a plugin's in its own hooks file. A hook runs on the server, in the request that
 // made the change and with the viewer who made it, after the change is saved; a hook that
-// throws fails that request, though the others still run. Daily jobs run in production, a day
-// after the server started, as the app itself.
+// throws fails that request, though the others still run. Daily jobs run in production, once a
+// day whatever restarts there are between, as the app itself.
 import type * as schema from "#/db/schema";
 import type { Viewer } from "#/kit/access";
 import { asApp, asCaller, type Caller } from "#/kit/caller.server";
 import { log } from "#/kit/log.server";
+import { daily, nextDue } from "#/kit/next-due.server";
 import * as custom from "#/custom/hooks";
 ${withHooks.map((p) => `import * as ${p.name} from "./plugins/${p.key}/hooks";`).join("\n")}${withHooks.length ? "\n" : ""}
 export type Hook<Row> = (row: Row, viewer: Caller | null) => void | Promise<void>;
@@ -139,12 +140,23 @@ export async function runDaily(): Promise<void> {
     }
 }
 
-// In production, once a day, starting a day after the server started (pnpm start). The timer
-// never keeps the process alive by itself, so the server still stops when asked to.
+// In production, once a day, the first time a day after the app first ran with a daily job. Looked at a
+// minute after the server starts, so a job whose time passed while the app was down runs then. The
+// timer never keeps the process alive by itself, so the server still stops when asked to.
 if (import.meta.env.SSR && import.meta.env.PROD) {
-  const day = 24 * 60 * 60 * 1000;
-  const tick = () => setTimeout(() => runDaily().finally(tick), day).unref();
-  tick();
+  const look = async () => {
+    if (!sources().some((source) => source.daily?.length)) return nextDue("daily", undefined);
+    let next = Date.now() + 60 * 60 * 1000;
+    try {
+      next = await daily(runDaily);
+    } catch (error) {
+      log.error("The daily jobs could not be looked at", { error });
+    }
+    nextDue("daily", next);
+    setTimeout(look, Math.max(next - Date.now(), 1000)).unref();
+  };
+  nextDue("daily", "starting");
+  setTimeout(look, 60_000).unref();
 }
 `;
 }

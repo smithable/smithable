@@ -1,4 +1,4 @@
 {
-  "limit": 115,
-  "reason": "Find missed times across the recovery window and measure the actual interval."
+  "limit": 143,
+  "reason": "Find missed times across the recovery window, measure the actual interval, and find the next time."
 }
