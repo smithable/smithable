@@ -13,6 +13,7 @@ import {
   toProject,
 } from "./draft.js";
 import { BLANK, draftProjectByOperations } from "./draft-operations.js";
+import { cleanBusinessSubject } from "./draft-subject.js";
 import { PausedError, type Provider } from "./provider.js";
 
 const load = (example: string): SpecFiles => {
@@ -55,6 +56,53 @@ function scripted(answers: unknown[], name = "frontier"): Provider & { prompts: 
 }
 
 describe("starting from a sentence", () => {
+  test.each(["files", "operations"] as const)(
+    "%s drafts carry an optional English business label outside the spec files",
+    async (format) => {
+      for (const [value, expected] of [
+        [" Boat  Hire ", "boat hire"],
+        ["café", "café"],
+        ["Cafe\u0301", "café"],
+        ["İce cream", undefined],
+        ["boat-hire", undefined],
+        ["boat\nhire", undefined],
+        ["dog grooming salon", "dog grooming salon"],
+        ["car repair shop", "car repair shop"],
+        ["best boat hire today", undefined],
+        ["x".repeat(33), undefined],
+        [12, undefined],
+        [undefined, undefined],
+      ]) {
+        const answer =
+          format === "files"
+            ? starters.booking
+            : {
+                operations: [
+                  { op: "setApp", args: { name: "Båtturer" } },
+                  { op: "addModel", args: { model: "Trip", fields: { title: "string!" } } },
+                  { op: "addPage", args: { page: "trips", model: "Trip" } },
+                ],
+              };
+        const provider = scripted([{ ...answer, businessSubject: value }]);
+        const options = {
+          description: "Boka våra båtturer",
+          language: "sv" as const,
+          providers: [provider],
+        };
+        const draft =
+          format === "files"
+            ? await draftProject({ ...options, starter: starters.booking })
+            : await draftProjectByOperations({ ...options, repairs: 0 });
+        if (draft.kind !== "draft") throw Error(draft.message);
+        expect(draft.businessSubject).toBe(expected);
+        expect(cleanBusinessSubject(draft.businessSubject)).toBe(expected);
+        expect(Object.values(draft.files).join("\n")).not.toContain("businessSubject");
+        expect(provider.prompts).toHaveLength(1);
+        expect(provider.prompts[0]).toMatch(/texts are in Swedish[\s\S]*"bageri" is "bakery"/);
+      }
+    },
+  );
+
   test.each(["files", "operations", "vote3"] as const)(
     "%s drafts stop on the first building pause without falling back",
     async (style) => {

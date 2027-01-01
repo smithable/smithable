@@ -62,6 +62,7 @@ export function answerSchema(operations: AnyOperation[], detailed: Set<string>):
     required: ["operations"],
     additionalProperties: false,
     properties: {
+      businessSubject: { type: "string" },
       operations: {
         type: "array",
         items: {

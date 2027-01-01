@@ -1,0 +1,146 @@
+[
+  {
+    "id": "boat-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "vehicle", "boat", "motorboat"]
+  },
+  {
+    "id": "boat-3-sq",
+    "kind": "sample",
+    "tags": ["sample", "vehicle", "boat", "sailing"]
+  },
+  {
+    "id": "cafe-window-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "cafe",
+      "coffee",
+      "interior",
+      "restaurant",
+      "seating",
+      "window",
+      "kiosk",
+      "table-booking",
+      "venue"
+    ]
+  },
+  {
+    "id": "city-chateau-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "city",
+      "castle",
+      "hotel",
+      "architecture",
+      "landmark",
+      "winter",
+      "travel"
+    ]
+  },
+  {
+    "id": "desert-highway-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "road",
+      "highway",
+      "road-trip",
+      "travel",
+      "car",
+      "driving",
+      "sunny",
+      "transport"
+    ]
+  },
+  {
+    "id": "event-concert-b",
+    "kind": "sample",
+    "tags": ["sample", "event", "concert", "music", "indoor", "evening"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "hero-fitness-yoga-class-p",
+    "kind": "hero",
+    "tags": ["hero", "fitness", "yoga", "wellness", "studio", "indoor", "photo-real"]
+  },
+  {
+    "id": "hero-harbour-b",
+    "kind": "hero",
+    "tags": ["hero", "harbour", "harbor", "sea", "boats", "outdoor", "calm"]
+  },
+  {
+    "id": "hero-hotel-b",
+    "kind": "hero",
+    "tags": ["hero", "hotel", "room", "travel", "indoor", "calm"]
+  },
+  {
+    "id": "hero-restaurant-b",
+    "kind": "hero",
+    "tags": ["hero", "restaurant", "food", "dining", "indoor", "warm", "evening"]
+  },
+  {
+    "id": "hero-school-b",
+    "kind": "hero",
+    "tags": ["hero", "school", "education", "classroom", "indoor", "calm"]
+  },
+  {
+    "id": "massage-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "service", "massage", "spa", "wellness"]
+  },
+  {
+    "id": "people-chef-b",
+    "kind": "sample",
+    "tags": ["sample", "people", "chef", "restaurant", "work", "indoor"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "service-massage-b",
+    "kind": "sample",
+    "tags": ["sample", "service", "massage", "health", "indoor", "calm"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "staff-accountant-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "staff", "accountant", "office", "portrait", "person"]
+  },
+  {
+    "id": "staff-gardener-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "staff", "gardener", "garden", "landscaper", "portrait", "person"]
+  },
+  {
+    "id": "table-lamp-p1",
+    "kind": "sample",
+    "tags": ["sample", "table-lamp", "table", "lamp", "lighting", "photo-real"]
+  },
+  {
+    "id": "wedding-flowers-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "wedding",
+      "flowers",
+      "bouquet",
+      "table",
+      "centrepiece",
+      "event",
+      "venue",
+      "florist",
+      "dinner"
+    ]
+  },
+  {
+    "id": "yoga-studio-p1",
+    "kind": "sample",
+    "tags": ["sample", "yoga-studio", "yoga", "studio", "wellness", "photo-real"],
+    "uses": ["filler"]
+  }
+]

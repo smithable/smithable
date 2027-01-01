@@ -1,0 +1,322 @@
+[
+  [
+    "Lighthouse Yoga",
+    "Class",
+    "A yoga studio called Lighthouse with a class schedule",
+    { "businessSubject": "yoga studio" },
+    ["hero-fitness-yoga-class-p", "yoga-studio-p1"],
+    ["hero-fitness-yoga-class-p", "yoga-studio-p1"]
+  ],
+  [
+    "The Fox and Hound",
+    "Dish",
+    "a pub called the fox and hound, with food and beer",
+    { "businessSubject": "pub" },
+    ["hero-food-truck-evening-p", "food-burger-p"],
+    ["hero-food-truck-evening-p", "food-burger-p"]
+  ],
+  [
+    "Apple Tree Nursery",
+    "Child",
+    "Apple Tree is a nursery school for small children",
+    { "businessSubject": "nursery school" },
+    ["hero-school-b", null],
+    ["hero-school-b", null]
+  ],
+  [
+    "Bear Mountain Coffee",
+    "Bean",
+    "Bear Mountain roasts coffee and sells it online",
+    { "businessSubject": "coffee roaster" },
+    ["cafe-barista-b", null],
+    ["cafe-barista-b", null]
+  ],
+  [
+    "Tiger Taxi",
+    "Ride",
+    "A taxi firm named Tiger where people order a ride",
+    { "businessSubject": "taxi" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Rose Garden Hotel",
+    "Room",
+    "Rose Garden is a small hotel with ten rooms",
+    { "businessSubject": "hotel" },
+    ["hero-hotel-b", "dental-chair-b"],
+    ["city-chateau-p", "dental-chair-b"]
+  ],
+  [
+    "Ship Inn",
+    "Room",
+    "the ship inn rents out rooms by the sea",
+    { "businessSubject": "guest house" },
+    ["hero-hotel-b", "dental-chair-b"],
+    ["hero-hotel-b", "dental-chair-b"]
+  ],
+  [
+    "Sunflower Accounting",
+    "Client",
+    "Sunflower keeps the books for small firms",
+    { "businessSubject": "accountant" },
+    ["bookshelf-4-p", "market-books-p"],
+    ["bookshelf-4-p", "staff-accountant-2-sq"]
+  ],
+  [
+    "Oak and Iron",
+    "Session",
+    "A gym where members book sessions",
+    { "businessSubject": "gym" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Turku Yoga Studio",
+    "Class",
+    "A yoga studio in Turku",
+    { "businessSubject": "yoga studio" },
+    ["hero-fitness-yoga-class-p", "yoga-studio-p1"],
+    ["hero-fitness-yoga-class-p", "yoga-studio-p1"]
+  ],
+  [
+    "Harbour Boats",
+    "Boat",
+    "Harbour Boats rents out boats by the hour",
+    { "businessSubject": "boat hire" },
+    ["hero-harbour-b", "boat-2-sq"],
+    ["hero-harbour-b", "boat-2-sq"]
+  ],
+  [
+    "Book Nook",
+    "Book",
+    "Book Nook is a second-hand bookshop",
+    { "businessSubject": "bookshop" },
+    ["bookshelf-4-p", "market-books-p"],
+    ["bookshelf-4-p", "market-books-p"]
+  ],
+  [
+    "Village Library",
+    "Book",
+    "A library where people reserve and borrow books",
+    { "businessSubject": "library" },
+    ["bookshelf-4-p", "market-books-p"],
+    ["bookshelf-4-p", "market-books-p"]
+  ],
+  [
+    "Hair by Anna",
+    "Treatment",
+    "A hairdresser where customers book a haircut",
+    { "businessSubject": "hairdresser" },
+    ["hairdresser-cutting-p", null],
+    ["hairdresser-cutting-p", null]
+  ],
+  [
+    "Klippet",
+    "Service",
+    "A barber shop with online booking",
+    { "businessSubject": "barber" },
+    ["hairdresser-cutting-p", "beauty-2-sq"],
+    ["hairdresser-cutting-p", "beauty-2-sq"]
+  ],
+  [
+    "Pizza Place",
+    "Pizza",
+    "Order pizza for pick-up",
+    { "businessSubject": "pizzeria" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Bright Smile",
+    "Service",
+    "A dentist with online booking",
+    { "businessSubject": "dentist" },
+    ["dental-checkup-b", "beauty-2-sq"],
+    ["dental-checkup-b", "beauty-2-sq"]
+  ],
+  [
+    "Greenhand",
+    "Job",
+    "A gardener who looks after gardens and lawns",
+    { "businessSubject": "gardener" },
+    ["garden-chair-flowers-p", "staff-gardener-2-sq"],
+    ["garden-chair-flowers-p", "staff-gardener-2-sq"]
+  ],
+  [
+    "Paws",
+    "Dog",
+    "A dog grooming salon",
+    { "businessSubject": "dog groomer" },
+    ["hairdresser-cutting-p", null],
+    ["hairdresser-cutting-p", null]
+  ],
+  [
+    "Fix It",
+    "Job",
+    "A car repair shop where customers book a time",
+    { "businessSubject": "car repair" },
+    ["hero-garage-b", null],
+    ["hero-garage-b", null]
+  ],
+  [
+    "Sail Away",
+    "Trip",
+    "Sailing trips in the archipelago",
+    { "businessSubject": "sailing tours" },
+    ["desert-highway-p", "boat-3-sq"],
+    ["desert-highway-p", "boat-3-sq"]
+  ],
+  [
+    "Bloom",
+    "Bouquet",
+    "A florist who delivers bouquets",
+    { "businessSubject": "florist" },
+    ["wedding-flowers-p", null],
+    ["wedding-flowers-p", null]
+  ],
+  [
+    "Second Chance",
+    "Pet",
+    "An animal shelter that finds homes for dogs and cats",
+    { "businessSubject": "animal shelter" },
+    ["horses-galloping-p", null],
+    ["horses-galloping-p", null]
+  ],
+  [
+    "Used Cars Turku",
+    "Car",
+    "We sell used cars",
+    { "businessSubject": "car dealership" },
+    ["desert-highway-p", "market-armchair-p"],
+    ["desert-highway-p", "market-armchair-p"]
+  ],
+  [
+    "Toy Swap",
+    "Toy",
+    "Families swap and sell used toys",
+    { "businessSubject": "toy swap" },
+    ["market-city-bike-p", "market-armchair-p"],
+    ["market-city-bike-p", "market-armchair-p"]
+  ],
+  [
+    "Bike Kitchen",
+    "Bike",
+    "A workshop where people repair their own bikes",
+    { "businessSubject": "bicycle repair" },
+    ["hero-garage-b", "market-city-bike-p"],
+    ["hero-garage-b", "market-city-bike-p"]
+  ],
+  [
+    "Wood Works",
+    "Project",
+    "A carpenter who builds kitchens",
+    { "businessSubject": "carpenter" },
+    [null, "people-chef-b"],
+    [null, "people-chef-b"]
+  ],
+  [
+    "Clear View",
+    "Job",
+    "Window cleaning for homes and offices",
+    { "businessSubject": "window cleaning" },
+    ["cafe-window-p", "staff-accountant-2-sq"],
+    ["cafe-window-p", "staff-accountant-2-sq"]
+  ],
+  [
+    "Our Street",
+    "Item",
+    "Neighbours lend each other tools",
+    { "businessSubject": "tool library" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Home Team",
+    "Property",
+    "An estate agent selling houses and flats",
+    { "businessSubject": "estate agent" },
+    [null, "construction-frame-b"],
+    [null, "construction-frame-b"]
+  ],
+  [
+    "Choir",
+    "Concert",
+    "A choir with concerts",
+    { "businessSubject": "choir" },
+    [null, "event-concert-b"],
+    [null, "event-concert-b"]
+  ],
+  [
+    "Photo",
+    "Album",
+    "A wedding photographer",
+    { "businessSubject": "wedding photographer" },
+    ["wedding-flowers-p", null],
+    ["wedding-flowers-p", null]
+  ],
+  [
+    "Ro",
+    "Treatment",
+    "A massage studio where people book a massage",
+    { "businessSubject": "massage studio" },
+    ["hero-fitness-yoga-class-p", "yoga-studio-p1"],
+    ["hero-fitness-yoga-class-p", "massage-2-sq"]
+  ],
+  [
+    "Strand",
+    "Room",
+    "A guest house where guests book a room",
+    { "businessSubject": "guest house" },
+    ["hero-hotel-b", "dental-chair-b"],
+    ["hero-hotel-b", "dental-chair-b"]
+  ],
+  [
+    "Mira",
+    "Service",
+    "Clients book a cleaner for their home",
+    { "businessSubject": "home cleaning" },
+    [null, "beauty-2-sq"],
+    [null, "beauty-2-sq"]
+  ],
+  [
+    "Alma",
+    "Trip",
+    "Guests book boat trips with us",
+    { "businessSubject": "boat tours" },
+    ["desert-highway-p", "boat-2-sq"],
+    ["hero-harbour-b", "boat-2-sq"]
+  ],
+  [
+    "Kids",
+    "Party",
+    "Families book a birthday party",
+    { "businessSubject": "party venue" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Tom",
+    "Service",
+    "Book a photographer for your wedding",
+    { "businessSubject": "wedding photographer" },
+    ["wedding-flowers-p", "beauty-2-sq"],
+    ["wedding-flowers-p", "beauty-2-sq"]
+  ],
+  [
+    "Vet",
+    "Visit",
+    "A vet where owners book their pets in",
+    { "businessSubject": "veterinary clinic" },
+    [null, null],
+    [null, null]
+  ],
+  [
+    "Olive",
+    "Item",
+    "A restaurant where guests book a table for dinner",
+    { "businessSubject": "restaurant" },
+    ["wedding-flowers-p", "table-lamp-p1"],
+    ["hero-restaurant-b", "people-chef-b"]
+  ]
+]

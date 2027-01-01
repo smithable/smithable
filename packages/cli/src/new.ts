@@ -315,6 +315,8 @@ export async function create(
     stopAt?: "content";
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
+    /** Gives the first-look caller the same business label on preview and Apply. */
+    onBusinessSubject?: (subject: string) => void;
     /** Build from the answers a stopped run saved, with no model call (--retry-saved). */
     retrySaved?: boolean;
     /** Save no model answers for a retry (--no-saved-answers). */
@@ -911,6 +913,8 @@ async function createApp(
     options.onAssumptions?.([kept.assumption]);
   }
   if (draft && form.assumption) draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
+  const businessSubject = saved?.businessSubject ?? draft?.businessSubject;
+  if (businessSubject) options.onBusinessSubject?.(businessSubject);
   if (draft && description) {
     if (!website) {
       // And each person's records their own, where the draft made everyone's shared (T857).
@@ -1096,6 +1100,7 @@ async function createApp(
             files,
             samples: draftedSamples,
             hasModel: hasPreviewModel,
+            ...(businessSubject ? { businessSubject } : {}),
           });
         } catch {
           io.err(
@@ -1121,6 +1126,7 @@ async function createApp(
       pictures = await addLibraryPictures({
         version: library,
         description: privacy ? privacy.model.description : description,
+        ...(businessSubject ? { businessSubject } : {}),
         ...(website ? { samplesOnly: true } : {}),
         ir,
         ...(texts ? { content: texts } : {}),
