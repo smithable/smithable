@@ -10,5 +10,5 @@ export function cleanBusinessSubject(value: unknown): string | undefined {
   const normalized = value.toLowerCase().normalize("NFC");
   if (/[^\p{L} ]/u.test(normalized)) return;
   const label = normalized.trim().replace(/ +/g, " ");
-  if (label && label.length <= 32 && label.split(" ").length <= 2) return label;
+  if (label && label.length <= 32 && label.split(" ").length <= 3) return label;
 }

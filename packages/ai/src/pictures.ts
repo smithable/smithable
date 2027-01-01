@@ -85,7 +85,16 @@ const GENERIC_OFFERING = new Set([
 ]);
 
 /** These qualify a trade without saying what a picture should show. */
-const BUSINESS_QUALIFIERS = new Set(["hire", "rental", "studio", "tour", "club"]);
+const BUSINESS_QUALIFIERS = new Set([
+  "hire",
+  "rental",
+  "studio",
+  "tour",
+  "club",
+  "salon",
+  "company",
+  "practice",
+]);
 
 /** Ordinary words in a brief with no trade or subject, such as “our weekly specials”. */
 const BARE_DESCRIPTION = new Set([

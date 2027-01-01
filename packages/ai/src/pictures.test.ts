@@ -78,7 +78,7 @@ pages: { items: { crud: Item }, kayaks: { crud: Kayak } }
   expect(withSubject.models.Item?.map(({ id }) => id)).toEqual(["boat-deck"]);
   expect(withSubject.models.Kayak).toEqual(original.models.Kayak);
   expect(withSubject.why?.["boat-deck"]).toEqual(["boat"]);
-  for (const businessSubject of ["bakery", "<boat>", "repair shop"])
+  for (const businessSubject of ["bakery", "<boat>", "repair shop", "salon practice company"])
     expect(pickPictures(pictures, { ...options, businessSubject })).toEqual(original);
   const explicit = pickPictures(pictures, {
     ...options,
@@ -86,6 +86,24 @@ pages: { items: { crud: Item }, kayaks: { crud: Kayak } }
     heroSubject: "road",
   });
   expect(explicit.hero?.id).toBe("road");
+});
+
+test.each([
+  ["dog grooming salon", "dog grooming", "dog", "grooming", "salon"],
+  ["car repair shop", "car repair", "car", "repair", "shop"],
+  ["dental care practice", "dental care", "dental", "care", "practice"],
+  ["house cleaning company", "house cleaning", "house", "cleaning", "company"],
+])("%s picks the same pictures as %s", (long, short, subject, service, place) => {
+  const pictures = [
+    entry("work", "hero", [subject, service]),
+    entry("work-sample", "sample", [subject, service]),
+    entry("place", "hero", [place]),
+  ];
+  const options = { description: `Come to our ${place}`, ...picturedApp("Our Place") };
+  const picks = pickPictures(pictures, { ...options, businessSubject: long });
+  expect(picks).toEqual(pickPictures(pictures, { ...options, businessSubject: short }));
+  expect(picks.hero?.id).toBe("work");
+  expect(picks.models.Item?.map(({ id }) => id)).toEqual(["work-sample"]);
 });
 
 test("a general word is no subject: driving lessons get the road, music lessons the music room (T3784)", () => {
