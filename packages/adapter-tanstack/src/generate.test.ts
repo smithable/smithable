@@ -813,9 +813,12 @@ test("in an app of several languages each person's own is kept, and their mails 
   );
   const outgoing = file("src/generated/outgoing.server.ts");
   expect(outgoing).toContain("language: schema.user.language");
-  expect(outgoing).toContain("speaking(spoken, () => {");
+  expect(outgoing).toContain("const groups = byLanguage(entry.to(tx, {}));");
+  expect(outgoing).toContain("for (const [spoken, to] of groups) speaking(spoken, () => {");
   // Inside the language's callback a `continue` does not parse (the app's every page failed).
-  const opened = outgoing.split("speaking(spoken, () => {");
+  const opened = outgoing
+    .slice(outgoing.indexOf("export function outgoing("))
+    .split("speaking(spoken, () => {");
   expect(opened).toHaveLength(2);
   const closed = (opened[1] ?? "").split("\n      });");
   expect(closed).toHaveLength(2);

@@ -91,7 +91,12 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
           derived.set(`models.${model.name}.fields.${field.name}.values.${value}`, humanize(value));
     }
   }
-  for (const page of ir.pages) derived.set(`pages.${page.id}.title`, humanize(page.id));
+  for (const page of ir.pages) {
+    derived.set(`pages.${page.id}.title`, humanize(page.id));
+    if (page.pattern.kind === "dashboard")
+      for (const item of page.pattern.items)
+        derived.set(`pages.${page.id}.${item.name}.label`, humanize(item.name));
+  }
   // A menu's heading in the navigation, the app's or the site's (the main menu has none).
   for (const menu of [...ir.navigation, ...(ir.siteNavigation ?? [])])
     if (menu.name !== "main") derived.set(`menus.${menu.name}.label`, humanize(menu.name));

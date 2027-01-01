@@ -39,6 +39,7 @@ async function send(model: string, field: string, file: File): Promise<FileValue
   }).catch(() => {
     throw new Error(w.fileNotAdded);
   });
+  if (response.status === 413) throw new Error(w.fileTooLarge);
   if (!response.ok) throw new Error((await response.text()) || w.fileNotAdded);
   return (await response.json()) as FileValue;
 }

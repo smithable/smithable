@@ -30,6 +30,7 @@ import {
   ownerKey,
   PICK_SEARCH_FROM,
   relatedTitle,
+  said,
   scalarField,
   shownTitle,
   type Texts,
@@ -165,10 +166,11 @@ export function filterCode(
   // Where records stand in their show window, for those who keep them (show-window.md §5): a
   // visitor is only given what is on show, so the filter is not theirs.
   if (model.window) {
+    const title = t.window(model).title;
     conditions.push(`data.f?.window ? ${n.data}.standing(data.f.window) : undefined`);
     controls.push({
       name: "window",
-      label: t.window(model).title ?? code("w.onShow"),
+      label: code(title ? said(t, title) : "w.onShow"),
       kind: "chips",
       keepers: true,
       options: code(
@@ -191,7 +193,13 @@ export function filterCode(
         `${when} ? inArray(${n.table}.${dataKey(away.through)}, db.select({ id: ${tn.table}.id }).from(${tn.table}).where(and(${condition}, ${tn.data}.readable(viewer)${away.target.trash ? `, isNull(${tn.table}.deletedAt)` : ""}))) : undefined`;
       modules.push({ module: `#/generated/${kebab(away.target.name)}.server`, data: tn.data });
       if (away.target.trash) liveThrough = true;
-      const label = `${t.field(model, away.through).label ?? humanize(away.through.name)}: ${(t.field(away.target, away.field).label ?? humanize(away.field.name)).toLowerCase()}`;
+      const near = t.field(model, away.through).label ?? humanize(away.through.name);
+      const farLabel = (
+        t.field(away.target, away.field).label ?? humanize(away.field.name)
+      ).toLowerCase();
+      const label = t.translated
+        ? code(`${said(t, near)} + ": " + ${said(t, farLabel)}`)
+        : `${near}: ${farLabel}`;
       subSelects = true;
       lists = true;
       const type = away.field.type;
@@ -295,7 +303,7 @@ export function filterCode(
       continue;
     }
     if (!field) continue;
-    const label = t.field(model, field).label ?? humanize(field.name);
+    const label = code(said(t, t.field(model, field).label ?? humanize(field.name)));
     if (field.type.kind === "choice") {
       lists = true;
       choices = true;
@@ -440,8 +448,7 @@ const ${v} = createServerFn()
     const auto = AUTOMATIC[name];
     const field = model.fields.find((f) => f.name === name);
     const label =
-      auto?.label ??
-      JSON.stringify(field ? (t.field(model, field).label ?? humanize(field.name)) : name);
+      auto?.label ?? said(t, field ? (t.field(model, field).label ?? humanize(field.name)) : name);
     const key = auto?.key ?? (field ? dataKey(field) : name);
     const kind = auto ? "date" : field?.type.kind === "scalar" ? field.type.name : "string";
     const way = ["int", "decimal", "money"].includes(kind)

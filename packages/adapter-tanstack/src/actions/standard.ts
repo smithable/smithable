@@ -24,6 +24,7 @@ import {
   addressOwned,
   composedName,
   dataKey,
+  Getter,
   HEADER,
   inert,
   literal,
@@ -36,6 +37,7 @@ import {
   ownerKey,
   ownerNamed,
   SCHEMA_IMPORT,
+  said,
   sequenceDrizzle,
   sequenceEntries,
   shownRowTitle,
@@ -110,7 +112,8 @@ export function standardActionModule(
     ),
   );
   // The timers load it while the model's own module still loads: its fields are read when asked for.
-  const byTimer = timed(action, ir);
+  // Spreading a field reads its label. Wait for the request to know its language.
+  const lazy = timed(action, ir) || t.translated;
   // The ordinary form omits by-app fields. The action can ask for them using the same
   // column refinements on the settable schema, which makes them optional for ordinary writes.
   const asks = asked.length
@@ -122,17 +125,22 @@ ${asked.map((x) => `  ${JSON.stringify(x.key)}: ${schemaName(x)}.shape.${x.field
 
 /** The dialog's fields: the ${inert(n.label.toLowerCase())}'s own, then each added record's under its heading. */
 export const ${a.askUi}: ModelUi = {
-  label: ${JSON.stringify(t.action(action))},
-  pluralLabel: ${JSON.stringify(t.action(action))},
+  ${
+    t.translated
+      ? `get label() { return ${said(t, t.action(action))}; },
+  get pluralLabel() { return this.label; },`
+      : `label: ${JSON.stringify(t.action(action))},
+  pluralLabel: ${JSON.stringify(t.action(action))},`
+  }
   titleField: "id",
   columns: [],
-  ${byTimer ? "get fields() { return" : "fields:"} [
+  ${lazy ? "get fields() { return" : "fields:"} [
 ${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
-  ]${byTimer ? "; }" : ""},
+  ]${lazy ? "; }" : ""},
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
       name: m,
-      title: named(m).label,
+      title: t.translated ? new Getter(said(t, named(m).label)) : named(m).label,
       fields: asked.filter((x) => x.model === m && x.key !== x.field).map((x) => x.key),
     })),
   )},

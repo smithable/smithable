@@ -74,11 +74,13 @@ import {
   recordPages,
   referenceOptions,
   references,
+  said,
+  saidAttr,
+  saidInTemplate,
   severalPages,
   splitActions,
   standardActions,
   type Texts,
-  templateText,
   threadLists,
   titleField,
   unsaidLists,
@@ -303,8 +305,8 @@ export function detailRoute(
   const heading = composedName(model)
     ? `${nameFunction(model)}(row as Record<string, unknown>)`
     : title === "id"
-      ? `\`${templateText(n.label)} #\${row.id}\``
-      : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${templateText(n.label)} #\${row.id}\``;
+      ? `\`${saidInTemplate(t, n.label)} #\${row.id}\``
+      : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${saidInTemplate(t, n.label)} #\${row.id}\``;
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
       ? optionsFor(model, t, ir, auth, (ref) => `found.row.${dataKey(ref)}`)
@@ -543,10 +545,10 @@ export function detailRoute(
       ? ""
       : several
         ? `<AppLink href={\`\${${askedPage(target)}}new?${add.ref.name}=\${row.id}${from ? `&_from=${from}` : ""}\`} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </AppLink>`
         : `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id${from ? `, _from: ${JSON.stringify(from)}` : ""} }} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </Link>`;
     const button = !add?.route
       ? ""
@@ -555,7 +557,7 @@ export function detailRoute(
               ${addLink}
             ) : (
               <Link to=${attr(order.route)} search={{ from: row.id }} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </Link>
             ))`
         : `canAdd?.${field.name}${opens} && (
@@ -590,7 +592,7 @@ export function detailRoute(
       const lead = ux.pages[page.id]?.recordFirst === "thread";
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${add?.route && !thread.replies ? `{${button}}` : ""}${closedNote}
         </div>
         <Thread
@@ -598,7 +600,7 @@ export function detailRoute(
           app={app}
           rows={row.${field.name}}
           text="${thread.text}"${thread.writer ? `\n          writer="${thread.writer}"` : ""}${thread.side ? `\n          side={${literal({ field: thread.side.field, ours: thread.side.ours })}}` : ""}${thread.files.length ? `\n          files={${literal(thread.files)}}` : ""}${thread.badges.length ? `\n          badges={${literal(thread.badges)}}` : ""}
-          empty={w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}
+          empty={w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}
           reply={${reply}}
         />
       </section>`;
@@ -661,10 +663,10 @@ export function detailRoute(
         ${
           closedNote
             ? `<div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${closedNote}
         </div>`
-            : `<h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>`
+            : `<h2 className="mb-3 text-lg">{${said(t, label)}}</h2>`
         }
         <InlineRows
           ui={${tn.ui}}
@@ -673,7 +675,7 @@ export function detailRoute(
           under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
           fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={${bindings.length ? `${loaded} && { ...${loaded}, ${bindings.join(", ")} }` : loaded}}` : ""}
-          label=${attr(tn.label.toLowerCase())}
+          label=${saidAttr(t, tn.label.toLowerCase())}
           create={${changes("values")}}
           update={${changes("id, values")}}
           remove={${changes("id")}}${clears ? `\n          clears={(id) => ${tn.cleared}({ data: [id] })}` : ""}${
@@ -696,7 +698,7 @@ export function detailRoute(
       field.name,
       `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}${closedNote}
         </div>
         <ModelTable
@@ -704,7 +706,7 @@ export function detailRoute(
           app={app}
           rows={row.${field.name}}
           hide={${JSON.stringify(back)}}${open}
-          ${add ? `emptyAction={${button}}\n          emptyMessage={canAdd?.${field.name} ? undefined : w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}` : `emptyMessage={w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}`}
+          ${add ? `emptyAction={${button}}\n          emptyMessage={canAdd?.${field.name} ? undefined : w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}` : `emptyMessage={w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}`}
         />
       </section>`,
     );
@@ -1250,7 +1252,7 @@ ${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.str
     const at = (page: string | undefined, id: number) => page && \`\${page}\${id}\`;
 `
           : ""
-      }    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
+      }    const name = ${title === "id" ? `\`${saidInTemplate(t, n.label)} #\${row.id}\`` : `String(row.${title})`};
     // The record's address, or that of the copy that is kept.
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,

@@ -241,7 +241,7 @@ export function modelSchemaModule(model: ModelIR, t: Texts, auth: AuthIR): strin
   return `${HEADER}import { createInsertSchema } from "drizzle-zod";
 import ${/\bz\.(?!output)/.test(schema) ? "{ z }" : "type { z }"} from "zod";
 ${SCHEMA_IMPORT}
-${schema.includes("w.") ? 'import { w } from "#/kit/words";\n' : ""}
+${schema.includes("moneyText(") ? 'import { app } from "#/generated/app";\nimport { moneyText } from "#/kit/format";\n' : ""}${schema.includes("w.") ? 'import { w } from "#/kit/words";\n' : ""}
 /** What a ${inert(n.label.toLowerCase())} may be given: a form's values and what the app fills (an action's set). */
 export const ${n.settable} = ${schema}.omit({ ${omitted.map((k) => `${k}: true`).join(", ")} })${optional.length ? `.partial({ ${optional.map((k) => `${k}: true`).join(", ")} })` : ""};
 ${

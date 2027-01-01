@@ -307,6 +307,13 @@ export type Texts = ReturnType<typeof texts>;
 export const said = (t: Texts, text: string): string =>
   t.translated ? `tx(${JSON.stringify(text)})` : JSON.stringify(text);
 
+/** A text as a JSX attribute or inside a generated template literal. */
+export const saidAttr = (t: Texts, text: string) =>
+  t.translated ? `{${said(t, text)}}` : attr(text);
+
+export const saidInTemplate = (t: Texts, text: string) =>
+  t.translated ? `\${${said(t, text)}}` : templateText(text);
+
 /** The model's Drizzle table variable and SQL table name. */
 export function tableNames(model: ModelIR) {
   const pluralName = plural(model.name);

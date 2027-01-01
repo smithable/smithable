@@ -382,3 +382,23 @@ test("setItems leaves a link out of the other languages, and an item written the
   if (!both.ok) throw new Error(both.message);
   expect(both.files.translations?.sv).toBe(sv.files.translations?.sv);
 });
+
+test("a dashboard tile without an explicit label can be translated by name", () => {
+  const added = applyOperation(files, "addLanguage", { language: "sv" });
+  if (!added.ok) throw new Error(added.message);
+  expect(parse(added.files.translations?.sv ?? "").pages.start.customers.label).toBe("");
+  const set = applyOperation(added.files, "setText", {
+    language: "sv",
+    path: ["pages", "start", "customers", "label"],
+    text: "Antal kunder",
+  });
+  if (!set.ok) throw new Error(set.message);
+  const own = validateContent({ path: "smithable.content.yml", text: set.files.content ?? "" }, ir)
+    .content as ContentIR;
+  const translated = validateContent(
+    { path: translationPath("sv"), text: set.files.translations?.sv ?? "" },
+    ir,
+    { of: own, language: "sv" },
+  ).content as ContentIR;
+  expect(translationMap(own, translated, ir).texts.Customers).toBe("Antal kunder");
+});

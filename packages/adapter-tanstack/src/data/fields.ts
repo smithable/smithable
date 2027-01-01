@@ -136,8 +136,17 @@ export function refinement(field: FieldIR, visitors = false): string | undefined
   const optional = field.required ? "" : ".nullish()";
   const stored = (ext: string) => `z.string().regex(/^[a-z0-9-]+\\/[a-f0-9]{24}\\.${ext}$/)`;
   if (field.type.kind !== "scalar") return undefined;
-  const bounds = (scale: number) =>
-    `${field.min !== undefined ? `.min(${field.min * scale})` : ""}${field.max !== undefined ? `.max(${field.max * scale})` : ""}`;
+  // Money is stored in hundredths. Ask for the words only when validation fails:
+  // the same schema serves requests in different languages.
+  const money = field.type.name === "money";
+  const bound = (which: "min" | "max") => {
+    const value = field[which];
+    if (value === undefined) return "";
+    if (!money) return `.${which}(${value})`;
+    const cents = value * 100;
+    const word = which === "min" ? "atLeastMoney" : "atMostMoney";
+    return `.${which}(${cents}, { error: () => w.${word}(moneyText(${cents}, app.currency)) })`;
+  };
   switch (field.type.name) {
     case "email":
       return `z.email(w.enterValidEmail)${optional}`;
@@ -154,9 +163,10 @@ export function refinement(field: FieldIR, visitors = false): string | undefined
       return `(s) => s${textBounds(field, visitors)}`;
     case "int":
     case "decimal":
-      return bounds(1) ? `(s) => s${bounds(1)}` : undefined;
-    case "money":
-      return bounds(100) ? `(s) => s${bounds(100)}` : undefined;
+    case "money": {
+      const bounds = bound("min") + bound("max");
+      return bounds ? `(s) => s${bounds}` : undefined;
+    }
     case "picture":
       // What src/kit/uploads.ts returned, plus the description a person wrote.
       return `z.object({ file: ${stored("webp")}, alt: z.string().trim().max(200), width: z.int().positive(), height: z.int().positive(), generated: z.literal(true).optional(), kind: z.enum(["ai-realistic", "ai-drawn", "photograph"]).optional(), smaller: z.array(z.object({ file: ${stored("webp")}, width: z.union([z.literal(480), z.literal(960)]), height: z.int().positive() })).max(2).optional(), receipt: z.string().max(64).optional() })${optional}`;

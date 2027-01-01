@@ -941,6 +941,8 @@ export const w = {
   /** Who did it, in Activity: a timer of the app (timed-actions.md). */
   byTimer: (name: string) => `the timer ${name}`,
   aRemovedUser: (id: string) => `a removed user (#${id})`,
+  atLeastMoney: (amount: string) => `At least ${amount}`,
+  atMostMoney: (amount: string) => `At most ${amount}`,
   atLeastCharacters: (n: number) => `At least ${n} characters`,
   atMostCharacters: (n: number) => `At most ${numberText(n)} characters`,
   /** The sign-in mail. */

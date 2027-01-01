@@ -9,9 +9,12 @@ import {
   languageOf,
   type Offered,
 } from "./language";
-import { languageFrom } from "./words";
+import { language, languageFrom } from "./words";
 
 const store = new AsyncLocalStorage<string>();
+// A timer can send a message before the first request.
+const main = language();
+languageFrom(() => store.getStore() ?? main);
 
 /**
  * Answers a request in its page's language. A signed-in page with no choice in its cookie (a
@@ -24,7 +27,6 @@ export async function inLanguage(
   run: () => Promise<Response>,
   personal?: () => Promise<string | null | undefined>,
 ): Promise<Response> {
-  languageFrom(() => store.getStore() ?? offered.main);
   const { pathname } = new URL(request.url);
   const cookies = request.headers.get("cookie") ?? "";
   const { language, path } = fromPath(pathname, offered);

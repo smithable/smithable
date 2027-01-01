@@ -40,6 +40,8 @@ import {
   opensAsked,
   opensAt,
   recordPages,
+  said,
+  saidAttr,
   shownRowTitle,
   type Texts,
   withOwnNames,
@@ -182,7 +184,7 @@ function writeDashboard(
       return {
         block: "panel",
         code: `{data.${item.name} && (
-          <RecentChanges label=${attr(label)} lines={data.${item.name}} all=${attr(`${team?.route ?? ""}/activity`.replace("//", "/"))} />
+          <RecentChanges label=${saidAttr(t, label)} lines={data.${item.name}} all=${attr(`${team?.route ?? ""}/activity`.replace("//", "/"))} />
         )}`,
       };
     }
@@ -221,7 +223,7 @@ function writeDashboard(
       );
       return {
         block: "panel",
-        code: `<DueList label=${attr(label)} rows={data.${item.name}}${target === "asked" ? ` href={${askedPage(model)} && \`\${${askedPage(model)}}\\\${id}\`}` : target ? ` href=${attr(join(target.route, "${id}"))}` : ""} />`,
+        code: `<DueList label=${saidAttr(t, label)} rows={data.${item.name}}${target === "asked" ? ` href={${askedPage(model)} && \`\${${askedPage(model)}}\\\${id}\`}` : target ? ` href=${attr(join(target.route, "${id}"))}` : ""} />`,
       };
     }
     if (item.kind === "list") {
@@ -245,7 +247,7 @@ function writeDashboard(
       return {
         block: "list",
         code: `<section aria-labelledby=${attr(`${item.name}-title`)} className="space-y-3">
-        <h2 id=${attr(`${item.name}-title`)} className="font-semibold">{${JSON.stringify(label)}}</h2>
+        <h2 id=${attr(`${item.name}-title`)} className="font-semibold">{${said(t, label)}}</h2>
         <ModelTable
           ui={${n.ui}}
           app={app}${columns ? `\n          columns={${literal(columns)}}` : ""}
@@ -284,7 +286,7 @@ function writeDashboard(
       );
     return {
       block: "stat",
-      code: `<StatCard label=${attr(label)} value={formatNumber("${kind}", data.${item.name}, app)} />`,
+      code: `<StatCard label=${saidAttr(t, label)} value={formatNumber("${kind}", data.${item.name}, app)} />`,
     };
   };
   const tiles = items.map((item) => {

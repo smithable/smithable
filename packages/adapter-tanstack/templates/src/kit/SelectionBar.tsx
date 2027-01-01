@@ -21,7 +21,7 @@ import {
   useCleared,
   WillShowNone,
 } from "./Together";
-import { tx, w } from "./words";
+import { w } from "./words";
 
 export interface SelectionAction {
   label: string;
@@ -42,7 +42,7 @@ export interface SelectionAction {
 
 export function SelectionBar({
   count,
-  noun: nouns,
+  noun,
   actions,
   deletable,
   onDelete,
@@ -76,7 +76,6 @@ export function SelectionBar({
   /** More buttons for the chosen records, e.g. Merge when two are picked (intents.md §3). */
   extra?: ReactNode;
 }) {
-  const noun: [string, string] = [tx(nouns[0]), tx(nouns[1])];
   const [message, setMessage] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
