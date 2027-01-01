@@ -246,6 +246,40 @@ export const Added = () => <b>Added</b>;
   expect(await said()).toMatchObject({ codes: [0, 0], surface: 0, review: [] });
 }, 60_000);
 
+test("a server function is named in any file that is not as Smithable wrote it", async () => {
+  const dir = await app();
+  put(dir, PLAN, GOOD);
+  const made = `\nimport { createServerFn } from "@tanstack/react-start";\nexport const extra = createServerFn().handler(async () => 1);\n`;
+  const loaded = () => {
+    const { ir, auth, ...rest } = loadSpec(dir, quiet);
+    if (!ir || !auth) throw new Error("invalid");
+    return { ...rest, ir, auth };
+  };
+  const named = (whole: boolean) => unlisted(dir, loaded(), whole).map((o) => o.file);
+  const recordPath = ".smithable/files.json";
+  const recordText = readFileSync(join(dir, recordPath), "utf8");
+  // The router's own file, which generating does not write, as the build makes it.
+  put(dir, "src/routeTree.gen.ts", 'import type { getRouter } from "./router.tsx";\n');
+  expect([named(false), named(true)]).toEqual([[], []]);
+  for (const path of ["src/lib/utils.ts", "src/start.ts", "src/routeTree.gen.ts"]) {
+    const text = readFileSync(join(dir, path), "utf8");
+    put(dir, path, text + made);
+    expect([named(false), named(true)], path).toEqual([[path], [path]]);
+    // Not on the record, which a spec edited and not generated yet gives too.
+    const record = JSON.parse(recordText);
+    record.files = record.files.filter((f: { path: string }) => f.path !== path);
+    put(dir, recordPath, JSON.stringify(record));
+    expect(named(false), path).toEqual([path]);
+    put(dir, recordPath, recordText);
+    // Nothing generated to compare with.
+    renameSync(join(dir, "src/generated"), join(dir, "generated-away"));
+    expect(named(false), path).toEqual([path]);
+    renameSync(join(dir, "generated-away"), join(dir, "src/generated"));
+    put(dir, path, text);
+  }
+  expect([named(false), named(true)]).toEqual([[], []]);
+}, 60_000);
+
 test("a file of Smithable's that was changed is told from the spec, whatever the record says", async () => {
   const dir = await app();
   put(dir, PLAN, GOOD);
