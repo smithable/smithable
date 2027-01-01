@@ -499,6 +499,9 @@ function writeLanding(
     section.component && sectionLoads.includes(section.component)
       ? `load${section.component}`
       : undefined;
+  const loadsSection = sections.some(ownLoad);
+  if (loadsSection)
+    imports.add("#/generated/pages", "pageAccess").add("#/kit/access", "check", "AccessDenied");
   for (const section of sections) {
     const load = ownLoad(section);
     if (!load) continue;
@@ -524,7 +527,7 @@ function writeLanding(
     rowsFn = `
 /** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
 const ${fn} = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
+  const viewer = await currentViewer();${loadsSection ? `\n  check(pageAccess[${JSON.stringify(page.id)}], viewer);` : ""}
   return {
     ${code},
   };
@@ -1149,10 +1152,20 @@ ${values.join("\n")}
           `#/custom/sections/${section.component}`,
           importedAs(section.component, called),
         );
-        const loaded = ownLoad(section) && `data[${JSON.stringify(section.name)}]`;
+        const key = JSON.stringify(section.name);
+        const loaded = ownLoad(section) && `data[${key}]`;
+        // Reuse the page's read and its caller checks. A component that only takes data
+        // still type-checks when the additional prop is passed in a spread.
+        const records = loaded
+          ? `\n          data={${loaded}.data}\n          {...{ refresh: async () => {
+            const result = (await ${rows})[${key}];
+            if (!result) throw new AccessDenied(false);
+            return result.data;
+          } }}`
+          : "";
         const drawn = `<${c}
           name=${attr(section.name)}
-          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${loaded ? `\n          data={${loaded}.data}` : ""}
+          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${records}
         />`;
         const element = loaded ? `{${loaded} && (\n        ${drawn}\n        )}` : drawn;
         // The project's own component takes no id: the part a button leads to is around it.

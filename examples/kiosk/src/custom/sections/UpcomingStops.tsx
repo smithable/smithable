@@ -1,5 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
 import { AppLink } from "#/kit/AppLink";
@@ -8,7 +7,8 @@ import { clockText, dateText, whenOf } from "#/kit/time-text";
 import { wallTime } from "#/kit/zoned";
 import type { load } from "./UpcomingStops.load.server";
 
-type Stops = NonNullable<Awaited<ReturnType<typeof load>>>["stops"];
+type Schedule = Awaited<ReturnType<typeof load>>;
+type Stops = NonNullable<Schedule>["stops"];
 
 function StopCard({ stop }: { stop: Stops[number] }) {
   const startLocal = wallTime(new Date(stop.startsAt), app.timeZone);
@@ -70,22 +70,53 @@ export function UpcomingStops({
   texts,
   title,
   text,
-  data: schedule,
-}: CustomSectionProps & { data: Awaited<ReturnType<typeof load>> }) {
-  const router = useRouter();
+  data,
+  refresh,
+}: CustomSectionProps & { data: Schedule; refresh: () => Promise<Schedule> }) {
+  const [schedule, setSchedule] = useState(data);
+  const [offline, setOffline] = useState(false);
+  const read = useEffectEvent(refresh);
+  const retry = useRef<() => void>(() => {});
   useEffect(() => {
-    if (schedule?.refreshAfter == null) return;
-    // The server measures the interval. Its checkedAt changes even if the same stop
-    // comes back on a refresh, so the next timer starts with the new answer.
-    const delay = Math.min(2_147_483_647, Math.max(5_000, schedule.refreshAfter));
-    const timer = setTimeout(() => void router.invalidate(), delay);
-    return () => clearTimeout(timer);
-  }, [router, schedule]);
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let last = data;
+    let received = performance.now();
+
+    const show = (next: Schedule) => {
+      last = next;
+      received = performance.now();
+      setSchedule(next);
+      setOffline(false);
+      if (next?.refreshAfter != null)
+        timer = setTimeout(update, Math.min(2_147_483_647, Math.max(5_000, next.refreshAfter)));
+    };
+    async function update() {
+      const request = ++latest;
+      clearTimeout(timer);
+      const next = await read().catch(() => null);
+      if (request !== latest) return;
+      if (next) return show(next);
+      if (!last) return;
+      // The phone's clock may disagree with the server. Count from its last answer.
+      const at = last.checkedAt + (performance.now() - received);
+      setSchedule({ ...last, stops: last.stops.filter((stop) => Date.parse(stop.endsAt) > at) });
+      setOffline(true);
+      timer = setTimeout(update, 15_000);
+    }
+    retry.current = update;
+    show(data);
+    return () => {
+      latest++;
+      clearTimeout(timer);
+    };
+  }, [data]);
   const stops = schedule?.stops;
 
   return (
     <Section id={name} texts={texts} title={title} text={text}>
       <div aria-live="polite">
+        {offline && <p>Could not refresh the stops. Trying again.</p>}
         {stops?.length ? (
           <ol className="divide-y divide-border border-y border-border">
             {stops.map((stop) => (
@@ -95,13 +126,13 @@ export function UpcomingStops({
         ) : (
           <div className="flex items-center gap-3">
             <p className="text-muted-foreground">
-              {schedule ? "No stop planned." : "The stops could not be loaded."}
+              {schedule ? (offline ? null : "No stop planned.") : "The stops could not be loaded."}
             </p>
             {!schedule && (
               <button
                 type="button"
                 className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
-                onClick={() => void router.invalidate()}
+                onClick={() => retry.current()}
               >
                 Try again
               </button>
