@@ -147,9 +147,18 @@ test("a draft starts with the starter's access default and sees the starter as i
   expect(draftOperations().map((o) => o.name)).toContain("setDefaultAccess");
   const look = listed.find((line) => line.startsWith("- setSectionLook:"));
   expect(look).toContain("never against a photograph, at most twice per page");
-  expect(look).toContain(
-    "faq rows or 4 columns, callToAction picture and contact, and text heading aside only when",
-  );
+  const button = listed.find((line) => line.startsWith("- setSiteButton:"));
+  const advice = listed.find((line) => line.startsWith("Choose each look separately."));
+  for (const words of [look, advice]) {
+    expect(words).toContain("a short text with a short heading");
+    expect(words).toContain("the page ends with a way to get in touch");
+    expect(words).toContain("contact for contact details or picture for an available picture");
+    expect(words).toContain(
+      "faq rows or 4 columns only when the person asks for them or the source page has them",
+    );
+  }
+  for (const words of [button, advice])
+    expect(words).toContain("one main thing for visitors to do");
   expect(listed.find((line) => line.startsWith("- setSectionPicture:"))).toContain(
     "shows what the list is about",
   );
