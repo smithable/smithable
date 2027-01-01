@@ -280,6 +280,29 @@ test("a server function is named in any file that is not as Smithable wrote it",
   expect([named(false), named(true)]).toEqual([[], []]);
 }, 60_000);
 
+test.each([
+  ["a page", "pages:\n  planner: { custom: Planner }"],
+  ["a section", "pages:\n  home: { route: /, landing: { uptime: { custom: Uptime } } }"],
+  ["an action", "actions:\n  tidy: { custom: true, input: { order: Order! }, intent: Tidy it. }"],
+  ["a query", "queries:\n  late: { custom: true, returns: 'Order[]', intent: Late ones. }\npages:"],
+])(
+  "%s of one's own, just added, leaves every file as Smithable writes it",
+  async (_, added) => {
+    const dir = await app();
+    put(dir, PLAN, GOOD);
+    const key = added.slice(0, added.indexOf("\n"));
+    const text = SPEC.includes(`\n${key}\n`)
+      ? SPEC.replace(`${key}\n`, `${added}\n`)
+      : SPEC.replace("pages:", added);
+    put(dir, "smithable.yml", text);
+    expect(await make(dir)).toBe(0);
+    const { ir, auth, ...rest } = loadSpec(dir, quiet);
+    if (!ir || !auth) throw new Error("invalid");
+    expect(unlisted(dir, { ...rest, ir, auth }, true)).toEqual([]);
+  },
+  60_000,
+);
+
 test("a file of Smithable's that was changed is told from the spec, whatever the record says", async () => {
   const dir = await app();
   put(dir, PLAN, GOOD);
