@@ -14,7 +14,14 @@ import {
   texts,
   withOwnNames,
 } from "../shared.js";
-import { ASKED_PAGE_STAYS, ASKED_VALIDATOR, askedCode, askedProps } from "./asked.js";
+import {
+  ASKED_PAGE_STAYS,
+  askedCode,
+  askedProps,
+  askedValidator,
+  inAddress,
+  refreshes,
+} from "./asked.js";
 import { dashboardParts, dashboardRoute } from "./dashboard.js";
 import { listParts, listRoute } from "./list.js";
 import { withoutLead } from "./root.js";
@@ -174,6 +181,8 @@ export function customRoute(
   const access = `pageAccess[${JSON.stringify(page.id)}]`;
   const read = `get${pascal(page.id)}Data`;
   const input = page.input ?? [];
+  const open = inAddress(input);
+  const type = `PageInput[${JSON.stringify(page.id)}]`;
   const write = (called: Called) => {
     const c = called(component);
     const imports = importList()
@@ -181,23 +190,21 @@ export function customRoute(
       .add("#/generated/pages", "pageAccess")
       .add("#/kit/page-guard", "guardPage")
       .add(`#/custom/pages/${component}`, importedAs(component, called));
-    const check = askedCode(input, imports);
-    const searched = input.length
+    const check = askedCode(input, imports, loads);
+    const searched = open.length
       ? `  validateSearch: (s: Search) => optional({ ...asked(s) }),\n`
       : "";
     // What the page is asked, and how its component asks for something else, as a list's search does.
-    const asking = input.length
+    const asking = open.length
       ? {
           hooks: `  const search = Route.useSearch();
   const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });
 `,
-          props: askedProps(input, `PageInput[${JSON.stringify(page.id)}]`, page.route),
+          props: askedProps(open, type, page.route),
         }
       : undefined;
-    if (asking)
-      imports
-        .add("@tanstack/react-router", "useNavigate")
-        .add("#/generated/custom", "type PageInput");
+    if (asking) imports.add("@tanstack/react-router", "useNavigate");
+    if (asking || (loads && input.length)) imports.add("#/generated/custom", "type PageInput");
     const route = `
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(access)}${t.head(page)}${searched}`;
@@ -232,13 +239,14 @@ ${asking.hooks}  return (
       ? `  loaderDeps: ({ search }) => asked(search),
   loader: ({ deps }) => ${read}({ data: deps }),
 ${ASKED_PAGE_STAYS}`
-      : `  loader: () => ${read}(),\n`;
+      : `  loader: () => ${read}(${input.length ? "{ data: {} }" : ""}),\n`;
+    const again = refreshes(input, input, type);
     return `${HEADER}${imports.render()}${check}
 /** What the page shows, from its own load, as the viewer may read it. */
-const ${read} = createServerFn()${asking ? `\n  ${ASKED_VALIDATOR}\n  ` : ""}.handler(async (${asking ? "{ data: input }" : ""}) => {
+const ${read} = createServerFn()${input.length ? `\n  ${askedValidator(input)}\n  ` : ""}.handler(async (${input.length ? "{ data: input }" : ""}) => {
   const viewer = await currentViewer();
   check(${access}, viewer);
-  return { data: await asCaller(viewer, ${asking ? "(caller) => load(caller, input)" : "load"}) };
+  return { data: await asCaller(viewer, ${input.length ? "(caller) => load(caller, input)" : "load"}) };
 });
 ${route}${loader}  component: RouteComponent,
 });
@@ -250,7 +258,7 @@ ${asking?.hooks ?? ""}  return (
       page=${attr(page.id)}
       ${t.pageHeader(page.id, 6)}
       data={data}
-      {...{ ${asking ? `${asking.props}, ` : ""}refresh: async () => (await ${read}(${asking ? "{ data: asked(search) }" : ""})).data }}
+      {...{ ${asking ? `${asking.props}, ` : ""}refresh: async (${again.takes}) => (await ${read}(${again.data})).data }}
     />
   );
 }
