@@ -636,7 +636,8 @@ async function checkSmithCall(page) {
   // A phone keeps the preview visible when the call is hidden. Its audio state avoids animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
-  // The conversation kept from before comes only once the call has started, as on a slow machine.
+  // The conversation kept from before comes only once the call has started, as on a slow machine;
+  // the change log is there by then, since it comes with the project, as the call's button does.
   const before = "This was answered before the call.";
   let letIn;
   const slow = new Promise((resolve) => {
@@ -645,7 +646,7 @@ async function checkSmithCall(page) {
   const kept = async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await slow;
-    const said = [{ at: new Date(0).toISOString(), request: "What is here?", reply: before }];
+    const said = [{ at: new Date().toISOString(), request: "What is here?", reply: before }];
     await route.fulfill({ json: { said } });
   };
   await page.route("**/api/said", kept);

@@ -13,24 +13,42 @@ import {
   threadLines,
 } from "./Ask";
 import { accessWords } from "./Ready";
-import { askConversation, lineKeys, linesAfter } from "./Thread";
+import { askConversation, type Said, unheard } from "./Thread";
 
-test("only lines after the last one heard are said aloud, never the thread from its start (T7285)", () => {
-  const line = (reply: string) => ({ request: "Add a field", reply });
-  const replies = (lines: { reply: string }[], heard: string) =>
-    linesAfter(lines, lineKeys(lines), heard).map((l) => l.reply);
-  const thread = [line("One"), line("Two")];
-  const heard = lineKeys(thread).at(-1) as string;
-  expect(replies(thread, heard)).toEqual([]);
-  // The same words once more are a line of their own.
-  expect(replies([...thread, line("Two"), line("Three")], heard)).toEqual(["Two", "Three"]);
-  // An undo changes the words of the line heard last.
-  expect(replies([line("One"), line("Two (undone)"), line("Undid: Two")], heard)).toEqual([
-    "Undid: Two",
+test("each line of the thread is new once, in whatever order things come (T7285)", () => {
+  const at = (minute: number) => `2027-01-01T10:0${minute}:00Z`;
+  const change = (id: string, minute: number, over: Partial<TraceEntry> = {}): TraceEntry =>
+    ({ id, at: at(minute), request: id, description: id, number: minute, ...over }) as TraceEntry;
+  const said = (reply: string, minute: number) => ({ at: at(minute), request: "Hi", reply });
+  // As the panel does: the log there at first is heard, and the kept conversation as it comes.
+  const heard = new Set<string | Said>(["first"]);
+  const keep = (kept: Said[]) => {
+    for (const line of kept) heard.add(line);
+  };
+  const spoken = (trace: TraceEntry[], lines: Said[]) =>
+    unheard(threadLines(trace, lines), heard).map((l) => l.reply);
+  const first = change("first", 1);
+  expect(spoken([first], [])).toEqual([]);
+  // A change before the kept conversation has come is said; the conversation, when it comes, not.
+  const second = change("second", 3);
+  expect(spoken([second, first], [])).toEqual(["Done: second"]);
+  const old = [said("Old", 0), said("Older words", 4)];
+  keep(old);
+  expect(spoken([second, first], old)).toEqual([]);
+  // A reply is said once, also when the server's time puts it before a change already said.
+  expect(spoken([second, first], [...old, said("Reply", 5)])).toEqual(["Reply"]);
+  const kept = [...old, said("Reply", 2)];
+  keep(kept);
+  expect(spoken([second, first], kept)).toEqual([]);
+  // The same words once more are a line of their own, and a change dated earlier is new too.
+  expect(spoken([second, change("late", 2), first], [...kept, said("Reply", 6)])).toEqual([
+    "Done: late",
+    "Reply",
   ]);
-  // The first lines of an empty thread are all new.
-  expect(replies(thread, "")).toEqual(["One", "Two"]);
-  expect(replies([], heard)).toEqual([]);
+  // An undo writes on the change's line, which is not said again; what it undid is.
+  const undo = change("undo", 7, { isUndo: true, undoes: 3, description: "Undid: second" });
+  const undone = change("second", 3, { undone: true });
+  expect(spoken([undo, undone, first], kept)).toEqual(["Undid: second"]);
 });
 
 test("retry omits the unanswered attempt from the model's history without deleting it from the thread", () => {
