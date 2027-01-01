@@ -55,6 +55,17 @@ test("people change their own name unless the auth file leaves names to administ
   expect(ADMINS.file("src/routes/team/index.tsx")).toContain("namesByAdmins");
 });
 
+test("the list of what an app answers says who the two ways to a name are for", () => {
+  const who = (app: typeof OWN, name: string) =>
+    JSON.parse(app.file(".smithable/answers.json")).entries.find(
+      (e: { name: string }) => e.name === `function:${name}`,
+    )?.access;
+  const admin = { public: false, roles: ["admin"], owner: false };
+  expect(who(OWN, "routes/__root.saveMyName")).toEqual({ ...admin, roles: ["admin", "sales"] });
+  expect(who(ADMINS, "routes/__root.saveMyName")).toEqual(admin);
+  for (const app of [OWN, ADMINS]) expect(who(app, "pages.team.rename")).toEqual(admin);
+});
+
 test("with names left to administrators, a name typed at a sign-in is dropped and a provider's kept", () => {
   const drops = 'const name = ctx && !throughProvider(ctx.path) ? "" : newUser.name;';
   expect(ADMINS.file("src/lib/auth.ts")).toContain(drops);
