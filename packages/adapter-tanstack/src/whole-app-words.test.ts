@@ -138,9 +138,9 @@ const UNDECIDED: Kept[] = [
 
 const ON_PURPOSE: Kept[] = [
   {
-    why: "what the development server says to the person building the app; a built app says Not found",
+    why: "what the development server says to the person building the app, and the log; a built app says Not found",
     in: /^src\/kit\/listed\.server\.ts$/,
-    says: /^(The app's spec does not name …\. …|A page of your own is .*|The app is being written\. .*|Not on the list of what the app answers: …|Not found)$/,
+    says: /^(The app's spec does not name …\. …|A page of your own is .*|The app is being written\. .*|Not on the list of what the app answers: …|a server function|the server function …|… at …|the route …|Not found)$/,
   },
   {
     why: "diagnostics for the person building the app, printed by Vite during the build",
