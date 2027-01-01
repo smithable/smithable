@@ -1,0 +1,1 @@
+- Order pages disable sending on the details step while closed and keep the basket (fix `order-details-closed`). With `setOrder menu --opening Opening`, the shop can override its hours or display a message without changing them. The server checks again when it writes the order.
