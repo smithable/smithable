@@ -12,6 +12,7 @@ import { contactHref } from "./contact-href";
 import { useDrawnPath } from "./drawn-path";
 import { type LandingLink, mark, translated } from "./LandingSection";
 import { menuItemMarker, navigationMarker } from "./model";
+import { now } from "./now";
 import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { tx, w } from "./words";
@@ -1046,7 +1047,8 @@ function LandingLayoutView({
             </div>
             <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t pt-6 text-muted-foreground">
               <p>
-                © {new Date().getFullYear()} {appName}
+                {/* Keep the server's year when the visitor is across New Year in another zone. */}©{" "}
+                <span suppressHydrationWarning>{now().getFullYear()}</span> {appName}
               </p>
               <LegalLinks links={site?.legal} />
               <BuiltWith by={site?.builtWith} />
