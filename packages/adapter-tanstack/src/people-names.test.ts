@@ -12,8 +12,8 @@ const ir = validateSpec({
   path: "smithable.yml",
   text: "smithable: 0.1\napp: { name: Acme }\nmodels:\n  Customer:\n    fields: { name: string! }\npages:\n  customers: { crud: Customer }\n  team: { users: manage }\n",
 }).ir as SpecIR;
-const generated = (signIn: string) => {
-  const text = `smithableAuth: 0.1\nsignIn: ${signIn}\ndefaultAccess: shared\nroles: { admin: {}, sales: {} }\n`;
+const generated = (signIn: string, roles = "{ admin: {}, sales: {} }") => {
+  const text = `smithableAuth: 0.1\nsignIn: ${signIn}\ndefaultAccess: shared\nroles: ${roles}\n`;
   const auth = validateAuth({ path: "smithable.auth.yml", text }, ir).auth as AuthIR;
   const files = generateApp(ir, { smithableVersion: "0.0.0", auth, content: emptyContent() });
   return {
@@ -63,7 +63,10 @@ test("the list of what an app answers says who the two ways to a name are for", 
   const admin = { public: false, roles: ["admin"], owner: false };
   expect(who(OWN, "routes/__root.saveMyName")).toEqual({ ...admin, roles: ["admin", "sales"] });
   expect(who(ADMINS, "routes/__root.saveMyName")).toEqual(admin);
-  for (const app of [OWN, ADMINS]) expect(who(app, "pages.team.rename")).toEqual(admin);
+  // Also where another role has the users page: it invites and removes, and corrects no name.
+  const shared = generated("{ providers: [email] }", "{ admin: {}, sales: { pages: [team] } }");
+  expect(who(shared, "pages.team.remove").roles).toContain("sales");
+  for (const app of [OWN, ADMINS, shared]) expect(who(app, "pages.team.rename")).toEqual(admin);
 });
 
 test("with names left to administrators, a name typed at a sign-in is dropped and a provider's kept", () => {

@@ -339,6 +339,8 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
           : handler === "appCard" ||
               handler === "makeApiKey" ||
               handler === "revokeApiKey" ||
+              // An administrator's, also where another role has the users page.
+              (handler === "rename" && page?.pattern.kind === "users") ||
               handler === "getHistory"
             ? admin
             : handler === "saveMyName"
