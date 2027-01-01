@@ -1821,6 +1821,40 @@ async function sessionsListFlow(base) {
   }
 }
 
+/** One failed delivery, even below the newest 200 entries. The app keeps test mail locally. */
+async function activityFailures(page, dir, base) {
+  const now = Date.now();
+  write(
+    dir,
+    `
+    insert into outgoing_mail (created_at, entry, "to", subject, text, next_at, failed_at)
+    values (${now}, 'bookingMade', 'retry@example.com', 'Booking', 'Sample', ${now}, ${now});
+    insert into audit_log (at, who, action, details)
+    values (${now}, 'the app', 'mail not sent', json_object('mail', last_insert_rowid()));
+    with recursive n(i) as (values(1) union all select i+1 from n where i<201)
+    insert into audit_log (at, who, action) select ${now}, 'the app', 'mail not sent yet' from n;
+  `,
+  );
+  await open(page, `${base}/sessions`);
+  const notice = page.getByRole("link", { name: "1 thing could not be done" });
+  await notice.click({ timeout: 10000 * P });
+  const lines = page.locator('[data-part="line"]');
+  await lines.getByText("mail not sent", { exact: true }).waitFor();
+  if ((await lines.count()) !== 1) throw new Error("expected only the failed mail");
+  await lines.getByRole("button", { name: "Send again" }).click();
+  await notice.waitFor({ state: "detached" });
+  await lines.waitFor({ state: "detached" });
+  write(dir, `insert into audit_log (at, who, action) values (${now}, 'the app', 'timer skipped')`);
+  await open(page, `${base}/sessions`);
+  await notice.click();
+  await lines.getByRole("button", { name: "Mark as seen" }).click();
+  await notice.waitFor({ state: "detached" });
+  await open(page, `${base}/team/activity`);
+  if (await notice.count()) throw new Error("the seen item was counted again");
+  await lines.getByText("timer skipped", { exact: true }).first().waitFor();
+  console.log("  ✓ Activity counts failures until sent again or marked as seen");
+}
+
 /**
  * A mail's text as written: a header's encoded words (`=?UTF-8?Q?…?=`, as a subject with a character
  * outside ASCII is written, in one or more words) opened, the body's soft line breaks joined and its =XX
@@ -2003,6 +2037,7 @@ async function outgoingFlow(dir, base) {
     console.log(
       "  ✓ outgoing mail: a booking mails the member a confirmation; moving the booked session asks first (what changes, who is told) and mails the member; the studio's change and deletion mail the member (the deleted booking as it was), never the admin who made them; each is in Activity",
     );
+    await activityFailures(page, dir, base);
   } catch (error) {
     console.log(
       `  ✗ outgoing mail: ${error.message.split("\n")[0]}\n    at ${page.url()}, see ${await screenshot(page)}`,
