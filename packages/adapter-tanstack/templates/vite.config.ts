@@ -5,6 +5,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { functionManifest } from "./src/kit/function-manifest.ts";
+import { listedAnswers } from "./src/kit/listed-answers.ts";
 import { leaveOutUnusedSamples } from "./src/kit/unused-samples.ts";
 
 // The validation library hands out its messages in every language on one object (`z.locales`), so
@@ -28,7 +29,6 @@ const englishValidation = {
 };
 
 let functions: ReturnType<typeof functionManifest>;
-let compared = false;
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
@@ -49,30 +49,16 @@ export default defineConfig({
       },
     }),
     {
-      name: "compare-server-functions",
+      name: "function-addresses",
       apply: "build",
       enforce: "pre",
       config() {
         // Importing the list would restart the development server on every route change.
-        // This copy stays with the app even when it is detached.
         const path = join(import.meta.dirname, "src/generated/app.answers.json");
         functions = functionManifest(JSON.parse(readFileSync(path, "utf8")).entries);
-        compared = false;
-      },
-      transform(code, id) {
-        if (!id.endsWith("tanstack-start-server-fn-resolver")) return;
-        compared = true;
-        const differences = functions.compare(code, import.meta.dirname);
-        if (differences.length)
-          this.warn(`Server function differences:\n${differences.join("\n")}`);
-      },
-      buildApp: {
-        order: "post",
-        async handler(builder) {
-          if (!compared) builder.config.logger.warn("Missing server function manifest.");
-        },
       },
     },
+    listedAnswers(import.meta.dirname),
     viteReact(),
     // A built app carries no sample picture nothing in it uses (src/kit/unused-samples.ts).
     leaveOutUnusedSamples(),
