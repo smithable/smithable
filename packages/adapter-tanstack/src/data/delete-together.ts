@@ -8,15 +8,7 @@ import {
   type SpecIR,
   trashGroup,
 } from "@smithable/core";
-import {
-  inert,
-  modelNamed,
-  names,
-  type Texts,
-  tableRef,
-  templateText,
-  titleField,
-} from "../shared.js";
+import { inert, modelNamed, names, type Texts, tableRef, titleField } from "../shared.js";
 
 /** TRASH_DAYS and DAY, for a model with a trash: they read nothing of the model. */
 export const TRASH_CONSTANTS = `/** How long a record stays in the trash, and the most a trash view shows. */
@@ -210,21 +202,29 @@ export interface RootsBlock {
   t: Texts;
 }
 
+/** The group stays together even where the viewer may see only the kind of record. */
+export function rootTitle(root: ModelIR, t: Texts): string {
+  const { data, ui } = names(root, t);
+  const title = titleField(root);
+  const table = tableRef(root);
+  const value = title === "id" ? `'#' || \${${table}.id}` : `\${${table}.${title}}`;
+  return `sql<string>\`case when \${${data}.scoped(viewer) ?? sql\`1\`} then ${value} else \${${ui}.label} end\``;
+}
+
 /** rootInTrash: the record one went to the trash with, while it is still there. */
 export function rootInTrashFunction(c: RootsBlock): string {
   const { roots, t } = c;
   return `
 /** The record one went to the trash with, while it is still there: its label and title, by the mark ("Customer:12"). */
-function rootInTrash(tag: string): string | undefined {
+function rootInTrash(tag: string, viewer: Viewer | null = null): string | undefined {
   const [model, id] = tag.split(":");
   switch (model) {
 ${roots
   .map((r) => {
     const tr = tableRef(r);
-    const rt = titleField(r);
     return `    case "${r.name}": {
-      const root = db.select({ deletedAt: ${tr}.deletedAt${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
-      return root?.deletedAt ? \`${templateText(names(r, t).label)}:\${${rt === "id" ? "`#${id}`" : "String(root.title ?? id)"}}\` : undefined;
+      const root = db.select({ deletedAt: ${tr}.deletedAt, title: ${rootTitle(r, t)} }).from(${tr}).where(eq(${tr}.id, Number(id))).get();
+      return root?.deletedAt ? \`\${${names(r, t).ui}.label}:\${root.title ?? id}\` : undefined;
     }`;
   })
   .join("\n")}

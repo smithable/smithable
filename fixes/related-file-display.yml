@@ -1,0 +1,8 @@
+id: related-file-display
+title: Related lists did not always show the same files as the record itself.
+severity: security
+exposure: A file awaiting review could be named in a related list.
+introduced: unknown
+affects:
+  features: [page:review]
+migration: none

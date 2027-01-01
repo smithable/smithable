@@ -168,3 +168,33 @@ test("a file still under review is never answered with the shared cache header",
     expect(everyone).toContain("row?.[entry.key]");
   }
 });
+
+test("a related list shows the same reviewed files as a record on its own", () => {
+  const { ir, diagnostics } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Market }
+models:
+  Listing:
+    fields: { title: string!, photos: "Photo[]" }
+  Photo:
+    fields: { listing: Listing!, title: string!, image: picture }
+    review: all
+pages:
+  listings: { crud: Listing }
+  photos: { crud: Photo }
+  moderation: { review: all }
+`,
+  });
+  expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  const made = generateApp(ir as SpecIR, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: emptyContent(),
+  });
+  const at = (path: string) => made.find((f) => f.path === path)?.content ?? "";
+  expect(at("src/generated/listing.server.ts")).toContain(
+    "photoData.veiled(viewer, fetched.photos)",
+  );
+  expect(at("src/generated/photo.server.ts")).toContain("  veiled,");
+});
