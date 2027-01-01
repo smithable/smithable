@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { AiMarked } from "./AiMark";
 import { AppLink } from "./AppLink";
-import { type Fits, misfit, type Words } from "./drawing-fits";
+import { type Fits, long, misfit, type Words } from "./drawing-fits";
 import { RecordCards } from "./LandingRecordCards";
 
 /** What a drawn section is given: what RecordCards is. */
@@ -98,7 +98,12 @@ export function DrawnWords({
 }) {
   const words = card[part];
   if (!words) return null;
-  if (part !== "title") return <p className={className}>{words}</p>;
+  if (part !== "title")
+    return (
+      <p className={className} data-long={part === "amount" ? long(words) : undefined}>
+        {words}
+      </p>
+    );
   return (
     <h3 className={className}>
       {card.href ? (

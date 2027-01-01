@@ -114,6 +114,12 @@ exports[`the drawing's files are its parts in order and its numbers, scoped to i
   font-family: var(--font-heading, inherit);
   font-variant-numeric: tabular-nums;
 }
+.drawn-pinned-cards-v1 .amount-1[data-long] {
+  font-size: clamp(1.25rem, 1.05rem + 1.1vw, 2rem);
+}
+.drawn-pinned-cards-v1 .amount-1[data-long="more"] {
+  font-size: clamp(1.125rem, 0.95rem + 0.9vw, 1.75rem);
+}
 .drawn-pinned-cards-v1 .title-1 {
   margin: 0;
   font-size: 1.125rem;

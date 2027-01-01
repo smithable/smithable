@@ -77,6 +77,28 @@ test("a picture beside words in a row shares the room with them", () => {
   expect(rule("row")).toContain("flex-wrap: wrap");
 });
 
+test("a long amount has smaller letters, in two steps, where they are the largest", async () => {
+  const { long } = (await import("../templates/src/kit/drawing-fits.ts" as string)) as {
+    long: (amount: string) => string | undefined;
+  };
+  expect(["€1,290.00", "€12,900.00", "€125,000.00", "125 000,00 €"].map(long)).toEqual([
+    undefined,
+    "some",
+    "more",
+    "more",
+  ]);
+  const css = app(DRAWN).get(`src/generated/drawings/${NAME}.css`) ?? "";
+  expect(css).toContain(".amount-1[data-long] {");
+  expect(css).toContain('.amount-1[data-long="more"] {');
+  const small = parseDrawing({
+    path: `drawings/${NAME}.yml`,
+    text: pinned.replace("slot: amount, size: huge", "slot: amount, size: large"),
+  }).drawing;
+  expect(app(DRAWN, small ? [small] : []).get(`src/generated/drawings/${NAME}.css`)).not.toContain(
+    "data-long",
+  );
+});
+
 test("with the drawing taken off, or its file gone, the app is byte for byte as before", () => {
   const plain = app("");
   expect([...app("", drawing ? [drawing] : [])]).toEqual([...plain]);

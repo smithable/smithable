@@ -14,6 +14,12 @@ export interface Fits {
 /** Characters as a person counts them: one for an emoji, or a letter and its accent. */
 const lengthOf = (text: string) => [...new Intl.Segmenter().segment(text)].length;
 
+/** How long an amount is, so that it stays on one line: the largest letters have two smaller sizes. */
+export function long(amount: string): "some" | "more" | undefined {
+  const length = lengthOf(amount);
+  return length > 10 ? "more" : length > 9 ? "some" : undefined;
+}
+
 /** Why these records cannot be drawn, for the app's maker, or nothing when they can. `broken` is the
  * address of a picture that could not be loaded. */
 export function misfit(cards: readonly Card[], fits: Fits, broken?: string): string | undefined {

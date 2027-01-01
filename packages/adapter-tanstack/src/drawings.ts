@@ -144,6 +144,11 @@ const SIZE = {
   large: "1.125rem",
   huge: "clamp(1.5rem, 1.25rem + 1.5vw, 2.35rem)",
 };
+/** The largest letters of an amount of ten characters, and of more: €12,900.00, €125,000.00. */
+const LONG_AMOUNT = {
+  "[data-long]": "clamp(1.25rem, 1.05rem + 1.1vw, 2rem)",
+  '[data-long="more"]': "clamp(1.125rem, 0.95rem + 0.9vw, 1.75rem)",
+};
 const SHADOW = "drop-shadow(0 1px 1px rgb(0 0 0 / 0.18)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.14))";
 
 /** The outline of a sheet with its corners cut off, `by` pixels. */
@@ -292,6 +297,9 @@ function drawingCss(drawing: DrawingIR): string {
           node.tone === "muted" && "color: var(--muted-foreground)",
           node.part === "amount" && "font-variant-numeric: tabular-nums",
         ]);
+        if (node.part === "amount" && node.size === "huge")
+          for (const [long, size] of Object.entries(LONG_AMOUNT))
+            rule(`${at}${long}`, [`font-size: ${size}`]);
     }
     // One record leans after the other, and round again; each hangs from its top.
     if (node.turn?.some(Boolean)) rule(at, ["transform-origin: top"]);
