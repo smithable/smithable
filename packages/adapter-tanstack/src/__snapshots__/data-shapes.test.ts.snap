@@ -27,7 +27,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -169,6 +169,12 @@ export const customerData = {
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(customerAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.customers).where(customerData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -358,14 +364,15 @@ export const customerData = {
   },
 
   /** Choices for fields that refer to a customer: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(customerAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.customers.id, label: schema.customers.name })
+    const label = schema.customers.name;
+    const choices = db
+      .select({ value: schema.customers.id, label })
       .from(schema.customers)
-      .where(customerData.readable(viewer))
-      .orderBy(asc(schema.customers.name))
-      .all();
+      .where(and(customerData.readable(viewer), page?.id ? eq(schema.customers.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.customers.name), schema.customers.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -384,6 +391,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { customerSchema } from "./customer.schema";
 
 export type { CustomerSettable, CustomerValues } from "./customer.schema";
@@ -450,6 +458,17 @@ export const getCustomer = createServerFn()
 export const customerOptions = createServerFn().handler(async () =>
   asPerson(async () => customerData.options(await currentViewer())),
 );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const customerFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => customerData.pickCount(viewer) >= 200,
+      (page) => customerData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
 
 export const createCustomer = createServerFn({ method: "POST" })
   .validator(customerSchema)
@@ -1082,6 +1101,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -1236,6 +1256,12 @@ export const sessionData = {
     }));
     const rows = found.map((row) => shownTo(viewer, row));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(sessionAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.sessions).where(sessionData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -1419,14 +1445,15 @@ export const sessionData = {
   },
 
   /** Choices for fields that refer to a session: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(sessionAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.sessions.id, label: sql<string>\`'Session #' || \${schema.sessions.id}\` })
+    const label = sql<string>\`'Session #' || \${schema.sessions.id}\`;
+    const choices = db
+      .select({ value: schema.sessions.id, label })
       .from(schema.sessions)
-      .where(sessionData.readable(viewer))
-      .orderBy(schema.sessions.id)
-      .all();
+      .where(and(sessionData.readable(viewer), page?.id ? eq(schema.sessions.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(schema.sessions.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -1446,6 +1473,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { sessionSchema } from "./session.schema";
 
 export type { SessionSettable, SessionValues } from "./session.schema";
@@ -1514,6 +1542,17 @@ export const sessionOptions = createServerFn().handler(async () =>
   asPerson(async () => sessionData.options(await currentViewer())),
 );
 
+/** A reference field's choices, or its saved choice and a search. */
+export const sessionFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => sessionData.pickCount(viewer) >= 200,
+      (page) => sessionData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
+
 export const createSession = createServerFn({ method: "POST" })
   .validator(sessionSchema)
   .handler(async ({ data }) => {
@@ -1565,7 +1604,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -1740,6 +1779,12 @@ export const copyData = {
       offset: (at - 1) * size,
     }));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(copyAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.copies).where(copyData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -1929,14 +1974,15 @@ export const copyData = {
   },
 
   /** Choices for fields that refer to a copy: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(copyAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.copies.id, label: schema.copies.barcode })
+    const label = schema.copies.barcode;
+    const choices = db
+      .select({ value: schema.copies.id, label })
       .from(schema.copies)
-      .where(copyData.readable(viewer))
-      .orderBy(asc(schema.copies.barcode))
-      .all();
+      .where(and(copyData.readable(viewer), page?.id ? eq(schema.copies.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.copies.barcode), schema.copies.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -1956,6 +2002,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { copySchema } from "./copy.schema";
 
 export type { CopySettable, CopyValues } from "./copy.schema";
@@ -2026,6 +2073,17 @@ export const copyOptions = createServerFn().handler(async () =>
   asPerson(async () => copyData.options(await currentViewer())),
 );
 
+/** A reference field's choices, or its saved choice and a search. */
+export const copyFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => copyData.pickCount(viewer) >= 200,
+      (page) => copyData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
+
 export const createCopy = createServerFn({ method: "POST" })
   .validator(copySchema)
   .handler(async ({ data }) => {
@@ -2077,6 +2135,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
+import { has } from "#/kit/search";
 import { BadInput, type Cleared, clearing, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -2234,6 +2293,12 @@ export const loanData = {
       offset: (at - 1) * size,
     }));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(loanAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.loans).where(loanData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -2427,14 +2492,15 @@ export const loanData = {
   },
 
   /** Choices for fields that refer to a loan: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(loanAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.loans.id, label: sql<string>\`'Loan #' || \${schema.loans.id}\` })
+    const label = sql<string>\`'Loan #' || \${schema.loans.id}\`;
+    const choices = db
+      .select({ value: schema.loans.id, label })
       .from(schema.loans)
-      .where(loanData.readable(viewer))
-      .orderBy(schema.loans.id)
-      .all();
+      .where(and(loanData.readable(viewer), page?.id ? eq(schema.loans.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(schema.loans.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -2454,6 +2520,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { loanSchema } from "./loan.schema";
 
 export type { LoanSettable, LoanValues } from "./loan.schema";
@@ -2524,6 +2591,17 @@ export const loanOptions = createServerFn().handler(async () =>
   asPerson(async () => loanData.options(await currentViewer())),
 );
 
+/** A reference field's choices, or its saved choice and a search. */
+export const loanFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => loanData.pickCount(viewer) >= 200,
+      (page) => loanData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
+
 export const createLoan = createServerFn({ method: "POST" })
   .validator(loanSchema)
   .handler(async ({ data }) => {
@@ -2580,7 +2658,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, type Cleared, clearing, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -2736,6 +2814,12 @@ export const seriesData = {
       offset: (at - 1) * size,
     }));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(seriesAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.serieses).where(seriesData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -2940,14 +3024,15 @@ export const seriesData = {
   },
 
   /** Choices for fields that refer to a series: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(seriesAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.serieses.id, label: schema.serieses.name })
+    const label = schema.serieses.name;
+    const choices = db
+      .select({ value: schema.serieses.id, label })
       .from(schema.serieses)
-      .where(seriesData.readable(viewer))
-      .orderBy(asc(schema.serieses.name))
-      .all();
+      .where(and(seriesData.readable(viewer), page?.id ? eq(schema.serieses.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.serieses.name), schema.serieses.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -2966,6 +3051,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { seriesSchema } from "./series.schema";
 
 export type { SeriesSettable, SeriesValues } from "./series.schema";
@@ -3035,6 +3121,17 @@ export const getSeries = createServerFn()
 export const seriesOptions = createServerFn().handler(async () =>
   asPerson(async () => seriesData.options(await currentViewer())),
 );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const seriesFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => seriesData.pickCount(viewer) >= 200,
+      (page) => seriesData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
 
 export const createSeries = createServerFn({ method: "POST" })
   .validator(seriesSchema)
@@ -4128,7 +4225,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { deleteFile } from "#/kit/uploads";
@@ -4394,6 +4491,12 @@ export const supportCaseData = {
     return { rows: rows, total, page: at, size };
   },
 
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(supportCaseAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.supportCases).where(supportCaseData.readable(viewer)).get()?.n ?? 0;
+  },
+
 
   async get(viewer: Viewer | null, id: number) {
     return supportCaseData.getIn(db, viewer, id);
@@ -4602,14 +4705,15 @@ export const supportCaseData = {
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(supportCaseAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.supportCases.id, label: schema.supportCases.subject })
+    const label = schema.supportCases.subject;
+    const choices = db
+      .select({ value: schema.supportCases.id, label })
       .from(schema.supportCases)
-      .where(supportCaseData.readable(viewer))
-      .orderBy(asc(schema.supportCases.subject))
-      .all();
+      .where(and(supportCaseData.readable(viewer), page?.id ? eq(schema.supportCases.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.supportCases.subject), schema.supportCases.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -4630,6 +4734,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { supportCaseSchema } from "./support-case.schema";
 
 export type { SupportCaseSettable, SupportCaseValues } from "./support-case.schema";
@@ -4724,6 +4829,17 @@ export const getSupportCase = createServerFn()
 export const supportCaseOptions = createServerFn().handler(async () =>
   asPerson(async () => supportCaseData.options(await currentViewer())),
 );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const supportCaseFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => supportCaseData.pickCount(viewer) >= 200,
+      (page) => supportCaseData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)
@@ -5997,7 +6113,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
 import { w } from "#/kit/words";
@@ -6382,7 +6498,7 @@ export const clientData = {
     );
   },
 
-  /** How many clients the viewer may read, for a list's filter on them (A 208), without listing them. */
+  /** How many records the viewer may choose from, without listing them. */
   pickCount(viewer: Viewer | null): number {
     if (readScope(clientAccess.read, viewer) === "none") return 0;
     return db.select({ n: count() }).from(schema.clients).where(clientData.readable(viewer)).get()?.n ?? 0;
@@ -6600,14 +6716,15 @@ export const clientData = {
   },
 
   /** Choices for fields that refer to a client: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(clientAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.clients.id, label: schema.clients.name })
+    const label = schema.clients.name;
+    const choices = db
+      .select({ value: schema.clients.id, label })
       .from(schema.clients)
-      .where(clientData.readable(viewer))
-      .orderBy(asc(schema.clients.name))
-      .all();
+      .where(and(clientData.readable(viewer), page?.id ? eq(schema.clients.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.clients.name), schema.clients.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -6627,6 +6744,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { clientSchema } from "./client.schema";
 
 export type { ClientSettable, ClientValues } from "./client.schema";
@@ -6708,6 +6826,17 @@ export const clientOptions = createServerFn().handler(async () =>
   asPerson(async () => clientData.options(await currentViewer())),
 );
 
+/** A reference field's choices, or its saved choice and a search. */
+export const clientFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => clientData.pickCount(viewer) >= 200,
+      (page) => clientData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
+
 export const createClient = createServerFn({ method: "POST" })
   .validator(clientSchema)
   .handler(async ({ data }) => {
@@ -6765,7 +6894,7 @@ import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, read
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
 import { outgoing } from "#/generated/outgoing.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { fits } from "#/kit/model";
 import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";
@@ -7257,6 +7386,12 @@ export const invoiceData = {
     );
   },
 
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(invoiceAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.invoices).where(invoiceData.readable(viewer)).get()?.n ?? 0;
+  },
+
 
   /**
    * The invoices the viewer may read, narrowed by \`where\`, added up in the query: for each
@@ -7661,14 +7796,15 @@ export const invoiceData = {
   },
 
   /** Choices for fields that refer to a invoice: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(invoiceAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.invoices.id, label: schema.invoices.number })
+    const label = schema.invoices.number;
+    const choices = db
+      .select({ value: schema.invoices.id, label })
       .from(schema.invoices)
-      .where(invoiceData.readable(viewer))
-      .orderBy(asc(schema.invoices.number))
-      .all();
+      .where(and(invoiceData.readable(viewer), page?.id ? eq(schema.invoices.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.invoices.number), schema.invoices.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -7690,6 +7826,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { invoiceSchema } from "./invoice.schema";
 
 export type { InvoiceSettable, InvoiceValues } from "./invoice.schema";
@@ -7876,6 +8013,17 @@ export const invoiceOptions = createServerFn()
       return list ? openOnly("Invoice", list, all) : all;
     }),
   );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const invoiceFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional(), list: z.enum(["InvoiceLine.invoiceId"]).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => invoiceData.pickCount(viewer) >= 200,
+      (page) => invoiceData.options(viewer, page),
+      (rows) => data?.list ? openOnly("Invoice", data.list, rows) : rows,
+      false);
+  }));
 
 export const createInvoice = createServerFn({ method: "POST" })
   .validator(invoiceSchema)
@@ -8692,7 +8840,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -8833,6 +8981,12 @@ export const authorData = {
       offset: (at - 1) * size,
     }));
     return { rows: rows, total, page: at, size };
+  },
+
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(authorAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.authors).where(authorData.readable(viewer)).get()?.n ?? 0;
   },
 
 
@@ -9022,14 +9176,15 @@ export const authorData = {
   },
 
   /** Choices for fields that refer to a author: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(authorAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.authors.id, label: schema.authors.name })
+    const label = schema.authors.name;
+    const choices = db
+      .select({ value: schema.authors.id, label })
       .from(schema.authors)
-      .where(authorData.readable(viewer))
-      .orderBy(asc(schema.authors.name))
-      .all();
+      .where(and(authorData.readable(viewer), page?.id ? eq(schema.authors.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.authors.name), schema.authors.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -9049,6 +9204,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { authorSchema } from "./author.schema";
 
 export type { AuthorSettable, AuthorValues } from "./author.schema";
@@ -9108,6 +9264,17 @@ export const getAuthor = createServerFn()
 export const authorOptions = createServerFn().handler(async () =>
   asPerson(async () => authorData.options(await currentViewer())),
 );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const authorFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => authorData.pickCount(viewer) >= 200,
+      (page) => authorData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
 
 export const createAuthor = createServerFn({ method: "POST" })
   .validator(authorSchema)
@@ -12982,7 +13149,7 @@ import * as schema from "#/db/schema";
 import { AccessDenied, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-import { contains } from "#/kit/search";
+import { contains, has } from "#/kit/search";
 import { BadInput, valueGiven } from "#/kit/refusal";
 import { w } from "#/kit/words";
 import { afterChange, afterDelete } from "./hooks";
@@ -13184,6 +13351,12 @@ export const supportCaseData = {
     return { rows: rows, total, page: at, size };
   },
 
+  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(supportCaseAccess.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(schema.supportCases).where(supportCaseData.readable(viewer)).get()?.n ?? 0;
+  },
+
 
   async get(viewer: Viewer | null, id: number) {
     return supportCaseData.getIn(db, viewer, id);
@@ -13376,14 +13549,15 @@ export const supportCaseData = {
   },
 
   /** Choices for fields that refer to a support case: the ones the viewer may read. */
-  options(viewer: Viewer | null) {
+  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(supportCaseAccess.read, viewer) === "none") return [];
-    return db
-      .select({ value: schema.supportCases.id, label: schema.supportCases.subject })
+    const label = schema.supportCases.subject;
+    const choices = db
+      .select({ value: schema.supportCases.id, label })
       .from(schema.supportCases)
-      .where(supportCaseData.readable(viewer))
-      .orderBy(asc(schema.supportCases.subject))
-      .all();
+      .where(and(supportCaseData.readable(viewer), page?.id ? eq(schema.supportCases.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(asc(schema.supportCases.subject), schema.supportCases.id);
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 };
 "
@@ -13403,6 +13577,7 @@ import { writeAllowed } from "#/kit/limit";
 import { onceRecord } from "#/kit/once.server";
 import { currentViewer } from "#/lib/viewer.server";
 import { asPerson } from "#/kit/person-time.server";
+import { formChoices } from "#/kit/search";
 import { supportCaseSchema } from "./support-case.schema";
 
 export type { SupportCaseSettable, SupportCaseValues } from "./support-case.schema";
@@ -13464,6 +13639,17 @@ export const getSupportCase = createServerFn()
 export const supportCaseOptions = createServerFn().handler(async () =>
   asPerson(async () => supportCaseData.options(await currentViewer())),
 );
+
+/** A reference field's choices, or its saved choice and a search. */
+export const supportCaseFormOptions = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional() }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => supportCaseData.pickCount(viewer) >= 200,
+      (page) => supportCaseData.options(viewer, page),
+      (rows) => rows,
+      false);
+  }));
 
 export const createSupportCase = createServerFn({ method: "POST" })
   .validator(supportCaseSchema)

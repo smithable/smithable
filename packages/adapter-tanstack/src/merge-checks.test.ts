@@ -95,7 +95,8 @@ pages:
     const names = [...text.matchAll(/^import (?:type )?\{ (.*) \} from/gm)].flatMap((m) =>
       (m[1] as string).split(", "),
     );
-    expect(names).toContain("placeOptions");
+    expect(names).toContain("placeFormOptions");
+    if (page === "places") expect(names).toContain("placeOptions");
     expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
   }
 });
