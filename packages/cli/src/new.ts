@@ -70,6 +70,7 @@ import {
   noNoticeAssumption,
   noSignInAssumption,
   publicExports,
+  publicHeaderButton,
   publicNote,
   publicRecords,
   starterFor,
@@ -959,6 +960,13 @@ async function createApp(
         files = withOpenButtons(form.files);
         draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
       }
+      const header = publicHeaderButton(files);
+      if (header.refused) {
+        io.err(`${header.refused}\n`);
+        return 1;
+      }
+      files = header.files;
+      if (header.dropped) draft.dropped = [...(draft.dropped ?? []), header.dropped];
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
       const unsent = starterOnly

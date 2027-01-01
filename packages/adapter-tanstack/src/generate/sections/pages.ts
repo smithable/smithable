@@ -28,6 +28,10 @@ export const pages: SectionGenerator = {
       files: ["src/kit/page-input.ts"],
       used: ({ ir }: GenContext) => asksAnything(ir),
     },
+    // And what only its component gives, never the address.
+    {
+      files: ["src/kit/given-input.ts"],
+    },
     // A chart in a section of any page draws as a dashboard's does.
     {
       files: ["src/kit/Dashboard.tsx", "src/kit/aggregate.ts"],

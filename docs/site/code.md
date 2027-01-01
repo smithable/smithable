@@ -283,6 +283,28 @@ The kit's `SearchBox` waits until typing stops, as on a list. What is shown stay
 
 Every input is optional, and a value that is not of its kind counts as not given. An old link with a choice that is gone opens the page without it, unlike a list, which then shows nothing. Show in the page when nothing is chosen, so that nobody takes the whole for a part. An address is seen in the browser's history and in logs, so an input is for choices, never for anything secret or personal.
 
+Some choices should never come from a link: to show what the person has said they want to see, say, which their own browser remembers. Write such an input with `address: false`:
+
+```yaml
+pages:
+  reader:
+    custom: Reader
+    input: { strip: int, adults: { type: bool, address: false } }
+```
+
+The page's address never gives it, so the first HTML is always without it, whatever the link says, and it is not in the component's `input`. The component gives it when it reads again, and `load` finds it in `input` with the others:
+
+```tsx
+const kept = localStorage.getItem("adults") === "yes";
+const strips = await refresh({ adults: kept });
+```
+
+Give it each time: `refresh()` alone, and a new address, read without it. The server checks it and refuses a value of another kind, where an address's would count as not given. It is a choice, not a right: who may read which records is still what the access rules say. From the command line:
+
+```sh
+smithable op setPageInput reader --input '{"strip":"int","adults":{"type":"bool","address":false}}'
+```
+
 A page or a section may also start an action of yours. Name the action in the spec, with `custom: true`, and import its function, the action's name with `_action` after it:
 
 ```tsx

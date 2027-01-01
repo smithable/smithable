@@ -243,9 +243,10 @@ export function uncommitted(dir: string): string[] {
 export function indexLock(dir: string): string {
   const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]);
   const lock = join(gitDir.out, "index.lock");
-  return gitDir.ok && existsSync(lock)
-    ? `Git's index is locked by ${lock}: another Git program is at work there, such as an editor's, or one that was stopped left the file behind. When no Git program is running, delete it.`
-    : "";
+  if (!gitDir.ok || !existsSync(lock)) return "";
+  if (process.env.SMITHABLE_HOSTED_LEVEL?.trim())
+    return "Git's index is locked in this workspace. Try again in a moment. If the problem continues, contact support.";
+  return `Git's index is locked by ${lock}: another Git program is at work there, such as an editor's, or one that was stopped left the file behind. When no Git program is running, delete it.`;
 }
 
 /** The note of a change that has begun, in the project's Git folder (op-recovery.ts). */
