@@ -1,0 +1,8 @@
+id: contact-link-length
+title: A very long contact link could delay the page that showed it.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/contact-href.ts]
+migration: none

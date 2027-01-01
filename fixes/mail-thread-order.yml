@@ -1,0 +1,8 @@
+id: mail-thread-order
+title: A reply could join the wrong record when two messages shared an identifier.
+severity: security
+exposure: A reply could appear on a different record from the one it answered.
+introduced: unknown
+affects:
+  features: [section:incoming]
+migration: none
