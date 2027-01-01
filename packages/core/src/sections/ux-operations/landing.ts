@@ -2,15 +2,18 @@
 // width and its sections' looks.
 
 import { cutoutLayout } from "../../cutout.js";
+import { drawingAsks, undrawable } from "../../drawn-section.js";
+import type { LandingSection } from "../../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
 import { type Operation, OperationError, refTo } from "../../operation.js";
-import { noSection, noSuch } from "../../plain.js";
+import { called, noSection, noSuch } from "../../plain.js";
 import { HERO_ACROSS } from "../../section-looks.js";
 import { type FieldLookSetting, fieldLookObject } from "../../ux/field-look.js";
 import {
   HEADER_LOOKS,
   hasSite,
   SECTION_LOOKS,
+  type SectionLook,
   SITE_HEADER_PARTS,
   type SiteHeaderPart,
 } from "../../ux.js";
@@ -288,6 +291,7 @@ export const setSectionLook: Operation<{
     "smithable.ux.yml:pages.*.sections.*.sort",
     "smithable.ux.yml:pages.*.sections.*.highlight",
     "smithable.ux.yml:pages.*.sections.*.cards",
+    "smithable.ux.yml:pages.*.sections.*.drawing",
     "smithable.ux.yml:pages.*.field",
     "smithable.ux.yml:pages.*.field.*",
     "smithable.ux.yml:pages.*.cards",
@@ -310,7 +314,7 @@ export const setSectionLook: Operation<{
       key: {
         type: "string",
         description:
-          "layout, image, columns, highlight, band or edge, as the section takes (records, text and faq also heading; records also sort, and image for where their picture stands, right, left or behind, when the app has a picture that shows what the list is about; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards); position, over, compact or look for the header.",
+          "layout, image, columns, highlight, band or edge, as the section takes (records, text and faq also heading; records also sort, and image for where their picture stands, right, left or behind, when the app has a picture that shows what the list is about; a ledger and dates also figure for a unit or false; a hero also overlay, phoneFocal, mark, eyebrow and facts; a hero, mediaText or callToAction field; a section that draws cards, cards; records shown as cards, drawing); position, over, compact or look for the header.",
       },
       value: lookArgument(
         'A value the key allows, a look map for a field, models for a hero\'s facts ("Instructor ClassType"), a field, two or three short ones ("price place") or a start and an end ("startsAt endsAt") for a records section\'s line, a field or "-field" (largest or latest first) for its sort, or "default".',
@@ -405,6 +409,28 @@ export const setSectionLook: Operation<{
         { prune: 0 },
       );
       return [];
+    }
+    // One of the project's drawings, which must be able to draw the section's records.
+    if (allowed === "drawing") {
+      const off = value === "default" || value === "inherit";
+      const drawing = off ? undefined : editors.drawings.get(value);
+      if (!off && !drawing)
+        throw new OperationError(
+          `The project has no drawing "${value}"${editors.drawings.names.length ? `: it has ${editors.drawings.names.join(", ")}` : ""}. addDrawing ${value} --text @FILE adds one.`,
+          { plain: `There is no drawing called ${called(value)} in this app.` },
+        );
+      const at = found.sections.find((s) => s.name === section && !s.own) as LandingSection;
+      // The look as it is written: what the section's other keys make of its cards counts.
+      const look = editors.ux.get(["pages", page, "sections", section]) as SectionLook | undefined;
+      const why = drawing && undrawable(ir, at, look, drawing);
+      if (why) throw new OperationError(`"${value}" cannot draw ${section} of ${page}: ${why}.`);
+      editors.ux.put(["pages", page, "sections", section, key], off ? undefined : value, {
+        prune: 0,
+      });
+      // The records are not known here: what each must have is said instead.
+      return drawing
+        ? [{ note: `drawn when it shows ${drawingAsks(drawing)}; else as it was` }]
+        : [];
     }
     // A page by its name (a stage hero's list): the ux check says whether it is one.
     if (allowed === "page") {

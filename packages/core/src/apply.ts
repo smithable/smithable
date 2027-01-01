@@ -5,6 +5,7 @@ import { COMPANIONS } from "./companion.js";
 import { type Language, validateContent } from "./content.js";
 import { cutoutFindings } from "./cutout.js";
 import { type Diagnostic, hasErrors } from "./diagnostics.js";
+import { type DrawingIR, drawingNamed, drawingPath } from "./drawing.js";
 import { EditError, YamlEditor } from "./edit.js";
 import { editAsRename } from "./edit-rename.js";
 import { forgetKept } from "./kept.js";
@@ -13,6 +14,7 @@ import { kindsStillUsed } from "./kind-still-used.js";
 import { lostMedia, type MediaSlot, slotName } from "./media.js";
 import {
   type AnyOperation,
+  type DrawingFiles,
   type Editors,
   type Effect,
   type OperationArgs,
@@ -72,6 +74,8 @@ export interface ProjectFiles {
   plugins?: SpecPlugin[];
   /** The project's own themes (themes/<name>.yml), which the ux file's preset may name. */
   themes?: ThemeIR[];
+  /** The project's drawings (drawings/<name>.yml), which a section's look may name. */
+  drawings?: DrawingIR[];
   /** Existing project theme paths, so updates preserve .yaml and declared-name filenames. */
   themePaths?: Record<string, string>;
   /** Its language files' texts, smithable.content.<language>.yml, by language. */
@@ -124,7 +128,7 @@ export type OperationResult =
   | {
       ok: true;
       files: ProjectFiles;
-      /** Files the operation adds besides the five (themes/<name>.yml), for the host to write. */
+      /** Files the operation adds besides the five (themes/<name>.yml, drawings/<name>.yml), for the host to write. */
       added: { path: string; text: string }[];
       /** Files the operation takes away (a language's file), for the host to delete. */
       removed: string[];
@@ -515,6 +519,14 @@ function openEditors(files: ProjectFiles, spec: string, replaced?: string) {
   // Each companion gets an editor: its file, or a new one if it may be created.
   const start = (key: (typeof COMPANIONS)[number]["key"], empty?: string) => files[key] ?? empty;
   const added: { theme: ThemeIR; text: string; path?: string }[] = [];
+  const drawn: { drawing: DrawingIR; text: string }[] = [];
+  const drawings: DrawingFiles = {
+    // One added a step before in the same operation is there too.
+    get: (name) =>
+      drawn.find((d) => d.drawing.name === name)?.drawing ?? drawingNamed(name, files.drawings),
+    names: (files.drawings ?? []).map((drawing) => drawing.name),
+    add: (drawing, text) => void drawn.push({ drawing, text }),
+  };
   const themes: ThemeFiles = {
     get: (name) => themeNamed(name, files.themes),
     names: themeNames(files.themes),
@@ -550,6 +562,7 @@ function openEditors(files: ProjectFiles, spec: string, replaced?: string) {
     ...(files.plugins ? { plugins: files.plugins } : {}),
     spec: new YamlEditor(spec),
     themes,
+    drawings,
     translations,
     ...Object.fromEntries(
       COMPANIONS.flatMap((c) => {
@@ -558,7 +571,7 @@ function openEditors(files: ProjectFiles, spec: string, replaced?: string) {
       }),
     ),
   } as Editors;
-  return { editors, added, translated, removedLanguages };
+  return { editors, added, drawn, translated, removedLanguages };
 }
 
 /** What is wrong with a text's YAML, if anything. */
@@ -862,7 +875,7 @@ function checkTranslations(
 function changeResult(
   { op, args }: { op: AnyOperation; args: OperationArgs },
   files: ProjectFiles,
-  { editors, added, translated, removedLanguages }: Opened,
+  { editors, added, drawn, translated, removedLanguages }: Opened,
   before: Before,
   after: Before["ir"],
   { effects, notes, lost }: Run,
@@ -879,6 +892,9 @@ function changeResult(
       spec: editors.spec.text,
       ...(files.plugins ? { plugins: files.plugins } : {}),
       ...(known.themes ? { themes: known.themes } : {}),
+      ...(files.drawings || drawn.length
+        ? { drawings: [...(files.drawings ?? []), ...drawn.map((d) => d.drawing)] }
+        : {}),
       ...(files.themePaths || added.length
         ? {
             themePaths: {
@@ -893,7 +909,10 @@ function changeResult(
       ...(translated.size ? { translations: translationsNow } : {}),
       ...(files.written ? { written: writtenAfter(files.written, effects) } : {}),
     },
-    added: added.map((a) => ({ path: a.path ?? `themes/${a.theme.name}.yml`, text: a.text })),
+    added: [
+      ...added.map((a) => ({ path: a.path ?? `themes/${a.theme.name}.yml`, text: a.text })),
+      ...drawn.map((d) => ({ path: drawingPath(d.drawing.name), text: d.text })),
+    ],
     removed: [...removedLanguages].map(translationPath),
     description: [
       op.describe(args, before.ir),

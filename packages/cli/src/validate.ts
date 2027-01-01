@@ -16,6 +16,7 @@ import {
   closedLists,
   conditionText,
   type Diagnostic,
+  type DrawingIR,
   DUE_WITHIN,
   datesBy,
   deadlineText,
@@ -34,6 +35,7 @@ import {
   ownedThrough,
   type PersonIR,
   pageModel,
+  parseDrawing,
   parseTheme,
   plural,
   privacyCheck,
@@ -103,6 +105,8 @@ export function loadSpec(
   auth?: AuthIR;
   content?: ContentIR;
   ux?: UxIR;
+  /** The project's drawings (drawings/<name>.yml). */
+  drawings?: DrawingIR[];
   /** The project's own themes (themes/<name>.yml). */
   themes?: ThemeIR[];
   /** The project's sample records (samples/<Model>.yml). */
@@ -161,13 +165,14 @@ export function loadSpec(
       projectFiles(dir, name).map((file) => [`${name}/${basename(file)}`, readText(file)]),
     );
   const translations = projectTranslations(dir);
-  const { files, themes, ...project } = readProject(
+  const { files, themes, drawings, ...project } = readProject(
     {
       spec: text,
       auth,
       content: optional("smithable.content.yml"),
       translations,
       themes: folder("themes"),
+      drawings: folder("drawings"),
       ux: optional("smithable.ux.yml"),
       samples: folder("samples"),
       context: optional("smithable.context.yml"),
@@ -190,7 +195,13 @@ export function loadSpec(
           `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
         );
   }
-  return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
+  return {
+    ...project,
+    path,
+    plugins,
+    ...(themes.length ? { themes } : {}),
+    ...(drawings.length ? { drawings } : {}),
+  };
 }
 
 /** `loadSpec` for a command that asks something of the app: warnings are `validate`'s to say. */
@@ -222,12 +233,20 @@ export function projectThemes(dir: string): ThemeIR[] {
   });
 }
 
+/** The project's drawings that can be read, for operations; `loadSpec` says what is wrong with the others. */
+export function projectDrawings(dir: string): DrawingIR[] {
+  return projectFiles(dir, "drawings").flatMap((file) => {
+    const { drawing } = parseDrawing({ path: file, text: readText(file) });
+    return drawing ? [drawing] : [];
+  });
+}
+
 /** The theme files of a project: themes/<name>.yml, in name order. */
 export function projectThemeFiles(dir: string): string[] {
   return projectFiles(dir, "themes");
 }
 
-/** The YAML files in a project folder (themes/, samples/), in name order. */
+/** The YAML files in a project folder (themes/, drawings/, samples/), in name order. */
 function projectFiles(dir: string, name: string): string[] {
   const folder = join(dir, name);
   if (!existsSync(folder) || !statSync(folder).isDirectory()) return [];

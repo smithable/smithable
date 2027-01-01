@@ -60,6 +60,7 @@ const CALL_LAYOUTS: Record<string, string> = {
 };
 /** The looks a section's form offers, in this order: the ones that change its arrangement. */
 const KEYS: Record<string, string> = {
+  drawing: "Drawing",
   view: "Chart",
   layout: "Layout",
   columns: "Columns",
@@ -142,7 +143,11 @@ export function selectedSection(
   const contactName = siteHome?.sections.find((item) => item.kind === "contact")?.name;
   const contact =
     siteHome && contactName ? spec.content?.pages[siteHome.id]?.sections?.[contactName] : undefined;
+  const drawn = look.drawing ? String(look.drawing) : undefined;
   const choices = Object.keys(KEYS).flatMap((key) => {
+    // A drawing the section has, and the way back to its ordinary look.
+    if (key === "drawing")
+      return drawn ? [{ key, values: [drawn, "default"], current: drawn }] : [];
     if (key === "view") {
       const chart = section.chart;
       if (!chart) return [];
@@ -239,6 +244,7 @@ export function selectedSection(
     kind: section.kind,
     label: selection?.label?.trim() || humanize(sectionName),
     choices,
+    undrawn: drawn ? (selection?.undrawn ?? undefined) : undefined,
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
     behind: pictureBehind(section.kind, look),
@@ -276,6 +282,7 @@ const named = (kind: string, key: string, value: string) =>
     : undefined) ??
   (kind === "callToAction" && key === "layout" ? CALL_LAYOUTS[value] : undefined) ??
   (kind === "faq" && value === "rows" ? "Answers beside" : undefined) ??
+  (key === "drawing" && value === "default" ? "Ordinary look" : undefined) ??
   (key === "height" ? HEIGHTS[value] : undefined) ??
   (key === "view" ? VIEWS[value] : undefined) ??
   humanize(value);
@@ -715,6 +722,9 @@ export function SelectedSection({
           return (
             <fieldset key={key} className="space-y-1">
               <legend className="text-xs text-muted">{KEYS[key]}</legend>
+              {key === "drawing" && section.undrawn && (
+                <p className="text-xs">Shown in its ordinary look now. {section.undrawn}</p>
+              )}
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {values.map((value) => (
                   <button

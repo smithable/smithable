@@ -220,6 +220,10 @@ const ON_PURPOSE: Kept[] = [
     says: /^(?!.*error\.message)/,
   },
   {
+    why: "for the app's maker, in development only: why a section's drawing is not drawn",
+    in: /^src\/kit\/(DrawnRecords\.tsx|drawing-fits\.ts)$/,
+  },
+  {
     why: "refusals of a request no page makes",
     in: /^src\/(generated\/(keys\.server|my-time|names\.server)\.ts|kit\/(params|push\.server)\.ts|routes\/)/,
     says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^The range is not a week or a month\.$|^Sign in first\.$|^A name has 1 to 100 characters\.$/,

@@ -5,6 +5,7 @@ import { isScalar, isSeq, type ParsedNode } from "yaml";
 import type { AuthIR } from "../auth.js";
 import { checkKeys, mapEntries, type ParseContext, readNameList, readString } from "../context.js";
 import { UxDefaultContext } from "../default-context.js";
+import { DRAWING_NAME } from "../drawing.js";
 import type { PageIR, SpecIR } from "../ir.js";
 import { fieldOnlyOn } from "../look-plugins.js";
 import { pageModel } from "../patterns.js";
@@ -234,6 +235,20 @@ export function readSectionLooks(
           else if (!models.includes(name)) models.push(name);
         }
         if (models.length) (look as Record<string, unknown>)[option.key] = models;
+        continue;
+      }
+      if (values === "drawing") {
+        // Whether the project has it, and it fits the records, is said where both are read
+        // (drawn-section.ts): without it the section is its ordinary self, so it is no fault here.
+        const name = readString(ctx, option.value, `"${option.key}" of ${at}`);
+        if (name === undefined) continue;
+        if (DRAWING_NAME.test(name)) look.drawing = name;
+        else
+          ctx.error(
+            option.value,
+            "invalid-value",
+            `"${option.key}" of ${at} is a drawing's name, like "pinned-cards-v1" for drawings/pinned-cards-v1.yml.`,
+          );
         continue;
       }
       if (values === "fields" && isSeq(option.value)) {

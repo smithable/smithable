@@ -54,6 +54,28 @@ const spec = {
 } as unknown as Spec;
 const picked = (concept: string, label = "") => ({ type: "select", concept, label }) as Selection;
 
+test("a drawn section offers its ordinary look, and says why its drawing is not drawn", () => {
+  const drawn = (undrawn?: string) =>
+    selectedSection({ ...picked("section:home.classes"), undrawn }, {
+      ...spec,
+      ux: { pages: { home: { looks: { classes: { drawing: "pinned-cards-v1" } } } } },
+    } as unknown as Spec);
+  expect(drawn()?.choices[0]).toEqual({
+    key: "drawing",
+    values: ["pinned-cards-v1", "default"],
+    current: "pinned-cards-v1",
+  });
+  expect(drawn()?.undrawn).toBeUndefined();
+  expect(drawn('"Lamp" has no picture.')?.undrawn).toBe('"Lamp" has no picture.');
+  // A section without one has neither the choice nor the reason.
+  const plain = selectedSection(
+    { ...picked("section:home.classes"), undrawn: "It shows 1 of at least 3 records." },
+    spec,
+  );
+  expect(plain?.choices.map((choice) => choice.key)).not.toContain("drawing");
+  expect(plain?.undrawn).toBeUndefined();
+});
+
 test("a picked section offers the looks that arrange it, each with its current value", () => {
   const hero = selectedSection(picked("section:home.hero", "Find your calm"), spec);
   expect(hero?.label).toBe("Find your calm");

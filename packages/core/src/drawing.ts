@@ -18,7 +18,8 @@ const SIZES = ["small", "normal", "large", "huge"] as const;
 const FACES = ["body", "heading"] as const;
 const WEIGHTS = ["normal", "bold"] as const;
 const TONES = ["plain", "muted"] as const;
-const CORNERS = ["square", "round", "cut"] as const;
+/** cut: all four cut off; cut-top: the upper two. */
+const CORNERS = ["square", "round", "cut", "cut-top"] as const;
 const SHADOWS = ["none", "soft"] as const;
 
 type Align = (typeof ALIGNS)[number];
@@ -84,8 +85,9 @@ export interface DrawingIR {
   for: "records";
   /** Parts every record shown must have. */
   needs: DrawnPart[];
-  /** How many records it can hold, and how long their words, in characters as a person counts them. */
-  items: [least: number, most: number];
+  /** The fewest records it looks right with. It repeats, so it has no most: the section's own limit decides. */
+  items: number;
+  /** How long a record's words may be, in characters as a person counts them. */
   limits: Partial<Record<DrawnWords, number>>;
   colors: Record<string, string>;
   grid: {
@@ -192,9 +194,7 @@ class Reader {
     const needs = this.list(get("needs")?.value, '"needs"', 0, DRAWN_PARTS.length).flatMap(
       (node) => this.only(node, 'A part in "needs"', DRAWN_PARTS) ?? [],
     );
-    const items = this.pair(get("items")?.value, '"items"', 1, 60);
-    if (items[0] > items[1])
-      ctx.error(get("items")?.value, "invalid-value", '"items" is the fewest, then the most.');
+    const items = this.number(get("items")?.value, '"items", the fewest records,', 1, 12) ?? 1;
     for (const entry of this.entries(get("colors")?.value, '"colors"')) this.color(entry);
     if (Object.keys(this.colors).length > MOST_COLORS)
       ctx.error(

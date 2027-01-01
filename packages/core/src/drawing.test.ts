@@ -19,7 +19,7 @@ describe("a drawing", () => {
     expect(drawing).toMatchObject({
       name: "pinned-cards-v1",
       needs: ["picture", "amount"],
-      items: [3, 24],
+      items: 3,
       limits: { title: 60, line: 60, amount: 14 },
       grid: { columns: [3, 2], gap: [40, 28], phoneGap: [28, 16] },
     });
@@ -108,7 +108,7 @@ describe("a drawing", () => {
     );
     const small = (item: string) =>
       read(
-        `smithableDrawing: 0.1\nfor: records\nneeds: []\nitems: [1, 9]\nlimits: { title: 40 }\ncolors: { a: "#112233" }\ngrid: { columns: [2, 1], gap: [8, 8] }\nitem: ${item}\n`,
+        `smithableDrawing: 0.1\nfor: records\nneeds: []\nitems: 1\nlimits: { title: 40 }\ncolors: { a: "#112233" }\ngrid: { columns: [2, 1], gap: [8, 8] }\nitem: ${item}\n`,
       );
     expect(small(deep(3)).drawing).toBeDefined();
     expect(

@@ -1,3 +1,4 @@
+import type { DrawingIR } from "./drawing.js";
 import type { YamlEditor } from "./edit.js";
 import { type SpecIR, type Storage, typeKey } from "./ir.js";
 import type { SpecPlugin } from "./plugin.js";
@@ -12,6 +13,13 @@ export interface ThemeFiles {
   get?(name: string): ThemeIR | undefined;
   readonly projectNames?: readonly string[];
   update?(theme: ThemeIR, text: string): void;
+}
+
+/** The project's drawings (drawings/<name>.yml), and those an operation adds; the host writes them. */
+export interface DrawingFiles {
+  get(name: string): DrawingIR | undefined;
+  readonly names: readonly string[];
+  add(drawing: DrawingIR, text: string): void;
 }
 
 /** The files an operation may edit. */
@@ -30,6 +38,7 @@ export interface Editors {
   /** smithable.kept.yml, the rules the owner keeps checked; written only when the project has one or it changed. */
   kept?: YamlEditor;
   themes: ThemeFiles;
+  drawings: DrawingFiles;
   /** The language files, smithable.content.<language>.yml (docs/design/languages.md §2). */
   translations: TranslationFiles;
   /** The paths of the actions' and queries' written code (ProjectFiles.written). */

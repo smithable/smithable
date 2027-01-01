@@ -2,7 +2,7 @@
 smithableDrawing: 0.1
 for: records
 needs: [picture, amount]
-items: [3, 24]
+items: 3
 limits: { title: 60, line: 60, amount: 14 }
 colors:
   card: "#f6e7a8"
