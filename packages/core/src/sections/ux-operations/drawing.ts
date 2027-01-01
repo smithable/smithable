@@ -1,6 +1,6 @@
 // A drawing of the project's own (drawings/<name>.yml, ../../drawing.ts), added as a theme is.
 import { formatDiagnostic } from "../../diagnostics.js";
-import { drawingPath, parseDrawing } from "../../drawing.js";
+import { DRAWING_NAME, drawingPath, parseDrawing } from "../../drawing.js";
 import { type Operation, OperationError } from "../../operation.js";
 import { called } from "../../plain.js";
 
@@ -28,6 +28,11 @@ export const addDrawing: Operation<{ name: string; text: string }> = {
   describe: ({ name }) => `Add drawing ${name}`,
   destructive: () => false,
   apply(editors, { name, text }) {
+    // The file is named by it: a folder in it would be another file than the one looked for below.
+    if (!DRAWING_NAME.test(name))
+      throw new OperationError(
+        `"${name}" is no drawing's name: small letters, digits and single hyphens, like "pinned-cards-v1".`,
+      );
     const path = drawingPath(name);
     const { drawing, diagnostics } = parseDrawing({ path, text });
     if (!drawing)

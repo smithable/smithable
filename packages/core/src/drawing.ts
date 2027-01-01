@@ -107,6 +107,8 @@ const MOST_PATHS = 40;
 const LEAST_CONTRAST = 4.5;
 
 export const DRAWING_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** What a section's look says to have none (setSectionLook). */
+export const NO_DRAWING = ["default", "inherit"];
 export const drawingPath = (name: string) => `drawings/${name}.yml`;
 export const drawingNamed = (name: string, drawings: readonly DrawingIR[] = []) =>
   drawings.find((d) => d.name === name);
@@ -190,6 +192,8 @@ class Reader {
         "invalid-value",
         'A drawing\'s file is named in small letters, digits and single hyphens, like "pinned-cards-v1".',
       );
+    else if (NO_DRAWING.includes(name))
+      ctx.error(root, "invalid-value", `"${name}" is how a section is said to have no drawing.`);
     this.only(get("for")?.value, '"for"', ["records"]);
     const needs = this.list(get("needs")?.value, '"needs"', 0, DRAWN_PARTS.length).flatMap(
       (node) => this.only(node, 'A part in "needs"', DRAWN_PARTS) ?? [],
@@ -459,6 +463,12 @@ class Reader {
     const get = this.keys(node, "art", ["art", "size", "into", "place", "turn"]);
     const into = get("into");
     const size = this.pair(get("size")?.value, '"size"', 4, 480);
+    if (Number((into?.value as { value?: unknown } | undefined)?.value) > size[1])
+      this.ctx.error(
+        into?.value,
+        "invalid-value",
+        `It is ${size[1]} high, and can reach no further.`,
+      );
     return {
       kind: "art",
       ...this.placed(get),

@@ -85,6 +85,10 @@ describe("a section's drawing", () => {
   it("is refused under a name the project has, or does not have", () => {
     const again = applyOperation(withDrawing().files, "addDrawing", { name: NAME, text: pinned });
     expect(!again.ok && again.message).toContain("pinned-cards-v2");
+    // Nor by way of a folder, which would write the same file.
+    const other = { name: `other/${NAME}`, text: pinned };
+    const around = applyOperation(withDrawing().files, "addDrawing", other);
+    expect(!around.ok && around.message).toContain("no drawing's name");
     const none = applyOperation({ spec }, "setSectionLook", look("finds"));
     expect(!none.ok && none.message).toContain('no drawing "pinned-cards-v1"');
   });

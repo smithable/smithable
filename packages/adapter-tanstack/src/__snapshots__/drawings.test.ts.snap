@@ -11,7 +11,7 @@ const fits = {
   limits: { title: 60, line: 60, amount: 14 },
 } as const;
 
-export function PinnedCardsV1(props: Drawn) {
+export function Drawing_pinned_cards_v1(props: Drawn) {
   return (
     <DrawnRecords
       {...props}

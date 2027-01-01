@@ -2,6 +2,7 @@
 // width and its sections' looks.
 
 import { cutoutLayout } from "../../cutout.js";
+import { NO_DRAWING } from "../../drawing.js";
 import { drawingAsks, undrawable } from "../../drawn-section.js";
 import type { LandingSection } from "../../ir.js";
 import { CARDS_LOOKS, FIELD_LOOKS, HEADER_MATERIALS } from "../../look-plugins.js";
@@ -412,7 +413,7 @@ export const setSectionLook: Operation<{
     }
     // One of the project's drawings, which must be able to draw the section's records.
     if (allowed === "drawing") {
-      const off = value === "default" || value === "inherit";
+      const off = NO_DRAWING.includes(value);
       const drawing = off ? undefined : editors.drawings.get(value);
       if (!off && !drawing)
         throw new OperationError(

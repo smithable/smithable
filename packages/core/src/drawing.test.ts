@@ -57,7 +57,9 @@ describe("a drawing", () => {
   });
 
   it("has a file name that can be no path", () => {
-    for (const path of ["drawings/Pinned.yml", "drawings/a--b.yml", "drawings/-a.yml"])
+    for (const path of ["Pinned", "a--b", "-a", "default", "inherit"].map(
+      (n) => `drawings/${n}.yml`,
+    ))
       expect(read(text, path).drawing).toBeUndefined();
   });
 
@@ -65,6 +67,8 @@ describe("a drawing", () => {
     expect(said("into: 20", "into: 30")).toContain(
       "reaches 30 into the sheet under it, which has 26",
     );
+    // No further than it is high, or the sheet would be drawn up over what stands before the art.
+    expect(said("size: [24, 36]", "size: [24, 12]")).toContain("12 high, and can reach no further");
     // Over the picture's sheetless neighbour there is no free room to reach into.
     const { diagnostics } = read(
       text.replace(
@@ -97,6 +101,11 @@ describe("a drawing", () => {
       "names the badge",
     );
     expect(said("line: 60, ", "")).toContain("how many characters of the line");
+  });
+
+  it("is refused, and throws nothing, however deep its file goes", () => {
+    for (const deep of [1000, 4000, 16_000])
+      expect(read(`item: ${"[".repeat(deep)}`).drawing).toBeUndefined();
   });
 
   it("is bounded in depth and in parts", () => {

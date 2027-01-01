@@ -33,11 +33,15 @@ test("a drawn section has the drawing's component in its cards' place, with the 
   const drawn = app(DRAWN);
   const before = plain.get("src/routes/index.tsx") ?? "";
   const after = drawn.get("src/routes/index.tsx") ?? "";
-  expect(after).toContain('import { PinnedCardsV1 } from "#/generated/drawings/pinned-cards-v1";');
-  expect(after).toContain("<PinnedCardsV1");
+  expect(after).toContain(
+    'import { Drawing_pinned_cards_v1 } from "#/generated/drawings/pinned-cards-v1";',
+  );
+  expect(after).toContain("<Drawing_pinned_cards_v1");
   // Nothing else of the page changes: the other section, the heading, the links and the amounts.
   expect(
-    after.replace(/import \{ PinnedCardsV1 \}.*\n/, "").replace("<PinnedCardsV1", "<RecordCards"),
+    after
+      .replace(/import \{ Drawing_pinned_cards_v1 \}.*\n/, "")
+      .replace("<Drawing_pinned_cards_v1", "<RecordCards"),
   ).toBe(before);
   const changed = [...drawn].filter(([path, text]) => plain.get(path) !== text).map(([p]) => p);
   expect(changed.filter((path) => path.startsWith("src/")).sort()).toEqual([
@@ -51,6 +55,24 @@ test("a drawn section has the drawing's component in its cards' place, with the 
   expect(drawn.get("src/looks.css")).toContain(
     '@import "./generated/drawings/pinned-cards-v1.css"',
   );
+});
+
+test("a picture beside words in a row shares the room with them", () => {
+  const text = pinned
+    .replace("    - { slot: picture, ratio: [4, 3] }\n", "")
+    .replace(
+      "    - { slot: line, size: small, tone: muted, align: center }",
+      "    - row:\n        - { slot: picture, ratio: [4, 3] }\n        - { slot: line, size: small }",
+    );
+  const beside = parseDrawing({ path: `drawings/${NAME}.yml`, text }).drawing;
+  const css = app(DRAWN, beside ? [beside] : []).get(`src/generated/drawings/${NAME}.css`) ?? "";
+  const rule = (part: string) =>
+    css
+      .slice(css.indexOf(` .${part}-1 {`))
+      .split("}")[0]
+      ?.replace(/\s+/g, " ");
+  expect(rule("picture")).toContain("flex: 1 1 0");
+  expect(rule("line")).toContain("flex: 1 1 0");
 });
 
 test("with the drawing taken off, or its file gone, the app is byte for byte as before", () => {

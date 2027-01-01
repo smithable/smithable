@@ -8,7 +8,6 @@ import {
   type LandingSection,
   type PageIR,
   partsOf,
-  pascal,
   type SpecIR,
   type UxIR,
   undrawable,
@@ -28,7 +27,8 @@ export function sectionDrawing(
   return drawing && !undrawable(ir, section, look, drawing) ? drawing : undefined;
 }
 
-export const drawingComponent = (name: string) => pascal(name.replace(/-/g, " "));
+/** Its component: a name that no model, page or part of the kit has, and no other drawing. */
+export const drawingComponent = (name: string) => `Drawing_${name.replace(/-/g, "_")}`;
 
 /** The files of the drawings in use, by path; an app that draws nothing has none. */
 export function drawingFiles(
@@ -163,10 +163,12 @@ const cut = (by: number, topOnly: boolean) =>
     `0 ${by}px`,
   ].join(", ")})`;
 
-/** Whether it has words on no sheet of their own. */
-const saysPlainly = (node: DrawingNode): boolean =>
+/** Whether it takes the room it is given: a picture, and words on no sheet of their own. */
+const fills = (node: DrawingNode): boolean =>
   node.kind === "words" ||
-  ((node.kind === "stack" || node.kind === "row") && node.children.some(saysPlainly));
+  node.kind === "picture" ||
+  (node.kind === "sheet" && !node.width && partsOf(node).includes("picture")) ||
+  ((node.kind === "stack" || node.kind === "row") && node.children.some(fills));
 
 function drawingCss(drawing: DrawingIR): string {
   const classes = named(drawing.item);
@@ -191,8 +193,8 @@ function drawingCss(drawing: DrawingIR): string {
     const at = ` .${classes.get(node)}`;
     const own: (string | false | undefined)[] = [
       node.place && `align-self: ${ALIGN[node.place]}`,
-      // In a row the words take what the sheets and the art leave.
-      around.row && (saysPlainly(node) ? "flex: 1 1 0" : "flex: none"),
+      // In a row the pictures and the words share what the sheets and the art leave.
+      around.row && (fills(node) ? "flex: 1 1 0" : "flex: none"),
       around.row && "min-width: 0",
       around.row && "max-width: 100%",
     ];
