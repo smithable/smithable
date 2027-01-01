@@ -1292,7 +1292,10 @@ export const w = {
   orderDetails: "Dina uppgifter",
   orderPlace: "Skicka beställningen",
   orderPlaced: (number: string) => `Beställning ${number} har kommit in.`,
-  orderClosed: (opens?: string) => (opens ? `Stängt, öppnar ${opens}` : "Stängt"),
+  orderClosed: (opens?: string, forOrders = false) => {
+    const closed = forOrders ? "Stängt för beställningar" : "Stängt";
+    return opens ? `${closed}, öppnar ${opens}` : closed;
+  },
   orderSoldOut: (label: string) => `Slutsåld: ${label}`,
   orderEarliest: (time: string) => `Tidigast ${time}.`,
   orderOutsideHours: "Då har vi stängt. Välj en tid när vi har öppet.",

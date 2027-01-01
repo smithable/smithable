@@ -25,6 +25,7 @@ import {
   names,
   said,
   scalarField,
+  tableRef,
 } from "../shared.js";
 import { listOrder } from "./landing.js";
 
@@ -78,6 +79,9 @@ export function orderRoute(
       ]
     : [];
   while (args.at(-1) === "undefined") args.pop();
+  const opening = p.opening;
+  const source = ir.models.find((m) => m.name === opening?.model);
+  const checkPage = opening ? `\n  check(pageAccess[${JSON.stringify(page.id)}], viewer);` : "";
   const imports = importList()
     .add("@tanstack/react-router", "createFileRoute")
     .add("@tanstack/react-start", "createServerFn")
@@ -96,9 +100,8 @@ export function orderRoute(
     .add(
       "#/kit/hours",
       "type Hours",
-      "nextOpening",
-      "openAt",
-      ...(p.wanted ? ["earliestWanted", "wantedRefusal"] : []),
+      ...(opening ? [] : ["nextOpening", "openAt"]),
+      ...(!opening && p.wanted ? ["earliestWanted", "wantedRefusal"] : []),
     )
     .add("#/kit/limit", "writeAllowed")
     .add("#/kit/once.server", "once")
@@ -106,6 +109,26 @@ export function orderRoute(
     .add("#/kit/params", "count", "optional", "type Search")
     .add("#/kit/refusal", "BadInput")
     .add("#/lib/viewer.server", "currentViewer");
+  let decisions = "";
+  if (opening && source) {
+    imports
+      .add("#/kit/order-opening", "ordering")
+      .add("#/kit/access", "check")
+      .add("drizzle-orm", "gt", "or", "isNull", ...(source.trash ? ["and"] : []));
+    const live = `or(isNull(records.${opening.until}), gt(records.${opening.until}, now))`;
+    decisions = `
+/** Private records. Only the effective status and current customer message leave the server. */
+function takingOrders(q: Pick<typeof db, "select">) {
+  const now = new Date();
+  const records = ${tableRef(source)};
+  const rows = q.select({
+    id: records.id, state: records.${opening.state}, from: records.${opening.from},
+    until: records.${opening.until}, note: records.${opening.note},
+  }).from(records).where(${source.trash ? `and(isNull(records.deletedAt), ${live})` : live}).all();
+  return ordering(rows, HOURS, now, app.timeZone${p.wanted ? ", LEAD" : ""});
+}
+`;
+  }
   const row = (key: string) => `r.${key}`;
   return `${HEADER}${imports.render()}
 /** When orders are taken, in the app's time zone; none means always. */
@@ -120,13 +143,12 @@ const LEAD = ${p.lead ?? 0};`
   }
 /** The least and the most of one thing in an order. */
 const LEAST = ${least};
-const MOST = ${most};
+const MOST = ${most};${decisions}
 
 /** What can be chosen, as visitors may read it, and whether orders are taken now. */
 const readMenu = createServerFn().handler(async (): Promise<Menu> => {
-  const viewer = await currentViewer();
-  const rows = await ${nf.data}.list(${["viewer", ...args].join(", ")})${order?.code ? `.then((all) => all.sort(${order.code}))` : ""};
-  const now = new Date();
+  const viewer = await currentViewer();${checkPage}
+  const rows = await ${nf.data}.list(${["viewer", ...args].join(", ")})${order?.code ? `.then((all) => all.sort(${order.code}))` : ""};${opening ? "" : "\n  const now = new Date();"}
   return {
     choices: rows.map((r) => ({
       id: r.id,
@@ -137,12 +159,17 @@ const readMenu = createServerFn().handler(async (): Promise<Menu> => {
           : ""
       }
       available: ${p.available ? `${row(p.available)} !== false` : "true"},
-    })),
+    })),${
+      opening
+        ? `
+    ...takingOrders(db).menu(${!!p.wanted}),`
+        : `
     open: HOURS ? openAt(HOURS, now, app.timeZone) : true,
     opens: HOURS && !openAt(HOURS, now, app.timeZone) ? (nextOpening(HOURS, now, app.timeZone)?.toISOString() ?? null) : null,${
       p.wanted
         ? "\n    earliest: earliestWanted(HOURS, now, app.timeZone, LEAD)?.toISOString() ?? null,"
         : ""
+    }`
     }
   };
 });
@@ -159,10 +186,13 @@ const placeOrder = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data }) => {
-    const viewer = await currentViewer();
+    const viewer = await currentViewer();${checkPage.replace("\n  ", "\n    ")}
     writeAllowed(viewer, getRequestHeaders());
     // Sent again after a lost answer, it is the order already placed (kit/once.server.ts).
-    const placed = await once(viewer, "order", data, async () => {
+    const placed = await once(viewer, "order", data, async () => {${
+      opening
+        ? ""
+        : `
       const now = new Date();
       if (HOURS && !openAt(HOURS, now, app.timeZone)) throw new BadInput("order-closed");${
         p.wanted
@@ -171,8 +201,16 @@ const placeOrder = createServerFn({ method: "POST" })
       const refused = wanted && wantedRefusal(${JSON.stringify(p.wanted)}, wanted, HOURS, now, app.timeZone, LEAD);
       if (refused) throw new BadInput(refused);`
           : ""
-      }
-      const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""});${
+      }`
+    }
+      const made = await ${ni.data}.create(viewer, data.values as ${ni.values}, data.lines${pays ? ", true" : ""}${
+        opening
+          ? `, (tx) => {
+        const refused = takingOrders(tx).refusal(${p.wanted ? `${JSON.stringify(p.wanted)}, data.values.${p.wanted}` : ""});
+        if (refused) throw new BadInput(refused);
+      }`
+          : ""
+      });${
         pays
           ? `
       // Paid to be placed (payments.md §4.1): the order waits, held, while its payer is at the provider's page.

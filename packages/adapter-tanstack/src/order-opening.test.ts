@@ -1,0 +1,83 @@
+import { expect, test } from "vitest";
+
+const path: string = "../templates/src/kit/order-opening.ts";
+const { ordering, hoursChange } = await import(path);
+const at = (time: string) => new Date(`2027-01-01T${time}:00Z`);
+const hours = { fri: [[660, 1200]], mon: [[660, 1200]] };
+const row = (
+  id: number,
+  state: string | null,
+  from: string,
+  until: string | null,
+  note: string | null = null,
+) => ({ id, state, from: at(from), until: until && at(until), note });
+
+test("a message follows hours and yields to a decision's note without exposing future notices", () => {
+  const rows = [
+    row(1, null, "06:00", null, "Winter menu"),
+    row(2, "closed", "13:00", "15:00", "Sold out"),
+    row(3, null, "13:30", "14:30", "Back soon"),
+    row(4, "open", "14:00", "14:15"),
+  ];
+  const menu = (time: string) => ordering(rows, hours, at(time), "UTC").menu(false);
+  expect(menu("09:00")).toEqual({
+    open: false,
+    note: "Winter menu",
+    opens: at("11:00").toISOString(),
+    until: at("11:00").toISOString(),
+  });
+  expect(menu("11:00")).toMatchObject({
+    open: true,
+    note: "Winter menu",
+    until: at("13:00").toISOString(),
+  });
+  expect(menu("13:30")).toMatchObject({
+    open: false,
+    note: "Sold out",
+    opens: at("14:00").toISOString(),
+  });
+  expect(menu("14:00")).toMatchObject({ open: true, note: "Back soon" });
+  expect(menu("14:15")).toMatchObject({ open: false, note: "Sold out" });
+  expect(menu("15:00")).toMatchObject({ open: true, note: "Winter menu" });
+});
+
+test("closing during service rejects stale baskets and skips a closed weekend", () => {
+  const rows = [row(1, "closed", "13:00", "22:00")];
+  const before = ordering(rows, hours, at("12:45"), "UTC", 20);
+  expect(before.refusal()).toBeUndefined();
+  expect(before.refusal("wanted", at("13:10"))).toBe(
+    "outside-hours:wanted:2027-01-04T11:00:00.000Z",
+  );
+  expect(before.menu(true).earliest).toBe("2027-01-04T11:00:00.000Z");
+  const closed = ordering(rows, hours, at("13:00"), "UTC");
+  expect(closed.refusal()).toBe("order-closed");
+  expect(closed.menu(false).opens).toBe("2027-01-04T11:00:00.000Z");
+});
+
+test("manual control, ties, optional hours and pickup lead and end", () => {
+  const rows = [row(2, "closed", "08:00", null), row(1, "open", "08:00", null)];
+  expect(ordering(rows, undefined, at("09:00")).menu(false)).toMatchObject({
+    open: false,
+    opens: null,
+  });
+  expect(ordering([], undefined, at("09:00")).refusal()).toBeUndefined();
+  const open = ordering([row(3, "open", "08:00", "10:00")], hours, at("09:00"), "UTC", 20);
+  expect(open.refusal("wanted", at("09:19"))).toBe("too-early:wanted:2027-01-01T09:20:00.000Z");
+  expect(open.refusal("wanted", at("10:00"))).toBeUndefined();
+  expect(open.refusal("wanted", at("11:30"))).toBe("outside-hours:wanted");
+  expect(
+    ordering([rows[1]], hours, at("09:00"), "UTC").refusal("wanted", at("23:00")),
+  ).toBeUndefined();
+});
+
+test("weekly boundaries include midnight and both clock changes in the app zone", () => {
+  const zone = "Europe/Mariehamn";
+  const change = (now: string) =>
+    hoursChange({ sun: [[210, 270]] }, new Date(now), zone)?.toISOString();
+  expect(change("2027-03-28T00:55Z")).toBe("2027-03-28T01:00:00.000Z");
+  expect(change("2027-10-31T00:45Z")).toBe("2027-10-31T01:00:00.000Z");
+  expect(change("2027-10-31T01:10Z")).toBe("2027-10-31T01:30:00.000Z");
+  expect(
+    hoursChange({ fri: [[660, 1440]], sat: [[0, 60]] }, at("22:00"), "UTC").toISOString(),
+  ).toBe("2027-01-02T01:00:00.000Z");
+});

@@ -38,6 +38,9 @@ export interface Menu {
   open: boolean;
   /** When they are next taken, while closed (an ISO time). */
   opens: string | null;
+  /** When staff can override hours, refresh at a change and while the page is in use. */
+  until?: string | null;
+  note?: string | null;
   /** The earliest time an order may be wanted for (an ISO time), when the page holds one to it. */
   earliest?: string | null;
 }
@@ -105,6 +108,22 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   // The tab's basket is read once the page is in the browser: until then, its step is not known.
   const [read, setRead] = useState(false);
   const router = useRouter();
+  useEffect(() => {
+    if (placed || menu.until === undefined) return;
+    const refresh = () => {
+      if (!document.hidden) void router.invalidate();
+    };
+    const poll = window.setInterval(refresh, 30_000);
+    const delay = menu.until ? Date.parse(menu.until) - Date.now() : 0;
+    const timer =
+      delay > 0 ? window.setTimeout(refresh, Math.min(delay + 100, 2_147_483_647)) : undefined;
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [menu.until, placed, router]);
   // The details are a step in the browser's history, so Back leads to what was chosen.
   // `from` is the record a link came from, chosen as the page opens.
   const search: { step?: string; from?: number } = useSearch({ strict: false });
@@ -174,9 +193,11 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         ),
       };
   const opens = menu.opens
-    ? (({ weekday, hour, minute }) => `${w.weekdays[weekday]} ${clockText(hour, minute)}`)(
-        whenAt(menu.opens, app.timeZone),
-      )
+    ? menu.until !== undefined
+      ? dateText(whenAt(menu.opens, app.timeZone), { weekday: "long", time: true })
+      : (({ weekday, hour, minute }) => `${w.weekdays[weekday]} ${clockText(hour, minute)}`)(
+          whenAt(menu.opens, app.timeZone),
+        )
     : undefined;
 
   if (placed)
@@ -215,9 +236,12 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     <div ref={root} data-kit="order">
       <div className="mx-auto max-w-2xl pb-5">
         <PageHeader title={title} />
-        {!menu.open && (
+        {(!menu.open || menu.note) && (
           <p role="status" className="mx-5 rounded-md border bg-muted p-3 text-sm">
-            {w.orderClosed(opens)}
+            {!menu.open && w.orderClosed(opens, menu.until !== undefined)}
+            {menu.note && (
+              <span className="block whitespace-pre-wrap break-words">{menu.note}</span>
+            )}
           </p>
         )}
         {step === "details" ? (
@@ -225,6 +249,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             <h2 className="text-lg">{w.orderDetails}</h2>
             <ModelForm
               ui={form}
+              hold={!menu.open}
               app={app}
               schema={schema}
               submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}

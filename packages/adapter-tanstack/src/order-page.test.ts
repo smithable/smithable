@@ -117,3 +117,30 @@ test("the choices come in the order of the model's own list, under the choice fi
     "section: r.section",
   );
 });
+
+test("the order insert rechecks private decisions on its transaction, including without a requested time", () => {
+  const withOpening = spec
+    .replace(
+      "models:",
+      `models:
+  Schedule:
+    fields:
+      decision: { type: closed | open, default: none }
+      start: datetime!
+      end: datetime
+      message: text`,
+    )
+    .replace("      into: Order", "      into: Order\n      opening: Schedule");
+  const route = routeOf(withOpening);
+  expect(route).toContain("state: records.decision, from: records.start");
+  expect(route).toContain("until: records.end, note: records.message");
+  expect(route).toContain("...takingOrders(db).menu(true)");
+  expect(route).toContain(
+    'orderData.create(viewer, data.values as OrderValues, data.lines, (tx) => {\n        const refused = takingOrders(tx).refusal("wanted", data.values.wanted)',
+  );
+  expect(route.match(/check\(pageAccess\["menu"\], viewer\)/g)).toHaveLength(2);
+  expect(routeOf(withOpening.replace("lead: 20", "wanted: none"))).toContain(
+    "takingOrders(tx).refusal()",
+  );
+  expect(file("src/routes/index.tsx")).not.toContain("takingOrders");
+});

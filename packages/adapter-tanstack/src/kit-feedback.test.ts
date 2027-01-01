@@ -1735,3 +1735,26 @@ test("a reference keeps the requested name if a lookup now returns a small list"
   expect(find).toHaveBeenCalledWith({ id: 2 });
   expect(await resolve("3")).not.toBe("First");
 });
+
+test("closing holds the details form and the tab keeps its basket", async () => {
+  const menu = {
+    open: true,
+    opens: null,
+    note: "Winter menu",
+    choices: [{ id: 1, name: "Soup", price: 900, available: true }],
+  };
+  const page = await orderPage({ menu });
+  page.press("Add Soup");
+  page.press("Order");
+  expect(page.form()?.props.hold).toBe(false);
+  menu.open = false;
+  menu.note = "Sold out";
+  expect(page.form()?.props.hold).toBe(true);
+  const status = byRole(page.draw(), "status")[0];
+  expect(status && childrenMatching(status, (e) => e.props.children === "Sold out")).toHaveLength(
+    1,
+  );
+  expect(page.kept.get("order:/")).toBe('{"1":1}');
+  menu.open = true;
+  expect(page.form()?.props.hold).toBe(false);
+});
