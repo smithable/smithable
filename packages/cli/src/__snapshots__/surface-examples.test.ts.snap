@@ -283,6 +283,11 @@ export function instantOf(wall: string, timeZone?: string): Date {}
 export function isoIn(instant: Date, timeZone?: string): string {}
 export function wallTime(instant: Date, timeZone?: string): string {}
 
+// #/generated/actions/schedule-follow-ups
+export const scheduleFollowUps_action = createServerFn({ method: "POST" })
+  .validator(scheduleFollowUps_input)
+  .handler(async ({ data }) => {});
+
 // #/kit/testing
 export function caller(role: string): Caller {}
 

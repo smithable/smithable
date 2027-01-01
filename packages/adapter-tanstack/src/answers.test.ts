@@ -57,6 +57,28 @@ const entries: Entry[] = JSON.parse(json).entries;
 const listedPath: string = "../templates/src/kit/listed-answers.ts";
 const named = (name: string) => entries.find((e) => e.name === name);
 
+test("an app with a page or a section in code lists its custom actions, shown on a page or not", () => {
+  const listed = (pages: string, customPages: string[] = []) => {
+    const more = `${spec.replace("incoming:", "  count: { custom: true, intent: Count them. }\n  finish: { on: Task, set: { done: true } }\nincoming:").replace("pages:\n", `pages:\n${pages}`)}`;
+    const other = validateSpec({ path: "smithable.yml", text: more }).ir as SpecIR;
+    const made = generateApp(other, { auth, smithableVersion: "0.0.0", customPages });
+    const text = made.find((f) => f.path === ".smithable/answers.json")?.content ?? "";
+    return (JSON.parse(text).entries as Entry[]).filter((e) =>
+      e.name.startsWith("function:actions"),
+    );
+  };
+  const names = (...args: Parameters<typeof listed>) => listed(...args).map((e) => e.name);
+  // Only what the tasks page shows: nothing else of the app's answers for the others.
+  expect(names("")).toEqual(["function:actions.finishAll"]);
+  const both = ["function:actions.count", "function:actions.finishAll"];
+  const board = "  board: { custom: Board }\n";
+  expect(names(board)).toEqual(both);
+  expect(names("  more: { crud: Task, sections: { more: { custom: More } } }\n")).toEqual(both);
+  expect(names("", ["tasks"])).toEqual(both);
+  // Listed is not open: the action's own rule stays.
+  expect(listed(board)[0]?.access).toEqual({ public: false, roles: ["admin"], owner: false });
+});
+
 test("the two copies agree on pages, file fields, incoming calls and API methods", () => {
   const config = source("vite.config.ts");
   expect(config).toContain('"src/generated/app.answers.json"');

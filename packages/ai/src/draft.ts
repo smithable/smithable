@@ -36,7 +36,7 @@ export function themeGuidance() {
     ({ preset, character, avoid }) =>
       `${preset}: ${character}.${avoid.length ? ` Avoid ${avoid.join(", ")}.` : ""}`,
   );
-  return `Keep the starter's theme unless the description calls for another. Choose by the requested look. Built-in presets:
+  return `Choose a theme that suits the app and any requested look. Keep the starter's theme when it fits. Built-in presets:
 ${lines.join("\n")}
 When the description says what kind of app it is, set it with setTheme area (${THEME_AREAS.join(", ")}); it changes no look, it orders the looks the owner is offered. Leave it unset when unsure.`;
 }

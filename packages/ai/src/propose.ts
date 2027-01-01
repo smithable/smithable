@@ -64,6 +64,7 @@ import {
   REPAIRS,
   type Usage,
 } from "./provider.js";
+import { offeredReading } from "./role-reading.js";
 import { smallTalk } from "./small-talk.js";
 import { withoutUnwritten } from "./unwritten-actions.js";
 import { formOpen, offeredForm, offersForm, visitorForm, wantsForm } from "./visitor-form.js";
@@ -411,13 +412,16 @@ export function proposeByRule(
       generator: "visitor form",
     };
   const form = offered && visitorForm(files, { ...offered, opens: true });
+  // So is a yes to who sees everyone's records, asked once the app was made (T3290).
+  const reading = ir && !offered ? offeredReading(files, bare) : undefined;
+  const pressed = Boolean(offered || reading);
   // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
   // operations get the same dry run and host check; when they do not apply, a model reads it.
   // Tier 0 for small talk: a greeting or thanks is answered like a chat, by rule (A 151).
-  const talk = offered ? undefined : smallTalk(options.request, ir);
+  const talk = pressed ? undefined : smallTalk(options.request, ir);
   if (talk) return { kind: "answer", text: talk, concepts: [], usage: [], generator: "small talk" };
   // Tier 0 for questions: what the spec answers on its own (who can, what is, is it public…).
-  const answered = ir && !offered && questionTier(files, ir, options.request);
+  const answered = ir && !pressed && questionTier(files, ir, options.request);
   if (answered)
     return {
       kind: "answer",
@@ -428,7 +432,9 @@ export function proposeByRule(
     };
   const phrased = form
     ? { operations: form.operations, rule: "visitor form" }
-    : ir && !offered && phraseTier(files, ir, bare);
+    : reading
+      ? { operations: reading, rule: "role reading" }
+      : ir && !offered && phraseTier(files, ir, bare);
   // The rules read it and it cannot be done as asked (the field is there already, no field has
   // that name): the reason, not a model that would meet the same.
   const why = phrased || !ir || offered ? undefined : refusalTier(files, ir, bare);

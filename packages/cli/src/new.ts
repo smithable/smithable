@@ -30,6 +30,7 @@ import {
   type Paused,
   readDescription,
   readEdit,
+  readingQuestions,
   STARTER_TEXTS,
   visitorsMayLook,
   visitorsQuestion,
@@ -1020,6 +1021,15 @@ async function createApp(
     // Last, on the files as they are now: closing the app above may have taken something away.
     const missing = website ? undefined : missingAssumption(files, description, teamSendsForm);
     if (missing) draft.assumptions = [...(draft.assumptions ?? []), missing];
+    // And who sees everyone's records, where the person said it depends on the role (T3290).
+    if (accessAnswer === "roles")
+      draft.assumptions = [
+        ...(draft.assumptions ?? []),
+        ...readingQuestions({
+          spec: files["smithable.yml"] ?? "",
+          auth: files["smithable.auth.yml"],
+        }),
+      ];
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);

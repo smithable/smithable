@@ -169,75 +169,76 @@ import template166 from "./template-payloads/src/kit/_mcp.server.ts.gen.js";
 import template167 from "./template-payloads/src/kit/_measure.ts.gen.js";
 import template168 from "./template-payloads/src/kit/_merge-labels.ts.gen.js";
 import template169 from "./template-payloads/src/kit/_model.ts.gen.js";
-import template170 from "./template-payloads/src/kit/_now.ts.gen.js";
-import template171 from "./template-payloads/src/kit/_number-display.ts.gen.js";
-import template172 from "./template-payloads/src/kit/_once.server.ts.gen.js";
-import template173 from "./template-payloads/src/kit/_once.ts.gen.js";
-import template174 from "./template-payloads/src/kit/_origin.ts.gen.js";
-import template175 from "./template-payloads/src/kit/_outgoing.server.ts.gen.js";
-import template176 from "./template-payloads/src/kit/_outgoing.ts.gen.js";
-import template177 from "./template-payloads/src/kit/_page-guard.ts.gen.js";
-import template178 from "./template-payloads/src/kit/_page-input.ts.gen.js";
-import template179 from "./template-payloads/src/kit/_params.ts.gen.js";
-import template180 from "./template-payloads/src/kit/_pay-link.server.ts.gen.js";
-import template181 from "./template-payloads/src/kit/_payments-providers.server.ts.gen.js";
-import template182 from "./template-payloads/src/kit/_payments.server.ts.gen.js";
-import template183 from "./template-payloads/src/kit/_people-match.ts.gen.js";
-import template184 from "./template-payloads/src/kit/_person-time.server.ts.gen.js";
-import template185 from "./template-payloads/src/kit/_push-browser.test.ts.gen.js";
-import template186 from "./template-payloads/src/kit/_push-browser.ts.gen.js";
-import template187 from "./template-payloads/src/kit/_push-crypto.server.ts.gen.js";
-import template188 from "./template-payloads/src/kit/_push.server.ts.gen.js";
-import template189 from "./template-payloads/src/kit/_receipts.server.ts.gen.js";
-import template190 from "./template-payloads/src/kit/_refusal.ts.gen.js";
-import template191 from "./template-payloads/src/kit/_reply-to.test.ts.gen.js";
-import template192 from "./template-payloads/src/kit/_reply-to.ts.gen.js";
-import template193 from "./template-payloads/src/kit/_review-mail.server.ts.gen.js";
-import template194 from "./template-payloads/src/kit/_search.ts.gen.js";
-import template195 from "./template-payloads/src/kit/_security.ts.gen.js";
-import template196 from "./template-payloads/src/kit/_sequence.server.ts.gen.js";
-import template197 from "./template-payloads/src/kit/_show-window.ts.gen.js";
-import template198 from "./template-payloads/src/kit/_slots.ts.gen.js";
-import template199 from "./template-payloads/src/kit/_sms.server.ts.gen.js";
-import template200 from "./template-payloads/src/kit/_sounding.ts.gen.js";
-import template201 from "./template-payloads/src/kit/_speech-words.ts.gen.js";
-import template202 from "./template-payloads/src/kit/_speech.test.ts.gen.js";
-import template203 from "./template-payloads/src/kit/_speech.ts.gen.js";
-import template204 from "./template-payloads/src/kit/_tell.server.ts.gen.js";
-import template205 from "./template-payloads/src/kit/_testing.ts.gen.js";
-import template206 from "./template-payloads/src/kit/_text-zone.ts.gen.js";
-import template207 from "./template-payloads/src/kit/_time-text.ts.gen.js";
-import template208 from "./template-payloads/src/kit/_timer-work.server.ts.gen.js";
-import template209 from "./template-payloads/src/kit/_together.server.ts.gen.js";
-import template210 from "./template-payloads/src/kit/_tools.ts.gen.js";
-import template211 from "./template-payloads/src/kit/_trace.server.ts.gen.js";
-import template212 from "./template-payloads/src/kit/_trash.server.ts.gen.js";
-import template213 from "./template-payloads/src/kit/_turning.ts.gen.js";
-import template214 from "./template-payloads/src/kit/_unused-samples.ts.gen.js";
-import template215 from "./template-payloads/src/kit/_uploads.ts.gen.js";
-import template216 from "./template-payloads/src/kit/_view.server.ts.gen.js";
-import template217 from "./template-payloads/src/kit/_visitor.ts.gen.js";
-import template218 from "./template-payloads/src/kit/_voice-options.ts.gen.js";
-import template219 from "./template-payloads/src/kit/_where.ts.gen.js";
-import template220 from "./template-payloads/src/kit/_words.ts.gen.js";
-import template221 from "./template-payloads/src/kit/words/_cells.ts.gen.js";
-import template222 from "./template-payloads/src/kit/words/_en.ts.gen.js";
-import template223 from "./template-payloads/src/kit/words/_sv.ts.gen.js";
-import template224 from "./template-payloads/src/kit/_zoned.ts.gen.js";
-import template225 from "./template-payloads/src/lib/_auth-client.ts.gen.js";
-import template226 from "./template-payloads/src/lib/_utils.ts.gen.js";
-import template227 from "./template-payloads/src/_router.tsx.gen.js";
-import template228 from "./template-payloads/src/routes/api/auth/_$.ts.gen.js";
-import template229 from "./template-payloads/src/routes/files/_$model.$field.ts.gen.js";
-import template230 from "./template-payloads/src/routes/files/_$model.$id.$field.$n.ts.gen.js";
-import template231 from "./template-payloads/src/routes/files/_$model.$id.$field.ts.gen.js";
-import template232 from "./template-payloads/src/routes/_health.ts.gen.js";
-import template233 from "./template-payloads/src/_start.ts.gen.js";
-import template234 from "./template-payloads/src/_styles.css.gen.js";
-import template235 from "./template-payloads/_tsconfig.json.gen.js";
-import template236 from "./template-payloads/_tsr.config.json.gen.js";
-import template237 from "./template-payloads/_vite.config.ts.gen.js";
-import template238 from "./template-payloads/_vitest.config.ts.gen.js";
+import template170 from "./template-payloads/src/kit/_next-due.server.ts.gen.js";
+import template171 from "./template-payloads/src/kit/_now.ts.gen.js";
+import template172 from "./template-payloads/src/kit/_number-display.ts.gen.js";
+import template173 from "./template-payloads/src/kit/_once.server.ts.gen.js";
+import template174 from "./template-payloads/src/kit/_once.ts.gen.js";
+import template175 from "./template-payloads/src/kit/_origin.ts.gen.js";
+import template176 from "./template-payloads/src/kit/_outgoing.server.ts.gen.js";
+import template177 from "./template-payloads/src/kit/_outgoing.ts.gen.js";
+import template178 from "./template-payloads/src/kit/_page-guard.ts.gen.js";
+import template179 from "./template-payloads/src/kit/_page-input.ts.gen.js";
+import template180 from "./template-payloads/src/kit/_params.ts.gen.js";
+import template181 from "./template-payloads/src/kit/_pay-link.server.ts.gen.js";
+import template182 from "./template-payloads/src/kit/_payments-providers.server.ts.gen.js";
+import template183 from "./template-payloads/src/kit/_payments.server.ts.gen.js";
+import template184 from "./template-payloads/src/kit/_people-match.ts.gen.js";
+import template185 from "./template-payloads/src/kit/_person-time.server.ts.gen.js";
+import template186 from "./template-payloads/src/kit/_push-browser.test.ts.gen.js";
+import template187 from "./template-payloads/src/kit/_push-browser.ts.gen.js";
+import template188 from "./template-payloads/src/kit/_push-crypto.server.ts.gen.js";
+import template189 from "./template-payloads/src/kit/_push.server.ts.gen.js";
+import template190 from "./template-payloads/src/kit/_receipts.server.ts.gen.js";
+import template191 from "./template-payloads/src/kit/_refusal.ts.gen.js";
+import template192 from "./template-payloads/src/kit/_reply-to.test.ts.gen.js";
+import template193 from "./template-payloads/src/kit/_reply-to.ts.gen.js";
+import template194 from "./template-payloads/src/kit/_review-mail.server.ts.gen.js";
+import template195 from "./template-payloads/src/kit/_search.ts.gen.js";
+import template196 from "./template-payloads/src/kit/_security.ts.gen.js";
+import template197 from "./template-payloads/src/kit/_sequence.server.ts.gen.js";
+import template198 from "./template-payloads/src/kit/_show-window.ts.gen.js";
+import template199 from "./template-payloads/src/kit/_slots.ts.gen.js";
+import template200 from "./template-payloads/src/kit/_sms.server.ts.gen.js";
+import template201 from "./template-payloads/src/kit/_sounding.ts.gen.js";
+import template202 from "./template-payloads/src/kit/_speech-words.ts.gen.js";
+import template203 from "./template-payloads/src/kit/_speech.test.ts.gen.js";
+import template204 from "./template-payloads/src/kit/_speech.ts.gen.js";
+import template205 from "./template-payloads/src/kit/_tell.server.ts.gen.js";
+import template206 from "./template-payloads/src/kit/_testing.ts.gen.js";
+import template207 from "./template-payloads/src/kit/_text-zone.ts.gen.js";
+import template208 from "./template-payloads/src/kit/_time-text.ts.gen.js";
+import template209 from "./template-payloads/src/kit/_timer-work.server.ts.gen.js";
+import template210 from "./template-payloads/src/kit/_together.server.ts.gen.js";
+import template211 from "./template-payloads/src/kit/_tools.ts.gen.js";
+import template212 from "./template-payloads/src/kit/_trace.server.ts.gen.js";
+import template213 from "./template-payloads/src/kit/_trash.server.ts.gen.js";
+import template214 from "./template-payloads/src/kit/_turning.ts.gen.js";
+import template215 from "./template-payloads/src/kit/_unused-samples.ts.gen.js";
+import template216 from "./template-payloads/src/kit/_uploads.ts.gen.js";
+import template217 from "./template-payloads/src/kit/_view.server.ts.gen.js";
+import template218 from "./template-payloads/src/kit/_visitor.ts.gen.js";
+import template219 from "./template-payloads/src/kit/_voice-options.ts.gen.js";
+import template220 from "./template-payloads/src/kit/_where.ts.gen.js";
+import template221 from "./template-payloads/src/kit/_words.ts.gen.js";
+import template222 from "./template-payloads/src/kit/words/_cells.ts.gen.js";
+import template223 from "./template-payloads/src/kit/words/_en.ts.gen.js";
+import template224 from "./template-payloads/src/kit/words/_sv.ts.gen.js";
+import template225 from "./template-payloads/src/kit/_zoned.ts.gen.js";
+import template226 from "./template-payloads/src/lib/_auth-client.ts.gen.js";
+import template227 from "./template-payloads/src/lib/_utils.ts.gen.js";
+import template228 from "./template-payloads/src/_router.tsx.gen.js";
+import template229 from "./template-payloads/src/routes/api/auth/_$.ts.gen.js";
+import template230 from "./template-payloads/src/routes/files/_$model.$field.ts.gen.js";
+import template231 from "./template-payloads/src/routes/files/_$model.$id.$field.$n.ts.gen.js";
+import template232 from "./template-payloads/src/routes/files/_$model.$id.$field.ts.gen.js";
+import template233 from "./template-payloads/src/routes/_health.ts.gen.js";
+import template234 from "./template-payloads/src/_start.ts.gen.js";
+import template235 from "./template-payloads/src/_styles.css.gen.js";
+import template236 from "./template-payloads/_tsconfig.json.gen.js";
+import template237 from "./template-payloads/_tsr.config.json.gen.js";
+import template238 from "./template-payloads/_vite.config.ts.gen.js";
+import template239 from "./template-payloads/_vitest.config.ts.gen.js";
 
 export const TEMPLATES: Record<string, string> = {
   ".dockerignore": template0,
@@ -410,73 +411,74 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/measure.ts": template167,
   "src/kit/merge-labels.ts": template168,
   "src/kit/model.ts": template169,
-  "src/kit/now.ts": template170,
-  "src/kit/number-display.ts": template171,
-  "src/kit/once.server.ts": template172,
-  "src/kit/once.ts": template173,
-  "src/kit/origin.ts": template174,
-  "src/kit/outgoing.server.ts": template175,
-  "src/kit/outgoing.ts": template176,
-  "src/kit/page-guard.ts": template177,
-  "src/kit/page-input.ts": template178,
-  "src/kit/params.ts": template179,
-  "src/kit/pay-link.server.ts": template180,
-  "src/kit/payments-providers.server.ts": template181,
-  "src/kit/payments.server.ts": template182,
-  "src/kit/people-match.ts": template183,
-  "src/kit/person-time.server.ts": template184,
-  "src/kit/push-browser.test.ts": template185,
-  "src/kit/push-browser.ts": template186,
-  "src/kit/push-crypto.server.ts": template187,
-  "src/kit/push.server.ts": template188,
-  "src/kit/receipts.server.ts": template189,
-  "src/kit/refusal.ts": template190,
-  "src/kit/reply-to.test.ts": template191,
-  "src/kit/reply-to.ts": template192,
-  "src/kit/review-mail.server.ts": template193,
-  "src/kit/search.ts": template194,
-  "src/kit/security.ts": template195,
-  "src/kit/sequence.server.ts": template196,
-  "src/kit/show-window.ts": template197,
-  "src/kit/slots.ts": template198,
-  "src/kit/sms.server.ts": template199,
-  "src/kit/sounding.ts": template200,
-  "src/kit/speech-words.ts": template201,
-  "src/kit/speech.test.ts": template202,
-  "src/kit/speech.ts": template203,
-  "src/kit/tell.server.ts": template204,
-  "src/kit/testing.ts": template205,
-  "src/kit/text-zone.ts": template206,
-  "src/kit/time-text.ts": template207,
-  "src/kit/timer-work.server.ts": template208,
-  "src/kit/together.server.ts": template209,
-  "src/kit/tools.ts": template210,
-  "src/kit/trace.server.ts": template211,
-  "src/kit/trash.server.ts": template212,
-  "src/kit/turning.ts": template213,
-  "src/kit/unused-samples.ts": template214,
-  "src/kit/uploads.ts": template215,
-  "src/kit/view.server.ts": template216,
-  "src/kit/visitor.ts": template217,
-  "src/kit/voice-options.ts": template218,
-  "src/kit/where.ts": template219,
-  "src/kit/words.ts": template220,
-  "src/kit/words/cells.ts": template221,
-  "src/kit/words/en.ts": template222,
-  "src/kit/words/sv.ts": template223,
-  "src/kit/zoned.ts": template224,
-  "src/lib/auth-client.ts": template225,
-  "src/lib/utils.ts": template226,
-  "src/router.tsx": template227,
-  "src/routes/api/auth/$.ts": template228,
-  "src/routes/files/$model.$field.ts": template229,
-  "src/routes/files/$model.$id.$field.$n.ts": template230,
-  "src/routes/files/$model.$id.$field.ts": template231,
-  "src/routes/health.ts": template232,
-  "src/start.ts": template233,
-  "src/styles.css": template234,
-  "tsconfig.json": template235,
-  "tsr.config.json": template236,
-  "vite.config.ts": template237,
-  "vitest.config.ts": template238,
+  "src/kit/next-due.server.ts": template170,
+  "src/kit/now.ts": template171,
+  "src/kit/number-display.ts": template172,
+  "src/kit/once.server.ts": template173,
+  "src/kit/once.ts": template174,
+  "src/kit/origin.ts": template175,
+  "src/kit/outgoing.server.ts": template176,
+  "src/kit/outgoing.ts": template177,
+  "src/kit/page-guard.ts": template178,
+  "src/kit/page-input.ts": template179,
+  "src/kit/params.ts": template180,
+  "src/kit/pay-link.server.ts": template181,
+  "src/kit/payments-providers.server.ts": template182,
+  "src/kit/payments.server.ts": template183,
+  "src/kit/people-match.ts": template184,
+  "src/kit/person-time.server.ts": template185,
+  "src/kit/push-browser.test.ts": template186,
+  "src/kit/push-browser.ts": template187,
+  "src/kit/push-crypto.server.ts": template188,
+  "src/kit/push.server.ts": template189,
+  "src/kit/receipts.server.ts": template190,
+  "src/kit/refusal.ts": template191,
+  "src/kit/reply-to.test.ts": template192,
+  "src/kit/reply-to.ts": template193,
+  "src/kit/review-mail.server.ts": template194,
+  "src/kit/search.ts": template195,
+  "src/kit/security.ts": template196,
+  "src/kit/sequence.server.ts": template197,
+  "src/kit/show-window.ts": template198,
+  "src/kit/slots.ts": template199,
+  "src/kit/sms.server.ts": template200,
+  "src/kit/sounding.ts": template201,
+  "src/kit/speech-words.ts": template202,
+  "src/kit/speech.test.ts": template203,
+  "src/kit/speech.ts": template204,
+  "src/kit/tell.server.ts": template205,
+  "src/kit/testing.ts": template206,
+  "src/kit/text-zone.ts": template207,
+  "src/kit/time-text.ts": template208,
+  "src/kit/timer-work.server.ts": template209,
+  "src/kit/together.server.ts": template210,
+  "src/kit/tools.ts": template211,
+  "src/kit/trace.server.ts": template212,
+  "src/kit/trash.server.ts": template213,
+  "src/kit/turning.ts": template214,
+  "src/kit/unused-samples.ts": template215,
+  "src/kit/uploads.ts": template216,
+  "src/kit/view.server.ts": template217,
+  "src/kit/visitor.ts": template218,
+  "src/kit/voice-options.ts": template219,
+  "src/kit/where.ts": template220,
+  "src/kit/words.ts": template221,
+  "src/kit/words/cells.ts": template222,
+  "src/kit/words/en.ts": template223,
+  "src/kit/words/sv.ts": template224,
+  "src/kit/zoned.ts": template225,
+  "src/lib/auth-client.ts": template226,
+  "src/lib/utils.ts": template227,
+  "src/router.tsx": template228,
+  "src/routes/api/auth/$.ts": template229,
+  "src/routes/files/$model.$field.ts": template230,
+  "src/routes/files/$model.$id.$field.$n.ts": template231,
+  "src/routes/files/$model.$id.$field.ts": template232,
+  "src/routes/health.ts": template233,
+  "src/start.ts": template234,
+  "src/styles.css": template235,
+  "tsconfig.json": template236,
+  "tsr.config.json": template237,
+  "vite.config.ts": template238,
+  "vitest.config.ts": template239,
 };

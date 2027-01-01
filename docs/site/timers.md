@@ -71,7 +71,7 @@ administrator can select **Carry on from here** to retry that step and keep the 
 
 A run has ten minutes. When the time runs out, the other timers go on. A named step with an unknown result waits for an administrator. A run without such a step is given up and shown in Activity.
 
-While the app is down no timer runs. When it starts again, it looks back to when it first saw the current timer rule. A clock timer catches up once for all the times it missed. If the timer works on records, it catches up once per record that matches its conditions now.
+While the app is down no timer runs. A host that puts an app to sleep when nobody visits it can wake it in time: the app keeps when its next timer is due in [a small file](self-host.md#an-app-that-sleeps). When the app starts again, it looks back to when it first saw the current timer rule. A clock timer catches up once for all the times it missed. If the timer works on records, it catches up once per record that matches its conditions now.
 
 If the next scheduled run follows the catch-up by less than half the time between the two scheduled runs, the app skips it. A daily 18:00 timer that catches up at 17:00 skips that evening's run and runs again at 18:00 the following day.
 

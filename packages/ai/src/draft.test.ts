@@ -302,7 +302,7 @@ test("both draft formats share gallery guidance, the neutral starter and an expl
   expect(result.operations?.[0]).toEqual({ op: "setTheme", args: { preset: "minimal" } });
   expect(result.files["smithable.ux.yml"]).toContain("preset: minimal");
   for (const system of systems) {
-    expect(system).toContain("Keep the starter's theme");
+    expect(system).toContain("Choose a theme that suits the app and any requested look.");
     expect(system).toContain("stillwater: Warm paper");
     expect(system).toContain("setTheme area (booking, trades,");
   }
