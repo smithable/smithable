@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTransport } from "nodemailer";
-import { log } from "./log.server";
+import { log, markLogged } from "./log.server";
 import { ownDataDir } from "./visitor";
 
 export interface Mail {
@@ -50,7 +50,11 @@ function smtp() {
     // An SMTP_URL that is no address sends nothing: the mail is held, as Import says, and logged.
     const url = URL.parse(env.SMTP_URL);
     if (!url) {
-      log.error("SMTP_URL is not an address: mail is held in the outbox");
+      log.error(
+        "SMTP_URL is not an address: mail is held in the outbox",
+        undefined,
+        "mail.settings",
+      );
       return undefined;
     }
     for (const [key, ms] of Object.entries(WAITS))
@@ -138,10 +142,14 @@ export const mailAddress = () => {
 /** The mail library refuses a sender that is not an address: the log says which setting it is. */
 function sayRefused(error: unknown): never {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
-  if (code === "EENVELOPE" && String(message).startsWith("Invalid sender"))
+  if (code === "EENVELOPE" && String(message).startsWith("Invalid sender")) {
     log.error(
       'No mail can go out: MAIL_FROM is not a sender. Write a name and an address, Acme <hello@acme.example>, with a name that has @ in it in double quotes: "Acme @ Work" <hello@acme.example>',
+      undefined,
+      "mail.settings",
     );
+    markLogged(error);
+  }
   throw error;
 }
 

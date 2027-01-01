@@ -1,4 +1,4 @@
 {
-  "limit": 521,
-  "reason": "Preview checks unique values, undo reports the records it keeps, and imports yield between rows."
+  "limit": 525,
+  "reason": "Preview checks unique values, undo reports the records it keeps, and imports yield between rows. Each error names its place, for its fault line."
 }

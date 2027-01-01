@@ -4,6 +4,7 @@
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { visitorAddress } from "#/kit/address.server";
 import { refusedCall } from "#/kit/listed.server";
+import { watched } from "#/kit/log.server";
 import { LOOK_HEADER, lookTime } from "#/kit/show-window";
 import { traced } from "#/kit/trace.server";
 
@@ -44,7 +45,10 @@ const looking = createMiddleware({ type: "function" }).client(({ next }) => {
   return next(at === undefined ? undefined : { headers: { [LOOK_HEADER]: String(at) } });
 });
 
+/** What nobody foresaw in a server function is in the app log (src/kit/log.server.ts). */
+const failures = createMiddleware({ type: "function" }).server(({ next }) => watched(() => next()));
+
 export const startInstance = createStart(() => ({
   requestMiddleware: [trace, listed, ownPages],
-  functionMiddleware: [looking],
+  functionMiddleware: [looking, failures],
 }));

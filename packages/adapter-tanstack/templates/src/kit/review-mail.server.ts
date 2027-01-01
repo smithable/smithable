@@ -44,7 +44,7 @@ export function tellReviewers(app: string, model: string, now = Date.now()): voi
       });
       told.set(person.id, now);
     } catch (error) {
-      log.error("A reviewer could not be told of waiting files", { error });
+      log.error("A reviewer could not be told of waiting files", { error }, "review.mail");
     }
   }
 }
