@@ -14,7 +14,7 @@ export const byComponent = (fields: AskedIR[]) => fields.filter((f) => f.address
 export const asksAnything = (ir: SpecIR) => ir.pages.some((p) => askedOf(p).length > 0);
 
 /** The check of one value, by its kind, with the limits an action's input has. */
-function check(field: FieldIR, imports: ReturnType<typeof importList>): string {
+function check(field: AskedIR, imports: ReturnType<typeof importList>): string {
   const given = `s.${field.name}`;
   const kit = (name: string, rest = "") => {
     imports.add(KIT, name);
@@ -34,14 +34,17 @@ function check(field: FieldIR, imports: ReturnType<typeof importList>): string {
     case "bool":
       return kit("askedYesNo");
     default:
-      return kit("askedText", `, ${textLimits(field).max}`);
+      if (field.address !== false) return kit("askedText", `, ${textLimits(field).max}`);
+      // A component's text is taken as it is sent, neither trimmed nor made of a number.
+      imports.add("#/kit/params", "text");
+      return `text(${given}, ${textLimits(field).max})`;
   }
 }
 
 /**
  * `asked`: the values of an address this page knows, each of its kind or left out. `given`, beside
- * it where a component gives some itself (and a load reads them): those too, each of its kind or
- * refused.
+ * it where a component gives some itself (and a load reads them): those too, each of its kind as it
+ * is sent or refused.
  */
 export function askedCode(
   fields: AskedIR[],
@@ -64,7 +67,7 @@ const asked = (s: Search) => optional({${values(open)}
   return `${asked}
 /**
  * What its load is given: the address's values, and what only the component gives when it reads
- * again, so that no link can choose it. Anything else, or of another kind, is refused.
+ * again, so that no link can choose it. One of another kind is refused, as is any other name.
  */
 const given = (s: Search) => givenInput(s, ${open.length ? "asked(s)" : "{}"}, optional({${values(own)}
 }));

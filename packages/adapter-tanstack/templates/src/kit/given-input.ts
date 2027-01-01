@@ -3,19 +3,20 @@
 // of its kind counts as not given, since a link may be old; a component's own is refused.
 import type { Search } from "./params";
 
-/** The checked values of both, or an error for a name that is neither's or a value not of its kind. */
+/**
+ * The checked values of both. An error for a name that is neither's, and for a component's own value
+ * that is not of its kind as it was sent: an address's "true" is a yes, a component's is a text.
+ */
 export function givenInput<A extends object, B extends object>(
   sent: Search,
   address: A,
   own: B,
 ): A & B {
-  const all = { ...address, ...own };
-  for (const [name, value] of Object.entries(sent))
-    if (
-      value !== undefined &&
-      value !== "" &&
-      (!Object.hasOwn(all, name) || (all as Search)[name] === undefined)
-    )
-      throw new Error(`${name}: not what this page is asked, or not of its kind`);
-  return all;
+  for (const [name, value] of Object.entries(sent)) {
+    const known = Object.hasOwn(own, name)
+      ? value === undefined || (own as Search)[name] === value
+      : Object.hasOwn(address, name);
+    if (!known) throw new Error(`${name}: not what this page is asked, or not of its kind`);
+  }
+  return { ...address, ...own };
 }

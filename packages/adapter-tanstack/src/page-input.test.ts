@@ -192,17 +192,39 @@ test("a component's own value of another kind, and a name nobody asked for, are 
   const { askedWhole, askedYesNo } = (await import(
     "../templates/src/kit/page-input.ts" as string
   )) as Record<"askedWhole" | "askedYesNo", (value: unknown) => unknown>;
+  const { text } = (await import("../templates/src/kit/params.ts" as string)) as {
+    text: (value: unknown, max: number) => unknown;
+  };
   const given = (s: Record<string, unknown>) =>
-    givenInput(s, { strip: askedWhole(s.strip) }, { adults: askedYesNo(s.adults) });
+    givenInput(
+      s,
+      { strip: askedWhole(s.strip) },
+      { adults: askedYesNo(s.adults), count: askedWhole(s.count), language: text(s.language, 5) },
+    );
   expect(given({})).toEqual({});
   expect(given({ strip: 3, adults: true })).toEqual({ strip: 3, adults: true });
-  expect(given({ strip: undefined, adults: "" })).toEqual({});
+  expect(given({ strip: undefined, adults: undefined, language: "" })).toEqual({ language: "" });
+  expect(given({ adults: false, count: 0, language: "sv" })).toEqual({
+    adults: false,
+    count: 0,
+    language: "sv",
+  });
+  // The address's are read as an address is: a number as text, and a wrong one as not given.
+  expect(given({ strip: "4" })).toEqual({ strip: 4 });
+  expect(given({ strip: "x" })).toEqual({});
   for (const wrong of [
     { adults: 1 },
     { adults: null },
-    { adults: "yes" },
+    { adults: "true" },
+    { adults: "" },
+    { count: "4" },
+    { count: 1.5 },
+    { language: 42 },
+    { language: "svenska" },
     { toString: 1 },
     { drafts: true },
+    { drafts: "" },
+    { drafts: undefined },
   ])
     expect(() => given(wrong)).toThrow("not what this page is asked");
 });
