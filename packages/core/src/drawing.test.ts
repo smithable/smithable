@@ -92,6 +92,10 @@ describe("a drawing", () => {
       expect(leaning(art, sheet)).toContain(far);
     expect(leaning("start", "")).toContain("is not over its middle");
     expect(leaning("center", "\n      place: end")).toContain("is not over its middle");
+    // The browser would keep to the first of two turned round, and the sheet be wider than counted.
+    expect(leaning("center", "\n      width: [480, 24]\n      place: end")).toContain(
+      "the least and then the most: [24, 480]",
+    );
     // No further than it is high, or the sheet would be drawn up over what stands before the art.
     expect(said("size: [24, 36]", "size: [24, 12]")).toContain("12 high, and can reach no further");
     // Over the picture's sheetless neighbour there is no free room to reach into.

@@ -447,6 +447,13 @@ class Reader {
     const cornerSize = get("cornerSize");
     const size = cornerSize ? (this.number(cornerSize.value, '"cornerSize"', 0, 40) ?? 0) : 0;
     const width = get("width");
+    const wide = width && this.pair(width.value, '"width"', 24, 480);
+    if (width && wide && wide[0] > wide[1])
+      this.ctx.error(
+        width.value,
+        "invalid-value",
+        `"width" is the least and then the most: [${wide[1]}, ${wide[0]}].`,
+      );
     const sheet = { words: false };
     const children = this.children(get, "sheet", {
       depth: around.depth,
@@ -477,7 +484,7 @@ class Reader {
       cornerSize: size,
       ...(get("edge") ? { edge: this.colorOf(get("edge")?.value, '"edge"') } : {}),
       shadow: option("shadow", SHADOWS, "none"),
-      ...(width ? { width: this.pair(width.value, '"width"', 24, 480) } : {}),
+      ...(wide ? { width: wide } : {}),
     };
   }
 
