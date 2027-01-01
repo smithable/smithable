@@ -49,7 +49,8 @@ export function readAsked(ctx: ParseContext, node: ParsedNode | null, where: str
     const { type, required, unique, defaultText } = parsed.value;
     if (type.kind === "relation" || (type.kind === "scalar" && !ASKED.includes(type.name)))
       wrong(`an address holds ${ASKED.join(", ")} or a choice, not ${text}.`);
-    else if (required)
+    // A choice is read as one that must be made, whatever is written; here it is optional too.
+    else if (required && type.kind !== "choice")
       wrong("a page opens without it too, so it is always optional.", 'Leave out the "!".');
     else if (unique || defaultText !== undefined)
       wrong('"unique" and defaults do not apply here.', "Choose the default in load.");

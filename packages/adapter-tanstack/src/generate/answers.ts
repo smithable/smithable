@@ -1,6 +1,7 @@
 import {
   type Allowed,
   actionAccess,
+  askedOf,
   asksWith,
   assistantOffer,
   isFiles,
@@ -37,6 +38,8 @@ interface Answer {
   path: string;
   methods: string[];
   access: Allowed;
+  /** What the page can be asked in its address, by name (a page or section of your own). */
+  input?: Record<string, string>;
   file?: string;
   handler?: string;
   development?: boolean;
@@ -291,6 +294,21 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
           ? page.id +
             (page.route === path ? "" : path.slice(page.route === "/" ? 0 : page.route.length))
           : path;
+        const asked = page && page.route === path ? askedOf(page) : [];
+        const input = asked.length
+          ? {
+              input: Object.fromEntries(
+                asked.map(({ name, type }) => [
+                  name,
+                  type.kind === "choice"
+                    ? type.values.join(" | ")
+                    : type.kind === "scalar"
+                      ? type.name
+                      : "",
+                ]),
+              ),
+            }
+          : undefined;
         add(
           kind,
           key,
@@ -298,7 +316,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
           path,
           path === "/mcp" ? ["POST"] : methods.length ? methods : ["GET", "HEAD"],
           access,
-          dev ? { development: true } : undefined,
+          dev ? { development: true } : input,
         );
         if (page && access.public)
           for (const language of ctx.options.content?.languages ?? [])
@@ -309,6 +327,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
               `/${language}${path === "/" ? "" : path}`,
               ["GET", "HEAD"],
               access,
+              input,
             );
       }
     }

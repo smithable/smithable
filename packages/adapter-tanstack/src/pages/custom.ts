@@ -14,6 +14,7 @@ import {
   texts,
   withOwnNames,
 } from "../shared.js";
+import { ASKED_PAGE_STAYS, ASKED_VALIDATOR, askedCode, askedProps } from "./asked.js";
 import { dashboardParts, dashboardRoute } from "./dashboard.js";
 import { listParts, listRoute } from "./list.js";
 import { withoutLead } from "./root.js";
@@ -162,6 +163,7 @@ export ${p.body("route")}`;
  * A page of your own (`custom: Planner`, docs/design/calculator.md §4): the route is Smithable's
  * (access, menu, texts), the component in src/custom/pages/ the project's. With a load file beside
  * the component, the page's one server function runs it as the viewer, after the page's own rule.
+ * What the page can be asked (`input`) is in its address, and decides what is loaded.
  */
 export function customRoute(
   page: PageIR & { pattern: { kind: "custom"; component: string } },
@@ -171,6 +173,7 @@ export function customRoute(
   const { component } = page.pattern;
   const access = `pageAccess[${JSON.stringify(page.id)}]`;
   const read = `get${pascal(page.id)}Data`;
+  const input = page.input ?? [];
   const write = (called: Called) => {
     const c = called(component);
     const imports = importList()
@@ -178,9 +181,40 @@ export function customRoute(
       .add("#/generated/pages", "pageAccess")
       .add("#/kit/page-guard", "guardPage")
       .add(`#/custom/pages/${component}`, importedAs(component, called));
+    const check = askedCode(input, imports);
+    const searched = input.length
+      ? `  validateSearch: (s: Search) => optional({ ...asked(s) }),\n`
+      : "";
+    // What the page is asked, and how its component asks for something else, as a list's search does.
+    const asking = input.length
+      ? {
+          hooks: `  const search = Route.useSearch();
+  const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });
+`,
+          props: askedProps(input, `PageInput[${JSON.stringify(page.id)}]`, page.route),
+        }
+      : undefined;
+    if (asking)
+      imports
+        .add("@tanstack/react-router", "useNavigate")
+        .add("#/generated/custom", "type PageInput");
     const route = `
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(access)}${t.head(page)}`;
+${guard(access)}${t.head(page)}${searched}`;
+    if (!loads && asking)
+      return `${HEADER}${imports.render()}${check}${route}  component: RouteComponent,
+});
+
+function RouteComponent() {
+${asking.hooks}  return (
+    <${c}
+      page=${attr(page.id)}
+      ${t.pageHeader(page.id, 6)}
+      {...{ ${asking.props} }}
+    />
+  );
+}
+`;
     if (!loads)
       return `${HEADER}${imports.render()}${route}  component: () => (
     <${c} page=${attr(page.id)} ${t.pageHeader(page.id, 6)} />
@@ -194,25 +228,29 @@ ${guard(access)}${t.head(page)}`;
       .add("#/kit/caller.server", "asCaller")
       .add("#/lib/viewer.server", "currentViewer");
     // A component that only takes data still type-checks when refresh is passed in a spread.
-    return `${HEADER}${imports.render()}
+    const loader = asking
+      ? `  loaderDeps: ({ search }) => asked(search),
+  loader: ({ deps }) => ${read}({ data: deps }),
+${ASKED_PAGE_STAYS}`
+      : `  loader: () => ${read}(),\n`;
+    return `${HEADER}${imports.render()}${check}
 /** What the page shows, from its own load, as the viewer may read it. */
-const ${read} = createServerFn().handler(async () => {
+const ${read} = createServerFn()${asking ? `\n  ${ASKED_VALIDATOR}\n  ` : ""}.handler(async (${asking ? "{ data: input }" : ""}) => {
   const viewer = await currentViewer();
   check(${access}, viewer);
-  return { data: await asCaller(viewer, load) };
+  return { data: await asCaller(viewer, ${asking ? "(caller) => load(caller, input)" : "load"}) };
 });
-${route}  loader: () => ${read}(),
-  component: RouteComponent,
+${route}${loader}  component: RouteComponent,
 });
 
 function RouteComponent() {
   const { data } = Route.useLoaderData();
-  return (
+${asking?.hooks ?? ""}  return (
     <${c}
       page=${attr(page.id)}
       ${t.pageHeader(page.id, 6)}
       data={data}
-      {...{ refresh: async () => (await ${read}()).data }}
+      {...{ ${asking ? `${asking.props}, ` : ""}refresh: async () => (await ${read}(${asking ? "{ data: asked(search) }" : ""})).data }}
     />
   );
 }

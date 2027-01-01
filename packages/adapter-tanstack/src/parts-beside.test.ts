@@ -108,7 +108,8 @@ pages:
 // before. The generated navigations and the parts' check of their keys are run as written.
 describe("a page's own navigation beside a calendar part", () => {
   const params = "../templates/src/kit/params.ts";
-  const address = { "diary.week": "2026-W41", page: 3, stray: "x" };
+  const address = { "diary.week": "2026-W41", week: "4", page: 3, stray: "x" };
+  const input = "../templates/src/kit/page-input.ts";
 
   const run = async (page: string, found: RegExp) => {
     const { count, optional, shaped } = await import(params);
@@ -117,12 +118,18 @@ describe("a page's own navigation beside a calendar part", () => {
     const parts = all.find((f) => f.path.endsWith(`-${page}-parts.tsx`))?.content ?? "";
     const [, check = ""] =
       /export const partsSearch = \(s: Search\) => (optional\(\{[\s\S]*?\}\));/.exec(parts) ?? [];
-    const partsSearch = new Function("optional", "shaped", "count", "s", `return ${check};`).bind(
-      null,
-      optional,
-      shaped,
-      count,
-    );
+    // What the page's own sections are asked, where it has any.
+    const [, asks = "{}"] =
+      /const asked = \(s: Search\) => (optional\(\{[\s\S]*?\}\));/.exec(parts) ?? [];
+    const { askedWhole } = await import(input);
+    const partsSearch = new Function(
+      "optional",
+      "shaped",
+      "count",
+      "askedWhole",
+      "s",
+      `const asked = (s) => (${asks}); return ${check};`,
+    ).bind(null, optional, shaped, count, askedWhole);
     const [, written = ""] = found.exec(route) ?? [];
     return new Function("partsSearch", "next", "text", "prev", `return (${written})(prev);`)(
       partsSearch,
@@ -147,9 +154,10 @@ describe("a page's own navigation beside a calendar part", () => {
     });
   });
 
-  test("a dashboard's period keeps the calendar's week and drops an unknown key", async () => {
+  test("a dashboard's period keeps the calendar's week, what a section is asked, and no more", async () => {
     expect(await run("periods", /onChange=\{\(next\).*?search: (.*?) \}\)\}/)).toEqual({
       "diary.week": "2026-W41",
+      week: 4,
       period: "thisWeek",
     });
   });

@@ -81,6 +81,7 @@ pages:
       diary: { records: Visit, view: calendar }
   custompage:
     custom: Report
+    input: { day: date, search: string, status: open | closed, people: int, part: decimal, mine: bool }
     sections:
       team: { records: Person }
       diary: { records: Visit, view: calendar }
@@ -112,9 +113,22 @@ pages:
     sections:
       diary: { records: Visit, view: calendar }
       roster: { records: Person, view: table }
+      board: { custom: Board, input: { week: int } }
   periods:
     dashboard: { posts: { count: Post } }
     period: day
     sections:
       top: { hero: }
       diary: { records: Visit, view: calendar }
+      board: { custom: Board, input: { week: int } }
+  # Sections that are asked, on pages of sections alone: with a load, without one, and two that
+  # share a name.
+  shopfront:
+    landing:
+      hero:
+      board: { custom: Board, input: { week: int } }
+      again: { custom: Board, input: { week: int } }
+      picker: { custom: Picker, input: { day: date } }
+  askedparts:
+    sections:
+      picker: { custom: Picker, input: { day: date } }

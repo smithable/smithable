@@ -119,7 +119,8 @@ export const SURFACE: readonly SurfaceEntry[] = [
   {
     group: POINTS,
     module: "#/generated/custom",
-    names: ["CustomPageProps", "CustomSectionProps"],
+    names: ["CustomPageProps", "CustomSectionProps", "PageInput", "SectionInput"],
+    covered: [generator("page-input.test.ts")],
   },
   {
     group: TELLING,
@@ -156,6 +157,12 @@ export const SURFACE: readonly SurfaceEntry[] = [
     module: "#/kit/AiMark",
     names: ["AiMarked", "PictureKind"],
     covered: [generator("ai-mark.test.ts")],
+  },
+  {
+    group: DRAWING,
+    module: "#/kit/SearchBox",
+    names: ["SearchBox"],
+    covered: [generator("page-input.test.ts")],
   },
   {
     group: DRAWING,

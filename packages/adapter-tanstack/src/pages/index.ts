@@ -251,6 +251,13 @@ function withParts(page: PageIR, route: string, name: string, module: string): s
       /search: \{ (q: text \|\| undefined|period: next\.period) \}/,
       "search: (prev) => ({ ...partsSearch(prev), $1 })",
     );
+  // Asked by a section, the page stays while another answer loads, as a searched list does.
+  if (module.includes("const asked = ") && !/\n {2}pendingMs:/.test(out))
+    out = swap(
+      out,
+      /\n {2}component: /,
+      (found) => `\n  pendingMs: Number.POSITIVE_INFINITY,${found}`,
+    );
   if (filtered) {
     out = swap(out, /Route\.useSearch\(\);/, () => "pageSearch(Route.useSearch());");
     out = swap(
