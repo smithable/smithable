@@ -100,6 +100,34 @@ export function latestMoment(
   return undefined;
 }
 
+/** The first scheduled instant after `after`, if there is one by `until`. */
+export function nextMoment(
+  clock: Clock,
+  after: Date,
+  until: Date,
+  timeZone?: string,
+): number | undefined {
+  let t = Math.floor(after.getTime() / MINUTE) * MINUTE + MINUTE;
+  while (t <= until.getTime()) {
+    const wall = wallTime(new Date(t), timeZone);
+    if (names(clock, wall)) return t;
+    // A time the spring change skips falls due at the first real minute after it.
+    if (skippedBefore(wallTime(new Date(t - MINUTE), timeZone), wall).some((w) => names(clock, w)))
+      return t;
+    const date = wall.slice(0, 10);
+    if (!namesDay(clock, date)) {
+      const midnight = `${new Date(Date.parse(date) + 24 * 60 * MINUTE).toISOString().slice(0, 10)}T00:00`;
+      const start = instantOf(midnight, timeZone);
+      if (start.getTime() > t && wallTime(start, timeZone) === midnight) {
+        t = start.getTime();
+        continue;
+      }
+    }
+    t += MINUTE;
+  }
+  return undefined;
+}
+
 /** Use the actual gap between scheduled instants, including around clock changes. */
 export function tooSoonAfterRecovery(previous: number, recovered: number, next: number): boolean {
   return previous < recovered && recovered < next && next - recovered < (next - previous) / 2;

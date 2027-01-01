@@ -54,6 +54,16 @@ It passes no other setting of the tables below. To give the app one of those, wr
 
 **Pictures an AI made.** Most pictures from the Smithable image library are made with an AI, and the app marks them with the EU's common icon for AI-generated content (on a picture across the page its worded label, "AI GENERATED" in English, or the icon with the app's own words in another language) where they could pass for photographs. Some are real photographs, released under CC0 or in the public domain: they carry no badge, and `public/images/CREDITS.md` lists each one with its source ([where the pictures come from](pictures.md)). By default a picture that looks real carries the badge and a drawn one does not; `smithable op setAiBadge on` badges every picture an AI made and `setAiBadge off --acknowledged` none (`aiBadge` in `smithable.ux.yml`); switching it off, or where the app is hosted, does not take away what the law asks of you or of Smithable.
 
+## An app that sleeps
+
+If your host stops the app when nobody uses it, its [timers](timers.md) and daily jobs wait until it starts again. To have them run on time, start the app shortly before the time in `/data/next-due.json`:
+
+```json
+{ "v": 1, "next": "2027-01-02T06:00:00.000Z" }
+```
+
+`next` is in UTC, and `null` when nothing is due. The app writes the file within about a minute of its start, and again when the time changes. Leave the app running for a few minutes after that time, so that the mail it queued goes out.
+
 ## Every setting
 
 The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` are needed, and `smithable deploy` sets both; each of the others turns something on or changes a default. A setting not set is the default. Names with `<NAME>` come from the app's own spec: an entry named `statusFeed` reads `OUTGOING_STATUSFEED_URL`.
