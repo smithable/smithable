@@ -2,7 +2,7 @@
 // them (docs/design/languages.md).
 import type { ContentIR } from "../content.js";
 import type { SpecIR } from "../ir.js";
-import { humanize, plural } from "../naming.js";
+import { humanize, several } from "../naming.js";
 import { siteTarget } from "../site-menu.js";
 
 /**
@@ -83,7 +83,7 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
   for (const model of ir.models) {
     const label = humanize(model.name);
     derived.set(`models.${model.name}.label`, label);
-    derived.set(`models.${model.name}.pluralLabel`, plural(label));
+    derived.set(`models.${model.name}.pluralLabel`, several(label));
     for (const field of model.fields) {
       derived.set(`models.${model.name}.fields.${field.name}.label`, humanize(field.name));
       if (field.type.kind === "choice")
