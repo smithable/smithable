@@ -145,7 +145,9 @@ export function selectedSection(
     siteHome && contactName ? spec.content?.pages[siteHome.id]?.sections?.[contactName] : undefined;
   const drawn = look.drawing ? String(look.drawing) : undefined;
   const choices = Object.keys(KEYS).flatMap((key) => {
-    // A drawing the section has, and the way back to its ordinary look.
+    // A drawing the section has, and the way back to its ordinary look. What the drawing decides is
+    // not offered while it is drawn: nothing would change.
+    if (drawn && !selection?.undrawn && ["layout", "columns", "cards"].includes(key)) return [];
     if (key === "drawing")
       return drawn ? [{ key, values: [drawn, "default"], current: drawn }] : [];
     if (key === "view") {
@@ -244,7 +246,7 @@ export function selectedSection(
     kind: section.kind,
     label: selection?.label?.trim() || humanize(sectionName),
     choices,
-    undrawn: drawn ? (selection?.undrawn ?? undefined) : undefined,
+    undrawn: (drawn && selection?.undrawn) || undefined,
     // A section with a picture of its own, and the one it has (none: the section shows its text).
     itemPictures,
     behind: pictureBehind(section.kind, look),

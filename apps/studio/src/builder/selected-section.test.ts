@@ -66,6 +66,12 @@ test("a drawn section offers its ordinary look, and says why its drawing is not 
     current: "pinned-cards-v1",
   });
   expect(drawn()?.undrawn).toBeUndefined();
+  // What the drawing decides is offered only where the ordinary section is the one shown.
+  const offered = (undrawn?: string) => drawn(undrawn)?.choices.map((choice) => choice.key);
+  expect(offered()).toEqual(["drawing", "band"]);
+  expect(offered("It shows 1 of at least 3 records.")).toEqual(
+    expect.arrayContaining(["drawing", "layout", "columns", "cards", "band"]),
+  );
   expect(drawn('"Lamp" has no picture.')?.undrawn).toBe('"Lamp" has no picture.');
   // A section without one has neither the choice nor the reason.
   const plain = selectedSection(

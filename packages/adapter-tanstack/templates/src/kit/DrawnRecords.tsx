@@ -1,5 +1,5 @@
-// Smithable app kit: a section's records drawn by a drawing (src/generated/drawings/), in the place
-// of its cards. The heading, the links, the pictures and the amounts stay the section's own. Where
+// Smithable app kit: a section's records, drawn. Its drawing (src/generated/drawings/) stands in the
+// place of its cards. The heading, the links, the pictures and the amounts stay the section's own. Where
 // the drawing does not fit what this viewer is shown, the whole section is the ordinary one.
 import { useState } from "react";
 import { AiMarked } from "./AiMark";
@@ -78,6 +78,7 @@ export function DrawnPicture({ card, className }: { card: Card; className: strin
       <div className={className}>
         <AiMarked generated={picture.generated} kind={picture.kind}>
           <img
+            data-photo="full"
             src={picture.src}
             alt={picture.alt}
             width={picture.width}

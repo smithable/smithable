@@ -117,9 +117,7 @@ export { diagnosticPlace, formatDiagnostic, hasErrors } from "./diagnostics.js";
 export {
   type DrawingIR,
   type DrawingNode,
-  type DrawnPart,
   drawingNamed,
-  drawingPath,
   parseDrawing,
   partsOf,
 } from "./drawing.js";
