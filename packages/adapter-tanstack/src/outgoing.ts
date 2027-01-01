@@ -967,7 +967,10 @@ function thread(tx: Tx, model: string, record: number, replyTo: string | undefin
     .all();
   // The mail this change came from is the one its first answer answers.
   const got = arriving.getStore()?.messageId;
-  if (got && !ids.some((i) => i.id === got)) {
+  // An incoming message belongs to its first record, as in the receiving route.
+  const known = got && tx.select({ id: schema.mailThreads.id }).from(schema.mailThreads)
+    .where(and(eq(schema.mailThreads.model, model), eq(schema.mailThreads.messageId, got))).get();
+  if (got && !known) {
     tx.insert(schema.mailThreads).values({ model, recordId: record, messageId: got, received: true }).run();
     ids.push({ id: got, received: true });
   }

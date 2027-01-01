@@ -1,3 +1,4 @@
+import { kitSources } from "@smithable/adapter-tanstack";
 import { expect, test, vi } from "vitest";
 import {
   BADGES_HIDDEN,
@@ -1861,11 +1862,33 @@ test("a picture from the preview runs nothing and is read only as its type", () 
     );
     return set;
   };
-  for (const url of ["/images/logo.svg", "/media/m_1/w400.webp", "/uploads/a.png", "/x.svg?v=1"]) {
-    expect(headers(url)["Content-Security-Policy"]).toMatch(/^sandbox;/);
+  const paths = [
+    "/images/logo.svg",
+    "/media/m_1/w400.webp",
+    "/uploads/a.png",
+    "/x.svg?v=1",
+    "/%69mages/logo.png",
+    "/media%2Fflower.png",
+    "/x.sv%67",
+    "/bad%",
+  ];
+  for (const url of paths) {
+    expect(headers(url)["Content-Security-Policy"], url).toMatch(/^sandbox;/);
     expect(headers(url)["X-Content-Type-Options"]).toBe("nosniff");
   }
   expect(headers("/")).toEqual({});
+  expect(headers("/orders?next=/a.svg")).toEqual({});
+
+  const server = kitSources["server.mjs"] ?? "";
+  const policy = server.slice(
+    server.indexOf("function picturePath("),
+    server.indexOf("\n}\n", server.indexOf("function picturePath(")) + 2,
+  );
+  expect(server).toContain("response.ok && picturePath(");
+  const picturePath = new Function(`${policy}\nreturn picturePath;`)();
+  for (const url of paths)
+    expect(picturePath(new URL(url, "https://app.test").pathname), url).toBe(true);
+  expect(picturePath("/orders")).toBe(false);
 });
 
 test("asked for the look generation after a save the watcher has not seen, the preview drops its stale CSS first (T3026)", async () => {
