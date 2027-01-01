@@ -594,7 +594,7 @@ async function within<T>(limit: number, run: Due, work: Promise<T>): Promise<T> 
   });
   work.then(
     () => over && log.warn("A timer's run ended after its limit", { ...run }),
-    (error) => over && log.error("A timer's run failed after its limit", { ...run, error }),
+    (error) => over && log.error("A timer's run failed after its limit", { ...run, error }, "timer.run"),
   );
   try {
     return await Promise.race([work, late]);
@@ -713,10 +713,10 @@ export async function attempt(run: Due, model: string | undefined, work: (owned:
     // The same when it is not done in time: it may still be running.
     const given = tries >= TRIES || row?.outcome === "acting" || error instanceof TooLong;
     if (db.update(runs).set({ outcome: given ? "given up" : "failed", tries, ranAt: new Date() }).where(mine).run().changes === 0) {
-      log.error("A timer's run failed after another took it over", { ...run, error });
+      log.error("A timer's run failed after another took it over", { ...run, error }, "timer.run");
       return;
     }
-    log.error("A timer's run failed", { ...run, tries, error });
+    log.error("A timer's run failed", { ...run, tries, error }, "timer.run");
     if (given)
       audit(db, as(run.timer), {
         action: "timer given up",
@@ -933,7 +933,7 @@ export async function tick(now = clockNow()): Promise<void> {
       const first = firstSeen(name, RULES.get(name)!, now);
       reportRecovery(name, await timer(now, first, ordinaryFrom, actualNow));
     } catch (error) {
-      log.error("A timer could not run", { timer: name, error });
+      log.error("A timer could not run", { timer: name, error }, "timer.run");
     }
   }
   for (const [name, timer] of Object.entries(CLOCK_TIMERS)) {
@@ -960,7 +960,7 @@ export async function tick(now = clockNow()): Promise<void> {
       }
       reportRecovery(name, summary);
     } catch (error) {
-      log.error("A timer could not run", { timer: name, error });
+      log.error("A timer could not run", { timer: name, error }, "timer.run");
     }
   }
   db.insert(runs).values({ ...LAST, outcome: "done", ranAt: now }).onConflictDoUpdate({ target: [runs.timer, runs.record, runs.due], set: { ranAt: now } }).run();
@@ -1009,12 +1009,12 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     try {
       await tick();
     } catch (error) {
-      log.error("The timers' tick failed", { error });
+      log.error("The timers' tick failed", { error }, "timer.tick");
     }
     try {
       nextDue("timers", nextTime());
     } catch (error) {
-      log.error("When the next timer is due could not be worked out", { error });
+      log.error("When the next timer is due could not be worked out", { error }, "next-due.timers");
     }
     next();
   };

@@ -1,4 +1,4 @@
 {
-  "limit": 260,
-  "reason": "Telling a mailbox that does not exist from a refusal that can be lifted (T5600)."
+  "limit": 263,
+  "reason": "Telling a mailbox that does not exist from a refusal that can be lifted (T5600). Each error names its place, for its fault line."
 }

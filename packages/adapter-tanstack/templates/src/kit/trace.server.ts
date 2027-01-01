@@ -4,6 +4,7 @@
 // hand: the logs ask this module.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
+import { fault } from "./faults.server";
 import { now } from "./now";
 import { LOOK_HEADER, LOOK_RANGE } from "./show-window";
 
@@ -25,6 +26,8 @@ interface Trace {
   browser?: string;
   /** How a change was asked for, when not by a page: "Ask" (docs/design/assistant.md §7). */
   through?: string;
+  /** Whether a fault of this request is in the log already. */
+  faulted?: boolean;
 }
 
 const store = new AsyncLocalStorage<Trace>();
@@ -67,10 +70,10 @@ export function traceWhoNow(): string | undefined {
 }
 
 /** The current request's id, who and the client; outside a request, nothing (the app's own work). */
-export function traceDetails(): Omit<Trace, "spanId" | "at"> | undefined {
+export function traceDetails(): Omit<Trace, "spanId" | "at" | "faulted"> | undefined {
   const trace = store.getStore();
   if (!trace) return undefined;
-  const { spanId: _, at: __, ...details } = trace;
+  const { spanId: _, at: __, faulted: ___, ...details } = trace;
   return details;
 }
 
@@ -89,6 +92,12 @@ export function traceWho(who: string, role?: string): void {
 export function traceThrough(through: string): void {
   const trace = store.getStore();
   if (trace) trace.through = through;
+}
+
+/** Says that a fault of the request is logged, so that its answer is not counted as another. */
+export function traceFault(): void {
+  const trace = store.getStore();
+  if (trace) trace.faulted = true;
 }
 
 /**
@@ -125,7 +134,7 @@ export async function traced(
     browser: request.headers.get("user-agent") ?? undefined,
   };
   const started = performance.now();
-  const line = (status: number, size?: number, error?: string) =>
+  const line = (status: number, size?: number, error?: string) => {
     process.stdout.write(
       `${JSON.stringify({
         time: new Date().toISOString(),
@@ -143,6 +152,9 @@ export async function traced(
         error,
       })}\n`,
     );
+    // A failure nothing else has told of.
+    if (status === 500 && !trace.faulted) fault("request");
+  };
   let response: Response;
   try {
     response = await store.run(trace, run);

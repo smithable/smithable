@@ -138,6 +138,7 @@ import template_src$2f$kit$2f$dev$2d$door$2e$server$2e$ts from "./template-paylo
 import template_src$2f$kit$2f$dialog$2d$requests$2e$ts from "./template-payloads/src/kit/_dialog-requests.ts.gen.js";
 import template_src$2f$kit$2f$dictation$2e$ts from "./template-payloads/src/kit/_dictation.ts.gen.js";
 import template_src$2f$kit$2f$drawn$2d$path$2e$ts from "./template-payloads/src/kit/_drawn-path.ts.gen.js";
+import template_src$2f$kit$2f$faults$2e$server$2e$ts from "./template-payloads/src/kit/_faults.server.ts.gen.js";
 import template_src$2f$kit$2f$file$2d$address$2e$ts from "./template-payloads/src/kit/_file-address.ts.gen.js";
 import template_src$2f$kit$2f$filter$2e$ts from "./template-payloads/src/kit/_filter.ts.gen.js";
 import template_src$2f$kit$2f$focus$2e$ts from "./template-payloads/src/kit/_focus.ts.gen.js";
@@ -381,6 +382,7 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/dialog-requests.ts": template_src$2f$kit$2f$dialog$2d$requests$2e$ts,
   "src/kit/dictation.ts": template_src$2f$kit$2f$dictation$2e$ts,
   "src/kit/drawn-path.ts": template_src$2f$kit$2f$drawn$2d$path$2e$ts,
+  "src/kit/faults.server.ts": template_src$2f$kit$2f$faults$2e$server$2e$ts,
   "src/kit/file-address.ts": template_src$2f$kit$2f$file$2d$address$2e$ts,
   "src/kit/filter.ts": template_src$2f$kit$2f$filter$2e$ts,
   "src/kit/focus.ts": template_src$2f$kit$2f$focus$2e$ts,

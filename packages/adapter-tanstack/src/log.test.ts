@@ -75,7 +75,7 @@ test("a request without an id gets one; an unexpected database error is logged a
       return new Response("", { status: 500 });
     }),
   );
-  const [error, access] = written;
+  const [error, , access] = written;
   expect(access?.trace).toMatch(/^[0-9a-f]{32}$/);
   expect(error).toMatchObject({ level: "error", trace: access?.trace });
   expect(error).not.toHaveProperty("who");
