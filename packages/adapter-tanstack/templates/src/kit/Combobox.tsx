@@ -213,8 +213,6 @@ export function Combobox({
           setActive(e.target.value === (label ?? "") ? null : 0);
           show();
         }}
-        onFocus={show}
-        // The focus stays here after a choice or Escape, so a click has to open the list too.
         onClick={show}
         onBlur={() => close(true)}
         onKeyDown={onKeyDown}

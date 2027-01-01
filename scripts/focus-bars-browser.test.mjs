@@ -13,6 +13,7 @@ import { generate } from "../packages/cli/dist/generate.js";
 // other bars as the kit draws them (their data attributes and places; css-hooks.test.ts keeps those).
 const fixture = `
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { Consent } from "./src/kit/Consent";
@@ -79,12 +80,33 @@ function Form() {
   );
 }
 
+function PickerDialog() {
+  const dialog = useRef(null);
+  const [assignee, setAssignee] = useState("jo");
+  return (
+    <>
+      <button type="button" onClick={() => dialog.current.showModal()}>Open dialog</button>
+      <dialog ref={dialog} aria-label="Close case" className="m-auto w-72">
+        <form method="dialog" className="space-y-2 p-4">
+          <label htmlFor="assignee">Assignee</label>
+          <Combobox id="assignee" value={assignee} required invalid={false} onChange={setAssignee} options={[
+            { value: "jo", label: "Jo" },
+            { value: "sam", label: "Sam" },
+          ]} />
+          <button type="submit">Close case</button>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
 function makePage(mode) {
   if (mode === "app-consent") return <App navigation="sidebar" consent />;
   if (mode === "app") return <App navigation="sidebar" />;
   if (mode === "top") return <App navigation="top" />;
   if (mode === "order") return <Order />;
   if (mode === "form") return <Form />;
+  if (mode === "picker") return <PickerDialog />;
   const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() });
   return (
     <RouterContextProvider router={router}>
@@ -103,7 +125,7 @@ export function renderPage(mode) {
 if (typeof document !== "undefined") {
   const mode = new URLSearchParams(location.search).get("mode");
   hydrateRoot(document.getElementById("root"), makePage(mode));
-  if (mode !== "app" && mode !== "top") afterConsent(() => {});
+  if (mode !== "app" && mode !== "top" && mode !== "picker") afterConsent(() => {});
 }
 `;
 
@@ -187,9 +209,10 @@ test("A bar that stays on the screen never covers what has the focus", {
     const base = `http://127.0.0.1:${server.httpServer.address().port}`;
     const { renderPage } = await server.ssrLoadModule("/fixture.tsx");
     browser = await chromium.launch();
-    const open = async (mode, width, height = 640) => {
+    const open = async (mode, width, height = 640, hasTouch = false) => {
       const page = await browser.newPage({
         viewport: { width, height },
+        hasTouch,
         reducedMotion: "reduce",
       });
       await page.route(/\/fixture-page\?/, (route) =>
@@ -202,7 +225,9 @@ test("A bar that stays on the screen never covers what has the focus", {
         }),
       );
       await page.goto(`${base}/fixture-page?mode=${mode}`);
-      if (mode !== "app" && mode !== "top") await page.locator('[data-part="consent"]').waitFor();
+      if (mode !== "app" && mode !== "top" && mode !== "picker") {
+        await page.locator('[data-part="consent"]').waitFor();
+      }
       await page.evaluate(() => document.fonts.ready);
       return page;
     };
@@ -332,6 +357,50 @@ test("A bar that stays on the screen never covers what has the focus", {
         return { above: own.top < list.top - 1, below: own.bottom > list.bottom + 1 };
       });
     assert.deepEqual(row, { above: false, below: false });
+    await page.close();
+
+    await t.test("A dialog's first picker stays closed until used", async () => {
+      const desktop = await open("picker", 1280);
+      const dialog = desktop.getByRole("dialog", { name: "Close case" });
+      const picker = dialog.getByRole("combobox", { name: "Assignee" });
+      const close = dialog.getByRole("button", { name: "Close case" });
+      const trigger = desktop.getByRole("button", { name: "Open dialog" });
+      await desktop.locator("#assignee[readonly]").waitFor({ state: "detached" });
+      await trigger.click();
+      assert.equal(await picker.evaluate((el) => el === document.activeElement), true);
+      assert.equal(await picker.getAttribute("aria-expanded"), "false");
+      assert.equal(await picker.inputValue(), "Jo");
+      await close.click({ timeout: 2000 });
+      await dialog.waitFor({ state: "hidden" });
+
+      await trigger.click();
+      await desktop.keyboard.press("ArrowDown");
+      await dialog.getByRole("listbox").waitFor();
+      await desktop.keyboard.press("Tab");
+      await dialog.getByRole("listbox").waitFor({ state: "hidden" });
+      assert.equal(await close.evaluate((el) => el === document.activeElement), true);
+      assert.equal(await picker.inputValue(), "Jo");
+      await desktop.keyboard.press("Shift+Tab");
+      assert.equal(await picker.getAttribute("aria-expanded"), "false");
+      await picker.fill("Sa");
+      await dialog.getByRole("option", { name: "Sam" }).waitFor();
+      await desktop.keyboard.press("Escape");
+      await dialog.getByRole("listbox").waitFor({ state: "hidden" });
+      assert.equal(await dialog.isVisible(), true);
+      assert.equal(await picker.inputValue(), "Jo");
+      await desktop.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await desktop.close();
+
+      const phone = await open("picker", 375, 640, true);
+      const phonePicker = phone.getByRole("combobox", { name: "Assignee" });
+      await phone.locator("#assignee[readonly]").waitFor({ state: "detached" });
+      await phone.getByRole("button", { name: "Open dialog" }).tap();
+      assert.equal(await phonePicker.getAttribute("aria-expanded"), "false");
+      await phonePicker.tap();
+      await phone.getByRole("listbox").waitFor();
+      await phone.close();
+    });
   } finally {
     await browser?.close();
     await server.close();
