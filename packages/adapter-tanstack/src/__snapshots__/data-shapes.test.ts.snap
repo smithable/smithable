@@ -12161,6 +12161,7 @@ function byParts<T>(ids: number[], read: (ids: number[]) => T[]): T[] {
 /** What a record must be given, with each field's label. */
 const REQUIRED = { name: "Name" };
 export const tenantData = {
+  veiled,
   shownTo,
   /** The rows with each reference to a record the viewer may not read set to nothing: a related record's title is shown only to who may read it (only its id stays). */
   shownRefs<R extends Record<string, unknown>>(_viewer: Viewer | null, rows: R[]): R[] {

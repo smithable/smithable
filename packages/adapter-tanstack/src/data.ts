@@ -1403,7 +1403,10 @@ export function dataModule(
   const roots = trashRoots(ir, model);
   // The member modules this one calls: trashWith and restoreWith when the group goes together,
   // erase for the trashed members of a root removed for good. The root supplies its read scope.
-  for (const root of roots) if (root !== model) others.add(root);
+  for (const root of roots) {
+    labelledKinds.add(root);
+    if (root !== model) others.add(root);
+  }
   for (const m of members)
     if (m !== model && ((together && group.length) || (trashing && m.trash))) others.add(m);
   const dataOf = (m: ModelIR) => (m === model ? self : names(m, t).data);

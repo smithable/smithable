@@ -116,6 +116,8 @@ test("the group goes to the trash together, with one mark, and comes back and go
   expect(customer).toContain("withCount: withCount.get(`Customer:${row.id}`) ?? 0");
   const order = file("src/generated/order.server.ts");
   expect(order.match(/customerData\.scoped\(viewer\)/g)).toHaveLength(2);
+  expect(order).toContain('import { customerUi } from "./customer";');
+  expect(order.match(/else \$\{customerUi\.label\} end/g)).toHaveLength(2);
   expect(order).toContain("rootInTrash(row.deletedWith, viewer)");
   expect(order).toContain(
     "function rootInTrash(tag: string, viewer: Viewer | null = null): string | undefined",
