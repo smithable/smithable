@@ -841,6 +841,15 @@ test("push and texts are sent through the kit (notifications.md §4, §5)", () =
   };
   const files = generateApp(spec, { smithableVersion: "0.0.0", auth, content: emptyContent() });
   const module = files.find((f) => f.path === "src/generated/outgoing.server.ts")?.content ?? "";
+  const push = files.find((f) => f.path === "src/generated/push.ts")?.content ?? "";
+  const sms = files.find((f) => f.path === "src/generated/sms.ts")?.content ?? "";
+  for (const writer of [
+    push.slice(push.indexOf("export const setPushNotification")),
+    sms.slice(sms.indexOf("async function writer()")),
+  ]) {
+    expect(writer).toContain("if (!viewer.proven) throw new AccessDenied(true);");
+    expect(writer.indexOf("!viewer.proven")).toBeLessThan(writer.indexOf("writeAllowed(viewer"));
+  }
   // Pushed only: a push, and no mail.
   expect(module).toMatch(/name: "orderPushed",[\s\S]*?push: true,\n\s*mail: false,/);
   // Both: pushed and mailed.
