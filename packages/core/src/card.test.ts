@@ -369,6 +369,8 @@ const LEFT_OUT: Record<string, string> = {
   "smithable.yml:pages.*.articles.**": "an articles page's fields",
   "smithable.yml:pages.*.order.**": "an order page's fields",
   "smithable.yml:pages.*.actions": "where a page shows its actions",
+  "smithable.yml:pages.*.input":
+    "what a page in code is asked in its address, within what its load answers",
   "smithable.yml:pages.*.search": "a list's search",
   "smithable.yml:pages.*.filters": "a list's filters",
   "smithable.yml:pages.*.defaultFilter": "a list's filters",

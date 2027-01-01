@@ -30,6 +30,7 @@ import {
   smsEntries,
   viewEntries,
 } from "../../outgoing.js";
+import { askedTypes } from "../../pages/asked.js";
 import { CUSTOM_PROPS } from "../../pages/custom.js";
 import { activityModule } from "../../pages/data.js";
 import { viewRoute } from "../../pages/document.js";
@@ -116,7 +117,7 @@ export const app: SectionGenerator = {
       : []),
     generated("src/generated/app.ts", appModule(ir)),
     // Always: a page or section of your own keeps its file after it leaves the spec.
-    generated("src/generated/custom.ts", CUSTOM_PROPS),
+    generated("src/generated/custom.ts", `${CUSTOM_PROPS}${askedTypes(ir)}`),
     generated("src/generated/pages.ts", pagesModule(ir, t, auth)),
     // The public site's menu and contact details, for its landing pages and public blogs.
     ...(hasSite(ir, auth, ux)

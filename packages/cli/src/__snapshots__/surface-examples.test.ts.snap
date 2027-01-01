@@ -210,6 +210,17 @@ export function AiMarked({
 }) {}
 export type PictureKind = "ai-realistic" | "ai-drawn" | "photograph";
 
+// #/kit/SearchBox
+export function SearchBox({
+  value,
+  placeholder,
+  onSearch,
+}: {
+  value: string;
+  placeholder: string;
+  onSearch: (text: string) => void;
+}) {}
+
 // #/kit/AppLink
 export function AppLink({
   href,

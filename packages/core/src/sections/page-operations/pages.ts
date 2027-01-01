@@ -3,13 +3,14 @@
 
 import { LANGUAGES } from "../../content.js";
 import type { PageIR, SpecIR } from "../../ir.js";
-import { kebab } from "../../naming.js";
+import { kebab, listed } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { linkedSections } from "../../patterns/sections.js";
-import { called, noSuch, taken, unknownPages } from "../../plain.js";
+import { called, noSection, noSuch, taken, unknownPages } from "../../plain.js";
 import { byDefault, siteTarget, writtenLink } from "../../site-menu.js";
 import { nearOrNames } from "../../suggest.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
+import { sectionsPath } from "./shared.js";
 
 const removePage: Operation<{ page: string }> = {
   name: "removePage",
@@ -320,7 +321,69 @@ const setSiteButton: Operation<{ page: string; section?: string }> = {
 };
 
 /** Operations on pages of every pattern. */
-export const pageOperations: AnyOperation[] = [renamePage, setRoute, removePage];
+const setPageInput: Operation<{
+  page: string;
+  section?: string;
+  input: Record<string, string>;
+}> = {
+  name: "setPageInput",
+  sets: [
+    "smithable.yml:pages.*.input",
+    "smithable.yml:pages.*.input.*",
+    "smithable.yml:pages.*.landing.*.input",
+    "smithable.yml:pages.*.landing.*.input.*",
+    "smithable.yml:pages.*.sections.*.input",
+    "smithable.yml:pages.*.sections.*.input.*",
+  ],
+  summary:
+    "Set what a page of your own, or a section of your own, can be asked in the page's address (a day, a search, a choice): its load is given the values. An empty input takes it away. A list with search and filters comes first: it needs no code.",
+  schema: {
+    type: "object",
+    required: ["page", "input"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: refTo(
+        { ref: "section", page: "page", label: "Section" },
+        { description: "The section of your own that is asked; left out, the page itself." },
+      ),
+      input: {
+        type: "object",
+        additionalProperties: { type: "string" },
+        description:
+          'Every input by its name, each optional: string, int, decimal, date, bool or a choice, e.g. { "day": "date", "status": "open | closed" }.',
+      },
+    },
+  },
+  positional: ["page", "...input"],
+  describe: ({ page, section, input }) => {
+    const of = section ? `the ${section} section of page ${page}` : `page ${page}`;
+    const names = Object.keys(input);
+    return names.length ? `Let ${of} be asked ${listed(names, "and")}` : `Ask ${of} nothing`;
+  },
+  destructive: () => false,
+  apply({ spec }, { page: id, section: name, input }, ir) {
+    const page = ir.pages.find((p) => p.id === id);
+    if (!page) throw noSuch("page", id, ir);
+    const section = name === undefined ? undefined : page.sections.find((s) => s.name === name);
+    if (name !== undefined && !section) throw noSection(id, name, ir);
+    if (section ? !section.component : page.pattern.kind !== "custom")
+      throw new OperationError(
+        `Only a page or section of your own ("custom") has an input; ${section ? `the "${name}" section` : `page "${id}"`} is not one.`,
+        {
+          hint: "A list is searched and filtered without code: search and filters on its page.",
+          plain:
+            "Only a page or section written in code can be asked something this way. A list has its own search and filters.",
+        },
+      );
+    const at = name === undefined ? ["pages", id] : [...sectionsPath(page), name];
+    if (Object.keys(input).length) spec.set([...at, "input"], input);
+    else spec.remove([...at, "input"]);
+    return [];
+  },
+};
+
+export const pageOperations: AnyOperation[] = [renamePage, setRoute, setPageInput, removePage];
 
 export const navigationOperations: AnyOperation[] = [setNavigation];
 

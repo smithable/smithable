@@ -126,6 +126,8 @@ const NOT_FOR_DRAFTS = new Set([
   "changeField",
   "removePage",
   "setRoute",
+  // What a page written in code is asked is said beside that code, never in a first draft.
+  "setPageInput",
   "setRuleId",
   "setPackage",
   // A draft has no files of its own: its mark comes from the image library afterwards.

@@ -2,6 +2,7 @@ import { kebab, partSections } from "@smithable/core";
 import { actionRoute } from "../../actions.js";
 import { hasSignIn } from "../../auth.js";
 import { calculatorFiles } from "../../calculators.js";
+import { asksAnything } from "../../pages/asked.js";
 import { calendarSections } from "../../pages/calendar.js";
 import { customPageStub, customSectionStub } from "../../pages/custom.js";
 import { PAGE_GENERATORS, pageRoutes } from "../../pages/index.js";
@@ -21,6 +22,11 @@ export const pages: SectionGenerator = {
     },
     {
       files: ["src/kit/HeroPlace.tsx", "src/kit/WordShade.tsx"],
+    },
+    // What a page or section of your own is asked in its address.
+    {
+      files: ["src/kit/page-input.ts"],
+      used: ({ ir }: GenContext) => asksAnything(ir),
     },
     // A chart in a section of any page draws as a dashboard's does.
     {

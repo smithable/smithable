@@ -2211,6 +2211,17 @@
                 "custom": {
                   "type": "string",
                   "description": "A section of your own: the component in src/custom/sections/<Name>.tsx."
+                },
+                "input": {
+                  "type": "object",
+                  "description": "What a page or section of your own can be asked, kept in the page's address, e.g. { day: date, search: string }. Each is optional: string, int, decimal, date, bool or a choice (open | closed).",
+                  "propertyNames": {
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "description": "Field shorthand, e.g. \"date\"."
+                  }
                 }
               }
             }
@@ -2521,6 +2532,17 @@
                 "custom": {
                   "type": "string",
                   "description": "A section of your own: the component in src/custom/sections/<Name>.tsx."
+                },
+                "input": {
+                  "type": "object",
+                  "description": "What a page or section of your own can be asked, kept in the page's address, e.g. { day: date, search: string }. Each is optional: string, int, decimal, date, bool or a choice (open | closed).",
+                  "propertyNames": {
+                    "pattern": "^[a-z][A-Za-z0-9]*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "description": "Field shorthand, e.g. \"date\"."
+                  }
                 }
               }
             }
@@ -2886,6 +2908,17 @@
                 "type": "string",
                 "description": "The choice field of \"from\" the page shows its records under, when it has several (else its first); none for one list."
               }
+            }
+          },
+          "input": {
+            "type": "object",
+            "description": "What a page or section of your own can be asked, kept in the page's address, e.g. { day: date, search: string }. Each is optional: string, int, decimal, date, bool or a choice (open | closed).",
+            "propertyNames": {
+              "pattern": "^[a-z][A-Za-z0-9]*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "description": "Field shorthand, e.g. \"date\"."
             }
           },
           "actions": {

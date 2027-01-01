@@ -122,6 +122,13 @@ export const SURFACE: readonly SurfaceEntry[] = [
     names: ["CustomPageProps", "CustomSectionProps"],
   },
   {
+    group: POINTS,
+    module: "#/generated/custom",
+    names: ["PageInput", "SectionInput"],
+    when: "once a page or a section of your own has an `input`",
+    covered: [generator("page-input.test.ts")],
+  },
+  {
     group: TELLING,
     module: "#/kit/tell.server",
     names: ["tell", "tellMail"],
@@ -156,6 +163,13 @@ export const SURFACE: readonly SurfaceEntry[] = [
     module: "#/kit/AiMark",
     names: ["AiMarked", "PictureKind"],
     covered: [generator("ai-mark.test.ts")],
+  },
+  {
+    group: DRAWING,
+    module: "#/kit/SearchBox",
+    names: ["SearchBox"],
+    when: "in an app with a searched list, or a page or a section that has an `input`",
+    covered: [generator("page-input.test.ts")],
   },
   {
     group: DRAWING,
@@ -273,6 +287,13 @@ export function surfaceOf(ir: SpecIR, content: ContentIR = emptyContent()): Surf
   return SURFACE.flatMap(({ module, names: given, test }): SurfaceModule[] => {
     if (module === TIMER_WORK && !hasTimerSteps(ir)) return [];
     const more = test ? { test } : {};
+    if (given?.includes("PageInput")) {
+      const names = [
+        ...(ir.pages.some((p) => p.input?.length) ? ["PageInput"] : []),
+        ...(ir.pages.some((p) => p.sections.some((s) => s.input?.length)) ? ["SectionInput"] : []),
+      ];
+      return names.length ? [{ module, names }] : [];
+    }
     if (module.includes("<model>"))
       return ir.models.map((model) => ({
         module: useModule(model),

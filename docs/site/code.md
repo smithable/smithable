@@ -235,6 +235,41 @@ The records are in the page's first HTML, for search engines and for a visitor o
 
 To update a page or a section while it is open, call `await refresh()`. It repeats the page's read as the current viewer and returns the new data, for a section just its own. It throws if access is refused or the read fails. Catch that in the component so what is shown stays in place. The kiosk's `UpcomingStops` ignores late answers, hides expired stops and tries again after 15 seconds if the connection drops.
 
+A page or a section can also be asked for something: a day, a search, a choice. Try a list first: one with `search` and `filters` needs no code. For several kinds of record at once, or sums for a chosen day, say in the spec what it can be asked:
+
+```yaml
+pages:
+  planner:
+    custom: Planner
+    input: { day: date, search: string, status: open | closed }
+```
+
+From the command line that is `smithable op setPageInput planner day=date search=string`, which gives every input anew. The values are in the page's address, `/planner?day=2026-05-01`, so a link opens the same view, and `load` is given them checked:
+
+```ts
+import type { PageInput } from "#/generated/custom";
+
+export async function load(caller: Caller | null, input: PageInput["planner"]) {
+  // input.day is "2026-05-01", or undefined when the address says none.
+}
+```
+
+The component gets the same `input`, and `setInput` to ask for something else:
+
+```tsx
+<SearchBox
+  value={input.search ?? ""}
+  placeholder="Search"
+  onSearch={(search) => setInput({ search })}
+/>
+```
+
+The kit's `SearchBox` waits until typing stops, as on a list. What is shown stays until the new answer is there, and the browser's Back button leaves the page, not the last search. For a section the type is `SectionInput["home.uptime"]`, and two sections of a page that name the same input share its value.
+
+Every input is optional, and a value that is not of its kind counts as not given. An old link with a choice that is gone opens the page without it, unlike a list, which then shows nothing. Show in the page when nothing is chosen, so that nobody takes the whole for a part. An address is seen in the browser's history and in logs, so an input is for choices, never for anything secret or personal.
+
+One rule says which to use: what a page shows is `load`; what changes something is an action; a query is a choice of records for a tile or a mail.
+
 A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 
 `smithable customize page:<page>` takes a different route: it moves a generated list page into `src/custom/pages/` as yours to change.

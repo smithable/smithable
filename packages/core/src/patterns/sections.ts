@@ -28,6 +28,7 @@ import type { Effect, Note, Refusal } from "../operation.js";
 import { PATTERN_KINDS, type PagePattern } from "../patterns.js";
 import { called, missingIn, plainly } from "../plain.js";
 import type { JsonSchema } from "../section.js";
+import { ASKED_SCHEMA, readAsked } from "../sections/asked.js";
 import { checkFilterFields } from "../sections/list-keys.js";
 import { landingOperations, sectionsOperations } from "../sections/page-operations.js";
 import { didYouMean } from "../suggest.js";
@@ -161,6 +162,7 @@ const SECTIONS_SCHEMA = (of: string): JsonSchema => ({
         type: "string",
         description: "A section of your own: the component in src/custom/sections/<Name>.tsx.",
       },
+      input: ASKED_SCHEMA,
     },
   },
 });
@@ -502,6 +504,7 @@ export function readSections(
         "form",
         "calculator",
         "custom",
+        "input",
         "text",
         "chart",
         // A kind as an option gives a section of that kind any name: "visit: { contact: }".
@@ -571,6 +574,17 @@ export function readSections(
         if (component) {
           section.kind = "custom";
           section.component = component;
+        }
+      } else if (key === "input") {
+        if (!options.some((o) => o.key === "custom"))
+          ctx.error(
+            optionKey,
+            "invalid-key",
+            `Only a section of your own ("custom") has an input (${sectionWhere} has none).`,
+          );
+        else {
+          const input = readAsked(ctx, option, sectionWhere);
+          if (input.length) section.input = input;
         }
       } else if (key === "chart") {
         // A chart of any name: a dashboard chart's measure, "by" and view, beside other sections

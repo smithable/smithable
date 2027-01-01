@@ -53,6 +53,7 @@ import {
   viewEntries,
 } from "./outgoing.js";
 import "./pages/articles.js";
+import { asksAnything } from "./pages/asked.js";
 import "./pages/calendar.js";
 import "./pages/custom.js";
 import { hasInspector } from "./pages/data.js";
@@ -318,7 +319,12 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   const schema = files.find((f) => f.path === "src/db/schema.ts");
   const clash = schema && tableClash(schema.content, ir.models);
   if (clash) throw new Error(clash);
-  return keepImportedKit(files, importedKit, options.customKitModules ?? []).sort((a, b) =>
+  // A page or section that is asked may have the kit's search box, which its own code draws.
+  const own = [
+    ...(options.customKitModules ?? []),
+    ...(asksAnything(ir) ? ["#/kit/SearchBox"] : []),
+  ];
+  return keepImportedKit(files, importedKit, own).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
 }

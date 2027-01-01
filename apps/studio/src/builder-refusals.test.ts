@@ -376,6 +376,10 @@ const GONE: Record<string, OperationArgs[]> = {
   removeIncoming: [{ name: "goneThing" }],
   renamePage: [{ from: "goneThing", to: "extra" }],
   setRoute: [{ page: "goneThing", route: "/x" }],
+  setPageInput: [
+    { page: "goneThing", input: { day: "date" } },
+    { page: "home", section: "goneThing", input: { day: "date" } },
+  ],
   removePage: [{ page: "goneThing" }],
   setSearch: [
     { page: "goneThing", fields: ["title"] },

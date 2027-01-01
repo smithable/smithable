@@ -95,6 +95,8 @@ export function describeChange(
       return `${v("Removed", "Remove")} the ${humanize(str("page"))} page`;
     case "setRoute":
       return `${v("Set", "Set")} the ${humanize(str("page"))} page's address to ${str("route") || "the one its name gives"}`;
+    case "setPageInput":
+      return `${v("Set", "Set")} what the ${humanize(str("page"))} page can be asked in its address`;
     case "addLandingPage":
       return `${v("Added", "Add")} the ${humanize(str("page"))} page, a landing page for visitors`;
     case "addSection":
