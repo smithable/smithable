@@ -26,7 +26,7 @@ test("retry omits the unanswered attempt from the model's history without deleti
   ];
   const visible = threadLines([], said);
   expect(visible).toEqual(said);
-  expect(askConversation(visible, "Add hours")).toEqual([
+  expect(askConversation(visible)).toEqual([
     { request: "What is shown?", reply: "The front page." },
   ]);
 });

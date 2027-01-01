@@ -1,6 +1,6 @@
 // The order a request is asked in (ARCHITECTURE §9): the rules first, and for a question they do not
 // settle the docs' search phrases, which a model writes, and then the model that answers.
-import { type AskAround, api, type Proposal } from "../api";
+import { type AskAround, api, type Proposal, StudioRequestError, StudioSendError } from "../api";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
 
 /** Transport failures take the same draft-preserving path as a failed model reply. */
@@ -9,7 +9,9 @@ export async function receiveAsk<T>(
 ): Promise<T | Extract<Proposal, { kind: "failed" }>> {
   try {
     return await request();
-  } catch {
+  } catch (error) {
+    if (error instanceof StudioRequestError || error instanceof StudioSendError)
+      return { kind: "failed", reason: "not-sent", message: error.message, id: "", usage: "" };
     return { kind: "failed", reason: "no-answer", message: "", id: "", usage: "" };
   }
 }

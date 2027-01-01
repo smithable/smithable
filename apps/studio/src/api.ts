@@ -352,7 +352,7 @@ export type Proposal = {
     }
   | {
       kind: "failed";
-      reason?: "no-model" | "no-answer" | "not-applied" | "spec-errors";
+      reason?: "no-model" | "no-answer" | "not-sent" | "not-applied" | "spec-errors";
       message: string;
       plain?: string;
     }
@@ -495,6 +495,9 @@ export class StudioRequestError extends Error {
   }
 }
 
+/** A readable connection or service refusal from Studio's API client. */
+export class StudioSendError extends Error {}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const send = () =>
     fetch(path, {
@@ -525,7 +528,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     }
     text = await response.text();
   } catch {
-    throw new Error(LOST);
+    throw new StudioSendError(LOST);
   } finally {
     // A send that failed outright ends the wait too: the bar never stays.
     waking.set(undefined);
@@ -540,7 +543,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       response.status >= 400 &&
       response.status < 500 &&
       response.headers.get("content-type")?.startsWith("text/plain");
-    throw new Error((refused && text.trim()) || LOST);
+    throw new StudioSendError((refused && text.trim()) || LOST);
   }
   if (!response.ok) {
     const answer = parsed as {

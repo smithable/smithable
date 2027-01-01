@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { api, LOST } from "../api";
+import { isUnanswered, plainAskFailure } from "../refusal";
 import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
 import type { DocsIndex } from "./docs-search";
 
@@ -44,6 +46,35 @@ test("a real reply clears the sent draft and leaves words typed while it was pen
   expect(clearsAskDraft("plan", 1, 1, true)).toBe(false);
   expect(clearsAskDraft("paused", 1, 1, true)).toBe(true);
   expect(clearsAskDraft("paused", 1, 1, false)).toBe(false);
+});
+
+test.each([
+  {
+    send: () => Promise.reject(new TypeError("Raw socket error")),
+    message: LOST,
+  },
+  {
+    send: () =>
+      Promise.resolve(
+        new Response("This request is too large.", {
+          status: 413,
+          headers: { "content-type": "text/plain" },
+        }),
+      ),
+    message: "This request is too large.",
+  },
+  {
+    send: () => Promise.resolve(Response.json({ output: "Studio is busy." }, { status: 409 })),
+    message: "Studio is busy.",
+  },
+])("the request keeps the API client's readable refusal: $message", async ({ send, message }) => {
+  vi.stubGlobal("fetch", send);
+  const result = await receiveAsk(() => api.ask("Add opening hours"));
+  expect(result).toMatchObject({ kind: "failed", reason: "not-sent", message });
+  if (result.kind !== "failed") throw new Error("Expected Studio to refuse the request");
+  const reply = plainAskFailure(result, true);
+  expect(reply).toBe(`${message} Nothing changed. Your words are still in the box.`);
+  expect(isUnanswered(reply)).toBe(true);
 });
 
 beforeEach(() => {

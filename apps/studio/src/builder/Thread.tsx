@@ -87,10 +87,10 @@ function saidAbove(line: ThreadLine, above: ThreadLine | undefined) {
 
 type ThreadLine = ReturnType<typeof threadLines>[number];
 
-/** The unsuccessful attempt stays visible in the thread but is not part of a retry's prompt. */
-export function askConversation(lines: ThreadLine[], request: string) {
+/** Unanswered attempts stay visible in the thread and do not become context for a new prompt. */
+export function askConversation(lines: ThreadLine[]) {
   return lines
-    .filter((line) => line.request !== request || !isUnanswered(line.reply))
+    .filter((line) => !isUnanswered(line.reply))
     .slice(-6)
     .map((line) => ({ request: line.request ?? "", reply: line.reply }));
 }

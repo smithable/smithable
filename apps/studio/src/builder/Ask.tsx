@@ -343,10 +343,11 @@ export function Ask({
     text: string,
     revision: number,
     failed: Parameters<typeof plainAskFailure>[0],
+    fromDraft = true,
   ) => {
     const reply = plainAskFailure(
       failed,
-      draftRevision.current === revision && requestNow.current.trim().length > 0,
+      fromDraft && draftRevision.current === revision && requestNow.current.trim().length > 0,
     );
     if (trace) say(text, reply);
     else setOutput(reply);
@@ -475,7 +476,7 @@ export function Ask({
         turn: sent,
         scope,
         conversation: [
-          ...(trace ? askConversation(threadLines(trace, said, words), text) : []),
+          ...(trace ? askConversation(threadLines(trace, said, words)) : []),
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
         ...(place ? { place } : {}),
@@ -851,7 +852,7 @@ export function Ask({
     caret.current = undefined;
     if (was && at && document.activeElement === at) at.setSelectionRange(was[0], was[1]);
   });
-  const answerQuestion = (answer: string) => {
+  const answerQuestion = (answer: string, fromDraft = false) => {
     if (busy || proposal?.kind !== "question" || !last.current) return;
     clearTimeout(sendLater.current);
     speech.stopSpeaking();
@@ -867,7 +868,7 @@ export function Ask({
               setProposal(undefined);
               dismissQuestion(proposal.id);
             }
-            sayFailure(answer, revision, placed);
+            sayFailure(asked, revision, placed, fromDraft);
             return;
           }
           setProposal(undefined);
@@ -900,7 +901,7 @@ export function Ask({
     ideas?.acted();
     ideas?.clear();
     if (proposal?.kind === "question") {
-      answerQuestion(request.trim());
+      answerQuestion(request.trim(), true);
       return;
     }
     // Smith's question is answered before anything else: words that answer nothing are not

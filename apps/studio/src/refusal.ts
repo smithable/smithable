@@ -34,9 +34,11 @@ export function plainFailure({ message, plain }: { message: string; plain?: stri
 }
 
 const NO_ANSWER = "I could not get an answer just now. Nothing changed.";
+const NOT_CHANGED = "Nothing changed.";
+const DRAFT_KEPT = "Your words are still in the box.";
 
 interface AskFailure {
-  reason?: "no-model" | "no-answer" | "not-applied" | "spec-errors";
+  reason?: "no-model" | "no-answer" | "not-sent" | "not-applied" | "spec-errors";
   message: string;
   plain?: string;
 }
@@ -46,15 +48,22 @@ export function plainAskFailure(failed: AskFailure, draftKept: boolean): string 
   const reply =
     reason === "no-model" || reason === "spec-errors"
       ? message
-      : reason === "not-applied"
-        ? ["I could not make that change, so nothing was changed.", plain].filter(Boolean).join(" ")
-        : NO_ANSWER;
+      : reason === "not-sent"
+        ? `${message} ${NOT_CHANGED}`
+        : reason === "not-applied"
+          ? ["I could not make that change, so nothing was changed.", plain]
+              .filter(Boolean)
+              .join(" ")
+          : NO_ANSWER;
   if (!draftKept) return reply;
-  const kept = `${reply} Your words are still in the box.`;
+  const kept = `${reply} ${DRAFT_KEPT}`;
   return reply === NO_ANSWER ? `${kept} You can try again.` : kept;
 }
 
-export const isUnanswered = (reply: string) => reply.startsWith(NO_ANSWER);
+export const isUnanswered = (reply: string) =>
+  reply.startsWith(NO_ANSWER) ||
+  reply.endsWith(NOT_CHANGED) ||
+  reply.endsWith(`${NOT_CHANGED} ${DRAFT_KEPT}`);
 
 /** Where a problem is, as formatDiagnostic writes it: the file, its line, and in which text. */
 const PLACE = String.raw`\S+:\d+:\d+(?: \([^)]*\))?\s+`;

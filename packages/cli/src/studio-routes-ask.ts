@@ -218,6 +218,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   }
   // "Do the part I can" (honest-plan.md §3): the plan's part as the ordinary change it is, with its
   // consequences and an Apply of its own. Bound to the plan by its id: an older one starts nothing.
+  // This route only selects already checked operations from a plan. It never asks a model.
   if (req.method === "POST" && url.pathname === "/api/ask/part") {
     const { id, scope } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
