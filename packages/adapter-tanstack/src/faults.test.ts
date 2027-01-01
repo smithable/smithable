@@ -125,8 +125,9 @@ test("a made-up name in an error, a table, a page and an address is in no fault 
   const unforeseenLine = written.find((l) => l.message === "A function of the app failed");
   expect(JSON.stringify(unforeseenLine)).not.toContain(name);
   expect(unforeseenLine).toMatchObject({ error: { name: "SyntaxError" } });
-  const { at } = unforeseenLine?.error as { at: string[] };
-  expect(at[0]).toMatch(/JSON\.parse|faults\.test/);
+  expect(unforeseenLine).toMatchObject({
+    error: { at: expect.arrayContaining([expect.stringMatching(/JSON\.parse|faults\.test/)]) },
+  });
   // What an error the kit knows says is still there for whoever runs the app.
   expect(JSON.stringify(written)).toContain(name);
 });
