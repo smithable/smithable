@@ -16475,7 +16475,9 @@ test("the session cookie's name and attributes", async () => {
     // A step's failure is reported already; anything else (a mistake in this script) is not,
     // and must not pass as a green run.
     if (failures.length === reported) {
-      console.log(`  ✗ ${error instanceof Error ? error.stack : error}`);
+      // The message as it is now (open() adds the page and what it waited for), which the stack has not.
+      const at = error instanceof Error ? (error.stack?.match(/^ {4}at .*$/gm) ?? []) : [];
+      console.log(`  ✗ ${[error instanceof Error ? error.message : error, ...at].join("\n")}`);
       failures.push(`${example}: unexpected error`);
     }
     // Continue with the next example.
