@@ -121,3 +121,56 @@ describe("usesWords (T1943)", () => {
     expect(usesWords("z.string().refine(row.w.ok)")).toBe(false);
   });
 });
+
+test("money bounds use the app currency and the words at validation time", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Gifts, currency: EUR }
+models:
+  Gift:
+    fields:
+      amount: { type: money!, min: 1, max: 10000 }
+pages:
+  gifts: { crud: Gift }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [gifts], create: [Gift] }\n",
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = generateApp(ir, {
+    auth,
+    smithableVersion: "0.0.0",
+    content: { ...emptyContent(), languages: ["sv"] },
+  });
+  const schema = files.find((f) => f.path === "src/generated/gift.schema.ts")?.content ?? "";
+  expect(schema).toContain('import { moneyText } from "#/kit/format";');
+  expect(schema).toContain('import { w } from "#/kit/words";');
+  const bound = /amount: \(s\) => (.+),/.exec(schema)?.[1];
+  expect(bound).toBeDefined();
+  const load = (path: string) => import(path);
+  const { moneyText } = await load("../templates/src/kit/format.ts");
+  const { w: en } = await load("../templates/src/kit/words/en.ts");
+  const { w: sv } = await load("../templates/src/kit/words/sv.ts");
+  let current = en;
+  const w = new Proxy({}, { get: (_, key) => current[key] });
+  const app = { currency: "EUR" };
+  const messages = new Map<number, () => string>();
+  const check = (n: number, options: { error: () => string }) => {
+    messages.set(n, options.error);
+    return checks;
+  };
+  const checks = { min: check, max: check };
+  new Function("s", "app", "moneyText", "w", `return ${bound}`)(checks, app, moneyText, w);
+  expect([...messages.keys()]).toEqual([100, 1000000]);
+  expect(messages.get(100)?.()).toBe("At least €1.00");
+  expect(messages.get(1000000)?.()).toBe(`At most ${moneyText(1000000, "EUR")}`);
+  current = sv;
+  expect(messages.get(100)?.()).toBe("Minst €1.00");
+  app.currency = "SEK";
+  expect(messages.get(1000000)?.()).toBe(`Högst ${moneyText(1000000, "SEK")}`);
+});

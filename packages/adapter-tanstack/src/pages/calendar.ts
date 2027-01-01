@@ -33,9 +33,10 @@ import {
   modelNamed,
   names,
   recordPages,
+  said,
+  saidInTemplate,
   severalPages,
   shownTitleKey,
-  templateText,
   titleField,
 } from "../shared.js";
 import { filterCode } from "./list.js";
@@ -190,7 +191,7 @@ function calendarCode(
     (block.composed
       ? `${nameFunction(model)}(row as Record<string, unknown>, ${JSON.stringify([starts.name, ...(pattern.ends ? [pattern.ends] : [])])})`
       : undefined) ??
-    `\`${templateText(n.label)} #\${row.id}\``;
+    `\`${saidInTemplate(t, n.label)} #\${row.id}\``;
 
   // Records that take someone's time (appointments.md §1): a day view with a column for each of them.
   const occupied = model.occupies;
@@ -363,7 +364,7 @@ ${filtering?.options.length ? `      options: { ${filtering.options.join(", ")} 
         items={${from}items}${capacity && capacity.look !== "number" ? `\n        places=${JSON.stringify(capacity.look)}` : ""}
         timeZone={app.timeZone}
         dateOnly={${dateOnly}}${view ? `\n        view=${JSON.stringify(view)}` : ""}${timeOfDay ? "\n        timeOfDay" : ""}${laneModel ? `\n        lanes={${from}lanes}` : ""}
-        newLabel={w.newOne(${JSON.stringify(n.label.toLowerCase())})}${
+        newLabel={w.newOne(${said(t, n.label.toLowerCase())})}${
           reserve
             ? `
         details={(id) => ${reserve}}`

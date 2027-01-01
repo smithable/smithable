@@ -195,6 +195,10 @@ export const mediaSize = (aspect: MediaLook["aspect"]) => ({
 
 /** The keys whose texts a person reads: those go through tx; addresses, records and markers do not. */
 const TEXT_KEYS = new Set([
+  "address",
+  "hours",
+  "thanks",
+  "role",
   "eyebrow",
   "title",
   "subtitle",

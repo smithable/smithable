@@ -119,7 +119,9 @@ test("the owner takes a file as their own, is told what it means first, and undo
   });
   // The stand-in for package.json is the one thing verify finds: it is not as Smithable writes it.
   plainScripts(dir);
-  expect(surface(dir)?.says).toMatch(/^package\.json:1 is not as [^\n]*\n1 file is outside [^\n]*$/);
+  expect(surface(dir)?.says).toMatch(
+    /^package\.json:1 is not as [^\n]*\n1 file is outside [^\n]*$/,
+  );
   expect(surface(dir)?.says).toContain(says);
   // Another file is held as before, and the own one is still named beside it.
   put(dir, PLAN, DIRECT);

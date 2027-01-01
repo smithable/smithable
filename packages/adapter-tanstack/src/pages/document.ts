@@ -16,8 +16,8 @@ import { hasSignIn } from "../auth.js";
 import {
   addressOwned,
   allOf,
-  attr,
   creatorOwned,
+  Getter,
   guard,
   HEADER,
   join,
@@ -27,6 +27,8 @@ import {
   names,
   ownerKey,
   SCHEMA_IMPORT,
+  said,
+  saidAttr,
   type Texts,
   there,
 } from "../shared.js";
@@ -289,6 +291,14 @@ ${body.join("\n")}${
 `;
 }
 
+function documentWords(t: Texts, words: Record<string, string>) {
+  return t.translated
+    ? Object.fromEntries(
+        Object.entries(words).map(([key, text]) => [key, new Getter(said(t, text))]),
+      )
+    : words;
+}
+
 /** The document's route file, or none for a page without a document. */
 export function documentRoute(
   page: PageIR,
@@ -309,7 +319,8 @@ export function documentRoute(
   const words = t.document(page.id);
   const title = words.title ?? n.label;
   const { title: _title, ...blockWords } = words;
-  if (Object.keys(blockWords).length) props.push(`words={${literal(blockWords)}}`);
+  if (Object.keys(blockWords).length)
+    props.push(`words={${literal(documentWords(t, blockWords))}}`);
   const owner = !hasSignIn(auth)
     ? "undefined"
     : addressOwned(model)
@@ -374,7 +385,7 @@ ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}  loader: async ({ params }) =
     if (!found) throw notFound();
     return ${sends ? "{ ...found, sent: await getSent({ data: id }) }" : "found"};
   },
-  head: () => pageHead(${JSON.stringify(page.id)}, ${JSON.stringify(title)}),
+  head: () => pageHead(${JSON.stringify(page.id)}, ${said(t, title)}),
   component: ${component},
 });
 
@@ -392,7 +403,7 @@ function ${component}() {
     <>
       <RecordDocument
         app={app}
-        title=${attr(title)}
+        title=${saidAttr(t, title)}
         ${props.join("\n        ")}
       />
       <SentDocuments
@@ -412,7 +423,7 @@ function ${component}() {
       : `(
     <RecordDocument
       app={app}
-      title=${attr(title)}
+      title=${saidAttr(t, title)}
       ${props.join("\n      ")}
     />
   );`
@@ -440,7 +451,8 @@ export function viewRoute(ir: SpecIR, t: Texts, auth: AuthIR, models: string[]):
     const { title: given, ...blockWords } = t.document(page.id);
     const title = given ?? parts.n.label;
     const props = [...parts.props];
-    if (Object.keys(blockWords).length) props.push(`words={${literal(blockWords)}}`);
+    if (Object.keys(blockWords).length)
+      props.push(`words={${literal(documentWords(t, blockWords))}}`);
     return [{ name, title, props, table: parts.n.table, trash: Boolean(model.trash) }];
   });
   return `${HEADER}import { createFileRoute, notFound } from "@tanstack/react-router";
@@ -482,7 +494,7 @@ type Part = { id: number } & { [key: string]: Value };
 type Found = { row: Part; to?: Part | null; lines: Part[]; from?: Part };
 
 /** Each document's title, by its model. */
-const TITLES: Record<string, string> = ${literal(Object.fromEntries(copies.map((c) => [c.name, c.title])))};
+const TITLES: Record<string, string> = ${literal(Object.fromEntries(copies.map((c) => [c.name, t.translated ? new Getter(said(t, c.title)) : c.title])))};
 
 export const Route = createFileRoute("/d/$token")({
   loader: async ({ params }) => {
@@ -514,7 +526,7 @@ function SentDocumentPage() {
       return (
         <RecordDocument
           app={app}
-          title=${attr(c.title)}
+          title=${saidAttr(t, c.title)}
           ${c.props.join("\n          ")}
         />
       );`,

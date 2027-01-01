@@ -113,7 +113,7 @@ const UNDECIDED: Kept[] = [
   {
     why: "the server's own answers, a bare line on a white page",
     in: /^server\.mjs$/,
-    says: /^Too many (requests|new visitors); try again|^The request is larger than|^Say the request's length/,
+    says: /^Too many (requests|new visitors); try again|^Say the request's length/,
   },
   {
     why: "Ask's answer to a visitor where no model is set up",

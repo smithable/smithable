@@ -50,11 +50,11 @@ import {
   ownerArg,
   paramsUsed,
   quotedText,
+  said,
   shownRowTitle,
   shownTitleKey,
   standardActions,
   type Texts,
-  templateText,
   threadLists,
   type Within,
 } from "../../shared.js";
@@ -457,7 +457,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
     }
   const newButton = canCreate && (
     <Link to=${attr(join(page.route, "new"))} className={buttonVariants()}>
-      {w.newOne(${JSON.stringify(n.label.toLowerCase())})}
+      {w.newOne(${said(t, n.label.toLowerCase())})}
     </Link>
   );${
     !importing
@@ -472,7 +472,7 @@ ${actions.length || offered.length || importRoles || selecting || filtering?.min
       (a) => `
   const ${actionNames(a).button} = allows(${actionNames(a).access}, viewer) && (
     <Link to=${attr(join(page.route, `actions/${kebab(a.name)}`))}${t.actionHelp(a) ? ` title=${attr(t.actionHelp(a) as string)}` : ""} className={buttonVariants({ variant: "outline" })}>
-      {${JSON.stringify(t.action(a))}}
+      {${said(t, t.action(a))}}
     </Link>
   );`,
     )
@@ -518,7 +518,7 @@ ${
     ? `      {selectable && (
         <SelectionBar
           count={chosen.length}
-          noun={${literal([n.label.toLowerCase(), n.pluralLabel.toLowerCase()])}}
+          noun={[${said(t, n.label.toLowerCase())}, ${said(t, n.pluralLabel.toLowerCase())}]}
           app={app}
           titleOf={(id) => {
             const row = rows.find((row) => row.id === id);
@@ -528,7 +528,7 @@ ${
             .map(
               (a) => `
             {
-              label: ${JSON.stringify(t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
+              label: ${said(t, t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
               concept: "action:${a.name}",
               applies: chosen.filter((row) => ${fits(a)}).length,${a.confirm ? "\n              confirm: true," : ""}${askedFields(a).length ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks}${askOptions(a, ir, t) ? `, loadOptions: ${actionNames(a).askOptions}` : ""} },` : ""}
               run: (${makesRecords(a) ? `${askedFields(a).length ? "values" : "_"}, once` : askedFields(a).length ? "values" : ""}) => ${actionNames(a).many}({ data: { ids: chosen.map((row) => row.id)${askedFields(a).length ? ", values: values as never" : ""} }${makesRecords(a) ? ", headers: once" : ""} }),
@@ -538,7 +538,7 @@ ${
             .map(
               (a) => `
             {
-              label: ${JSON.stringify(t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
+              label: ${said(t, t.action(a))},${t.actionHelp(a) ? `\n              help: ${JSON.stringify(t.actionHelp(a))},` : ""}
               concept: "action:${a.name}",
               // Run once on every row picked, by whoever may run it.
               applies: allows(${actionNames(a).access}, viewer) ? chosen.length : 0,${a.input.length > 1 ? `\n              ask: { ui: ${actionNames(a).askUi}, schema: ${actionNames(a).asks} },` : ""}
@@ -626,7 +626,7 @@ ${
           filtering && Object.keys(filtering.headers).length
             ? `\n        sorting={{ keys: ${literal(filtering.headers)}, value: ${period ? "sort ?? byPeriod" : "sort"}, onChange: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, sort: next, ${again} }), replace: true, resetScroll: false }) }}`
             : ""
-        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${ownText === undefined ? "" : `\n        text=${ownText === false ? "{false}" : attr(ownText)}`}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${JSON.stringify(t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
+        }${cards ? '\n        view="cards"' : ""}${orderedBy ? `\n        orderedBy=${attr(orderedBy)}` : ""}${cover ? `\n        cover=${attr(key(cover.field.name))}` : ""}${ownText === undefined ? "" : `\n        text=${ownText === false ? "{false}" : attr(ownText)}`}${opens ? '\n        opens="picture"' : ""}${mark ? `\n        mark=${attr(mark)}` : ""}${icon ? `\n        icon={${icon}}` : ""}${favorites ? "\n        saved={{ ids: saved, onToggle: toggleSaved }}" : ""}${threadField ? `\n        thread={{ label: ${said(t, t.field(model, threadField).label ?? humanize(threadField.name))}, counts: threads }}` : ""}${selecting ? "\n        selection={selectable ? { ids: selected, onChange: setSelected } : undefined}" : ""}${
           offered.length
             ? `
         rowActions={(row) => (

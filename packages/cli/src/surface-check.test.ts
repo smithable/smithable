@@ -69,7 +69,10 @@ test.each([
   ['export * from "#/kit/now";', "#/kit/now *"],
   ['import * as now from "#/kit/now";', "#/kit/now *"],
   ['import * as start from "@tanstack/react-start";', "@tanstack/react-start *"],
-  ['import { createServerFn } from "@tanstack/react-start";', "@tanstack/react-start createServerFn"],
+  [
+    'import { createServerFn } from "@tanstack/react-start";',
+    "@tanstack/react-start createServerFn",
+  ],
   ['const now = await import("#/kit/now");', "#/kit/now *"],
   ['type Db = typeof import("#/db").db;', "#/db"],
   ["const m = await import(name);", "dynamic import"],

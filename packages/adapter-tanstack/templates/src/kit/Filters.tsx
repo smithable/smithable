@@ -13,7 +13,7 @@ import { AiMarked, type PictureKind } from "./AiMark";
 import { Combobox } from "./Combobox";
 import { datesText, type Ends, endsOf, isRelative, openSide, settled } from "./date-range";
 import { withDefaults } from "./params";
-import { tx, w } from "./words";
+import { w } from "./words";
 import { RELATIVE, type Relative } from "./zoned";
 
 /** A relative date in words. */
@@ -80,7 +80,7 @@ export const bothWays = (
 ): SortUi[] =>
   [key, `-${key}`].map((value, i) => ({
     value,
-    label: `${tx(label)}, ${w.sortWays[kind][i]}`,
+    label: `${label}, ${w.sortWays[kind][i]}`,
   }));
 
 /** A filter's state in the address: chips as "a,b", a range as "from..to", a toggle as "true". */
@@ -113,7 +113,7 @@ interface FieldProps {
 }
 
 export function Filters({
-  filters: given,
+  filters,
   values,
   sorts = [],
   sort,
@@ -166,12 +166,6 @@ export function Filters({
   useEffect(() => {
     if (!hasSorts) setChosen(false);
   }, [hasSorts]);
-  // The labels in the language now (languages.md §4).
-  const filters = given.map((f) => ({
-    ...f,
-    label: tx(f.label),
-    ...(f.options ? { options: f.options.map((o) => ({ ...o, label: tx(o.label) })) } : {}),
-  }));
   const id = useId();
   const all = filters.filter(
     (f) =>
@@ -203,7 +197,7 @@ export function Filters({
         return written(filter.name, [...change(chosen)].join(",") || undefined);
       }),
   });
-  const counted = count !== undefined && noun ? w.nOf(count, tx(noun[0]), tx(noun[1])) : undefined;
+  const counted = count !== undefined && noun ? w.nOf(count, noun[0], noun[1]) : undefined;
   const group = (list: FilterUi[]) => (
     <div className="divide-y divide-divider">
       {list.map((f) => (
