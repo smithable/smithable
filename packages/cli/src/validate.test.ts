@@ -715,3 +715,19 @@ test.each([
     expect(io.stderr.match(/The page home has the theme front/g) ?? []).toHaveLength(warnings);
   },
 );
+
+test("validate --explain lists the app's pages and calls for visitors and each role", async () => {
+  const io = captureIo();
+  expect(await run(["validate", join(examples, "api"), "--explain"], io)).toBe(0);
+  const [visitors, admin, member, assistant] = io.stdout.split(/Role (?:admin|member|assistant)\n/);
+  expect(visitors).toContain("Visitors\n");
+  expect(visitors).not.toContain("page:team ");
+  expect(admin).toContain("page:team ");
+  expect(member).toContain("page:admin ");
+  expect(member).not.toContain("page:admin/ask ");
+  expect(member).toContain("DELETE /api/v1/tasks/$id");
+  expect(assistant).not.toContain("DELETE /api/v1/tasks/$id");
+  expect(assistant).toContain("GET /api/v1/tasks");
+  expect(io.stdout).toContain("api:actions.complete");
+  expect(io.stdout).not.toContain("function:actions.complete ");
+});

@@ -138,6 +138,11 @@ const UNDECIDED: Kept[] = [
 
 const ON_PURPOSE: Kept[] = [
   {
+    why: "diagnostics for the person building the app, printed by Vite during the build",
+    in: /^(vite\.config|src\/kit\/function-manifest)\.ts$/,
+    says: /^(Repeated server function: …|Cannot read the server function manifest\.|Built … at …|Cannot read a server function entry\.|Listed … at …|Server function differences: …|Missing server function manifest\.)$/,
+  },
+  {
     why: "class names of the filled button variants, after the edge they share",
     in: /^src\/components\/ui\/button\.tsx$/,
     says: /^… bg-/,

@@ -7005,18 +7005,7 @@ async function kioskScheduleFlow(dir, base) {
     );
     const upcoming = page.getByRole("region", { name: "Upcoming stops", exact: true });
     const venues = upcoming.getByRole("heading", { level: 3 });
-    const [stopResponse] = await Promise.all([
-      page.waitForResponse(
-        async (response) =>
-          new URL(response.url()).pathname.startsWith("/_serverFn/") &&
-          response.request().method() === "GET" &&
-          response.ok() &&
-          (await response.text().catch(() => "")).includes('"refreshAfter"'),
-        { timeout: 120000 * P },
-      ),
-      showAt("2026-11-21T12:55:00.000Z"),
-    ]);
-    const stopPath = new URL(stopResponse.url()).pathname;
+    await showAt("2026-11-21T12:55:00.000Z");
     await heroPhoto();
     await checkHeroSizes(
       page.locator("[data-hero]").getByRole("heading", { name: "Find the truck", exact: true }),
@@ -7037,16 +7026,35 @@ async function kioskScheduleFlow(dir, base) {
       return image?.complete && image.naturalWidth > 0;
     });
 
-    // Fails until the message shows: in development React runs the first load twice.
-    const isStopList = (url) => url.pathname === stopPath;
-    await page.route(isStopList, (route) => route.abort());
-    await showAt("2026-11-21T12:55:00.000Z");
+    // The first stop list now comes with the page. Fail its server read in this fixture
+    // and restore the table before the visitor asks for the list again.
     const retry = upcoming.getByRole("button", { name: "Try again", exact: true });
-    await upcoming.getByText("The stops could not be loaded.", { exact: true }).waitFor();
-    await page.unroute(isStopList);
+    write(dir, "ALTER TABLE stops RENAME TO held_stops");
+    try {
+      await showAt("2026-11-21T12:55:00.000Z");
+      await upcoming.getByText("The stops could not be loaded.", { exact: true }).waitFor();
+    } finally {
+      write(dir, "ALTER TABLE held_stops RENAME TO stops");
+    }
     await retry.click();
     await upcoming.getByRole("heading", { name: "Saturday market", exact: true }).waitFor();
     await retry.waitFor({ state: "detached" });
+
+    // Losing the connection as Saturday ends keeps the page and the remaining stops
+    // on screen. The next attempt catches up without a page reload or a click.
+    await showAt("2026-11-21T12:59:59.000Z");
+    const saturday = upcoming.getByRole("heading", { name: "Saturday market", exact: true });
+    await saturday.waitFor();
+    await page.route("**/_serverFn/**", (route) => route.abort(), { times: 1 });
+    await clock("2026-11-21T13:00:00.000Z");
+    await upcoming
+      .getByText("Could not refresh the stops. Trying again.", { exact: true })
+      .waitFor();
+    if (await saturday.isVisible()) throw new Error("the ended stop stayed on screen offline");
+    await upcoming.getByRole("heading", { name: "Sunday square", exact: true }).waitFor();
+    await upcoming
+      .getByText("Could not refresh the stops. Trying again.", { exact: true })
+      .waitFor({ state: "detached", timeout: 45000 * P });
 
     await open(page, `${base}/stops`);
     await page.getByText("Sunday square", { exact: true }).first().waitFor();

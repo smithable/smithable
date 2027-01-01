@@ -1,46 +1,14 @@
-import { createServerFn } from "@tanstack/react-start";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { app } from "#/generated/app";
 import type { CustomSectionProps } from "#/generated/custom";
-import { currentCaller } from "#/generated/use/caller.server";
-import { stops as stopRecords } from "#/generated/use/stop.server";
 import { AppLink } from "#/kit/AppLink";
 import { Section } from "#/kit/Landing";
-import { now } from "#/kit/now";
 import { clockText, dateText, whenOf } from "#/kit/time-text";
 import { wallTime } from "#/kit/zoned";
-import { upcomingStops } from "./schedule";
+import type { load } from "./UpcomingStops.load.server";
 
-const loadStops = createServerFn().handler(async () => {
-  const checkedAt = now();
-  const rows = await stopRecords.list(await currentCaller(), {
-    where: { status: "confirmed", endsAt: { over: checkedAt } },
-  });
-  const stops = upcomingStops(rows, checkedAt).map(
-    ({ id, place, address, startsAt, endsAt, directionsUrl, menuOverride, photo }) => ({
-      id,
-      place,
-      address,
-      startsAt: new Date(startsAt).toISOString(),
-      endsAt: new Date(endsAt).toISOString(),
-      directionsUrl,
-      menuOverride,
-      photo: photo && {
-        src: `/files/stop/${id}/photo?v=${photo.file.slice(-29, -5)}`,
-        alt: photo.alt,
-        width: photo.width,
-        height: photo.height,
-      },
-    }),
-  );
-  const nextEnd = stops.reduce(
-    (soonest, stop) => Math.min(soonest, Date.parse(stop.endsAt)),
-    Infinity,
-  );
-  return { stops, refreshAfter: stops.length ? nextEnd - checkedAt.getTime() : null };
-});
-
-type Stops = Awaited<ReturnType<typeof loadStops>>["stops"];
+type Schedule = Awaited<ReturnType<typeof load>>;
+type Stops = NonNullable<Schedule>["stops"];
 
 function StopCard({ stop }: { stop: Stops[number] }) {
   const startLocal = wallTime(new Date(stop.startsAt), app.timeZone);
@@ -97,38 +65,58 @@ function StopCard({ stop }: { stop: Stops[number] }) {
   );
 }
 
-export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) {
-  const [stops, setStops] = useState<Stops>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
+export function UpcomingStops({
+  name,
+  texts,
+  title,
+  text,
+  data,
+  refresh,
+}: CustomSectionProps & { data: Schedule; refresh: () => Promise<Schedule> }) {
+  const [schedule, setSchedule] = useState(data);
+  const [offline, setOffline] = useState(false);
+  const read = useEffectEvent(refresh);
+  const retry = useRef<() => void>(() => {});
   useEffect(() => {
-    let active = true;
-    let refresh: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
-      try {
-        const { stops: rows, refreshAfter } = await loadStops();
-        if (!active) return;
-        setStops(rows);
-        if (refreshAfter !== null)
-          refresh = setTimeout(load, Math.min(refreshAfter, 2_147_483_647));
-      } catch {
-        if (active) {
-          setStops(undefined);
-          setFailed(true);
-        }
-      }
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let last = data;
+    let received = performance.now();
+
+    const show = (next: Schedule) => {
+      last = next;
+      received = performance.now();
+      setSchedule(next);
+      setOffline(false);
+      if (next?.refreshAfter != null)
+        timer = setTimeout(update, Math.min(2_147_483_647, Math.max(5_000, next.refreshAfter)));
     };
-    void load();
+    async function update() {
+      const request = ++latest;
+      clearTimeout(timer);
+      const next = await read().catch(() => null);
+      if (request !== latest) return;
+      if (next) return show(next);
+      if (!last) return;
+      // The phone's clock may disagree with the server. Count from its last answer.
+      const at = last.checkedAt + (performance.now() - received);
+      setSchedule({ ...last, stops: last.stops.filter((stop) => Date.parse(stop.endsAt) > at) });
+      setOffline(true);
+      timer = setTimeout(update, 15_000);
+    }
+    retry.current = update;
+    show(data);
     return () => {
-      active = false;
-      clearTimeout(refresh);
+      latest++;
+      clearTimeout(timer);
     };
-  }, [attempt]);
+  }, [data]);
+  const stops = schedule?.stops;
 
   return (
     <Section id={name} texts={texts} title={title} text={text}>
       <div aria-live="polite">
+        {offline && <p>Could not refresh the stops. Trying again.</p>}
         {stops?.length ? (
           <ol className="divide-y divide-border border-y border-border">
             {stops.map((stop) => (
@@ -138,20 +126,13 @@ export function UpcomingStops({ name, texts, title, text }: CustomSectionProps) 
         ) : (
           <div className="flex items-center gap-3">
             <p className="text-muted-foreground">
-              {failed
-                ? "The stops could not be loaded."
-                : stops
-                  ? "No stop planned."
-                  : "Loading stops…"}
+              {schedule ? (offline ? null : "No stop planned.") : "The stops could not be loaded."}
             </p>
-            {failed && (
+            {!schedule && (
               <button
                 type="button"
                 className="inline-flex min-h-11 shrink-0 items-center rounded-md border border-input px-4 font-semibold hover:bg-muted"
-                onClick={() => {
-                  setFailed(false);
-                  setAttempt((current) => current + 1);
-                }}
+                onClick={() => retry.current()}
               >
                 Try again
               </button>

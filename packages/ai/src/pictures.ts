@@ -9,6 +9,7 @@ import {
   type SpecIR,
   storesPictures,
 } from "@smithable/core";
+import { cleanBusinessSubject } from "./draft-subject.js";
 
 /** One entry of the library's index.json. */
 export interface PictureEntry {
@@ -81,6 +82,18 @@ const GENERIC_OFFERING = new Set([
   "shop",
   "sale",
   "stock",
+]);
+
+/** These qualify a trade without saying what a picture should show. */
+const BUSINESS_QUALIFIERS = new Set([
+  "hire",
+  "rental",
+  "studio",
+  "tour",
+  "club",
+  "salon",
+  "company",
+  "practice",
 ]);
 
 /** Ordinary words in a brief with no trade or subject, such as “our weekly specials”. */
@@ -337,6 +350,8 @@ type PictureOptions = {
   count?: number;
   /** A sample website's observed offering: only its words choose the hero. Empty: no hero. */
   heroSubject?: string;
+  /** The draft's business label, tried before the description where it fits. */
+  businessSubject?: string;
   /**
    * A reload's number (Studio's content view, T2344): each one steps to the next picture that
    * fits, among the best and then the rest. None or 0 gives the initial draw.
@@ -421,8 +436,29 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   const heroChoices = nameHero
     ? heroCandidates.filter((entry) => subjectFit(entry, named) > 0)
     : describedHeroes;
-  const heroWords: Words =
-    heroSubject === undefined
+  const business = businessWords(cleanBusinessSubject(options.businessSubject) ?? "");
+  for (const word of business.keys()) {
+    if (
+      !subject(word) ||
+      GENERAL.has(word) ||
+      (GENERIC_OFFERING.has(word) && word !== "repair" && word !== "workshop") ||
+      BUSINESS_QUALIFIERS.has(word)
+    )
+      business.delete(word);
+  }
+  // Each substantive word needs a match: traffic alone is no match for car repair.
+  const businessTopics = [...business.keys()].map(
+    (word) => new Set([word, ...synonyms([word], NEAR_SUBJECTS)]),
+  );
+  const forBusiness = (entries: PictureEntry[]) =>
+    businessTopics.length && [...business.keys()].some((word) => !GENERIC_OFFERING.has(word))
+      ? entries.filter((entry) => businessTopics.every((topic) => subjectFit(entry, topic) > 0))
+      : [];
+  const businessRanking: Words = { said: business, spec: new Set(), subjectsOnly: true };
+  const businessHeroes = heroSubject === undefined ? forBusiness(heroCandidates) : [];
+  const heroWords: Words = businessHeroes.length
+    ? businessRanking
+    : heroSubject === undefined
       ? { ...(nameHero ? wordSet : descriptionWords), subjectsOnly: true }
       : {
           said: new Map([...primaryWords].map((word) => [word, 1])),
@@ -430,9 +466,11 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
           subjectsOnly: true,
         };
   const heroes = fitting(
-    heroSubject === undefined
-      ? heroChoices
-      : heroCandidates.filter((entry) => subjectFit(entry, primaryWords) > 0),
+    businessHeroes.length
+      ? businessHeroes
+      : heroSubject === undefined
+        ? heroChoices
+        : heroCandidates.filter((entry) => subjectFit(entry, primaryWords) > 0),
     heroWords,
   );
   const marks = fitting(
@@ -452,6 +490,8 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
     heroWords,
     samples,
     appSamples,
+    businessSamples: forBusiness(samples),
+    businessRanking,
     byDescription,
     text,
   };
@@ -478,6 +518,8 @@ export function pickPictures(
     heroWords,
     samples,
     appSamples,
+    businessSamples,
+    businessRanking,
     byDescription,
     text,
   } = eligiblePictures(index, options);
@@ -494,12 +536,23 @@ export function pickPictures(
   // Salt the mark separately so it does not follow the hero.
   const logo = choose(marks, stir(hash(`logo\n${text}`)));
   // Each model's samples by its own subject first (a Dish gets dishes, whatever "book a table"
-  // in the description says), then the description. When it points to no picture in the
-  // library, the app's name can still help ("Harbour Café" for its Items).
+  // in the description says), then the business label or the description. When neither points
+  // to a picture in the library, the app's name can still help ("Harbour Café" for its Items).
   // The hero's picture is not a record's too: one photo would show twice in the app.
-  const fallback = appSamples.filter((entry) => entry.id !== hero?.id);
-  const fallbackWords: Words = { said: descriptionWords.said, spec: new Set() };
-  const best = byDescription ? fallback.sort(byScore(fallbackWords))[0] : undefined;
+  const businessFallback = businessSamples.filter((entry) => entry.id !== hero?.id);
+  const fallback = businessFallback.length
+    ? businessFallback
+    : appSamples.filter((entry) => entry.id !== hero?.id);
+  const fallbackWords: Words = businessFallback.length
+    ? businessRanking
+    : { said: descriptionWords.said, spec: new Set() };
+  const fallbackRanking = businessFallback.length
+    ? businessRanking
+    : byDescription
+      ? descriptionWords
+      : wordSet;
+  const best =
+    businessFallback.length || byDescription ? fallback.sort(byScore(fallbackWords))[0] : undefined;
   const relevantFallback = best
     ? fallback.filter((entry) => asGood(entry, best, fallbackWords))
     : fallback;
@@ -510,7 +563,7 @@ export function pickPictures(
     const own = modelWords(model, options.content);
     const ownSamples = samples.filter((e) => e.id !== hero?.id && subjectFit(e, own) > 0);
     const fitting = ownSamples.length ? ownSamples : relevantFallback;
-    const ranking = ownSamples.length || byDescription ? descriptionWords : wordSet;
+    const ranking = ownSamples.length ? descriptionWords : fallbackRanking;
     const rank = (e: PictureEntry) => 2 * subjectFit(e, own) + 0.5 * score(e, ranking);
     const ranked = [...fitting].sort(
       (a, b) => rank(b) - rank(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
