@@ -62,6 +62,7 @@ import {
   PausedError,
   type Provider,
   REPAIRS,
+  rejectAnswer,
   type Usage,
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
@@ -640,8 +641,10 @@ export async function proposeChange(options: {
       )) as { kind?: string; text?: string };
       if (answer.kind === "answer" && answer.text)
         return { kind: "answer", text: answer.text, concepts: context.concepts, usage };
+      if (answer.kind !== "change") rejectAnswer(usage.at(-1));
     } catch (error) {
       if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
+      rejectAnswer(usage.at(-1));
       // Unreachable or not JSON: the normal path gets it, from the next model after a timeout.
       if (error instanceof ModelTimeoutError) waited = error;
     }
@@ -679,6 +682,7 @@ export async function proposeChange(options: {
       if (named.gaps.length) claim = `\n\n${gapClaim(named)}`;
     };
     const again = (answer: Answer, why = problem) => {
+      rejectAnswer(usage.at(-1));
       user = asked();
       prompt = `${user}\n\nYour previous answer was:\n${JSON.stringify(answer)}\nIt cannot be applied: ${why}\nAnswer again.${now}`;
     };
@@ -700,6 +704,7 @@ export async function proposeChange(options: {
       } catch (error) {
         // Paused: no other model on the same service would answer; said as such, not as a fault.
         if (error instanceof PausedError) return { kind: "paused", paused: error.paused, usage };
+        if (usage.length > calls) rejectAnswer(usage.at(-1));
         const unread = unreadAnswer(error);
         problem = unread?.problem ?? (error instanceof Error ? error.message : String(error));
         held = "";
@@ -765,6 +770,7 @@ export async function proposeChange(options: {
           ? undefined
           : placeholderIn(wrote.note, "problem" in read ? [] : read.operations, options.request);
       if (hollow) {
+        rejectAnswer(usage.at(-1));
         problem = hollow;
         hear(answer);
         if (!climbs(attempt)) {
@@ -835,6 +841,7 @@ export async function proposeChange(options: {
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files)) {
         hear(answer);
+        rejectAnswer(usage.at(-1));
         if (last && !climbs(attempt)) return ended(NOTHING_FOUND);
         gaveUp("A smaller model proposed operations that leave the app as it is.");
         if (!climbs(attempt)) break;
@@ -892,6 +899,7 @@ export async function proposeChange(options: {
           ? elsewhere(ir, context, checked.operations)
           : undefined;
       if (astray && (astrayTold || climbed(attempt) || attempt === REPAIRS)) {
+        rejectAnswer(usage.at(-1));
         hear(answer);
         if (last) return ended(astray.reason);
         gaveUp("A smaller model changed something else than what the request names.");

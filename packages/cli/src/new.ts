@@ -325,7 +325,9 @@ export async function create(
 ): Promise<number> {
   // A website job keeps a ledger of its own on the service: its calls are no change of the account's.
   const change = options.websiteInput ? undefined : oneChange("first build");
-  const run: { saved?: SavedAnswers; change?: OneChange | undefined } = { change };
+  const run: { saved?: SavedAnswers; change?: OneChange | undefined; paused?: boolean } = {
+    change,
+  };
   let made = false;
   try {
     const code = await createApp(dir, io, starter, options, run);
@@ -336,7 +338,12 @@ export async function create(
     io.err(`${error.message}\n`);
     return 1;
   } finally {
-    await change?.end();
+    await change?.end(made ? "given" : "failed");
+    if (!made && change?.refunded && !run.paused) {
+      const fault: Paused = { reason: "change", fault: true, until: new Date().toISOString() };
+      options.onPaused?.(fault);
+      io.err(`${pausedText(fault, { firstBuild: true })}\n`);
+    }
     // A retry that missed has said why; what it has left is no use to say again.
     const kept = !made && !run.saved?.failure() && run.saved?.kept();
     if (kept)
@@ -354,7 +361,7 @@ async function createApp(
   io: Io,
   starter: string | undefined,
   options: NonNullable<Parameters<typeof create>[3]>,
-  run: { saved?: SavedAnswers; change?: OneChange | undefined },
+  run: { saved?: SavedAnswers; change?: OneChange | undefined; paused?: boolean },
 ): Promise<number> {
   if ((options.from || options.websiteInput) && options.describe) {
     io.err("Choose a website input or a description, not both.\n");
@@ -646,6 +653,7 @@ async function createApp(
     return true;
   };
   const buildingPaused = (paused: Paused) => {
+    run.paused = true;
     options.onPaused?.(paused);
     io.err(`${pausedText(paused, { firstBuild: true })}\n`);
     return 1;

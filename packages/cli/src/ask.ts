@@ -27,7 +27,7 @@ import { type BuildOffer, buildOffer, buildRest, canBuild } from "./build-work.j
 import { claudeCode } from "./claude-code.js";
 import { coderFromEnv, coderRefusal, writeCode } from "./code.js";
 import { logTokens } from "./context.js";
-import { oneChange } from "./hosted-change.js";
+import { answered, oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { localLocation, localPlace, locationNeeded, modelLocation } from "./model-location.js";
 import { type NewFixes, newFixes, opensSaid } from "./new-fixes.js";
@@ -419,7 +419,17 @@ export async function proposeFor(
   };
   const proposal = rulesOnly
     ? proposeByRule(options)
-    : await proposeChange(options).finally(one.end);
+    : await answered(
+        one,
+        proposeChange(options),
+        (answer) => !!answer && answer.kind !== "failed" && answer.kind !== "paused",
+      );
+  if (one.refunded && proposal?.kind === "failed")
+    return {
+      kind: "paused",
+      paused: { reason: "change", fault: true, until: new Date().toISOString() },
+      usage: proposal.usage,
+    };
   if (!proposal) return undefined;
   const steps =
     proposal.kind === "change"

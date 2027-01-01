@@ -6,6 +6,7 @@ import {
   FailedAnswerError,
   JsonAnswerError,
   type Provider,
+  rejectAnswer,
   type Usage,
 } from "./provider.js";
 
@@ -102,6 +103,7 @@ export async function completeDraftJson(
       : {}),
   };
   for (let attempt = 0; attempt < 2; attempt++) {
+    const before = usage.length;
     try {
       return await completeJson(provider, draft, usage);
     } catch (error) {
@@ -116,6 +118,7 @@ export async function completeDraftJson(
       ) {
         throw error;
       }
+      if (usage.length > before) rejectAnswer(usage.at(-1));
       if (attempt) throw error;
       // A distinct request also avoids replaying the same malformed cached answer.
       draft.user = `${request.user}\n\nThe previous answer could not be read: ${error instanceof Error ? error.message : String(error)}. Return the complete answer as valid JSON only. Keep it concise; do not omit required operations.`;

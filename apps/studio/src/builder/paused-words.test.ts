@@ -14,3 +14,19 @@ test("a pause, a change that was not started and one stopped at its most are tol
   expect(pausedWords({ ...short, reason: "shared" })).toMatch(/^Free building .* for everyone/);
   expect(pausedWords({ reason: "change", until })).toMatch(/^This change used as much AI/);
 });
+
+test("a fault names its scope, and only a fault promises no credit was taken", () => {
+  const until = "2027-01-02T03:04:00.000Z";
+  expect(pausedWords({ reason: "day", fault: true, until })).toMatch(
+    /for this account.*No credit was taken/,
+  );
+  expect(pausedWords({ reason: "shared", fault: true, until })).toMatch(
+    /for everyone.*No credit was taken/,
+  );
+  expect(pausedWords({ reason: "change", fault: true, until })).toMatch(
+    /We have been told.*No credit was taken/,
+  );
+  const ended = pausedWords({ reason: "change", creditEnded: true, until });
+  expect(ended).toContain("Your credit ended");
+  expect(ended).not.toContain("No credit");
+});

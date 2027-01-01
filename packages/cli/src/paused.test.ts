@@ -27,3 +27,19 @@ test("a change that was not started says the two amounts, and one stopped at its
     "This change used as much AI as one change may, so it was stopped before it was done. Your app is as it was before.",
   );
 });
+
+test("a fault names its scope, and only a fault promises no credit was taken", () => {
+  const until = "2027-01-02T03:04:00.000Z";
+  expect(pausedText({ reason: "day", fault: true, until })).toMatch(
+    /for this account.*No credit was taken/,
+  );
+  expect(pausedText({ reason: "shared", fault: true, until })).toMatch(
+    /for everyone.*No credit was taken/,
+  );
+  expect(pausedText({ reason: "change", fault: true, until })).toMatch(
+    /We have been told.*No credit was taken/,
+  );
+  const ended = pausedText({ reason: "change", creditEnded: true, until });
+  expect(ended).toContain("Your credit ended");
+  expect(ended).not.toContain("No credit");
+});

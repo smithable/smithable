@@ -12,7 +12,7 @@ import {
 } from "./ask.js";
 import { missedSlots, readDraft } from "./content-draft.js";
 import { changeRefusal, historyReady } from "./git.js";
-import { oneChange } from "./hosted-change.js";
+import { answered, oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { sampleFiles } from "./new.js";
 import { runFilesChange, updateTold } from "./op.js";
@@ -375,18 +375,26 @@ export async function reloadSamples(
     );
     return 1;
   }
-  const drafted = await draftSamples({
-    description: ir.app.description ?? ir.app.name,
-    ir,
-    providers,
-    models: [model],
-    count: 3,
-    existing: Object.fromEntries(
-      Object.keys(samples ?? {})
-        .filter((name) => name !== model)
-        .map((name) => [name, refsOf(titlesOf(ir, samples, name))]),
-    ),
-  }).finally(one.end);
+  const drafted = await answered(
+    one,
+    draftSamples({
+      description: ir.app.description ?? ir.app.name,
+      ir,
+      providers,
+      models: [model],
+      count: 3,
+      existing: Object.fromEntries(
+        Object.keys(samples ?? {})
+          .filter((name) => name !== model)
+          .map((name) => [name, refsOf(titlesOf(ir, samples, name))]),
+      ),
+    }),
+    (answer) => !!answer.samples[model]?.length,
+  );
+  if (one.refunded) {
+    io.err(`${pausedText({ reason: "change", fault: true, until: new Date().toISOString() })}\n`);
+    return 1;
+  }
   if (drafted.paused) {
     io.err(`${pausedText(drafted.paused)}\n`);
     return 1;

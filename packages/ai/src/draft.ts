@@ -28,7 +28,14 @@ import {
   cleanBusinessSubject,
 } from "./draft-subject.js";
 import { languageNote } from "./language.js";
-import { type Paused, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
+import {
+  type Paused,
+  PausedError,
+  type Provider,
+  REPAIRS,
+  rejectAnswer,
+  type Usage,
+} from "./provider.js";
 
 /** Same cached guidance for both draft formats. Imports keep the source site's look. */
 export function themeGuidance() {
@@ -412,6 +419,7 @@ export async function draftProject(options: {
           ...(businessSubject ? { businessSubject } : {}),
         };
       }
+      rejectAnswer(usage.at(-1));
       problem = errors.map(formatDiagnostic).join("\n");
       // The model fixes its own draft rather than starting over.
       const previous = Object.entries(kept)

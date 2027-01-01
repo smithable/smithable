@@ -5,7 +5,7 @@
 import { costOf, draftTranslation, type TranslationDraft, type Untranslated } from "@smithable/ai";
 import { LANGUAGES, type Language, textPaths, textsToTranslate } from "@smithable/core";
 import { aiProviders, goBackFirst, providersFor, unsaidLocations } from "./ask.js";
-import { oneChange } from "./hosted-change.js";
+import { answered, oneChange } from "./hosted-change.js";
 import type { Io } from "./io.js";
 import { type OpFlags, withOperationMutation } from "./op.js";
 import { pausedText } from "./paused.js";
@@ -73,12 +73,20 @@ export async function translate(
     );
     return 1;
   }
-  const draft = await draftTranslation({
-    texts: empty,
-    from: content.language,
-    to: language,
-    providers,
-  }).finally(one.end);
+  const draft = await answered(
+    one,
+    draftTranslation({
+      texts: empty,
+      from: content.language,
+      to: language,
+      providers,
+    }),
+    (answer) => Object.keys(answer.texts).length > 0,
+  );
+  if (one.refunded) {
+    io.err(`${pausedText({ reason: "change", fault: true, until: new Date().toISOString() })}\n`);
+    return 1;
+  }
   const drafted = Object.keys(draft.texts).length;
   if (!drafted) {
     io.err(
