@@ -136,6 +136,15 @@ test("starter asset embedding shares only identical bytes and preserves all path
     ]),
   );
   assert.deepEqual(decoded, files);
+
+  // Sharing a second picture earlier in the list does not renumber the first one's references.
+  const firstPicture = /"public\/one\.png":([^,}]+)/;
+  const reference = firstPicture.exec(source)?.[1];
+  assert.ok(reference);
+  writeFileSync(join(repo, "examples/alpha/public/early.png"), distinct);
+  const added = embed();
+  assert.equal(added.status, 0, added.stderr);
+  assert.equal(firstPicture.exec(readFileSync(output, "utf8"))?.[1], reference);
 });
 
 test("packaged starters and the docs site exclude retired picture bytes", () => {
@@ -171,6 +180,51 @@ const stray = "packages/adapter-tanstack/templates";
 const index = "packages/adapter-tanstack/src/templates.gen.ts";
 const keys = (repo) =>
   [...readFileSync(join(repo, index), "utf8").matchAll(/^ {2}"([^"]+)":/gm)].map(([, key]) => key);
+
+test("disjoint template additions change only their own lines and merge without a conflict", (t) => {
+  const { repo, embed } = embedFixture(t);
+  git(repo, "init", "-qb", "main");
+  git(repo, "config", "user.name", "Template test");
+  git(repo, "config", "user.email", "template@example.invalid");
+  const kit = join(repo, stray, "src/kit");
+  mkdirSync(kit, { recursive: true });
+  for (const name of ["Alpha-Beta", "Alpha_Beta", "Delta", "Gamma", "Median", "Rho", "Zeta"])
+    writeFileSync(join(kit, `${name}.tsx`), `${name}\n`);
+  const build = () => {
+    const written = embed();
+    assert.equal(written.status, 0, written.stderr);
+  };
+  const lines = () => readFileSync(join(repo, index), "utf8").split("\n");
+  build();
+  const before = lines();
+  const imports = before.filter((line) => line.startsWith("import "));
+  assert.equal(new Set(imports.map((line) => line.split(" ")[1])).size, imports.length);
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "Base templates");
+
+  for (const [branch, name] of [
+    ["first", "Beta"],
+    ["second", "Theta"],
+  ]) {
+    git(repo, "switch", "-qc", branch, "main");
+    writeFileSync(join(kit, `${name}.tsx`), `${name}\n`);
+    build();
+    const after = lines();
+    assert.equal(after.length, before.length + 2);
+    const added = (line) =>
+      line.endsWith(`/_${name}.tsx.gen.js";`) || line.startsWith(`  "src/kit/${name}.tsx":`);
+    assert.deepEqual(
+      after.filter((line) => !added(line)),
+      before,
+    );
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", `Add ${name}`);
+  }
+  git(repo, "switch", "-q", "first");
+  git(repo, "merge", "--no-edit", "second");
+  const checked = embed("--check");
+  assert.equal(checked.status, 0, checked.stderr);
+});
 
 test("in a Git checkout an ignored file is not embedded, and a new one is named until added", (t) => {
   const { repo, embed } = embedFixture(t);
