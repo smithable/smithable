@@ -59,7 +59,8 @@ function functions(dir: string): Outside[] {
  */
 function files(dir: string, loaded: Loaded, whole: boolean): Outside[] {
   const packages = declaredPackages(dir);
-  if (typeof packages === "string") return [];
+  // Nothing is generated yet, or what to generate cannot be told: there is nothing to compare.
+  if (typeof packages === "string" || !existsSync(join(dir, "src/generated"))) return [];
   const made = appFiles(dir, loaded, packages);
   const record = readRecord(dir).files;
   const writing = new Map(made.map((f) => [f.path, f.content]));

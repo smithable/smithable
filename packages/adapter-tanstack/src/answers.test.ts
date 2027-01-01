@@ -137,10 +137,10 @@ test("a function keeps its address across page order and the resolver pairs each
     unlisted: [second],
     unbuilt: [plain],
   });
-  expect(compare("unknown").unlisted).toEqual(["Cannot read a server function entry."]);
-  expect(compareFunctions([entry], "unknown", "/app").unlisted).toEqual([
+  expect(() => compare("unknown")).toThrow("Cannot read a server function entry.");
+  expect(() => compareFunctions([entry], "unknown", "/app")).toThrow(
     "Cannot read the server function manifest.",
-  ]);
+  );
   expect(() => functionManifest([entry, entry])).toThrow("Repeated");
 });
 
@@ -191,8 +191,8 @@ test("the build's route tree is compared with the list by each route's own name"
     unbuilt: [],
   });
   expect(compare(tree(ids.slice(1)))).toEqual({ unlisted: [], unbuilt: [`route ${ids[0]}`] });
-  expect(compare("").unlisted).toEqual(["Cannot read the route tree."]);
-  expect(compare(tree(ids).replace("typeof SomeRoute", "Other")).unlisted).toEqual([
+  expect(() => compare("")).toThrow("Cannot read the route tree.");
+  expect(() => compare(tree(ids).replace("typeof SomeRoute", "Other"))).toThrow(
     "Cannot read an entry of the route tree.",
-  ]);
+  );
 });

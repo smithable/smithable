@@ -109,16 +109,18 @@ test("the owner takes a file as their own, is told what it means first, and undo
   expect(ownFiles(dir)).toEqual([MERGE]);
   expect(head(dir)).toBe(once);
 
-  plainScripts(dir);
   // Named each time, and no reason to stop; a host that allows none asks for that.
   const says = `1 file is outside the approved surface by the owner's choice: ${MERGE}.`;
-  expect(surface(dir)).toMatchObject({ state: "passed", says: expect.stringContaining(says) });
   expect(releaseReview(dir)).toMatchObject({ ownCode: [], ownFiles: [MERGE] });
   expect((await call("custom-code", dir)).code).toBe(0);
   expect(await call("custom-code", dir, "--no-own")).toMatchObject({
     code: 1,
     out: expect.stringContaining(`${MERGE}:1 uses #/db.`),
   });
+  // The stand-in for package.json is the one thing verify finds: it is not as Smithable writes it.
+  plainScripts(dir);
+  expect(surface(dir)?.says).toMatch(/^package\.json:1 is not as [^\n]*\n1 file is outside [^\n]*$/);
+  expect(surface(dir)?.says).toContain(says);
   // Another file is held as before, and the own one is still named beside it.
   put(dir, PLAN, DIRECT);
   commit(dir);
