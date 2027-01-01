@@ -15,6 +15,7 @@ test("the build runs just the owner's tests unless the publisher already ran the
   const files = ["src/kit/contact.test.ts", "src/generated/access.test.ts"];
   const env = {
     PATH: "/bin",
+    SystemRoot: "C:\\Windows",
     SMTP_URL: "unused",
     PAYMENTS_SECRET_KEY: "unused",
     SMITHABLE_TESTED_FOR_BUILD: "",
@@ -52,6 +53,9 @@ test("the build runs just the owner's tests unless the publisher already ran the
   expect(exec).toHaveBeenCalledExactlyOnceWith(
     "node",
     [join("/app", "node_modules/vitest/vitest.mjs"), "run", "--passWithNoTests=false", ...own],
-    expect.objectContaining({ stdio: "inherit", env: { PATH: "/bin", NODE_ENV: "test", CI: "1" } }),
+    expect.objectContaining({
+      stdio: "inherit",
+      env: { PATH: "/bin", SystemRoot: "C:\\Windows", NODE_ENV: "test", CI: "1" },
+    }),
   );
 });
