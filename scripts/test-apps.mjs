@@ -11451,7 +11451,8 @@ async function visualChecks(dir, base) {
     "/sign-in",
   ];
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  let page = await context.newPage();
   const problems = [];
   try {
     if (!readFileSync(join(dir, "smithable.auth.yml"), "utf8").includes("signIn: none"))
@@ -11461,6 +11462,11 @@ async function visualChecks(dir, base) {
         [1440, 900],
         [390, 844],
       ]) {
+        // A tab of its own for each pass, signed in as the last: the pages of all four in one tab took
+        // it to 4 GB in the largest example, where Chromium stops and a page never gets live (T7163).
+        const last = page;
+        page = await context.newPage();
+        await last.close();
         // Under "reduce motion", so no element is read in the middle of easing in.
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height });
