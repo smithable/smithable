@@ -8,7 +8,6 @@ import {
   type Assumption,
   unkeptPromises,
   visitorForm,
-  visitorsMayLook,
   visitorsMaySend,
   visitorsQuestion,
 } from "@smithable/ai";
@@ -26,8 +25,8 @@ export function withVisitorForm(
   teamSendsForm = false,
 ): { files: Files; assumption?: Assumption } {
   const answered = visitorsMaySend(given);
-  // "No" to the same question: nobody does anything here without signing in.
-  const declined = given.includes(visitorsQuestion().question) && !visitorsMayLook(given);
+  // Any other answer to the same question, "they can look" included: a form is then offered only.
+  const declined = given.includes(visitorsQuestion().question) && !answered;
   if (declined || (teamSendsForm && !answered)) return { files };
   const project: ProjectFiles = {
     spec: files["smithable.yml"] ?? "",

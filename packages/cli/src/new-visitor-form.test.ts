@@ -233,8 +233,9 @@ test("what the draft lets visitors add gets its form, in whatever language it wa
       "The form on the home page: it adds an enquiry, which visitors cannot read. To close it: Who can, under No code.",
     );
   }
-  // Not after a no to what visitors may do, nor where the team sends the forms.
-  expect(withVisitorForm(before, said(NO))).toEqual({ files: before });
+  // Not after an answer that leaves sending out, nor where the team sends the forms.
+  for (const answer of [NO, LOOK])
+    expect(withVisitorForm(before, said(answer)), answer).toEqual({ files: before });
   expect(withVisitorForm(before, WANTED, true)).toEqual({ files: before });
   expect(withVisitorForm(before, said(SEND), true).assumption).toBeDefined();
 });

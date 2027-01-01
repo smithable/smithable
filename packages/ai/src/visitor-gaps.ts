@@ -111,11 +111,10 @@ export function visitorGap(
   const is = parsed(after);
   if (!is) return undefined;
   // A renamed model is named with what it was, so a yes stays with those very records.
+  const original = (name: string) =>
+    effects.reduceRight((n, e) => (e.kind === "rename-model" && e.to === n ? e.from : n), name);
   const named = (name: string) => {
-    const first = effects.reduceRight(
-      (n, e) => (e.kind === "rename-model" && e.to === n ? e.from : n),
-      name,
-    );
+    const first = original(name);
     return first === name ? name : `${name} (was ${first})`;
   };
   // What the person answered holds for what the model plans as well.
@@ -133,25 +132,38 @@ export function visitorGap(
       };
   }
   const bare = withoutGapAnswer(request);
-  // Smith's own offer of a form opens what visitors send to nobody, whatever the plan says.
-  if (offersForm(bare)) {
+  const asked = wantsForm(bare);
+  if (asked) {
     const had = was?.auth.public.read ?? [];
-    const sent = is.auth.public.read.filter((m) => !had.includes(m) && takesIn(is, m));
-    if (sent.length)
+    const sent = is.auth.public.read.filter((m) => !had.includes(original(m)) && takesIn(is, m));
+    // Smith's own offer of a form opens what visitors send to nobody, whatever the plan says.
+    if (sent.length && offersForm(bare))
       return {
         problem: `It lets visitors read ${listed(sent)} records, and they only asked for a form to send one. Leave them out of "read".`,
       };
+    // In the person's own words both may be meant, so what says how to reach its sender is asked about.
+    const names = sent.filter((m) => is.ir.models.some((x) => x.name === m && reaches(x)));
+    if (names.length && !said) {
+      const all = names.map(named);
+      return {
+        question: `A form lets visitors send ${listed(all)} records. This would also let every visitor read them, with how to reach whoever sent each. Should visitors be able to read every ${listed(all)} record?`,
+        options: [gapNo(all), gapYes(all)],
+      };
+    }
   }
   let gaps = opened(was, is, effects);
-  if (gaps.length && wantsForm(bare)) {
+  if (gaps.length && asked) {
+    // Where visitors had a form for these already, a page that lists them is no form that was missed.
+    const sends = (m: string) => formOpen(before, original(m)) !== undefined;
     // Opened for adding alone, such a page is the form itself and shows no list.
-    gaps = gaps.filter(({ page }) => {
+    gaps = gaps.filter(({ page, models }) => {
       const at = is.ir.pages.find((p) => p.id === page);
-      return !at || !formForVisitors(at, is.auth);
+      return !at || models.some(sends) || !formForVisitors(at, is.auth);
     });
     // Where the plan gives them their form, another page that lists people is a question as ever.
     const placed = formOpen(after) !== undefined;
-    const wrong = (m: string) => is.auth.public.create.includes(m) || (!placed && takesIn(is, m));
+    const wrong = (m: string) =>
+      !sends(m) && (is.auth.public.create.includes(m) || (!placed && takesIn(is, m)));
     const lists = gaps.find(({ models }) => models.some(wrong));
     const model = lists?.models.find(wrong);
     if (lists && model)
