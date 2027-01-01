@@ -2,7 +2,7 @@
 // for, refused in words, ended however the work ends, and nothing at all anywhere else.
 import { openAICompatible, PausedError, type Provider } from "@smithable/ai";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { oneChange } from "./hosted-change.js";
+import { answered, oneChange } from "./hosted-change.js";
 
 const env = {
   SMITHABLE_HOSTED_LEVEL: "normal",
@@ -49,8 +49,8 @@ describe("one change on the hosted service", () => {
     expect(f.urls()).toEqual([]);
     await Promise.all([f.hosted.complete(asked), f.hosted.complete({ ...asked, repair: true })]);
     expect(f.complete.mock.calls).toEqual([
-      [{ ...asked, change: "abc" }],
-      [{ ...asked, repair: true, change: "abc" }],
+      [{ ...asked, change: "abc", attempt: 1 }],
+      [{ ...asked, repair: true, change: "abc", attempt: 2 }],
     ]);
     await f.one.end();
     expect(f.urls()).toEqual([
@@ -62,6 +62,43 @@ describe("one change on the hosted service", () => {
       body: JSON.stringify({ kind: "change" }),
       headers: { authorization: "Bearer key" },
     });
+  });
+
+  test("a repair names only the rejected call, even when its answer is checked last", async () => {
+    const f = made([answer(200, { id: "abc" }), answer(200, {})]);
+    const [first] = await Promise.all([f.hosted.complete(asked), f.hosted.complete(asked)]);
+    first.unusable?.();
+    first.unusable?.();
+    await answered(f.one, Promise.resolve("refusal with a reason"), Boolean);
+    expect(f.request.mock.calls.at(-1)?.[1]?.body).toBe(
+      JSON.stringify({ outcome: "given", unusable: [1] }),
+    );
+    expect(f.one.refunded).toBe(false);
+  });
+
+  test("failure is reported even on a throw, and a lost end is retried identically", async () => {
+    const f = made([answer(200, { id: "abc" }), answer(503, {}), answer(200, { fault: true })]);
+    f.complete.mockRejectedValueOnce(new Error("provider failed"));
+    await expect(answered(f.one, f.hosted.complete(asked), Boolean)).rejects.toThrow(
+      "provider failed",
+    );
+    expect(f.request.mock.calls.slice(1).map(([, init]) => init?.body)).toEqual(
+      Array(2).fill(JSON.stringify({ outcome: "failed", unusable: [1] })),
+    );
+    expect(f.one.refunded).toBe(true);
+  });
+
+  test("losing the page counts as cancelled unless the change itself failed", async () => {
+    for (const usable of [true, false]) {
+      const f = made([answer(200, { id: "abc" }), answer(200, { fault: "yes" })]);
+      await f.hosted.complete(asked);
+      f.gone.abort();
+      await answered(f.one, Promise.resolve(usable), Boolean);
+      expect(f.request.mock.calls.at(-1)?.[1]?.body).toBe(
+        JSON.stringify({ outcome: usable ? "cancelled" : "failed" }),
+      );
+      expect(f.one.refunded).toBe(false);
+    }
   });
 
   test("asks nothing when no model was needed", async () => {
@@ -122,7 +159,7 @@ describe("one change on the hosted service", () => {
     // Not reached once: the second try opens it.
     const again = made([answer(503, {}), answer(200, { id: "abc" })]);
     await again.hosted.complete(asked);
-    expect(again.complete.mock.calls).toEqual([[{ ...asked, change: "abc" }]]);
+    expect(again.complete.mock.calls).toEqual([[{ ...asked, change: "abc", attempt: 1 }]]);
     const none = made([]);
     await expect(none.hosted.complete(asked)).rejects.toThrow(/did not answer/);
     expect(none.complete).not.toHaveBeenCalled();
@@ -169,9 +206,10 @@ describe("one change on the hosted service", () => {
       tier: "smithable",
       location: "eu",
     });
-    await provider.complete({ ...asked, change: "abc" });
-    await provider.complete(asked);
+    await provider.complete({ ...asked, change: "abc", attempt: 1 });
+    await provider.complete({ ...asked, attempt: 2 });
     const sent = fetched.mock.calls.map(([, init]) => new Headers(init.headers));
+    expect(sent.map((h) => h.get("x-smithable-attempt"))).toEqual(["1", null]);
     expect(sent.map((h) => h.get("x-smithable-change"))).toEqual(["abc", null]);
   });
 });

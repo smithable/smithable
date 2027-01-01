@@ -11,7 +11,14 @@ import {
   titleField,
   USER_MODEL,
 } from "@smithable/core";
-import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
+import {
+  completeJson,
+  type Paused,
+  PausedError,
+  type Provider,
+  rejectAnswer,
+  type Usage,
+} from "./provider.js";
 
 /** Rows by model name, each a mapping of field names to values as a sample file writes them. */
 export type DraftedSamples = Record<string, Record<string, string | number | boolean>[]>;
@@ -236,8 +243,10 @@ ${lines.join("\n")}`;
       const unique = uniqueRows(model, kept);
       if (unique.length) samples[model.name] = unique;
     }
+    if (!Object.keys(samples).length) rejectAnswer(usage.at(-1));
     return { samples, usage };
   } catch (error) {
+    rejectAnswer(usage.at(-1));
     // Free building paused is said to the person (Studio's reload); any other failure is quiet.
     return error instanceof PausedError
       ? { samples: {}, usage, paused: error.paused }

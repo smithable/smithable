@@ -26,6 +26,8 @@ export interface CompletionRequest {
   repair?: boolean;
   /** The hosted service's id of the change this call is part of: sent as `X-Smithable-Change`. */
   change?: string;
+  /** A number within that change, for an answer the caller cannot use. */
+  attempt?: number;
   /** Output allowance for a first draft, which can contain many operations. */
   maxOutputTokens?: number;
   /** Reserve another attempt before a provider resends an HTTP request. */
@@ -38,6 +40,8 @@ export interface CompletionRequest {
 }
 
 export interface Completion {
+  /** The caller rejected this answer. Kept out of usage logs and saved answers. */
+  unusable?: () => void;
   text: string;
   model: string;
   inputTokens: number;
@@ -478,6 +482,9 @@ export interface OpenAICompatibleOptions {
  */
 /** Why free building is paused, and until when (the hosted gateway's refusal, B's T745). */
 export interface Paused {
+  /** The service confirmed a fault, or that personal credit ran out mid-change. */
+  fault?: boolean;
+  creditEnded?: boolean;
   /**
    * The account's own day or month, the ceiling over every free account, or the most one change may
    * use: that one stopped in the middle, and the next may start at once.
@@ -508,7 +515,15 @@ export function pausedOf(text: string): Paused | undefined {
   try {
     const error = (JSON.parse(text) as { error?: Record<string, unknown> }).error;
     if (error?.type === "change-stopped")
-      return { reason: "change", until: new Date().toISOString() };
+      return {
+        reason: "change",
+        until: new Date().toISOString(),
+        ...(error.creditEnded === true
+          ? { creditEnded: true }
+          : error.fault === true
+            ? { fault: true }
+            : {}),
+      };
     if (error?.type !== "paused") return undefined;
     const reason = error.reason;
     if (reason !== "day" && reason !== "month" && reason !== "shared") return undefined;
@@ -523,6 +538,7 @@ export function pausedOf(text: string): Paused | undefined {
     const [expected, left] = [euros(error.expected), euros(error.left)];
     return {
       reason,
+      ...(error.fault === true ? { fault: true } : {}),
       until: error.until,
       ...(invite ? { invite } : {}),
       ...(expected !== undefined && left !== undefined ? { expected, left } : {}),
@@ -551,6 +567,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
       fallbackSchema,
       repair,
       change,
+      attempt,
       maxOutputTokens,
       onProgress,
     }: CompletionRequest,
@@ -564,6 +581,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
           ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {}),
           ...(repair ? { "X-Smithable-Repair": "1" } : {}),
           ...(change ? { "X-Smithable-Change": change } : {}),
+          ...(change && attempt ? { "X-Smithable-Attempt": String(attempt) } : {}),
         },
         body: JSON.stringify({
           model: options.model,
@@ -827,6 +845,12 @@ export async function counted(
   }
 }
 
+// Keep the callback associated with the exact call, including when several run in parallel.
+const rejected = new WeakMap<Usage, () => void>();
+export function rejectAnswer(call: Usage | undefined): void {
+  if (call) rejected.get(call)?.();
+}
+
 function usageOf(provider: Provider, completion: Completion): Usage {
   const { model, inputTokens, outputTokens, cached } = completion;
   const { price } = provider;
@@ -834,7 +858,7 @@ function usageOf(provider: Provider, completion: Completion): Usage {
   const cost =
     completion.cost?.amount ??
     (cached ? 0 : price && (inputTokens * price.input + outputTokens * price.output) / 1_000_000);
-  return {
+  const used: Usage = {
     provider: provider.name,
     model,
     tier: provider.tier,
@@ -844,6 +868,8 @@ function usageOf(provider: Provider, completion: Completion): Usage {
     currency: completion.cost?.currency ?? provider.currency ?? "EUR",
     ...(cached ? { cached: true } : {}),
   };
+  if (completion.unusable) rejected.set(used, completion.unusable);
+  return used;
 }
 
 /** A completed answer that was not JSON; a draft may repair punctuation or request it again. */

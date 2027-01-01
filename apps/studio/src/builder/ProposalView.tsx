@@ -334,12 +334,18 @@ export function PlanView({
  * continues in the person's own time, and that changes made by rule still work.
  */
 export function pausedWords(paused: {
+  fault?: boolean;
+  creditEnded?: boolean;
   reason: "day" | "month" | "shared" | "change";
   until: string;
   invite?: string;
   expected?: number;
   left?: number;
 }): string {
+  if (paused.creditEnded)
+    return "Your credit ended before this change could finish. Try again when your credit is filled.";
+  if (paused.fault && paused.reason === "change")
+    return "Smith stopped because of a fault on our side. We have been told. No credit was taken. Nothing was changed. Please try again.";
   if (paused.reason === "change")
     return "This change used as much AI as one change may, so it was stopped before it was done. Your app is as it was before. Try it in smaller steps.";
   // The date in full: a month's pause may lift weeks away.
@@ -350,6 +356,8 @@ export function pausedWords(paused: {
     hour: "2-digit",
     minute: "2-digit",
   });
+  if (paused.fault)
+    return `Smith is paused ${paused.reason === "shared" ? "for everyone" : "for this account"} until ${until} because of a fault on our side. We have been told. No credit was taken for this request. Try again then.`;
   const { expected, left } = paused;
   const euros = (n: number) => (n < 0.01 ? "less than €0.01" : `€${n.toFixed(2)}`);
   const why =

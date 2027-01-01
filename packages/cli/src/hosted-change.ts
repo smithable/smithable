@@ -20,11 +20,15 @@ const idOf = (text: string): string | undefined => {
   }
 };
 
+type Outcome = "given" | "cancelled" | "failed";
+
 export interface OneChange {
+  /** Only the service can confirm it took no credit. */
+  readonly refunded: boolean;
   /** The same providers; the hosted model's first call opens the change, and each carries its id. */
   providers: (providers: Provider[]) => Provider[];
   /** Ends the change, so the account's next one need not wait. Never throws. */
-  end: () => Promise<void>;
+  end: (outcome?: Outcome) => Promise<void>;
 }
 
 export function oneChange(
@@ -48,7 +52,7 @@ export function oneChange(
     hostedLevel(env) && env.SMITHABLE_MODEL_URL
       ? (env.SMITHABLE_MODEL_KEY ?? modelKey())
       : undefined;
-  if (!key) return { providers: (providers) => providers, end: async () => {} };
+  if (!key) return { refunded: false, providers: (providers) => providers, end: async () => {} };
   const address = `${env.SMITHABLE_MODEL_URL?.replace(/\/$/, "")}/changes`;
   const post = (url: string, body: object) =>
     request(url, {
@@ -92,7 +96,13 @@ export function oneChange(
   let opened: Promise<string | undefined> | undefined;
   // Whether a model was asked: from then on a page that closes stops nothing.
   let begun = false;
+  let sequence = 0;
+  let refunded = false;
+  const unusable = new Set<number>();
   return {
+    get refunded() {
+      return refunded;
+    },
     providers: (providers) =>
       providers.map((provider) =>
         provider.name !== "smithable"
@@ -104,14 +114,54 @@ export function oneChange(
                 const change = await opened;
                 if (!begun) stillAsked();
                 begun = true;
-                return provider.complete(change ? { ...asked, change } : asked);
+                if (!change) return provider.complete(asked);
+                const attempt = ++sequence;
+                try {
+                  const answer = await provider.complete({ ...asked, change, attempt });
+                  return { ...answer, unusable: () => unusable.add(attempt) };
+                } catch (error) {
+                  unusable.add(attempt);
+                  throw error;
+                }
               },
             },
       ),
-    end: async () => {
+    end: async (outcome = "given") => {
       const id = await opened?.catch(() => undefined);
       // One the service does not hear of ends by itself when it has been quiet.
-      if (id) await post(`${address}/${id}/end`, {}).catch(() => {});
+      if (!id) return;
+      const body = {
+        outcome: gone?.aborted && outcome !== "failed" ? "cancelled" : outcome,
+        ...(unusable.size ? { unusable: [...unusable] } : {}),
+      };
+      // Idempotent. A lost reply must not keep the next change waiting.
+      for (let retry = 0; retry < TRIES; retry++) {
+        const response = await post(`${address}/${id}/end`, body).catch(() => undefined);
+        if (response?.ok) {
+          const receipt = (await response.json().catch(() => undefined)) as
+            | { fault?: unknown }
+            | undefined;
+          refunded = receipt?.fault === true;
+          return;
+        }
+        if (response && response.status < 500) return;
+      }
     },
   };
+}
+
+/** A proposal, question or reasoned refusal has been delivered even if the person discards it. */
+export async function answered<T>(
+  change: OneChange,
+  result: Promise<T>,
+  usable: (answer: T) => boolean,
+): Promise<T> {
+  let outcome: Outcome = "failed";
+  try {
+    const answer = await result;
+    if (usable(answer)) outcome = "given";
+    return answer;
+  } finally {
+    await change.end(outcome);
+  }
 }

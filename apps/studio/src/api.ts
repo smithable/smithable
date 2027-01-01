@@ -360,7 +360,8 @@ export type Proposal = {
   | {
       kind: "paused";
       paused: {
-        /** "change": it was stopped at the most one change may use. */
+        fault?: boolean;
+        creditEnded?: boolean;
         reason: "day" | "month" | "shared" | "change";
         until: string;
         invite?: string;

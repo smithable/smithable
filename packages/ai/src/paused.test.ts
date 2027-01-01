@@ -93,3 +93,53 @@ test("a paused model call ends the request as paused; a rule's change still work
   ).toBe("failed");
   expect(new PausedError({ reason: "day", until }).message).toMatch(/paused/);
 });
+
+test("only explicit flags are carried from the service", () => {
+  expect(pausedOf(body({ type: "change-stopped", fault: true }))).toMatchObject({
+    reason: "change",
+    fault: true,
+  });
+  expect(pausedOf(body({ type: "change-stopped", creditEnded: true }))).toMatchObject({
+    reason: "change",
+    creditEnded: true,
+  });
+  expect(pausedOf(body({ type: "paused", reason: "day", until, fault: "true" }))).toEqual({
+    reason: "day",
+    until,
+  });
+  expect(pausedOf(body({ type: "paused", reason: "shared", until, fault: true }))).toEqual({
+    reason: "shared",
+    until,
+    fault: true,
+  });
+});
+
+test("a repaired proposal rejects only the unusable answer and keeps usage serializable", async () => {
+  const first = vi.fn();
+  const second = vi.fn();
+  const request = "Make the customers page friendlier somehow";
+  const provider = gateway(200, "");
+  const answer = (text: string, unusable: () => void) => ({
+    text,
+    unusable,
+    model: "m",
+    inputTokens: 1,
+    outputTokens: 1,
+  });
+  provider.complete = vi
+    .fn()
+    .mockResolvedValueOnce(answer("not json", first))
+    .mockResolvedValueOnce(
+      answer(JSON.stringify({ kind: "question", question: "Which part?", options: [] }), second),
+    );
+  const result = await proposeChange({
+    request,
+    files: { spec },
+    context: buildContext(index, request),
+    providers: [provider],
+  });
+  expect(result.kind).toBe("question");
+  expect(first).toHaveBeenCalledOnce();
+  expect(second).not.toHaveBeenCalled();
+  expect(structuredClone(result.usage)).toEqual(result.usage);
+});

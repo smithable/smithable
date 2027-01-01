@@ -71,7 +71,14 @@ import {
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
-import { ModelTimeoutError, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
+import {
+  ModelTimeoutError,
+  PausedError,
+  type Provider,
+  REPAIRS,
+  rejectAnswer,
+  type Usage,
+} from "./provider.js";
 
 export {
   closeShared,
@@ -1024,6 +1031,7 @@ export async function draftProjectByOperations(options: {
       const read = operationsOf(answer);
       const unusable =
         "problem" in read ? read.problem : read.operations.length ? "" : "operations was empty";
+      if (unusable) rejectAnswer(usage.at(-1));
       // A first answer whose list cannot be read, or is empty, is asked for once more (T1718).
       if (unusable && round === 1 && round < MAX_ROUNDS) {
         prompt = `${prompt}\n\nThe previous answer could not be used: ${unusable}. Answer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}, the list itself, not a string.`;
@@ -1085,6 +1093,7 @@ export async function draftProjectByOperations(options: {
               (ESSENTIAL.has(r.step.op) && !(last && lastRoundDrops(r.step))) ||
               unshown.some((op) => op.name === r.step.op),
           );
+      if (done.length === before.count) rejectAnswer(usage.at(-1));
       if (essential.length === 0) {
         // Refused extras (a text, a color) are left out rather than failing the draft, and an
         // action or formula field still refused after the last round is named.
@@ -1102,6 +1111,7 @@ export async function draftProjectByOperations(options: {
               )
             : [];
           if (adding && (brought.length || files.auth !== before.files.auth)) {
+            rejectAnswer(usage.at(-1));
             files = before.files;
             done.length = before.count;
             const why = brought.length

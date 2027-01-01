@@ -11,6 +11,7 @@ import {
   type Paused,
   PausedError,
   type Provider,
+  rejectAnswer,
   type Usage,
 } from "./provider.js";
 
@@ -115,6 +116,7 @@ export async function draftTranslation(options: {
         why = "unreachable";
         continue;
       }
+      const before = draft.usage.length;
       try {
         const answer = (await completeJson(
           provider,
@@ -122,6 +124,7 @@ export async function draftTranslation(options: {
           draft.usage,
         )) as { texts?: unknown } | null;
         if (!Array.isArray(answer?.texts)) {
+          rejectAnswer(draft.usage.at(-1));
           why = "unreadable";
           continue;
         }
@@ -131,12 +134,20 @@ export async function draftTranslation(options: {
           if (typeof path === "string" && typeof text === "string" && text.trim())
             said.set(path, text.trim());
         }
+        if (
+          !paths.some((path) => {
+            const value = said.get(path);
+            return value && samePlaceholders(options.texts[path] ?? "", value);
+          })
+        )
+          rejectAnswer(draft.usage.at(-1));
         return said;
       } catch (error) {
         if (error instanceof PausedError) {
           draft.paused = error.paused;
           return "paused";
         }
+        if (draft.usage.length > before) rejectAnswer(draft.usage.at(-1));
         if (error instanceof ModelTimeoutError) slow.add(provider);
         why = failureOf(error);
       }

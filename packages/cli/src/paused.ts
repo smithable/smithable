@@ -4,6 +4,10 @@ const euros = (n: number) => (n < 0.01 ? "less than €0.01" : `€${n.toFixed(2
 
 /** Why free building is paused and when it resumes, with the options that apply here. */
 export function pausedText(paused: Paused, { firstBuild = false } = {}): string {
+  if (paused.creditEnded)
+    return "Your credit ended before this change could finish. Try again when your credit is filled.";
+  if (paused.fault && paused.reason === "change")
+    return "Smith stopped because of a fault on our side. We have been told. No credit was taken for this change. Your saved work is still there. Please try again.";
   if (paused.reason === "change")
     return `This ${firstBuild ? "app" : "change"} used as much AI as one change may, so it was stopped before it was done.${firstBuild ? "" : " Your app is as it was before."}`;
   const until = new Date(paused.until).toLocaleString([], {
@@ -14,6 +18,8 @@ export function pausedText(paused: Paused, { firstBuild = false } = {}): string 
     minute: "2-digit",
     timeZoneName: "short",
   });
+  if (paused.fault)
+    return `Smith is paused ${paused.reason === "shared" ? "for everyone" : "for this account"} until ${until} because of a fault on our side. We have been told. No credit was taken for this request. Try again then.`;
   const { expected, left } = paused;
   const why =
     paused.reason === "shared"
