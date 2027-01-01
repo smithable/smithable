@@ -1,1 +1,4 @@
-{ "limit": 33 }
+{
+  "limit": 39,
+  "reason": "How long an amount is, so that a drawing's largest letters get smaller for a long price (DrawnRecords.tsx marks it)."
+}
