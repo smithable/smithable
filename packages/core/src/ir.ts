@@ -386,6 +386,8 @@ export interface FieldIR extends SemanticText {
 export interface PageIR extends SemanticText {
   id: string;
   route: string;
+  /** What a page of your own can be asked, in its address (`?day=2026-05-01`); each is optional. */
+  input?: FieldIR[];
   pattern:
     | { kind: "crud"; model: string }
     | { kind: "landing"; sections: LandingSection[] }
@@ -610,6 +612,8 @@ export interface PageSection {
   calculator?: CalculatorIR;
   /** A section of your own: the component in src/custom/sections/ (calculator.md §4). */
   component?: string;
+  /** What a section of your own can be asked, in the page's address; each is optional. */
+  input?: FieldIR[];
   /** A chart section's chart: a dashboard chart's measure, "by" and view, over readable rows. */
   chart?: DashboardItem;
 }
