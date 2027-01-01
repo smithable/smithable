@@ -1,5 +1,5 @@
-// Smithable app kit: the window where a person's name in the app is written: their own, from the
-// menu, or anyone's, by an administrator on the users page. Drawn only while it is open.
+// Smithable app kit: the window where a person's name is written. Their own from the menu, or anyone's
+// by an administrator on the users page. Drawn only while it is open.
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
