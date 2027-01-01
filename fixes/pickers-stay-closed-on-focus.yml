@@ -1,0 +1,9 @@
+id: pickers-stay-closed-on-focus
+title: A person or record picker could open as soon as a dialog took focus and cover the dialog's buttons.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit:
+    - src/kit/Combobox.tsx
+migration: none

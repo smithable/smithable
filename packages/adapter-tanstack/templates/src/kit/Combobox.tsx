@@ -87,8 +87,8 @@ export function Combobox({
     setClearOnBlur(false);
   }
   const [open, setOpen] = useState(false);
-  // The option Enter chooses; null until the person types or uses an arrow key.
-  const [active, setActive] = useState<number | null>(null);
+  // The option Enter chooses. The first arrow can arrive before the rows do.
+  const [active, setActive] = useState<number | "up" | "down" | null>(null);
   const typed = text !== (label ?? "");
   const query = typed ? text.trim() : "";
   // Asked once typing pauses; an answer to an older text is dropped. The page may hand a new
@@ -104,7 +104,7 @@ export function Combobox({
         const rows = await searching.current?.(query);
         if (current && rows) {
           setFound({ query, rows, failed: false });
-          setActive((i) => (i === null ? null : 0));
+          setActive((i) => (typeof i === "number" ? 0 : i));
         }
       } catch {
         if (current) setFound({ query, rows: [], failed: true });
@@ -129,14 +129,19 @@ export function Combobox({
           `${o.label} ${o.detail ?? ""}`.toLowerCase().includes(text.trim().toLowerCase()),
         )
       : options;
-  const marked = active === null ? undefined : shown[active];
+  let activeIndex = typeof active === "number" ? active : null;
+  if ((active === "up" || active === "down") && shown.length) {
+    const selected = shown.findIndex((option) => String(option.value) === value);
+    activeIndex = selected >= 0 ? selected : active === "down" ? 0 : shown.length - 1;
+  }
+  const marked = activeIndex === null ? undefined : shown[activeIndex];
 
   const rows = useRef<HTMLDivElement>(null);
   const markedValue = marked?.value;
   useEffect(() => {
-    if (!open || active === null || markedValue === undefined) return;
-    rows.current?.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [open, active, markedValue]);
+    if (!open || activeIndex === null || markedValue === undefined) return;
+    rows.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, markedValue]);
 
   const show = () => {
     if (open) return;
@@ -168,14 +173,13 @@ export function Combobox({
       event.preventDefault();
       show();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      if (!shown.length) return;
-      const last = shown.length - 1;
       if (active === null) {
-        // The first press marks the chosen one, and the next ones move from it.
-        const chosen = shown.findIndex((o) => String(o.value) === value);
-        setActive(chosen >= 0 ? chosen : step > 0 ? 0 : last);
-      } else {
-        const next = active + step;
+        if (shown.length || (searches && (!open || !answer))) {
+          setActive(step > 0 ? "down" : "up");
+        }
+      } else if (activeIndex !== null && shown.length) {
+        const last = shown.length - 1;
+        const next = activeIndex + step;
         setActive(next < 0 ? last : next > last ? 0 : next);
       }
     } else if (event.key === "Enter" && open && active !== null) {
@@ -197,7 +201,7 @@ export function Combobox({
         aria-expanded={open}
         aria-controls={list}
         aria-autocomplete="list"
-        aria-activedescendant={open && marked ? `${list}-${active}` : undefined}
+        aria-activedescendant={open && marked ? `${list}-${activeIndex}` : undefined}
         aria-invalid={invalid || undefined}
         aria-required={asked}
         aria-describedby={describedBy}
@@ -213,8 +217,6 @@ export function Combobox({
           setActive(e.target.value === (label ?? "") ? null : 0);
           show();
         }}
-        onFocus={show}
-        // The focus stays here after a choice or Escape, so a click has to open the list too.
         onClick={show}
         onBlur={() => close(true)}
         onKeyDown={onKeyDown}
@@ -245,7 +247,7 @@ export function Combobox({
                 aria-selected={String(option.value) === value}
                 className={cn(
                   "cursor-pointer px-3 py-2 text-sm aria-selected:font-semibold",
-                  i === active && "border-ring border-s-4 bg-hover ps-2",
+                  i === activeIndex && "border-ring border-s-4 bg-hover ps-2",
                 )}
                 onMouseDown={(e) => {
                   e.preventDefault();
