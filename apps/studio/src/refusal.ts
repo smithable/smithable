@@ -23,16 +23,18 @@ export function refusalReason({ message, hint, plain }: Diagnostic): string {
   return plain?.message ?? (hint ? `${message}\n${hint}` : message);
 }
 
-/** Smith's "nothing worked" answer: that nothing was changed, and why, without the operation's and the file's name. */
-export function plainFailure({ message, plain }: { message: string; plain?: string }): string {
-  // propose.ts: the operation's name, its refusal, then the problems.
-  const reason =
-    /^No model found a change that applies\. (?:[a-z]+[A-Z]\w*: )?(?:\w+ would make \S+ invalid\. )?(.*)$/s.exec(
-      message,
-    )?.[1];
-  if (reason === undefined) return message;
-  return `I could not make that change, so nothing was changed. ${plain ?? reason}`.trim();
+/** A failed change may carry a plain explanation. Its diagnostic is kept in the report. */
+export function plainFailure({ plain }: { message: string; plain?: string }): string {
+  return ["I could not make that change, so nothing was changed.", plain].filter(Boolean).join(" ");
 }
+
+const NO_ANSWER = "I could not get an answer just now. Nothing changed.";
+
+export function plainAskFailure(draftKept: boolean): string {
+  return draftKept ? `${NO_ANSWER} Your words are still in the box. You can try again.` : NO_ANSWER;
+}
+
+export const isUnanswered = (reply: string) => reply.startsWith(NO_ANSWER);
 
 /** Where a problem is, as formatDiagnostic writes it: the file, its line, and in which text. */
 const PLACE = String.raw`\S+:\d+:\d+(?: \([^)]*\))?\s+`;

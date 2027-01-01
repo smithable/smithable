@@ -10,10 +10,11 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { api, type Proposal } from "../api";
 import { ReportThis } from "../Feedback";
 import { HelpMark } from "../help";
-import { plainRefusal } from "../refusal";
+import { plainAskFailure, plainRefusal } from "../refusal";
 import { Button, WindowCloseButton } from "../ui";
 import type { Words } from "./Ask";
 import { ProposedActionRows } from "./action-rows";
+import { receiveAsk } from "./ask-order";
 import type { Run } from "./ChangeForms";
 import { type DraftClose, useDraftClose } from "./draft-close";
 import { Consequences, PlanView } from "./ProposalView";
@@ -145,12 +146,7 @@ export function Wizard({
     setRefused(undefined);
     setMoved(undefined);
     setProblems({});
-    let next: Proposal;
-    try {
-      next = await api.ask(`${asked}${text.trim()}`);
-    } catch (error) {
-      next = { kind: "failed", message: (error as Error).message, usage: "", id: "" };
-    }
+    const next = await receiveAsk(() => api.ask(`${asked}${text.trim()}`));
     if (n !== asking.current) return;
     setProposal(next);
     setOperations(next.kind === "change" ? next.operations : []);
@@ -159,12 +155,7 @@ export function Wizard({
   const takePart = async (id: string) => {
     const n = asking.current;
     setBusy(true);
-    let next: Proposal;
-    try {
-      next = await api.partOfPlan(id);
-    } catch (error) {
-      next = { kind: "failed", message: (error as Error).message, usage: "", id: "" };
-    }
+    const next = await receiveAsk(() => api.partOfPlan(id));
     if (n !== asking.current) return;
     setProposal(next);
     setOperations(next.kind === "change" ? next.operations : []);
@@ -282,7 +273,7 @@ export function Wizard({
                   : proposal.kind === "none"
                     ? proposal.reason
                     : proposal.kind === "failed"
-                      ? proposal.message
+                      ? plainAskFailure(text.trim().length > 0)
                       : ""}
             </p>
           )}

@@ -21,7 +21,7 @@ import type { GuideChip, GuideLine } from "../GuideTour";
 import { lastLine } from "../history";
 import { asksForIdea } from "../ideas";
 import { usageReceipt } from "../receipt";
-import { plainFailure, plainRefusal } from "../refusal";
+import { plainAskFailure, plainRefusal } from "../refusal";
 import { UPDATE_FIRST } from "../StoppedNotice";
 import { afterEdit, type Heard } from "../speech/heard";
 import {
@@ -38,7 +38,7 @@ import { Button, cx } from "../ui";
 import type { Ideas } from "../useIdeas";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
-import { askInOrder } from "./ask-order";
+import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
 import {
   feedbackRequest,
   followUp,
@@ -67,7 +67,7 @@ import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./P
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
-import { type Said, Thread, threadLines } from "./Thread";
+import { askConversation, type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
@@ -339,6 +339,13 @@ export function Ask({
       () => undefined,
     );
   };
+  const sayFailure = (text: string, revision: number) => {
+    const reply = plainAskFailure(
+      draftRevision.current === revision && requestNow.current.trim().length > 0,
+    );
+    if (trace) say(text, reply);
+    else setOutput(reply);
+  };
   const dismissQuestion = (id: string) => {
     if (helpRequest === undefined) void api.dismissQuestion(id).catch(() => undefined);
   };
@@ -463,47 +470,43 @@ export function Ask({
         turn: sent,
         scope,
         conversation: [
-          ...(trace
-            ? threadLines(trace, said, words)
-                .slice(-6)
-                .map(({ request, reply }) => ({ request: request ?? "", reply }))
-            : []),
+          ...(trace ? askConversation(threadLines(trace, said, words), text) : []),
           ...(selection ? [{ request: "Current preview selection", reply: selection }] : []),
         ],
         ...(place ? { place } : {}),
         ...(dictated ? { dictated: true } : {}),
       };
-      const next = trace
-        ? await askInOrder(text, around, (found) => {
-            if (asked === docsAsked.current) setDocs(found);
-          })
-        : await api.ask(text, { ...around, docs: [] });
+      const next = await receiveAsk(() =>
+        trace
+          ? askInOrder(text, around, (found) => {
+              if (asked === docsAsked.current) setDocs(found);
+            })
+          : api.ask(text, { ...around, docs: [] }),
+      );
+      if (next.kind === "failed") {
+        setProposal(undefined);
+        sayFailure(text, revision);
+        if (next.report) setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
+        return;
+      }
       last.current = { text, at: Date.now(), question: next.kind === "question" };
       proposalRevision.current = revision;
       setProposal(next);
-      // Clear the submitted draft for the reply, unless newer words are already in the box.
-      // The original request stays in last, so answering later keeps the change context.
-      if (next.kind === "question") clearRequest(revision);
+      if (clearsAskDraft(next.kind, revision, draftRevision.current, Boolean(trace)))
+        clearRequest(revision);
       // An answer or a refusal is the end of that request: it goes into the thread.
       const reply =
         next.kind === "answer"
           ? next.text
           : next.kind === "none"
             ? next.reason
-            : next.kind === "failed"
-              ? plainFailure(next)
-              : next.kind === "paused"
-                ? pausedWords(next.paused)
-                : undefined;
+            : next.kind === "paused"
+              ? pausedWords(next.paused)
+              : undefined;
       if (trace && reply) {
         say(text, reply);
-        if (next.kind === "failed" && next.report)
-          setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
         setProposal(undefined);
-        clearRequest(revision);
       }
-    } catch (error) {
-      setOutput((error as Error).message);
     } finally {
       setBusy(false);
     }
@@ -849,26 +852,27 @@ export function Ask({
     if (proposal.style) {
       // Where a style rule applies: placed by the host, shown over the preview (T3060).
       const asked = last.current.text;
+      const revision = draftRevision.current;
       setBusy(true);
-      void api
-        .stylePlace(proposal.id, answer)
-        .then(
-          (placed) => {
-            setProposal(undefined);
-            setRequest("");
-            if (placed.kind === "style") {
-              say(
-                asked,
-                `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
-              );
-              onStyle?.(placed, asked);
-            } else {
-              dismissQuestion(proposal.id);
-              say(asked, placed.kind === "none" ? placed.reason : plainFailure(placed));
-            }
-          },
-          (error: Error) => setOutput(error.message),
-        )
+      void receiveAsk(() => api.stylePlace(proposal.id, answer))
+        .then((placed) => {
+          if (placed.kind === "failed") {
+            sayFailure(answer, revision);
+            return;
+          }
+          setProposal(undefined);
+          clearRequest(revision);
+          if (placed.kind === "style") {
+            say(
+              asked,
+              `${placed.note ? `${placed.note} ` : ""}It is shown in the preview; Apply or Discard it there.`,
+            );
+            onStyle?.(placed, asked);
+          } else {
+            dismissQuestion(proposal.id);
+            say(asked, placed.reason);
+          }
+        })
         .finally(() => setBusy(false));
       return;
     }
@@ -1198,9 +1202,9 @@ export function Ask({
           </ul>
         )}
         {/* What is being asked now, until it is answered and goes into the thread. */}
-        {proposal?.kind === "question"
-          ? last.current && <p className={MINE}>{last.current.text}</p>
-          : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
+        {busy && proposal?.kind !== "question"
+          ? request.trim() && <p className={MINE}>{request.trim()}</p>
+          : proposal && last.current && <p className={MINE}>{last.current.text}</p>}
         {busy && !proposal && (
           <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden={!closer}>
             {closer ? "Looking closer…" : "…"}
@@ -1223,7 +1227,7 @@ export function Ask({
                 } else {
                   if (trace)
                     say(
-                      request.trim(),
+                      last.current?.text ?? request.trim(),
                       proposal.kind === "plan" ? leftOut(proposal) : "Discarded.",
                     );
                   // The discarded request's own words do not hold up the ones that wait.
@@ -1237,7 +1241,7 @@ export function Ask({
               scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
-                const detailed = `${request.trim()} (${more})`;
+                const detailed = `${last.current?.text ?? request.trim()} (${more})`;
                 setRequest(detailed);
                 void propose(detailed);
               }}

@@ -96,6 +96,32 @@ test("the search phrase model can report a building pause in one call", async ()
   expect(asked).toHaveLength(1);
 });
 
+test.each(["standard", "referenceHelp"] as const)(
+  "a failed ask keeps the diagnostic on the server for %s",
+  async (slot) => {
+    const { ctx, post } = studio([]);
+    vi.stubEnv("XDG_CONFIG_HOME", ctx.dir);
+    vi.stubEnv("SMITHABLE_REPORT_URL", "http://reports.invalid");
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ error: { message: "Synthetic provider diagnostic" } }, { status: 503 }),
+    );
+    const response = await post("/api/ask", {
+      request: "Make the customers page friendlier somehow",
+      ...(slot === "referenceHelp" ? { scope: "reference-help" } : {}),
+    });
+    expect(response).toMatchObject({
+      kind: "failed",
+      message: "Smith could not get an answer.",
+      report: "offer",
+    });
+    expect(JSON.stringify(response)).not.toContain("Synthetic provider diagnostic");
+    expect(ctx.pending[slot]?.proposal).toMatchObject({
+      kind: "failed",
+      message: expect.stringContaining("Synthetic provider diagnostic"),
+    });
+  },
+);
+
 test("a page closed while its change waits for another's turn asks no model (hosted service)", async () => {
   const { post } = studio([]);
   vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");

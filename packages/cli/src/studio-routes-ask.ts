@@ -163,6 +163,16 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         }
       : undefined;
     if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
+    if (proposal.kind === "failed") {
+      // The pending proposal keeps the diagnostic for its report, away from the conversation.
+      return json({
+        kind: proposal.kind,
+        message: "Smith could not get an answer.",
+        id,
+        usage: usageLine(proposal.usage),
+        ...(smithReportOffered(proposal) ? { report: "offer" } : {}),
+      });
+    }
     if (proposal.kind === "style") {
       // Where it applies is asked each time, never guessed (smith-style-rules.md); the answer
       // places the rule (/api/style/place).

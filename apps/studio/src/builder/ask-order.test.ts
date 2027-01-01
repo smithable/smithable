@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { askInOrder } from "./ask-order";
+import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
 import type { DocsIndex } from "./docs-search";
 
 const index: DocsIndex = {
@@ -14,6 +14,35 @@ const index: DocsIndex = {
 let sent: { path: string; body: Record<string, unknown> }[];
 let phrases: object | Promise<object>;
 const ruled = "Who can delete customers?";
+
+test("model failures and transport failures leave the submitted or newly typed draft alone", async () => {
+  const provider = await receiveAsk(async () => ({
+    kind: "failed" as const,
+    message: 'local answered 503: {"error":"Unavailable"}',
+    id: "proposal",
+    usage: "",
+  }));
+  const thrown = await Promise.all(
+    ["Failed to fetch", "Request timed out", "The response could not be read"].map((error) =>
+      receiveAsk(() => Promise.reject(new Error(error))),
+    ),
+  );
+  for (const result of [provider, ...thrown]) {
+    expect(result.kind).toBe("failed");
+    expect(clearsAskDraft(result.kind, 1, 1, true)).toBe(false);
+    expect(clearsAskDraft(result.kind, 1, 2, true)).toBe(false);
+  }
+  for (const result of thrown) expect(result).toHaveProperty("message", "");
+});
+
+test("a real reply clears the sent draft and leaves words typed while it was pending", () => {
+  for (const kind of ["answer", "question", "change", "plan", "none"] as const) {
+    expect(clearsAskDraft(kind, 1, 1, true)).toBe(true);
+    expect(clearsAskDraft(kind, 1, 2, true)).toBe(false);
+  }
+  expect(clearsAskDraft("paused", 1, 1, true)).toBe(true);
+  expect(clearsAskDraft("paused", 1, 1, false)).toBe(false);
+});
 
 beforeEach(() => {
   sent = [];

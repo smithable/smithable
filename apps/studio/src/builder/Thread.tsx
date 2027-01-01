@@ -1,4 +1,5 @@
 import type { TraceEntry } from "../api";
+import { isUnanswered } from "../refusal";
 import { Button } from "../ui";
 import { useVerified, Verified } from "../Verified";
 import { MINE, SMITHS } from "./chat-style";
@@ -85,6 +86,14 @@ function saidAbove(line: ThreadLine, above: ThreadLine | undefined) {
 }
 
 type ThreadLine = ReturnType<typeof threadLines>[number];
+
+/** The unsuccessful attempt stays visible in the thread but is not part of a retry's prompt. */
+export function askConversation(lines: ThreadLine[], request: string) {
+  return lines
+    .filter((line) => line.request !== request || !isUnanswered(line.reply))
+    .slice(-6)
+    .map((line) => ({ request: line.request ?? "", reply: line.reply }));
+}
 
 /**
  * The thread's lines, oldest first: the change log's latest with what left no change. Only what

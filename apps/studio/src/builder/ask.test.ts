@@ -1,6 +1,7 @@
 import type { Part } from "@smithable/index";
 import { expect, test } from "vitest";
 import type { TraceEntry } from "../api";
+import { plainAskFailure } from "../refusal";
 import {
   answerFirst,
   answerOf,
@@ -12,6 +13,19 @@ import {
   threadLines,
 } from "./Ask";
 import { accessWords } from "./Ready";
+import { askConversation } from "./Thread";
+
+test("retry omits the unanswered attempt from the model's history without deleting it from the thread", () => {
+  const said = [
+    { at: "2027-01-01T10:00:00Z", request: "What is shown?", reply: "The front page." },
+    { at: "2027-01-01T10:01:00Z", request: "Add hours", reply: plainAskFailure(true) },
+  ];
+  const visible = threadLines([], said);
+  expect(visible).toEqual(said);
+  expect(askConversation(visible, "Add hours")).toEqual([
+    { request: "What is shown?", reply: "The front page." },
+  ]);
+});
 
 test("while Smith's question waits only an answer is taken; anything else asks it again (T2467)", () => {
   const a = {

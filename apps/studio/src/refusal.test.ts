@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { plainFailure, plainRefusal } from "./refusal";
+import { plainAskFailure, plainFailure, plainRefusal } from "./refusal";
 
 const refused = (output: string, asWritten?: boolean) => plainRefusal({ output }, asWritten);
 
@@ -77,18 +77,18 @@ test("core's plain words are said instead of what the tool printed", () => {
   );
 });
 
-test("Smith's failed request without plain words loses the operation's and the file's name", () => {
+test("Smith's failed replies do not display raw diagnostics", () => {
   const failed = (message: string) => plainFailure({ message });
   expect(
     failed(
       'No model found a change that applies. addField: addField would make smithable.yml invalid. Unknown type "strng".\nUse one of the types.',
     ),
-  ).toBe(
-    'I could not make that change, so nothing was changed. Unknown type "strng".\nUse one of the types.',
+  ).toBe("I could not make that change, so nothing was changed.");
+  expect(failed('local answered 503: {"error":"Unavailable"}')).toBe(
+    "I could not make that change, so nothing was changed.",
   );
-  expect(failed("No model found a change that applies. Customer: two are the same.")).toBe(
-    "I could not make that change, so nothing was changed. Customer: two are the same.",
+  expect(plainAskFailure(true)).toBe(
+    "I could not get an answer just now. Nothing changed. Your words are still in the box. You can try again.",
   );
-  // Another message is left as it is.
-  expect(failed("No model answered.")).toBe("No model answered.");
+  expect(plainAskFailure(false)).toBe("I could not get an answer just now. Nothing changed.");
 });

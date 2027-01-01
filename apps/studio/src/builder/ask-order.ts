@@ -3,6 +3,27 @@
 import { type AskAround, api, type Proposal } from "../api";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
 
+/** Transport failures take the same draft-preserving path as a failed model reply. */
+export async function receiveAsk<T>(
+  request: () => Promise<T>,
+): Promise<T | Extract<Proposal, { kind: "failed" }>> {
+  try {
+    return await request();
+  } catch {
+    return { kind: "failed", message: "", id: "", usage: "" };
+  }
+}
+
+/** A reply may clear only the draft it read. Pausing keeps the existing thread behavior. */
+export function clearsAskDraft(
+  kind: Proposal["kind"],
+  sent: number,
+  current: number,
+  inThread: boolean,
+): boolean {
+  return sent === current && kind !== "failed" && (kind !== "paused" || inThread);
+}
+
 /**
  * Smith's answer to a request. He looks in the docs for every one (studio-v3.md §2, T755): the parts
  * found go to the model (A 152), and `onDocs` gets a question's, to show beside the answer. A
