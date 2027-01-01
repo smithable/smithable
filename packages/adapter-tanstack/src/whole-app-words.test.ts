@@ -225,8 +225,8 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "refusals of a request no page makes",
-    in: /^src\/(generated\/(keys\.server|my-time|names\.server)\.ts|kit\/(params|push\.server)\.ts|routes\/)/,
-    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^The range is not a week or a month\.$|^Sign in first\.$|^A name has 1 to 100 characters\.$/,
+    in: /^src\/(generated\/(keys\.server|my-time|names\.server)\.ts|kit\/(given-input|params|push\.server)\.ts|routes\/)/,
+    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^…: not what this page is asked|^The range is not a week or a month\.$|^Sign in first\.$|^A name has 1 to 100 characters\.$/,
   },
   {
     why: "answers to programs: the API's records, /mcp and incoming calls",

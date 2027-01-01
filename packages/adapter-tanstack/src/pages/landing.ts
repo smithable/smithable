@@ -72,7 +72,15 @@ import {
   titleField,
   withOwnNames,
 } from "../shared.js";
-import { ASKED_PAGE_STAYS, ASKED_VALIDATOR, askedCode, askedProps } from "./asked.js";
+import {
+  ASKED_PAGE_STAYS,
+  askedCode,
+  askedProps,
+  askedValidator,
+  byComponent,
+  inAddress,
+  refreshes,
+} from "./asked.js";
 import { calendarSections, sectionCalendar } from "./calendar.js";
 import {
   addsComputed,
@@ -454,15 +462,19 @@ function writeLanding(
     );
   }
   // What the sections are asked in the page's address: one value for a name two of them share.
-  const askedFields = askedOf({ ...page, input: undefined, sections });
-  const askedCheck = askedCode(askedFields, imports);
+  const given = askedOf({ ...page, input: undefined, sections });
+  const askedFields = inAddress(given);
   const asksRows = sections.some((s) => s.input && ownLoad(s));
+  /** What the rows are asked: a value only a component gives is no matter where nothing loads it. */
+  const askedRows = asksRows ? given : [];
+  const askedCheck = askedCode(given, imports, asksRows);
+  const rowsByAddress = sections.some((s) => ownLoad(s) && inAddress(s.input ?? []).length);
   /** What is loaded depends on the address: a section may be asked what only its component reads. */
-  const loadsByAddress = calendars.length > 0 || asksRows;
-  if (askedFields.length) {
+  const loadsByAddress = calendars.length > 0 || rowsByAddress;
+  if (askedFields.length || byComponent(askedRows).length)
     imports.add("#/generated/custom", "type SectionInput");
-    if (framed !== "parts") imports.add("@tanstack/react-router", "useNavigate");
-  }
+  if (askedFields.length && framed !== "parts")
+    imports.add("@tanstack/react-router", "useNavigate");
   const searched = [
     ...(askedFields.length ? ["...asked(s)"] : []),
     ...calendars.flatMap((c) => c.search),
@@ -470,7 +482,7 @@ function writeLanding(
   // What the loader gives: the rows, and the charts under a key of their own.
   let rows: string | undefined;
   /** The rows read again by a section's refresh, for what the address asks now. */
-  let rowsAgain: string | undefined;
+  let rowsAgain: ((argument: string) => string) | undefined;
   let charts: string | undefined;
   let rowsFn = "";
   if (read.length) {
@@ -483,15 +495,15 @@ function writeLanding(
     if (code.includes("(unlessRefused)")) imports.add("#/kit/access", "unlessRefused");
     rowsFn = `
 /** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
-const ${fn} = createServerFn()${asksRows ? `\n  ${ASKED_VALIDATOR}\n  ` : ""}.handler(async (${asksRows ? "{ data: input }" : ""}) => {
+const ${fn} = createServerFn()${asksRows ? `\n  ${askedValidator(given)}\n  ` : ""}.handler(async (${asksRows ? "{ data: input }" : ""}) => {
   const viewer = await currentViewer();${loadsSection ? `\n  check(pageAccess[${JSON.stringify(page.id)}], viewer);` : ""}
   return {
     ${code},
   };
 });
 `;
-    rows = `${fn}(${asksRows ? "{ data: asked(deps) }" : ""})`;
-    rowsAgain = `${fn}(${asksRows ? "{ data: asked(search) }" : ""})`;
+    rows = `${fn}(${rowsByAddress ? "{ data: asked(deps) }" : asksRows ? "{ data: {} }" : ""})`;
+    rowsAgain = (argument) => `${fn}(${argument})`;
   }
   // Charts (dashboard-and-section-charts.md §2): added up on the server over the records the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
@@ -1121,18 +1133,15 @@ ${askedFields.length ? ASKED_PAGE_STAYS : ""}`
         const key = JSON.stringify(section.name);
         const loaded = ownLoad(section) && `data[${key}]`;
         // What it is asked, and how it asks for something else, as a list's search does.
-        const asking = section.input
-          ? askedProps(
-              section.input,
-              `SectionInput[${JSON.stringify(`${page.id}.${section.name}`)}]`,
-              page.route,
-            )
-          : undefined;
+        const type = `SectionInput[${JSON.stringify(`${page.id}.${section.name}`)}]`;
+        const open = inAddress(section.input ?? []);
+        const asking = open.length ? askedProps(open, type, page.route) : undefined;
+        const again = refreshes(section.input ?? [], askedRows, type);
         // Reuse the page's read and its caller checks. A component that only takes data
         // still type-checks when the additional prop is passed in a spread.
         const records = loaded
-          ? `\n          data={${loaded}.data}\n          {...{ ${asking ? `${asking}, ` : ""}refresh: async () => {
-            const result = (await ${rowsAgain})[${key}];
+          ? `\n          data={${loaded}.data}\n          {...{ ${asking ? `${asking}, ` : ""}refresh: async (${again.takes}) => {
+            const result = (await ${rowsAgain?.(again.data)})[${key}];
             if (!result) throw new AccessDenied(false);
             return result.data;
           } }}`

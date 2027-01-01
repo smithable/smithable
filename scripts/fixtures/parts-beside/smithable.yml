@@ -155,3 +155,18 @@ pages:
     sections:
       picker: { custom: Picker, input: { day: date } }
       board: { custom: Board, input: { week: int } }
+  # Asked what the address never gives: by itself, beside what it does, and in sections.
+  reader:
+    custom: Reader
+    input: { strip: int, adults: { type: bool, address: false } }
+    sections:
+      board: { custom: Board, input: { week: int } }
+      strips: { custom: Strips, input: { adults: { type: bool, address: false } } }
+  kept:
+    custom: Kept
+    input: { adults: { type: bool, address: false } }
+  asidekept:
+    landing:
+      hero:
+      strips: { custom: Strips, input: { adults: { type: bool, address: false } } }
+      picker: { custom: Picker, input: { day: date } }

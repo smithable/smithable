@@ -139,6 +139,7 @@ export type {
   ActionExampleIR,
   ActionIR,
   ActionValueIR,
+  AskedIR,
   CalculatorIR,
   CapacityIR,
   Channel,
