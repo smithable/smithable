@@ -208,12 +208,23 @@ test("with keep alone the message is only kept, once, and the app's outgoing ent
   expect(file("src/generated/outgoing.server.ts")).toContain("asked");
 });
 
-test("a landing form leaves out the reference a record's page fills", () => {
-  const home = "  home: { route: /, landing: { contact: { form: Enquiry } } }\n";
-  const route = app("{ keep: Enquiry }", home).find((f) => f.path === "src/routes/index.tsx");
-  expect(route?.content).toContain("options={{ projectId: null }}");
-  expect(route?.content).toContain("await createEnquiry({ data: values, headers: once })");
-});
+test.each(["{ keep: Enquiry }", "{ to: owner }"])(
+  "a landing form leaves out a reference, filled by a record's page or not (%s)",
+  (contact) => {
+    const home = "  home: { route: /, landing: { contact: { form: Enquiry } } }\n";
+    const files = app(contact, home);
+    const file = (path: string) => files.find((f) => f.path === path)?.content;
+    const route = file("src/routes/index.tsx");
+    expect(route).toContain("options={{ projectId: null }}");
+    expect(route).toContain("await createEnquiry({ data: values, headers: once })");
+    // Sent all the same, it must be a record the sender may read: a visitor points at no other.
+    const server = file("src/generated/enquiry.server.ts");
+    expect(server).toMatch(
+      /values\.projectId != null && .*!projectData\.canRead\(viewer, values\.projectId\)\)\s+throw new AccessDenied/,
+    );
+    expect(server).toContain("checkReferences(viewer, values);");
+  },
+);
 
 test("two submissions of the same words are both kept and mailed, and so is one without an id", async () => {
   const contact = await contactOf(pageOf(app("{ to: owner, keep: Enquiry }")));

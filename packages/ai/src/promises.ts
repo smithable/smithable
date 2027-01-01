@@ -9,6 +9,7 @@ import {
   type FieldIR,
   humanize,
   type ModelIR,
+  modelAccess,
   type PageIR,
   pageAccess,
   pageModel,
@@ -364,14 +365,42 @@ function roomIn(app: App, models: string[], added: (rest: string[]) => string): 
   return `${lines.join("")}${rest.length ? added(rest) : ""}`;
 }
 
-/** Whether visitors can add this model's records somewhere they may open. */
-const takesForm = (model: string, open: PageIR[]) =>
-  open.some(
+/** Whether visitors read a kind of record, and so can open the page of one. */
+const visitorsRead = ({ ir, auth }: App, name: string | undefined) => {
+  const model = ir.models.find((m) => m.name === name);
+  return Boolean(auth && model && modelAccess(model, auth).read.public);
+};
+
+/**
+ * The page where visitors can add this model's records: one they may open, with the form itself. A
+ * contact section alone has none, and a record page's block is out of reach where its records are.
+ */
+const takesForm = (app: App, model: string): PageIR | undefined =>
+  openPages(app).find(
     (p) =>
       pageModel(p) === model ||
-      p.contact?.keep === model ||
+      (p.contact?.keep === model && visitorsRead(app, pageModel(p))) ||
       p.sections.some((s) => s.form === model),
   );
+
+/** The page visitors write to the team on, by any record they may add or by the one named. */
+function formPage(app: App, model?: string): PageIR | undefined {
+  for (const name of app.auth?.public.create ?? []) {
+    if (model === undefined ? !takesWords(app, name) : name !== model) continue;
+    const page = takesForm(app, name);
+    if (page) return page;
+  }
+  return undefined;
+}
+
+/** The same on the files, by the page's id: nothing says "already there" of a form but this. */
+export function openForm(
+  files: Record<string, string | undefined>,
+  model?: string,
+): string | undefined {
+  const app = read(files);
+  return app && formPage(app, model)?.id;
+}
 
 /**
  * Where another clause of a sentence begins: after a comma, a dash, or at an "and" with a subject of its
@@ -576,13 +605,13 @@ function formMissing(app: App, own: string): Unkept | undefined {
   if (!formAsked(own, signsUp)) return undefined;
   const open = openPages(app);
   const added = app.auth?.public.create ?? [];
-  if (added.some((m) => takesForm(m, open) && takesWords(app, m))) return undefined;
+  if (formPage(app)) return undefined;
   if (open.some((p) => p.contact?.to)) return undefined;
   const what = A_FORM;
   // Only for records the draft itself already lets visitors add. Opening one is the person's to say.
   if (!added.length || !open.length) return { what };
   // A record with a form of its own and no room to write is not offered a second form, only the room.
-  const placed = added.filter((m) => takesForm(m, open));
+  const placed = added.filter((m) => takesForm(app, m));
   const room = placed.length
     ? `Visitors already have a form for ${placed.join(", ")}, with nowhere to write a message. When one of these is what visitors write to the team, ${roomIn(app, placed, (rest) => `${rest.length < placed.length ? `For ${rest.join(", ")}, ` : ""}give that one a field for the message (addField, type text) and `)}add no other form. `
     : "";
@@ -601,13 +630,15 @@ function formMissing(app: App, own: string): Unkept | undefined {
   const links = app.ir.models
     .filter((m) => may.includes(m.name))
     .flatMap((m) =>
-      m.fields.filter((f) => f.type.kind === "relation").map((f) => `${m.name} has ${f.name}`),
+      m.fields
+        .filter((f) => f.type.kind === "relation" && !f.type.many && f.required)
+        .map((f) => `${m.name}.${f.name}`),
     )
     .join(", ");
   return {
     what,
     ...offer([...placed, ...bare]),
-    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; removeSection first when the page has one without a form). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: ${roomIn(app, bare, (rest) => `${rest.length < bare.length ? `For ${rest.join(", ")}, ` : ""}give it a text field first (addField). `)}` : ""}A form's model has no field that refers to another record${links ? `, and ${links}: take that field away first (removeField), when the message makes sense without it` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
+    fix: `${room}Visitors may already add ${may.join(", ")}, and no page they open has a form for it. When one of them is what visitors write to the team, add a contact section with it to a page they open (addSection, e.g. { "page": "${free.id}", "section": "contact", "form": "${may[0]}" }; one that is there without a form gets it). ${bare.length ? `When the one is ${bare.join(" or ")}, it has nowhere to write a message yet: ${roomIn(app, bare, (rest) => `${rest.length < bare.length ? `For ${rest.join(", ")}, ` : ""}give it a text field first (addField). `)}` : ""}A form leaves out a field that refers to another record${links ? `, and ${links} must have one: make it optional first (changeField)` : ""}. A new model would not do: visitors may not add to it. ${NO_ACCESS}`,
   };
 }
 
