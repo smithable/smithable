@@ -75,7 +75,7 @@ import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./P
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
-import { askConversation, type Said, Thread, threadLines, unheard } from "./Thread";
+import { askConversation, keptWith, type Said, Thread, threadLines, unheard } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
@@ -314,10 +314,13 @@ export function Ask({
   const [said, setSaid] = useState<Said[]>([]);
   /** The thread's lines said aloud, or there before this panel: nothing in it is read out again. */
   const linesHeard = useRef(new Set<string | Said>());
-  /** Takes the conversation as it is kept. Its lines are old, and a new one was said as it came. */
+  /** The lines this panel wrote itself: new until they are said, also where the save is faster. */
+  const ownLines = useRef<Said[]>([]);
+  /** Takes the conversation as it is kept: every line this panel did not write is an old one. */
   const takeKept = useCallback((kept: Said[]) => {
-    for (const line of kept) linesHeard.current.add(line);
-    setSaid(kept);
+    const lines = keptWith(kept, ownLines.current);
+    for (const line of lines) if (!ownLines.current.includes(line)) linesHeard.current.add(line);
+    setSaid(lines);
   }, []);
   const saidRevision = useRef(0);
   const startedAsking = useRef(false);
@@ -345,7 +348,9 @@ export function Ask({
   }, [helpRequest, takeKept]);
   const say = (request: string, reply: string) => {
     const revision = ++saidRevision.current;
-    setSaid((list) => [...list, { at: new Date().toISOString(), request, reply }]);
+    const line = { at: new Date().toISOString(), request, reply };
+    ownLines.current.push(line);
+    setSaid((list) => [...list, line]);
     if (helpRequest !== undefined) return;
     void api.said({ request, reply }).then(
       (kept) => {

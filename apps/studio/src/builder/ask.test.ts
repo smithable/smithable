@@ -13,7 +13,7 @@ import {
   threadLines,
 } from "./Ask";
 import { accessWords } from "./Ready";
-import { askConversation, type Said, unheard } from "./Thread";
+import { askConversation, keptWith, type Said, unheard } from "./Thread";
 
 test("each line of the thread is new once, in whatever order things come (T7285)", () => {
   const at = (minute: number) => `2027-01-01T10:0${minute}:00Z`;
@@ -49,6 +49,21 @@ test("each line of the thread is new once, in whatever order things come (T7285)
   const undo = change("undo", 7, { isUndo: true, undoes: 3, description: "Undid: second" });
   const undone = change("second", 3, { undone: true });
   expect(spoken([undo, undone, first], kept)).toEqual(["Undid: second"]);
+});
+
+test("a reply is said once, whether its save comes back before or after the page shows it (T7285)", () => {
+  const line = (reply: string, at: string): Said => ({ at, request: "Hi", reply });
+  for (const faster of [true, false]) {
+    const heard = new Set<string | Said>();
+    const spoken = (lines: Said[]) => unheard(threadLines([], lines), heard).map((l) => l.reply);
+    // The same words stand there from before, and two replies are written one after the other.
+    const own = [line("Same", "5"), line("Next", "6")];
+    const first = faster ? [] : spoken(own);
+    const kept = keptWith([line("Same", "1"), line("Same", "2"), line("Next", "3")], own);
+    for (const l of kept) if (!own.includes(l)) heard.add(l);
+    expect([...first, ...spoken(kept)]).toEqual(["Same", "Next"]);
+    expect(kept.map((l) => l.at)).toEqual(["1", "2", "3"]);
+  }
 });
 
 test("retry omits the unanswered attempt from the model's history without deleting it from the thread", () => {

@@ -138,3 +138,19 @@ export function unheard(lines: ThreadLine[], heard: Set<string | Said>): ThreadL
   for (const line of fresh) heard.add("id" in line ? line.id : line);
   return fresh;
 }
+
+/**
+ * The conversation as the server keeps it, with this page's own lines still themselves under the
+ * server's time: whether one was heard does not hang on when its save came back.
+ */
+export function keptWith(kept: Said[], own: Said[]): Said[] {
+  const left = [...own];
+  const taken = (line: Said) => {
+    let i = left.length - 1;
+    while (i >= 0 && (left[i]?.request !== line.request || left[i]?.reply !== line.reply)) i--;
+    const [mine] = i < 0 ? [] : left.splice(i, 1);
+    return mine ? Object.assign(mine, { at: line.at }) : line;
+  };
+  // From the newest: the same words may stand there from before.
+  return [...kept].reverse().map(taken).reverse();
+}
