@@ -37,13 +37,13 @@ function testOwnCode() {
   // A test may itself build the app. Starting the same suite from that build would recurse.
   if (process.env.VITEST === "true" && process.env.VITEST_POOL_ID) return;
   const cwd = import.meta.dirname;
-  const files = globSync("src/**/*.test.ts", { cwd }).filter((path) => {
-    const file = path.replaceAll("\\", "/");
-    return (
-      !file.startsWith("src/kit/") &&
-      (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/"))
+  const files = globSync("src/**/*.test.ts", { cwd })
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter(
+      (file) =>
+        !file.startsWith("src/kit/") &&
+        (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/")),
     );
-  });
   if (!files.length) return;
   // No shell. Keep Vitest's report (including the failing file and test) in the build output.
   execFileSync(

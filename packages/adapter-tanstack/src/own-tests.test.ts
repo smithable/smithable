@@ -28,7 +28,7 @@ test("the build runs just the owner's tests unless the publisher already ran the
     "src/added.test.ts",
     "src/generated/actions/send.test.ts",
   ];
-  files.push(...own);
+  files.push(...own.map((name) => name.replaceAll("/", "\\")), "src\\kit\\other.test.ts");
   env.SMITHABLE_TESTED_FOR_BUILD = "1";
   build();
   expect(exec).not.toHaveBeenCalled();

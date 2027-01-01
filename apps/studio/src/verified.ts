@@ -172,7 +172,10 @@ export function verifiedLine(v: Verification, codeMode: boolean): string {
     (c) => c.id !== "data" && (c.state === "failed" || c.state === "inconclusive"),
   );
   const tests = check("tests");
-  if (tests?.state === "not-run" && tests.evidence?.ownOnly) parts.push(tests.says);
+  if (tests?.state === "not-run" && (tests.evidence?.ownOnly || tests.evidence?.pendingSince))
+    parts.push(tests.says);
+  if (tests?.state === "passed" && tests.evidence?.ownOnly)
+    parts.push("The app's own tests passed. Other tests have not run.");
   if (bad) parts.push(`${LABEL[bad.id]} ${STATE[bad.state]}: ${bad.says}`);
   // The rules the owner keeps, in their own words: what the run said, or that it has not (§5).
   const kept = check("kept");
@@ -188,6 +191,8 @@ export function verifiedLine(v: Verification, codeMode: boolean): string {
           c.state === "not-run" &&
           c.id !== "data" &&
           c.id !== "kept" &&
+          !c.evidence?.ownOnly &&
+          !c.evidence?.pendingSince &&
           (c.id !== "outside" || sends(v)),
       );
     if (deepest) parts.push(notRun(deepest.id));
@@ -207,13 +212,17 @@ export function checkLines(
     });
   // An app without a rule to keep has nothing to say of it.
   const said = v.checks.filter((c) => c.id !== "kept" || c.state !== "not-configured");
-  return said.map((c) => ({
-    id: c.id,
-    state: c.state,
-    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" && !c.evidence?.pendingSince && !c.evidence?.ownOnly ? "" : `. ${c.says}`}${
-      c.reason && c.state !== "passed" ? ` (${c.reason})` : ""
-    }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
-  }));
+  return said.map((c) => {
+    const { id, state, evidence } = c;
+    let text = `${LABEL[id]}: ${STATE[state]}`;
+    if (state !== "not-run" || id === "kept" || evidence?.pendingSince || evidence?.ownOnly)
+      text += `. ${c.says}`;
+    if (state === "passed" && evidence?.ownOnly) text += " Other tests have not run.";
+    if (c.reason && state !== "passed") text += ` (${c.reason})`;
+    if (evidence?.ran !== undefined)
+      text += ` ${evidence.ran} ran${evidence.failed ? `, ${evidence.failed} failed` : ""}.`;
+    return { id, state, text };
+  });
 }
 
 /** Each kept rule with its own state, when there are more than the check's one line tells. */
@@ -261,8 +270,10 @@ export async function smithTestFinding(
     if (v?.revision !== revision) return unknown;
     const tests = v.checks.find((c) => c.id === "tests");
     if (tests?.state === "passed") return undefined;
-    if (!tests?.evidence?.pendingSince)
-      return tests ? `The change was saved. ${tests.says}` : unknown;
+    if (!tests?.evidence?.pendingSince) {
+      const finding = tests && ownerCheck(tests, v);
+      return finding ? `The change was saved. ${finding}` : unknown;
+    }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   return unknown;

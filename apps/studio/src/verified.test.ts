@@ -250,7 +250,9 @@ test("local changes refresh pending tests and Smith reads the same revision befo
   expect(resultPending(v)).toBe(true);
   expect(verifiedLine(v, false)).toContain("Checking");
   const failed = structuredClone(v);
-  setCheck(failed, "tests", "failed", "price (src/custom/price.test.ts)");
+  setCheck(failed, "tests", "failed", "price (src/custom/price.test.ts)", {
+    evidence: { failures: ["price (src/custom/price.test.ts)"] },
+  });
   expect(resultPending(failed)).toBe(false);
   const read = vi
     .fn()
@@ -262,6 +264,14 @@ test("local changes refresh pending tests and Smith reads the same revision befo
     await vi.advanceTimersByTimeAsync(1000);
     expect(await answer).toContain("price (src/custom/price.test.ts)");
     expect(read.mock.calls).toEqual([[[revision]], [[revision]]]);
+    setCheck(failed, "tests", "inconclusive", "Vitest did not write a report.");
+    const finding = await smithTestFinding(revision, async () => ({ [revision]: failed }));
+    expect(finding).not.toContain("Vitest");
+    expect(finding).toContain("It could not be told whether the app's own tests pass.");
+    setCheck(failed, "tests", "not-run", "Not run.");
+    expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toContain(
+      "whether the app's own tests pass",
+    );
     setCheck(failed, "tests", "passed", "Passed.");
     expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toBeUndefined();
     expect(await smithTestFinding(revision, async () => ({}))).toContain("Check the test result");
@@ -274,6 +284,10 @@ test("the app's own tests leave the whole change to test", () => {
   const v = applied();
   setCheck(v, "tests", "passed", "1 of 1 tests passed.", { evidence: { ownOnly: true } });
   expect(verifiedLine(v, false)).toContain("The change as a whole has not been tested.");
+  expect(verifiedLine(v, true)).toContain("Other tests have not run.");
+  expect(checkLines(v, true).find((c) => c.id === "tests")?.text).toContain(
+    "Other tests have not run.",
+  );
   expect(
     checkLines(v, false)
       .map((c) => c.text)
@@ -292,7 +306,9 @@ test.each(["studio", "hosted"] as const)(
         ? "The app's own tests run when the app is published."
         : "Not checked: a newer change came right after.";
     setCheck(v, "tests", "not-run", says, { evidence: { ownOnly: true } });
+    setCheck(v, "browser", "not-configured", "No browser.");
     expect(resultPending(v)).toBe(false);
+    expect(verifiedLine(v, true)).not.toContain("Tests not run.");
     for (const code of [true, false]) {
       expect(verifiedLine(v, code)).toContain(says);
       expect(

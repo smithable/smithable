@@ -23,6 +23,8 @@ import {
   environment,
   keep,
   keptPath,
+  notPassedLines,
+  RULES_MOST,
   readKept,
   runDeeper,
   testReport,
@@ -498,7 +500,9 @@ test("deep checks also run tests unrelated to the changed field and show their n
     bin,
     `#!/usr/bin/env node
     const args = process.argv;
-    if (!["src/custom/price.test.ts", "src/generated/actions/send.test.ts", "src/added.test.ts"].every(file => args.includes(file)) ||
+    const all = require("node:fs").existsSync("expect-all");
+    if (all ? args.some(arg => arg.endsWith(".test.ts")) :
+        !["src/custom/price.test.ts", "src/generated/actions/send.test.ts", "src/added.test.ts"].every(file => args.includes(file)) ||
         args.includes("src/generated/unrelated.test.ts")) process.exit(2);
     require("node:fs").writeFileSync(args[args.indexOf("--outputFile.json") + 1], JSON.stringify({
       numFailedTests: 1, numPassedTests: 2,
@@ -510,7 +514,8 @@ test("deep checks also run tests unrelated to the changed field and show their n
   chmodSync(bin, 0o755);
   runDeeper(dir, v, false);
   expect(checkOf(v, "tests").says).toContain("keeps the tax (src/added.test.ts)");
-  // The committed test selection still works if no project index can be built.
+  // Without an index Vitest gets no file filters, so the generated tests run too.
+  writeFileSync(join(dir, "expect-all"), "");
   const noIndex = structuredClone(v);
   setCheck(noIndex, "tests", "not-run", "Not tried.");
   writeFileSync(join(dir, "smithable.yml"), "invalid: [");
@@ -586,4 +591,59 @@ test("a broken file and a failed assertion both count in the same run", () => {
   const result = testResult(2, 2, report);
   expect(result.says).toContain("1 test file could not run");
   expect(result.says).toContain("1 of 2 tests failed");
+});
+
+test("only a matching test run that started after the pending mark can answer", () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, env, "change"), revision };
+  const since = Date.now();
+  const read = () => checkOf(readKept(dir, revision, "local") as Verification, "tests");
+  const mark = (time: number, engine = env.engine) => {
+    setCheck(v, "tests", "not-run", "Checking now.", { evidence: { pendingSince: time } });
+    keep(dir, { ...v, environment: { ...env, engine } });
+  };
+  const ended = {
+    run: "earlier",
+    started: since - 1,
+    ended: true,
+    engine: env.engine,
+    check: { ...checkOf(v, "tests"), state: "passed" as const, says: "An earlier pass." },
+  };
+  writeRules(dir, revision, "local", ended);
+  mark(since);
+  expect(read().evidence?.pendingSince).toBe(since);
+  const pending = captureIo();
+  verify(dir, pending, {});
+  expect(pending.stdout).toContain("Checking now.");
+  mark(since - 1, "older");
+  expect(read().evidence?.pendingSince).toBeUndefined();
+  expect(read().says).toContain("have not run for this change");
+  const older = captureIo();
+  verify(dir, older, {});
+  expect(older.stdout).toContain("have not run for this change");
+  mark(since - RULES_MOST);
+  writeRules(dir, revision, "local", { ...ended, ended: false });
+  expect(read().evidence?.pendingSince).toBeUndefined();
+  expect(read().says).toContain("have not run for this change");
+  writeRules(dir, revision, "local", ended);
+  expect(read().says).toBe("An earlier pass.");
+  expect(notPassedLines(readKept(dir, revision, "local") as Verification)).toContain(
+    "Other tests have not run.",
+  );
+});
+
+test("verify explains a missing change result while keeping the reasons already recorded", () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, env, "change"), revision };
+  for (const id of ["generate", "migrate", "data"] as const) setCheck(v, id, "not-run", "Not run.");
+  setCheck(v, "outside", "not-run", "Not tried.", { reason: "read before Apply" });
+  keep(dir, v);
+  const io = captureIo();
+  expect(verify(dir, io, { json: true })).toBe(0);
+  const now = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(now, "outside").reason).toBe("read before Apply");
+  for (const id of ["generate", "migrate", "data"] as const)
+    expect(checkOf(now, id).reason).toContain("no result from one");
 });

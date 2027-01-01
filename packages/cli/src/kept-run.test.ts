@@ -648,7 +648,7 @@ test.each(["local", "hosted"] as const)(
     );
     const after = captureIo();
     expect(await run(["verify", "--dir", dir], after)).toBe(0);
-    expect(after.stdout).toContain("1 of 1 tests passed");
+    expect(after.stdout).toContain("1 of 1 tests passed. Other tests have not run.");
     expect(raw()).toBe(saved);
     setCheck(v, "tests", "failed", "A later run failed.");
     keep(dir, v);

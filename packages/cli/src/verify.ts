@@ -98,17 +98,20 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       rulesCheck(dir, revision, where, v.checks[at]),
     );
     const waiting = checkOf(v, "tests")?.evidence?.pendingSince;
-    if (waiting && where !== "hosted" && v.environment.engine === VERSION) {
+    if (waiting !== undefined) {
       const file = readRules(dir, revision, where, "tests");
-      const result = file?.engine === VERSION ? file : undefined;
+      const current = where !== "hosted" && v.environment.engine === VERSION;
+      const result =
+        current && file?.engine === VERSION && file.started >= waiting ? file : undefined;
       // A later explicit verification replaces the pending marker and always wins.
       if (result?.ended)
         v.checks[v.checks.findIndex((c) => c.id === "tests")] = {
           ...result.check,
           evidence: { ...result.check.evidence, ownOnly: true },
         };
-      else if (result ? !holds(result) : Date.now() - waiting > RULES_MOST)
-        setCheck(v, "tests", "inconclusive", CUT_OFF, {
+      else if (!current || Date.now() - waiting >= RULES_MOST || (result && !holds(result)))
+        setCheck(v, "tests", "not-run", "The app's own tests have not run for this change.", {
+          evidence: { ownOnly: true },
           reason: "Run smithable verify --depth tests.",
         });
     }
@@ -271,7 +274,9 @@ function ofThisEngine(
   depth: Depth,
 ): Verification {
   if (v.environment.engine === env.engine) return v;
-  const once: readonly CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const once: CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const tests = checkOf(v, "tests");
+  if (tests.state === "not-run" && tests.evidence?.ownOnly) once.push("tests");
   const checks = unverified(v.base, env, depth).checks.map((c) =>
     once.includes(c.id) && !checkOf(v, c.id).reason?.startsWith("blocked by")
       ? checkOf(v, c.id)
@@ -544,15 +549,9 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
   if (concepts.length && all.length) {
     const { ir, auth } = loadSpec(dir, quiet);
     const index = ir && auth ? projectIndex(dir, ir, auth) : undefined;
-    const own = ownTests(dir, all);
-    if (!index && !own.length) {
-      setCheck(v, "tests", "inconclusive", "The project's index could not be read.", {
-        reason: "no index",
-      });
-      return;
-    }
-    if (!index) named = own;
-    else {
+    // Without an index we cannot rule out any test file.
+    if (index) {
+      const own = ownTests(dir, all);
       const related = concepts.flatMap((c) => findTests(index, c).map((t) => t.file));
       named = [...new Set([...related, ...own])].sort();
     }
@@ -748,11 +747,18 @@ const LABEL: Record<CheckId, string> = {
 /** An app without a kept rule: nothing is said of the check. */
 const nothingKept = (c: Check) => c.id === "kept" && c.state === "not-configured";
 
+const partialTests = (c: Check) =>
+  c.state === "passed" && c.evidence?.ownOnly
+    ? "The app's own tests passed. Other tests have not run."
+    : undefined;
+
 /** After a change: a line per check that did not pass, the ones beyond its depth in one. */
 export function notPassedLines(v: Verification): string {
   const lines: string[] = [];
   const beyond: string[] = [];
   for (const c of v.checks) {
+    const partial = partialTests(c);
+    if (partial) lines.push(`${partial}\n`);
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
     if (nothingKept(c)) continue;
     if (c.evidence?.pendingSince) {
@@ -791,10 +797,13 @@ const rulesLines = (c: Check) =>
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
     .filter((c) => !nothingKept(c))
-    .map(
-      (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" && !c.evidence?.ownOnly ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
-    )
+    .map((c) => {
+      const detail =
+        c.state !== "not-run" || c.id === "kept" || c.evidence?.ownOnly || c.evidence?.pendingSince;
+      const other = partialTests(c) ? " Other tests have not run." : "";
+      const reason = c.reason && c.state !== "passed" ? ` (${c.reason})` : "";
+      return `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${detail ? `. ${c.says}` : ""}${other}${reason}\n${rulesLines(c)}`;
+    })
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }
 
@@ -910,7 +919,11 @@ export function verify(
     // The rules have a run of their own, and what the change did was told when it did it: both
     // stand, whatever the spec's check says now.
     const stands = v.checks.filter(
-      (c) => c.id === "kept" || (c.id !== "spec" && kept?.checks.includes(c)),
+      (c) =>
+        c.id === "kept" ||
+        (c.id !== "spec" &&
+          (c.state !== "not-run" || c.reason || c.evidence) &&
+          kept?.checks.includes(c)),
     );
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
