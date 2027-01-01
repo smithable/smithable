@@ -118,9 +118,12 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 ### 3.3 Depth
 
 - `change` (the default everywhere) checks the spec, generation, migration, data and outside
-  effects. After committing an operation or undo, it runs the owner's tests in a disposable copy
-  with installed packages and an empty database. Without packages, the result is inconclusive.
-  The rules in `kept` run separately in the background.
+  effects. After an operation or undo, the owner’s tests start in the background once the
+  project lock is released. The tests and `kept` rules share a disposable copy of that revision
+  and its installed packages. Each has a separate result. Missing packages give an inconclusive
+  result. A newer change can replace a queued one. The skipped revision says why it did not run.
+  Studio reads the result again while tests are pending. Smith checks the saved revision before
+  reporting completion. Use `smithable verify` to see the result from the command line.
 - `tests` adds dependency setup, type checking and the tests for `changed`. The selection always
   includes the owner's tests, even when they name none of the changed concepts. Run
   `smithable op … --verify tests` or `smithable verify --depth tests` on the current revision.

@@ -1,11 +1,12 @@
 import { noKeptRule, setCheck, unverified } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   checkLines,
   keptPending,
   nextDepth,
   resultPending,
   ruleLines,
+  smithTestFinding,
   verifiedLine,
 } from "./verified";
 
@@ -237,5 +238,35 @@ test("a saved change names the failed test and its file in both modes", () => {
         .map((line) => line.text)
         .join(" "),
     ).toContain(failure);
+  }
+});
+
+test("hosted changes refresh pending tests and Smith reads the same revision before saying done", async () => {
+  const v = applied();
+  v.environment.where = "hosted";
+  const revision = v.revision;
+  setCheck(v, "tests", "not-run", "Checking the app's own tests.", {
+    evidence: { pendingSince: Date.now() },
+  });
+  expect(resultPending(v)).toBe(true);
+  expect(verifiedLine(v, false)).toContain("Checking");
+  const failed = structuredClone(v);
+  setCheck(failed, "tests", "failed", "price (src/custom/price.test.ts)");
+  expect(resultPending(failed)).toBe(false);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ [revision]: v })
+    .mockResolvedValueOnce({ [revision]: failed });
+  vi.useFakeTimers();
+  try {
+    const answer = smithTestFinding(revision, read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await answer).toContain("price (src/custom/price.test.ts)");
+    expect(read.mock.calls).toEqual([[[revision]], [[revision]]]);
+    setCheck(failed, "tests", "passed", "Passed.");
+    expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toBeUndefined();
+    expect(await smithTestFinding(revision, async () => ({}))).toContain("Check the test result");
+  } finally {
+    vi.useRealTimers();
   }
 });

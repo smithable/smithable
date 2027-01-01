@@ -47,6 +47,8 @@ export interface Check {
     failed?: number;
     /** Failed test names with their project-relative files, without failure output. */
     failures?: string[];
+    /** A committed change awaits its own tests in the background. */
+    pendingSince?: number;
     log?: string;
     /** `kept`: each rule with its own state (keep-checking.md §5). */
     rules?: KeptResult[];

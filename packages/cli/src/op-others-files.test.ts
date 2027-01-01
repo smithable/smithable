@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { GenerateFlags } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { checkKept } from "./kept-run.js";
 import { runOperation } from "./op.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -323,9 +324,14 @@ test("every edit and undo runs the owner's tests without passing data, settings 
   const failure = "price includes delivery (src/custom/price.test.ts)";
   expect(await addPhone(io), io.stderr).toBe(0);
   const result = () => readKept(dir, out("rev-parse", "HEAD").trim(), "local");
+  const pending = result()?.checks.find((c) => c.id === "tests");
+  expect(pending?.state).toBe("not-run");
+  expect(pending?.evidence?.pendingSince).toBeDefined();
+  expect(io.stdout).toContain("See smithable verify");
+  await checkKept(dir, "local", { revision: out("rev-parse", "HEAD").trim() });
   const v = result();
   expect(v?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
-  expect(io.stdout).toContain(failure);
+  expect(io.stdout).not.toContain(failure);
   expect(JSON.stringify(v)).not.toContain("private output");
   expect(read("src/custom/price.test.ts")).toBe("// price");
   expect(read("data/original")).toBe("keep");
@@ -334,6 +340,8 @@ test("every edit and undo runs the owner's tests without passing data, settings 
     await undoChange(dir, undone, out("rev-parse", "HEAD"), { yes: true }),
     undone.stderr,
   ).toBe(0);
+  expect(result()?.checks.find((c) => c.id === "tests")?.state).toBe("not-run");
+  await checkKept(dir, "local", { revision: out("rev-parse", "HEAD").trim() });
   expect(result()?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
-  expect(undone.stdout).toContain(failure);
+  expect(undone.stdout).toContain("See smithable verify");
 });

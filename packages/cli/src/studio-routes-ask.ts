@@ -441,6 +441,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     return json({
       ...result,
       ...(rest ? { rest } : {}),
+      ...(result.ok && outcome.testing ? { testing: outcome.testing } : {}),
       ...(outcome.runtime ? { runtime: outcome.runtime } : {}),
       ...(outcome.plain ? { plain: outcome.plain } : {}),
       ...(outcome.cutOff ? { cutOff: outcome.cutOff } : {}),

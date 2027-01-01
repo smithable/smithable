@@ -97,6 +97,17 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       at < 0 ? 0 : 1,
       rulesCheck(dir, revision, where, v.checks[at]),
     );
+    const waiting = checkOf(v, "tests")?.evidence?.pendingSince;
+    if (waiting && v.environment.engine === VERSION) {
+      const file = readRules(dir, revision, where, "tests");
+      const result = file?.engine === VERSION ? file : undefined;
+      // A later explicit verification replaces the pending marker and always wins.
+      if (result?.ended) v.checks[v.checks.findIndex((c) => c.id === "tests")] = result.check;
+      else if (result ? !holds(result) : Date.now() - waiting > RULES_MOST)
+        setCheck(v, "tests", "inconclusive", CUT_OFF, {
+          reason: "Run smithable verify --depth tests.",
+        });
+    }
     return v;
   } catch {
     return undefined;
@@ -104,7 +115,7 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
 }
 
 /**
- * What the run of the kept rules (kept-run.ts) said of a revision, in a file only that run writes:
+ * A background check on a revision, in a separate file for each check (kept-run.ts):
  * whatever else is verified meanwhile neither waits for it nor puts an older answer back.
  */
 export interface RulesFile {
@@ -122,18 +133,26 @@ export interface RulesFile {
 }
 const CUT_OFF = "The check was cut off before it ended.";
 const NO_RULE = "The app has no rule you asked to keep checked.";
-const rulesPath = (dir: string, revision: string, where: Where) =>
-  join(dir, KEPT, `${revision}-${where}.rules.json`);
-export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
+const rulesPath = (dir: string, revision: string, where: Where, id: Check["id"]) =>
+  join(dir, KEPT, `${revision}-${where}.${id === "tests" ? "tests" : "rules"}.json`);
+export function readRules(
+  dir: string,
+  revision: string,
+  where: Where,
+  id: "kept" | "tests" = "kept",
+): RulesFile | undefined {
   try {
-    const file = JSON.parse(treeText(rulesPath(dir, revision, where))) as RulesFile;
-    return file.check?.id === "kept" ? file : undefined;
+    const file = JSON.parse(treeText(rulesPath(dir, revision, where, id))) as RulesFile;
+    return file.check?.id === id ? file : undefined;
   } catch {
     return undefined;
   }
 }
 export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
-  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+  writeTreeFile(
+    rulesPath(dir, revision, where, file.check.id),
+    `${JSON.stringify(file, null, 2)}\n`,
+  );
 }
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
@@ -485,13 +504,7 @@ export function testReport(
   return { ran: json.numPassedTests + failed, failed, broken, failures };
 }
 
-export function recordTests(
-  v: Verification,
-  available: number,
-  named: number,
-  run: TestRun,
-  all = false,
-) {
+export function testResult(available: number, named: number, run: TestRun, all = false): Check {
   const result = testsCheck({ available, named, ...run });
   if (result.state === "passed" && all)
     result.says += " Nothing the change touched is named by a test, so all of them ran.";
@@ -499,10 +512,7 @@ export function recordTests(
     result.says += ` ${run.failures.join(", ")}.`;
     result.evidence = { ...result.evidence, failures: run.failures };
   }
-  setCheck(v, "tests", result.state, result.says, {
-    ...(result.reason ? { reason: result.reason } : {}),
-    ...(result.evidence ? { evidence: result.evidence } : {}),
-  });
+  return { id: "tests", kind: "unit", at: new Date().toISOString(), ...result };
 }
 
 /**
@@ -567,7 +577,8 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
       run = { ...testReport(dir, all, readFileSync(file, "utf8"), spawned.status), log };
     } catch {}
   }
-  recordTests(v, all.length, named.length, run, !concepts.length);
+  const result = testResult(all.length, named.length, run, !concepts.length);
+  setCheck(v, "tests", result.state, result.says, result);
 }
 
 // Preparation has its own result, and verification of a committed tree must not create a lockfile.
@@ -731,6 +742,10 @@ export function notPassedLines(v: Verification): string {
   for (const c of v.checks) {
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
     if (nothingKept(c)) continue;
+    if (c.evidence?.pendingSince) {
+      lines.push(`${c.says} See smithable verify.\n`);
+      continue;
+    }
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;

@@ -13,6 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { checkKept, foundIn, keptAtFirst, type Ran } from "./kept-run.js";
+import { markOwnTests } from "./own-tests.js";
 import {
   afterProjectChange,
   withProjectMutation,
@@ -271,7 +272,10 @@ function inTurn(dir: string) {
   const held = new Promise<void>((done) => {
     end = done;
   });
-  const answer = ran(dir, { found: found("allowed", "refused") });
+  const answer = ran(dir, {
+    found: found("allowed", "refused"),
+    tests: { id: "tests", kind: "unit", state: "passed", says: "Passed." },
+  });
   const ask = (revision: string) =>
     checkKept(dir, "local", {
       revision,
@@ -287,11 +291,18 @@ function inTurn(dir: string) {
 test("five commits in a row have at most two runs, the last one of the last commit", async () => {
   const dir = project();
   const { of, ask, end } = inTurn(dir);
+  const mark = () => {
+    const v = resultFor(dir, headOf(dir), environment("local"), "change");
+    setCheck(v, "tests", "not-run", "Checking.", { evidence: { pendingSince: Date.now() } });
+    keep(dir, v);
+  };
+  mark();
   const commits = [headOf(dir)];
   const first = ask(headOf(dir));
   await vi.waitFor(() => expect(of).toHaveLength(1));
   for (const message of ["second", "third", "fourth", "fifth"]) {
     commits.push(commit(dir, message));
+    mark();
     // Its process has nothing more to do: the one that checks goes on with the newest.
     expect(await ask(headOf(dir))).toBeUndefined();
     expect(kept(dir)).toMatchObject({
@@ -310,6 +321,10 @@ test("five commits in a row have at most two runs, the last one of the last comm
     "passed",
   ]);
   expect(kept(dir, commits[2]).says).toBe("Not checked: a newer change came right after.");
+  const tests = commits.map((id) => checkOf(readKept(dir, id, "local") as Verification, "tests"));
+  expect(tests.map((c) => c.state)).toEqual(["passed", "not-run", "not-run", "not-run", "passed"]);
+  expect(tests[2]?.says).toContain("a newer change");
+  expect(tests.every((c) => !c.evidence?.pendingSince)).toBe(true);
   // The turn is free again.
   const next = commit(dir, "sixth");
   await ask(next);
@@ -574,3 +589,42 @@ test("verify --kept refuses a place it does not know", async () => {
   ).not.toBe(0);
   expect(io.stderr).toContain("local, studio or hosted");
 });
+
+test.each(["local", "hosted"] as const)(
+  "the %s worker checks the same copy once and leaves deeper answers alone",
+  async (where) => {
+    const dir = project();
+    if (where === "hosted") vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+    mkdirSync(join(dir, "src/custom"), { recursive: true });
+    writeFileSync(join(dir, "src/custom/price.test.ts"), "");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\n");
+    const revision = commit(dir, "test the price");
+    mkdirSync(join(dir, "node_modules/vitest"), { recursive: true });
+    writeFileSync(
+      join(dir, "node_modules/vitest/vitest.mjs"),
+      `
+    import { existsSync, writeFileSync } from "node:fs";
+    const report = process.env.SMITHABLE_KEPT_REPORT;
+    if (report) {
+      writeFileSync(report, JSON.stringify(${JSON.stringify(found("allowed", "refused"))}));
+      writeFileSync("tried", "");
+    } else {
+      if (existsSync("tried") !== ${where === "local"}) process.exit(2);
+      writeFileSync(process.argv[process.argv.indexOf("--outputFile.json") + 1],
+        JSON.stringify({numPassedTests: 1, numFailedTests: 0}));
+    }
+  `,
+    );
+    const v = resultFor(dir, revision, environment(where), "change");
+    keptAtFirst(dir, v);
+    markOwnTests(dir, v);
+    keep(dir, v);
+    await checkKept(dir, where, { revision });
+    const answer = readKept(dir, revision, where) as Verification;
+    expect(checkOf(answer, "tests").state).toBe("passed");
+    expect(checkOf(answer, "kept").state).toBe(where === "hosted" ? "not-run" : "passed");
+    setCheck(v, "tests", "failed", "A later run failed.");
+    keep(dir, v);
+    expect(checkOf(readKept(dir, revision, where) as Verification, "tests").state).toBe("failed");
+  },
+);

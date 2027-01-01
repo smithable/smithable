@@ -36,6 +36,7 @@ import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import type { Ideas } from "../useIdeas";
+import { smithTestFinding } from "../verified";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
 import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
@@ -651,12 +652,18 @@ export function Ask({
         proposal.kind === "change"
           ? proposal.operations.map((o) => words?.(o.op, o.args) ?? o.description)
           : [];
+      let finding: string | undefined;
+      if (result.ok && result.testing) {
+        setOutput("Saved. Checking the app's own tests.");
+        finding = await smithTestFinding(result.testing, api.verified);
+      }
       // The thread already says what was done, from the change log: the reply adds only what
       // it cost, so the change is not told twice.
       setOutput(
         result.ok && done.length
           ? [
-              `${usageReceipt(proposal.usage, "done")}.`,
+              `${usageReceipt(proposal.usage, finding ? "answered" : "done")}.`,
+              ...(finding ? [finding] : []),
               ...((proposal.kind === "change" && proposal.warnings) || []),
               ...(result.recovered ? [result.recovered] : []),
             ].join(" ")

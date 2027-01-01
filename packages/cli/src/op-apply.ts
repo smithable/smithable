@@ -114,7 +114,7 @@ import {
   stillCutOff,
 } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
-import { testOwnCode } from "./own-tests.js";
+import { markOwnTests } from "./own-tests.js";
 import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -1368,13 +1368,15 @@ export async function applyAndCheckpoint(
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
       if (depth !== "change") runDeeper(dir, v, false);
-      else await testOwnCode(dir, v);
+      else markOwnTests(dir, v);
     } catch (error) {
       setCheck(v, "tests", "inconclusive", "The tests could not be run.", {
         reason: error instanceof Error ? error.message : String(error),
       });
     }
     if (depth === "browser") browserNotRun(v);
+    if (flags.outcome)
+      flags.outcome.testing = checkOf(v, "tests").evidence?.pendingSince ? v.revision : undefined;
     keptAtFirst(dir, v);
     try {
       keep(dir, v);
