@@ -218,7 +218,19 @@ export function Added() {
   expect(await generate(dir, made, { tools: false, force: false }), made.stderr).toBe(0);
   expect(readFileSync(join(dir, "src/routes/added.ts"), "utf8")).toBe(added);
 
+  // The same file with the framework's mark and a type of its is an honest one.
   rmSync(join(dir, "src/routes/added.ts"));
+  put(
+    dir,
+    own,
+    `import "@tanstack/react-start/client-only";
+import type * as start from "@tanstack/react-start";
+export type Start = typeof start;
+export const Added = () => <b>Added</b>;
+`,
+  );
+  expect(await said()).toMatchObject({ codes: [0, 0], surface: 0, review: [] });
+
   rmSync(join(dir, own));
   put(dir, CUSTOM_CODE, JSON.stringify(listed));
   expect(await said()).toMatchObject({ codes: [0, 0], surface: 0, review: [] });

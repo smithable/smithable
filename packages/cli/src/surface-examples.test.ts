@@ -11,7 +11,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import { describe, expect, test } from "vitest";
 import { customNew, customOutside, ownFiles, startingImports } from "./custom-code.js";
-import { detachedText } from "./detach.js";
+import { detachedText, LISTED, withoutListed } from "./detach.js";
 import { importsOf, outsideLine, outsideOf } from "./surface-check.js";
 import { loadSpec } from "./validate.js";
 
@@ -230,6 +230,8 @@ test.each(examples)(
     const { ir, auth } = example.loaded;
     const said = example.files
       .filter((f) => f.path.startsWith("src/") && !f.path.startsWith("src/custom/"))
+      // Detaching takes these away.
+      .filter((f) => !LISTED.includes(f.path))
       .map((f) => [f.path, detachedText(f.content)] as const)
       .concat([["README.md", readme(ir, true, auth)]])
       .flatMap(([path, text]) =>
@@ -239,5 +241,11 @@ test.each(examples)(
           .map((line) => `${path}: ${line.trim()}`),
       );
     expect(said).toEqual(example.options.ux?.builtWith ? [ASKED] : []);
+    // And nothing of what held it to its list is left behind, whatever its generator put in.
+    for (const { path, content } of example.files)
+      if (!LISTED.includes(path) && /listedAnswers|listedTree|refusedCall/.test(content))
+        expect(withoutListed(path, content), path).not.toMatch(
+          /\blisted\b|listedAnswers|listedTree|refusedCall/,
+        );
   },
 );

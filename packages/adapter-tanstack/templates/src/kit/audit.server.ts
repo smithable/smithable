@@ -64,6 +64,55 @@ export function audit(
   return written?.lastInsertRowid === undefined ? undefined : Number(written.lastInsertRowid);
 }
 
+/**
+ * Failures still awaiting an administrator, before Activity's filters and page limit.
+ * A retry closes earlier failures of that delivery only. A later failure counts anew.
+ * Timers and lines without a delivery id stand on their own.
+ */
+export function pendingFailure(): SQL {
+  return sql`${auditLog.id} in (
+    select id from (
+      select id, action, max(id) over (
+        partition by coalesce(
+          'mail:' || json_extract(details, '$.mail'),
+          'call:' || json_extract(details, '$.call'),
+          'text:' || json_extract(details, '$.sms'),
+          'push:' || json_extract(details, '$.push'),
+          id
+        )
+      ) as latest
+      from audit_log
+      where action in (
+        'mail not sent', 'call not made', 'text not sent', 'push not sent',
+        'timer given up', 'timer skipped',
+        'mail sent again', 'call sent again', 'text sent again', 'push sent again'
+      )
+    )
+    where id = latest and action not like '% sent again'
+      and id not in (
+        select json_extract(details, '$.line') from audit_log
+        where action = 'failure seen' and json_type(details, '$.line') = 'integer'
+      )
+  )`;
+}
+
+export function failureCount(viewer: Viewer | null): number {
+  if (viewer?.role !== "admin") return 0;
+  return (
+    db.select({ n: sql<number>`count(*)` }).from(auditLog).where(pendingFailure()).get()?.n ?? 0
+  );
+}
+
+/** Seen for the whole team. Keep the original line intact and record who saw it, once. */
+export function markFailureSeen(viewer: Viewer | null, line: number): void {
+  if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+  db.transaction((tx) => {
+    const pending = and(eq(auditLog.id, line), pendingFailure());
+    if (tx.select({ id: auditLog.id }).from(auditLog).where(pending).get())
+      audit(tx, viewer, { action: "failure seen", details: { line } });
+  });
+}
+
 /** Of the keys a change set, those whose value is not what it was: dates and lists by value. */
 export function changedFields(
   before: Record<string, unknown>,

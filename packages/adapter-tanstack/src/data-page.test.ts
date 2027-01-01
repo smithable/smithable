@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import {
   type AuthIR,
   emptyContent,
@@ -74,6 +75,53 @@ test("only the models a data page shows get a count; every list takes a limit, f
   const server = ordinary.find((f) => f.path === "src/generated/order.server.ts")?.content ?? "";
   expect(server).toContain("limit?: number");
   expect(server).not.toContain("count(viewer");
+});
+
+test("the data page alone gives administrators a link to the same failures Activity lists", () => {
+  const root = file("src/routes/__root.tsx");
+  expect(root).toContain('href: "/admin/activity?failures=yes"');
+  expect(root).toContain("failures: failureCount(viewer)");
+  const route = file("src/routes/admin/activity.tsx");
+  expect(route).toContain("data.failures ? pendingFailure() : undefined");
+  expect(route).toContain("markFailureSeen(viewer, data)");
+  const audit = file("src/kit/audit.server.ts");
+  expect(audit).toMatch(/function failureCount[^}]+viewer\?\.role !== "admin"\) return 0/);
+  expect(audit).toMatch(
+    /function markFailureSeen[^}]+viewer\?\.role !== "admin"\) throw new AccessDenied/,
+  );
+});
+
+test("a retry matches its own channel and delivery, and seeing a failure clears just that line", () => {
+  const audit = file("src/kit/audit.server.ts");
+  const predicate = /function pendingFailure[^`]+`([^`]+)`/.exec(audit)?.[1];
+  if (!predicate) throw new Error("missing Activity filter");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("create table audit_log (id integer primary key, action text, details text)");
+    const add = db.prepare("insert into audit_log (action, details) values (?, ?)");
+    const query = db.prepare(
+      `select id from audit_log where ${predicate.replace(/\$\{auditLog\.id\}/, "id")} order by id`,
+    );
+    const pending = () => query.all().map((row) => row.id);
+    add.run("mail not sent", '{"mail":1}');
+    add.run("call not made", '{"call":1}');
+    add.run("text not sent", '{"sms":1}');
+    add.run("push not sent", '{"push":1}');
+    add.run("timer given up", null);
+    add.run("timer skipped", null);
+    add.run("mail not sent yet", '{"mail":2}');
+    expect(pending()).toEqual([1, 2, 3, 4, 5, 6]);
+    add.run("mail sent again", '{"mail":1}');
+    add.run("failure seen", '{"line":5}');
+    expect(pending()).toEqual([2, 3, 4, 6]);
+    add.run("mail not sent", '{"mail":1}');
+    add.run("text sent again", '{"sms":1}');
+    add.run("push sent again", '{"push":1}');
+    add.run("call sent again", '{"call":1}');
+    expect(pending()).toEqual([6, 10]);
+  } finally {
+    db.close();
+  }
 });
 
 test("Send again is offered on each kind of line that was given up, and its function takes it", () => {
