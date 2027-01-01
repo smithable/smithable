@@ -22,7 +22,11 @@ import {
 } from "@smithable/core";
 import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
-import { BUSINESS_SUBJECT_GUIDANCE, cleanBusinessSubject } from "./draft-subject.js";
+import {
+  BUSINESS_SUBJECT_GUIDANCE,
+  BUSINESS_SUBJECT_LANGUAGE,
+  cleanBusinessSubject,
+} from "./draft-subject.js";
 import { languageNote } from "./language.js";
 import { type Paused, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
@@ -351,7 +355,9 @@ export async function draftProject(options: {
   const example = FILES.filter((f) => options.starter[f])
     .map((f) => `${f}:\n${fenced(options.starter[f] as string)}`)
     .join("\n\n");
-  const wording = languageNote(options.description, options.language, options.preserveSourceCopy);
+  const wording =
+    languageNote(options.description, options.language, options.preserveSourceCopy) +
+    BUSINESS_SUBJECT_LANGUAGE;
   const user = `Description: ${options.description}${wording}\n\nExample project:\n${example}\n\nJSON Schema of smithable.yml:\n${JSON.stringify(buildJsonSchema())}`;
   let problem = "";
   for (const provider of [...options.providers].reverse()) {

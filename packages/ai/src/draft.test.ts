@@ -13,6 +13,7 @@ import {
   toProject,
 } from "./draft.js";
 import { BLANK, draftProjectByOperations } from "./draft-operations.js";
+import { cleanBusinessSubject } from "./draft-subject.js";
 import { PausedError, type Provider } from "./provider.js";
 
 const load = (example: string): SpecFiles => {
@@ -61,6 +62,8 @@ describe("starting from a sentence", () => {
       for (const [value, expected] of [
         [" Boat  Hire ", "boat hire"],
         ["café", "café"],
+        ["Cafe\u0301", "café"],
+        ["İce cream", undefined],
         ["boat-hire", undefined],
         ["boat\nhire", undefined],
         ["best boat hire", undefined],
@@ -79,15 +82,21 @@ describe("starting from a sentence", () => {
                 ],
               };
         const provider = scripted([{ ...answer, businessSubject: value }]);
-        const options = { description: "Boka våra båtturer", providers: [provider] };
+        const options = {
+          description: "Boka våra båtturer",
+          language: "sv" as const,
+          providers: [provider],
+        };
         const draft =
           format === "files"
             ? await draftProject({ ...options, starter: starters.booking })
             : await draftProjectByOperations({ ...options, repairs: 0 });
         if (draft.kind !== "draft") throw Error(draft.message);
         expect(draft.businessSubject).toBe(expected);
+        expect(cleanBusinessSubject(draft.businessSubject)).toBe(expected);
         expect(Object.values(draft.files).join("\n")).not.toContain("businessSubject");
         expect(provider.prompts).toHaveLength(1);
+        expect(provider.prompts[0]).toMatch(/texts are in Swedish[\s\S]*"bageri" is "bakery"/);
       }
     },
   );

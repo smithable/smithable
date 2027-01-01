@@ -63,7 +63,11 @@ import {
   repaired,
   repairFieldShorthand,
 } from "./draft-repairs.js";
-import { BUSINESS_SUBJECT_GUIDANCE, cleanBusinessSubject } from "./draft-subject.js";
+import {
+  BUSINESS_SUBJECT_GUIDANCE,
+  BUSINESS_SUBJECT_LANGUAGE,
+  cleanBusinessSubject,
+} from "./draft-subject.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
@@ -879,7 +883,9 @@ export async function draftProjectByOperations(options: {
     // A seeded theme or language alone cannot turn an empty answer into a draft, nor can what the
     // model before left unfinished.
     const seeded = done.length;
-    const wording = languageNote(options.description, language, options.preserveSourceCopy);
+    const wording =
+      languageNote(options.description, language, options.preserveSourceCopy) +
+      BUSINESS_SUBJECT_LANGUAGE;
     const landing = options.fullWebsiteImport
       ? FULL_LANDING
       : options.requireHeroTarget
