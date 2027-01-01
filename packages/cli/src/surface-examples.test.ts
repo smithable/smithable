@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 import { parse } from "@babel/parser";
 import {
   customPageSource,
@@ -13,6 +13,8 @@ import { describe, expect, test } from "vitest";
 import { customNew, customOutside, ownFiles, startingImports } from "./custom-code.js";
 import { detachedText, LISTED, withoutListed } from "./detach.js";
 import { importsOf, outsideLine, outsideOf } from "./surface-check.js";
+import { tempDir } from "./test-dir.js";
+import { unlisted } from "./unlisted.js";
 import { loadSpec } from "./validate.js";
 
 // The approved surface against the apps it is for (docs/design/custom-code-surface.md §6).
@@ -152,6 +154,23 @@ describe.each(examples.map((e) => [e.name, e] as const))("%s", (name, example) =
       pages: startingImports(loaded, made),
     };
     expect(outsideOf(made, rules).map(outsideLine)).toEqual([]);
+  });
+
+  test("generated, no file of it is refused as one the spec does not name", () => {
+    const app = tempDir("smithable-listed-");
+    cpSync(dir, app, { recursive: true });
+    for (const { path, content } of files)
+      if (!existsSync(join(app, path))) {
+        mkdirSync(dirname(join(app, path)), { recursive: true });
+        writeFileSync(join(app, path), content);
+      }
+    expect(unlisted(app, loaded).map(outsideLine)).toEqual([]);
+    // One of its own functions, moved to a file that Smithable does not write, is.
+    writeFileSync(
+      join(app, "src/lib/more.ts"),
+      'import { createServerFn } from "@tanstack/react-start";\nexport const more = createServerFn().handler(async () => 1);\n',
+    );
+    expect(unlisted(app, loaded).map((o) => o.file)).toEqual(["src/lib/more.ts"]);
   });
 
   test("its own code passes, but for a file that is the owner's own", () => {

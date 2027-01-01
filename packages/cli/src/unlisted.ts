@@ -19,6 +19,8 @@ type Loaded = Omit<Spec, "path" | "ir" | "auth"> & {
 
 /** The folders whose every file Smithable writes, and the files beside them in src/. */
 const ENGINE = /^src\/(?:(?:routes|generated|kit)\/.+|[^/]+)$/;
+/** Where code of the project's own and of a plugin is, though Smithable may have begun the file. */
+const OWN = /^src\/(?:custom|components\/ui|generated\/plugins)\//;
 /** The build's own settings: another file of that name would take their place. */
 const SETTINGS = /^vite\.config\.[cm]?[jt]s$/;
 const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -43,10 +45,13 @@ export const takesFunctions = (file: SourceText) =>
       !nameOnly,
   );
 
-/** Server functions in all code but what `files` holds to the spec: the project's own, and a plugin's. */
-function functions(dir: string): Outside[] {
+/**
+ * Server functions in the project's own code, wherever in src/ it is, and in a plugin's files.
+ * `written` are the files Smithable writes: `unlisted` holds those to what it wrote.
+ */
+function functions(dir: string, written: ReadonlySet<string>): Outside[] {
   return customSources(dir, true, "src")
-    .files.filter(({ path }) => !ENGINE.test(path) || path.startsWith("src/generated/plugins/"))
+    .files.filter(({ path }) => OWN.test(path) || (!ENGINE.test(path) && !written.has(path)))
     .flatMap((file) => {
       if (TEST.test(file.path)) return [];
       try {
@@ -62,14 +67,16 @@ function functions(dir: string): Outside[] {
 }
 
 /**
- * Files among Smithable's that it does not write, and those of its own that are not as it does.
+ * All that would answer, or could, without the spec naming it: server functions, files among
+ * Smithable's that it does not write, and those of its own that are not as it does.
  * `whole` compares each with what the spec gives now, for an app this same version made; otherwise
  * the record says what was written, so a spec edited and not generated yet accuses nobody.
  */
-function files(dir: string, loaded: Loaded, whole: boolean): Outside[] {
+export function unlisted(dir: string, loaded: Loaded, whole = false): Outside[] {
   const packages = declaredPackages(dir);
   // Nothing is generated yet, or what to generate cannot be told: there is nothing to compare.
-  if (typeof packages === "string" || !existsSync(join(dir, "src/generated"))) return [];
+  if (typeof packages === "string" || !existsSync(join(dir, "src/generated")))
+    return functions(dir, new Set(Object.keys(readRecord(dir).files)));
   const made = appFiles(dir, loaded, packages);
   const record = readRecord(dir).files;
   const writing = new Map(made.map((f) => [f.path, f.content]));
@@ -92,14 +99,12 @@ function files(dir: string, loaded: Loaded, whole: boolean): Outside[] {
         })
         .map(({ path }) => path)
     : editedByHand(dir, record, writing);
-  return [...added, ...changed.map((file) => ({ file, line: 1, what: "changed", says: CHANGED }))];
+  return [
+    ...functions(dir, known),
+    ...added,
+    ...changed.map((file) => ({ file, line: 1, what: "changed", says: CHANGED })),
+  ];
 }
-
-/** All that would answer, or could, without the spec naming it; `whole` as in `files`. */
-export const unlisted = (dir: string, loaded: Loaded, whole = false): Outside[] => [
-  ...functions(dir),
-  ...files(dir, loaded, whole),
-];
 
 /** That, and what the app's own code uses that it may not: undefined when neither can be told. */
 export function refusedCode(
