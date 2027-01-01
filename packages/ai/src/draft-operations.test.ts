@@ -153,12 +153,19 @@ test("a draft starts with the starter's access default and sees the starter as i
     expect(words).toContain("a short text with a short heading");
     expect(words).toContain("the page ends with a way to get in touch");
     expect(words).toContain("contact for contact details or picture for an available picture");
-    expect(words).toContain(
-      "faq rows or 4 columns only when the person asks for them or the source page has them",
-    );
+    expect(words).toContain("Prefer the usual FAQ list.");
+    expect(words).toContain("faq rows for short questions with longer answers");
+    expect(words).toContain("4 columns for four brief pairs");
   }
   for (const words of [button, advice])
     expect(words).toContain("one main thing for visitors to do");
+  expect(listed.find((line) => line.startsWith("- setSiteNavigation:"))).toContain(
+    "straight to the prices on a long page",
+  );
+  expect(listed.join("\n")).toContain("an available logo spells out the name");
+  expect(listed.join("\n")).toContain("Use only known app-relative picture files.");
+  expect(listed.join("\n")).toContain("For a business people visit or call");
+  expect(listed.join("\n")).toContain("related pictures that can overlap");
   expect(listed.find((line) => line.startsWith("- setSectionPicture:"))).toContain(
     "shows what the list is about",
   );

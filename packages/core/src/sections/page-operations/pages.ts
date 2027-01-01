@@ -186,7 +186,7 @@ const pageOf = (id: string, ir: SpecIR) => ir.pages.find((p) => p.id === id);
 const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   name: "setSiteNavigation",
   summary:
-    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. A page's name, or page.section for a part of one, like home.prices (only when the person asks for such a link or the source page has one). The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
+    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. A page's name, or page.section for a part of one, like home.prices to take visitors straight to the prices on a long page. The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
   sets: ["smithable.yml:siteNavigation", "smithable.yml:siteNavigation.**"],
   schema: {
     type: "object",
