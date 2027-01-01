@@ -5292,13 +5292,13 @@ async function rulesFlow(base) {
       )?.includes("*") !== true
     )
       throw new Error("the tracking code is not marked required");
-    await dialog.getByRole("button", { name: "Ship" }).click();
+    await dialog.getByRole("button", { name: "Ship", exact: true }).click();
     await dialog
       .locator('[data-part="error"]')
       .first()
       .waitFor({ timeout: 5000 * P });
     await dialog.getByRole("textbox", { name: /Tracking code/ }).fill("TRK-1");
-    await dialog.getByRole("button", { name: "Ship" }).click();
+    await dialog.getByRole("button", { name: "Ship", exact: true }).click();
     await row.getByText("Shipped").waitFor({ timeout: 10000 * P });
     console.log(
       "  ✓ browser: the form leaves out a field the app fills and computes a field live from its inputs; an action asks for the field its change makes required, and refuses it empty",
@@ -5320,7 +5320,7 @@ async function rulesFlow(base) {
       .click();
     const assign = page.getByRole("dialog", { name: "Assign packer" });
     await chooseRecord(assign, "Packed by", "Dev admin");
-    await assign.getByRole("button", { name: "Assign packer" }).click();
+    await assign.getByRole("button", { name: "Assign packer", exact: true }).click();
     await assign.waitFor({ state: "hidden", timeout: 10000 * P });
     console.log(
       "  ✓ browser: a locked field cannot be changed once its condition holds; an action asks for a person from the people who may be chosen",
