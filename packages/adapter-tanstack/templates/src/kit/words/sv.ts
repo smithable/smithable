@@ -133,6 +133,7 @@ export const w = {
     mailed: "mejlade",
     merged: "slog ihop",
     "merged, kept": "slog ihop, behöll",
+    "name changed": "ändrade namnet",
     paid: "betalade",
     "pay link made": "skapade en betallänk",
     "payment asked": "bad om betalning",
@@ -175,10 +176,12 @@ export const w = {
   },
   detail: {
     action: "åtgärd",
+    after: "efter",
     amount: "belopp",
     arrivedLate: "poster som lades till eller ändrades för sent",
     back: "tillbaka",
     because: "på grund av",
+    before: "före",
     blocked: "kunde inte tas tillbaka",
     by: "genom",
     call: "anrop",
@@ -336,6 +339,7 @@ export const w = {
   cancelYourBooking: "Avboka din plats?",
   cancelBookingOf: (name: string) => `Avboka platsen ”${name}”?`,
   cannotBeUndone: "Det här går inte att ångra.",
+  changeName: "Ändra namn",
   changes: "ändringar",
   chooseLengthFirst: "Välj först vad du vill boka.",
   chooseTime: "Välj en tid",
@@ -524,6 +528,8 @@ export const w = {
   endDatePast: "Slutdatumet har redan passerat.",
   invitationLinkCopied: "Inbjudningslänken är kopierad.",
   invitations: "inbjudningar",
+  invitedNameByAdmin:
+    "Den som bjuds in börjar utan namn: efter inloggningen ger en administratör personen namnet andra ser, med Ändra namn.",
   invitedNameLater:
     "Den som bjuds in väljer namnet andra ser efter inloggningen: sitt namn längst ned i menyn.",
   keepIt: "Behåll den",
@@ -602,6 +608,7 @@ export const w = {
   noRightToDelete: (label: string) =>
     `Några poster av typen ${label.toLowerCase()} får du inte ta bort, så inget flyttades.`,
   name: "Namn",
+  nameOfPerson: (who: string) => `Namn för ${who}`,
   namedAs: (count: number, noun: string, name: string, field: string) =>
     `${count} ${noun} har ${name} som ${field}.`,
   newerArticles: "Nyare artiklar",

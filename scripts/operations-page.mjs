@@ -15,7 +15,15 @@ const GROUPS = [
   [
     "Access and sign-in",
     {
-      names: ["grant", "setSignUp", "setDefaultAccess", "setRoles", "setPublic", "setPublicWhere"],
+      names: [
+        "grant",
+        "setSignUp",
+        "setNameChange",
+        "setDefaultAccess",
+        "setRoles",
+        "setPublic",
+        "setPublicWhere",
+      ],
     },
   ],
   [

@@ -217,7 +217,7 @@ describe("smithable.auth.yml", () => {
       "smithableAuth: 0.1\nsignIn: { providers: [google] }\ndefaultAccess: private\n",
     );
     expect(auth.auth).toEqual({
-      signIn: { providers: ["google"], selfSignUp: true },
+      signIn: { providers: ["google"], selfSignUp: true, changeOwnName: true },
       defaultAccess: "private",
       roles: [
         { name: "admin", grants: "all" },
@@ -401,6 +401,18 @@ ${access}`;
     });
   });
 
+  test("names left to administrators need a users page, where they give them", () => {
+    const locked =
+      "smithableAuth: 0.1\nsignIn: { providers: [google], changeOwnName: false }\ndefaultAccess: private\nroles: { admin: all, member: { pages: all } }\nadmins: [owner@studio.ax]\n";
+    expect(codes(locked)).toEqual(["error no-users-page"]);
+    const { auth } = load(`${SPEC}  team: { users: manage }\n`, locked);
+    expect(auth.diagnostics).toEqual([]);
+    expect(auth.auth?.signIn).toMatchObject({ selfSignUp: true, changeOwnName: false });
+    expect(codes(locked.replace("changeOwnName: false", "changeOwnName: admins"))).toContain(
+      "error expected-boolean",
+    );
+  });
+
   test("closed sign-up needs a users page, and a users page needs sign-in", () => {
     const team = `${SPEC}  team: { users: manage }\n`;
     const closed =
@@ -408,7 +420,11 @@ ${access}`;
     expect(codes(closed)).toEqual(["error no-users-page"]);
     const { auth, ir } = load(team, closed);
     expect(auth.diagnostics).toEqual([]);
-    expect(auth.auth?.signIn).toEqual({ providers: ["google"], selfSignUp: false });
+    expect(auth.auth?.signIn).toEqual({
+      providers: ["google"],
+      selfSignUp: false,
+      changeOwnName: true,
+    });
     const teamPage = ir?.pages.find((p) => p.id === "team");
     expect(teamPage && pageAccess(teamPage, auth.auth as AuthIR)).toEqual({
       public: false,

@@ -260,6 +260,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="film-pause"",
     "data-part="ai-mark"",
   ],
+  "src/kit/NameDialog.tsx": [
+    "data-part="name"",
+  ],
   "src/kit/Onboarding.tsx": [
     "data-kit="onboarding"",
   ],

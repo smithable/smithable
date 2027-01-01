@@ -4693,6 +4693,7 @@ async function apiAuthFlow(dir, port) {
       ],
       ["setProviders", "email", "google", "facebook"],
       ["setSignUp", "anyone"],
+      ["setNameChange", "admins"],
     ],
     env,
     async (browser, base) => {
@@ -4715,6 +4716,46 @@ async function apiAuthFlow(dir, port) {
       const page = await browser.newPage();
       await signInAs(page, base, "admin");
       await open(page, `${base}/team`);
+      // Names are the administrators' here: one gives the newcomer theirs, and a member neither
+      // finds it in the menu nor goes round it.
+      const nameOf = (email) =>
+        query(dir, "select email, name from user").find((row) => row.email === email)?.name;
+      const row = page.getByRole("row").filter({ hasText: newcomer });
+      await row.getByRole("button", { name: "Change name", exact: true }).click();
+      const naming = page.locator('dialog[data-part="name"]');
+      await naming.getByRole("textbox").fill("New Member");
+      await naming.getByRole("button", { name: "Save changes", exact: true }).click();
+      await naming.waitFor({ state: "detached" });
+      const given = nameOf(newcomer);
+      const [line] = query(
+        dir,
+        "select details from audit_log where action='name changed' order by id desc limit 1",
+      );
+      const colleague = await browser.newPage();
+      await signInAs(colleague, base, "member");
+      await open(colleague, `${base}/tasks`);
+      const own = nameOf("dev-member@example.com");
+      const offered = await colleague.getByRole("button", { name: own, exact: true }).count();
+      const round = await colleague.evaluate(() =>
+        fetch("/api/auth/update-user", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "Round it" }),
+        }).then((answer) => answer.status),
+      );
+      if (
+        specFailed(
+          "names-by-admins",
+          given !== "New Member" ||
+            JSON.parse(line?.details ?? "{}").after !== "New Member" ||
+            !own ||
+            offered > 0 ||
+            round !== 404 ||
+            nameOf("dev-member@example.com") !== own,
+        )
+      )
+        throw new Error("only an administrator must change a name, and the log must say so");
+      await colleague.close();
       const make = keyMaker(page, base);
       const member = await make("Action only", "member");
       const assistant = await make("Write only", "assistant");
@@ -11410,7 +11451,8 @@ async function visualChecks(dir, base) {
     "/sign-in",
   ];
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  let page = await context.newPage();
   const problems = [];
   try {
     if (!readFileSync(join(dir, "smithable.auth.yml"), "utf8").includes("signIn: none"))
@@ -11420,6 +11462,11 @@ async function visualChecks(dir, base) {
         [1440, 900],
         [390, 844],
       ]) {
+        // A tab of its own for each pass, signed in as the last: the pages of all four in one tab took
+        // it to 4 GB in the largest example, where Chromium stops and a page never gets live (T7163).
+        const last = page;
+        page = await context.newPage();
+        await last.close();
         // Under "reduce motion", so no element is read in the middle of easing in.
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height });
@@ -16442,7 +16489,9 @@ test("the session cookie's name and attributes", async () => {
     // A step's failure is reported already; anything else (a mistake in this script) is not,
     // and must not pass as a green run.
     if (failures.length === reported) {
-      console.log(`  ✗ ${error instanceof Error ? error.stack : error}`);
+      // The message as it is now (open() adds the page and what it waited for), which the stack has not.
+      const at = error instanceof Error ? (error.stack?.match(/^ {4}at .*$/gm) ?? []) : [];
+      console.log(`  ✗ ${[error instanceof Error ? error.message : error, ...at].join("\n")}`);
       failures.push(`${example}: unexpected error`);
     }
     // Continue with the next example.
