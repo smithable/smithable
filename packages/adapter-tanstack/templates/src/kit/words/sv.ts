@@ -362,6 +362,7 @@ export const w = {
   editsWillBeLost: "Det du har skrivit i formuläret är inte sparat.",
   fieldsToFix: (n: number) => (n === 1 ? "1 fält att rätta:" : `${n} fält att rätta:`),
   keepEditing: "Fortsätt redigera",
+  discardChanges: "Kasta ändringarna",
   leaveWithout: "Lämna utan att spara",
   leaveWithoutSaving: "Lämna utan att spara?",
   trashKeepsIt: "Den ligger kvar i papperskorgen i 30 dagar och kan återställas där.",
@@ -375,6 +376,8 @@ export const w = {
   choosePictures: "Välj bilder",
   chooseSomeone: "Välj någon",
   close: "Stäng",
+  closeNamed: (name: string) => `Stäng ${name}`,
+  finishingChanges: "Vänta tills ändringarna är klara.",
   closeMenu: "Stäng menyn",
   code: "Kod",
   codeKept:

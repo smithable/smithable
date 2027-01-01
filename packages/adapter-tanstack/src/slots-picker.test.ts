@@ -26,6 +26,9 @@ vi.mock("react", () => {
     useState,
     useRef,
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useLayoutEffect: () => {},
+    useEffectEvent: (effect: unknown) => effect,
+    useImperativeHandle: () => {},
     useId: () => `${hooks.at}#${hooks.cursor++}`,
     useEffect: (effect: () => unknown, deps: unknown[] = []) => {
       const held = (useRef({}) as { current: Held }).current;

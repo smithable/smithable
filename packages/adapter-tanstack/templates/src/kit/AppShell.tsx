@@ -1,17 +1,17 @@
 // Smithable app kit: the application frame with navigation menus and the signed-in user; the
 // menu stays in view while the page scrolls (a sidebar on wide screens, a bar at the top on a phone).
 import { Link, type LinkProps } from "@tanstack/react-router";
-import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
+import { LogOut, type LucideIcon, Menu } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { nameLetters } from "./app-name";
 import { ConsentSettings } from "./Consent";
+import { DialogClose } from "./Dialog";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
 import { NameDialog } from "./NameDialog";
-import { PersonTime } from "./PersonTime";
 import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
 import { useTextApp } from "./text-zone";
@@ -192,14 +192,11 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
           <p data-part="app-name" className="min-w-0 text-lg font-bold [overflow-wrap:anywhere]">
             <AppName {...shell} wrap onNavigate={() => drawer.current?.close()} />
           </p>
-          <button
-            type="button"
-            aria-label={w.closeMenu}
+          <DialogClose
+            name={w.menu}
             className={`${sidebarItem} size-11 justify-center px-0`}
             onClick={() => drawer.current?.close()}
-          >
-            <X aria-hidden className="size-6" />
-          </button>
+          />
         </div>
         <Navigation {...bare} onNavigate={() => drawer.current?.close()} />
       </dialog>
@@ -464,13 +461,11 @@ function Navigation({
                 {w.signIn}
               </AppLink>
             ))}
-          <SettingsButton className="lg:size-11 lg:[&>svg]:size-5">
-            {viewer && (onTime || settings) && (
-              <>
-                {onTime && <PersonTime onTime={onTime} />}
-                {settings}
-              </>
-            )}
+          <SettingsButton
+            className="lg:size-11 lg:[&>svg]:size-5"
+            onTime={viewer ? onTime : undefined}
+          >
+            {viewer && settings}
           </SettingsButton>
         </div>
       </div>

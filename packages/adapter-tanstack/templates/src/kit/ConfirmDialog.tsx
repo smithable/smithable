@@ -1,7 +1,8 @@
-// Smithable app kit: the question before something is deleted or removed. Cancel is its first
-// button: a dialog opens with the focus there, so Enter pressed twice deletes nothing.
+// Smithable app kit: the question before something is deleted or removed. Initial focus is on a
+// dismissal control, so Enter pressed twice deletes nothing.
 import { type ReactNode, type RefObject, useId } from "react";
 import { Button } from "#/components/ui/button";
+import { Dialog } from "./Dialog";
 import { w } from "./words";
 
 export function ConfirmDialog({
@@ -28,14 +29,16 @@ export function ConfirmDialog({
 }) {
   const id = useId();
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       aria-labelledby={`${id}title`}
-      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
+      heading={
+        <h2 id={`${id}title`} className="text-lg">
+          {title}
+        </h2>
+      }
+      className="m-auto w-[calc(100%-2.5rem)] max-w-md border bg-card p-0 text-card-foreground backdrop:bg-black/50"
     >
-      <h2 id={`${id}title`} className="text-lg">
-        {title}
-      </h2>
       {children}
       {waits && (
         <p id={`${id}waits`} className="mt-4 text-sm text-muted-foreground">
@@ -56,6 +59,6 @@ export function ConfirmDialog({
           {action}
         </Button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
