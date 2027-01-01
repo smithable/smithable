@@ -162,7 +162,26 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           ...(before?.failed ? { unseen: true as const } : {}),
         }
       : undefined;
-    if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
+    if (!proposal)
+      return json({
+        kind: "failed",
+        reason: "spec-errors",
+        message: "The spec has errors.",
+        usage: "",
+        id,
+      });
+    if (proposal.kind === "failed") {
+      // The pending proposal keeps the diagnostic for its report, away from the conversation.
+      return json({
+        kind: proposal.kind,
+        reason: proposal.reason,
+        message: proposal.reason === "no-model" ? proposal.message : "",
+        ...(proposal.reason === "not-applied" && proposal.plain ? { plain: proposal.plain } : {}),
+        id,
+        usage: usageLine(proposal.usage),
+        ...(smithReportOffered(proposal) ? { report: "offer" } : {}),
+      });
+    }
     if (proposal.kind === "style") {
       // Where it applies is asked each time, never guessed (smith-style-rules.md); the answer
       // places the rule (/api/style/place).
@@ -199,6 +218,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   }
   // "Do the part I can" (honest-plan.md §3): the plan's part as the ordinary change it is, with its
   // consequences and an Apply of its own. Bound to the plan by its id: an older one starts nothing.
+  // This route only selects already checked operations from a plan. It never asks a model.
   if (req.method === "POST" && url.pathname === "/api/ask/part") {
     const { id, scope } = await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
@@ -210,7 +230,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     if (!current || !part)
       return json({
         kind: "failed",
+        reason: "not-applied",
         message: "That plan is no longer the latest one; ask again.",
+        plain: "That plan is no longer the latest one. Ask again for the change.",
         usage: "",
         id,
       });

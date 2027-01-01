@@ -554,7 +554,8 @@ async function drafted(answers: Answer[], description = ROOFER, teamSendsForm = 
   };
 }
 const PUBLIC = { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] };
-const ENQUIRY = { email: "email!", message: "text!", about: "Project" };
+/** What it is about has to be chosen, which a form's visitor cannot. */
+const ENQUIRY = { email: "email!", message: "text!", about: "Project!" };
 const FIRST = [
   { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
   { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
@@ -586,7 +587,7 @@ test("what a draft promises and lacks goes back to the model once, and what it a
   for (const what of [CONTACT, FORM, PHOTOS])
     expect(prompts[1]).toContain(`not in the app: ${what}`);
   expect(prompts[1]).not.toContain("not in the app: a page");
-  expect(prompts[1]).toContain("Enquiry has about: take that field away first");
+  expect(prompts[1]).toContain("Enquiry.about must have one: make it optional first (changeField)");
   // The section is there now; the details themselves are the owner's to give, and no round asks.
   expect(prompts).toHaveLength(2);
   expect(missing).toEqual([CONTACT]);
@@ -610,7 +611,7 @@ test("a form read as the team's own to send is not asked of the draft", async ()
 test("a remedy that is refused goes back with the reason, twice at most", async () => {
   const { prompts, missing } = await drafted([FIRST, [ADD_PHOTOS, ADD_FORM], [UNLINK, ADD_FORM]]);
   expect(prompts[2]).toContain("Your addSection was refused");
-  expect(prompts[2]).toContain("cannot link to other records");
+  expect(prompts[2]).toContain("cannot require a link to another record (Enquiry.about)");
   expect(missing).toEqual([CONTACT]);
 
   const wrong = ["One", "Two", "Three", "Four"].map((model) => [

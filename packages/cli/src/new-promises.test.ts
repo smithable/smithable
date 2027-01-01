@@ -131,6 +131,58 @@ test("new --describe says what its first version lacks, after the model had its 
   expect(told.join("")).toContain(photos);
 });
 
+test("a form only on a page that is then kept private is put on one that stays open", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
+  const enquiry = { project: "Project", name: "string!", email: "email!", message: "text!" };
+  const operations = [
+    { op: "setApp", args: { name: "Fairweather", description: "A roofing firm's work." } },
+    { op: "addModel", args: { model: "Project", fields: { name: "string!", about: "text" } } },
+    { op: "addModel", args: { model: "Enquiry", fields: enquiry } },
+    { op: "addPage", args: { page: "projects", model: "Project" } },
+    { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+    { op: "addLandingPage", args: { page: "home" } },
+    { op: "addSection", args: { page: "home", section: "contact" } },
+    { op: "setHeroButtons", args: { page: "home", buttonSection: "contact" } },
+    { op: "setContact", args: { page: "projects", keep: "Enquiry" } },
+    {
+      op: "setPublic",
+      args: { pages: ["home", "projects"], read: ["Project"], create: ["Enquiry"] },
+    },
+  ];
+  const asked: string[] = [];
+  calls.complete.mockImplementation(async ({ user }: { user: string }) => {
+    asked.push(user);
+    const answer = user.includes("The app is valid") ? { operations: [] } : { operations };
+    return { text: JSON.stringify(answer), model: "fixture", inputTokens: 1, outputTokens: 1 };
+  });
+  let made: Record<string, string> = {};
+  let shown: Assumption[] = [];
+  try {
+    await create(`${tempDir("smithable-form-")}/app`, { out: () => {}, err: () => {} }, "records", {
+      describe: "A roofing firm's site. Visitors see our projects and send an enquiry.",
+      yes: true,
+      installed: true,
+      sampleData: false,
+      onDraft: (drafted, assumptions) => {
+        made = drafted;
+        shown = assumptions ?? [];
+      },
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  const said = shown.map((a) => a.chosen).join("\n");
+  // The draft's own check saw the projects page open, with the form on it.
+  expect(asked.join()).not.toContain("not in the app: a form");
+  expect(made["smithable.auth.yml"]).toMatch(/pages: ?\[ ?home ?\]/);
+  expect(made["smithable.auth.yml"]).not.toContain("read: [");
+  expect(made["smithable.yml"]).toMatch(/contact:\n +form: Enquiry/);
+  expect(said).toContain(
+    "The form on the home page: it adds an enquiry, which visitors cannot read",
+  );
+  expect(said).not.toContain("A first version without a form");
+});
+
 test("a form the model read as the team's own to send is not said to be missing", async () => {
   vi.stubEnv("SMITHABLE_NO_PICTURES", "1");
   const describe = "Visitors read our news and our new drivers can fill in the feedback form.";

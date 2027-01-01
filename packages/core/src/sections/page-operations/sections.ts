@@ -119,7 +119,10 @@ export const addSection: Operation<{
       },
       form: refTo(
         { ref: "model", label: "Form for" },
-        { description: "A contact section's form: the model visitors add." },
+        {
+          description:
+            "A contact section's form: the model visitors add. A contact section that is there without a form gets it, and keeps its place and its texts.",
+        },
       ),
       button: refTo(
         { ref: "page", label: "Button opens" },
@@ -147,7 +150,10 @@ export const addSection: Operation<{
     },
   },
   positional: ["page", "section"],
-  describe: ({ page, section }) => `Add a ${section} section to the ${page} page`,
+  describe: ({ page, section, form }, ir) =>
+    ir.pages.find((p) => p.id === page)?.sections.some((s) => s.name === section)
+      ? `Put a form for ${form} in the ${section} section of the ${page} page`
+      : `Add a ${section} section to the ${page} page`,
   destructive: () => false,
   apply(
     { spec, auth },
@@ -171,7 +177,16 @@ export const addSection: Operation<{
   ) {
     const existing = ir.pages.find((p) => p.id === page);
     if (!existing) throw noSuch("page", page, ir);
-    if (existing.sections.some((s) => s.name === section))
+    const there = existing.sections.find((s) => s.name === section);
+    // A contact section without a form gets it where it is: taken away for one with a form, it
+    // would lose its texts, and a button that leads to it would lead nowhere.
+    const filled =
+      form &&
+      there?.kind === "contact" &&
+      !there.form &&
+      (kind ?? "contact") === "contact" &&
+      !(records || custom || text || calculator || button || view || starts || where);
+    if (there && !filled)
       throw takenIn(
         page,
         "section",
@@ -195,7 +210,8 @@ export const addSection: Operation<{
         throw new OperationError("A calculator needs at least one field, e.g. price=money.");
       for (const [f, value] of Object.entries(calculator)) checkFieldArg(f, value);
     }
-    const named = kind ?? ((KINDS as readonly string[]).includes(section) ? section : undefined);
+    const named =
+      kind ?? ((KINDS as readonly string[]).includes(section) ? section : there && "contact");
     if (!records && !custom && !text && !calculator && !named)
       throw new OperationError(
         `There is no section kind "${section}". Kinds: ${KINDS.join(", ")}; or give it records, text or custom.`,
@@ -222,7 +238,15 @@ export const addSection: Operation<{
       ...(kind ? { [kind]: null } : {}),
       ...(calculator ? { calculator: { fields: calculator as Record<string, YamlValue> } } : {}),
     };
-    placeSection(spec, existing, section, options, { before, after, footer: named === "footer" });
+    if (there) {
+      const at = [...sectionsPath(existing), section];
+      spec.set(at, {
+        ...((spec.get(at) ?? {}) as Record<string, YamlValue>),
+        form: form as string,
+      });
+      if (before || after) moveBy(spec, existing, section, { before, after });
+    } else
+      placeSection(spec, existing, section, options, { before, after, footer: named === "footer" });
 
     if (!form || named !== "contact" || !auth) return [];
     const access = validateAuth({ path: "smithable.auth.yml", text: auth.text }).auth;
@@ -256,26 +280,35 @@ function placeSection(
   if (spec.has(path) && spec.get(path) != null) spec.add(path, section, options);
   else if (spec.has(path)) spec.set(path, { [section]: options });
   else spec.add(["pages", page], path[2] as string, { [section]: options });
-  const other = where.before ?? where.after;
-  if (other) {
-    // Placed where it was asked: among the sections as written.
-    const names = Object.keys((spec.get(path) ?? {}) as object);
-    // The new section is written by now, and cannot be placed by itself.
-    const anchors = names.filter((name) => name !== section);
-    if (!anchors.includes(other))
-      throw new OperationError(
-        `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
-        {
-          hint: nearOrNames(other, anchors, `sections of ${page} to place it by`),
-          plain: plainMissingIn(page, "section", other, anchors),
-        },
-      );
-    spec.move(path, section, where.before ? { before: where.before } : { after: other });
-  } else {
+  if (where.before ?? where.after) moveBy(spec, existing, section, where);
+  else {
     const footer = existing.sections.find((s) => s.kind === "footer" && !s.own);
     if (footer && !where.footer && spec.has([...path, footer.name]))
       spec.move(path, section, { before: footer.name });
   }
+}
+
+/** Places a section, written by now, where it was asked: by another among the sections as written. */
+function moveBy(
+  spec: YamlEditor,
+  existing: PageIR,
+  section: string,
+  { before, after }: { before?: string | undefined; after?: string | undefined },
+): void {
+  const page = existing.id;
+  const path = sectionsPath(existing);
+  const other = before ?? after ?? "";
+  // It cannot be placed by itself.
+  const anchors = Object.keys((spec.get(path) ?? {}) as object).filter((name) => name !== section);
+  if (!anchors.includes(other))
+    throw new OperationError(
+      `The ${page} page has no section named "${other}" among its sections as written${existing.sections.some((s) => s.name === other) ? " (a page kind's own part is placed with moveSection first)" : ""}.`,
+      {
+        hint: nearOrNames(other, anchors, `sections of ${page} to place it by`),
+        plain: plainMissingIn(page, "section", other, anchors),
+      },
+    );
+  spec.move(path, section, before ? { before } : { after: other });
 }
 
 /** A chart's measure, as a tile and a chart section take it. */

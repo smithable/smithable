@@ -388,8 +388,9 @@ const formNodes = new WeakMap<PageSection, ParsedNode>();
 
 /**
  * Visitors fill in a contact section's form: they cannot pick other records, which would show
- * them. A reference that may stay empty and that a record page's contact block fills (`contact:
- * { keep }` on a page of the records it refers to) is left out of this form instead.
+ * them. A reference that may stay empty is left out of this form instead: staff set it later, or a
+ * record page's contact block fills it (`contact: { keep }` on a page of the records it refers to).
+ * One required while a condition holds is refused too, unless such a block fills it.
  */
 export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]): void {
   for (const page of pages)
@@ -403,18 +404,23 @@ export function checkForms(ctx: ParseContext, pages: PageIR[], models: ModelIR[]
             !f.type.many &&
             !f.formula &&
             (f.required ||
-              !pages.some((p) => p.contact?.keep === section.form && p.contact?.link === f.name)),
+              (f.requiredWhen &&
+                !pages.some(
+                  (p) => p.contact?.keep === section.form && p.contact?.link === f.name,
+                ))),
         );
-      if (at && links?.length)
+      if (at && links?.length) {
+        const names = links.map((f) => `${section.form}.${f.name}`).join(", ");
         ctx.error(
           at,
           "invalid-value",
-          `A contact form's model cannot link to other records (${section.form} has ${links.map((f) => f.name).join(", ")}): visitors would have to choose among them.`,
-          "Use a model of its own for messages, e.g. Message with name, email and message.",
+          `A contact form's model cannot require a link to another record (${names}): visitors would have to choose among them.`,
+          `Make ${names} optional, and the form leaves it out; or use a model of its own for messages, e.g. Message with name, email and message.`,
           plainly(
-            `The contact form cannot use ${called(section.form ?? "")}: its ${links.length > 1 ? "fields" : "field"} ${links.map((f) => called(f.name)).join(" and ")} ${links.length > 1 ? "link" : "links"} to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.`,
+            `The contact form cannot use ${called(section.form ?? "")}: its ${links.length > 1 ? "fields" : "field"} ${links.map((f) => called(f.name)).join(" and ")} must link to another record, which a visitor would have to choose. Make ${links.length > 1 ? "them" : "it"} optional, or give the form its own kind of record, such as “Message” with a name, an email and a message.`,
           ),
         );
+      }
     }
 }
 

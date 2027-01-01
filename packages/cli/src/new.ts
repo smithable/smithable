@@ -100,7 +100,7 @@ import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-p
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { publicReading, settledRoles } from "./new-roles.js";
 import { sampleSpec } from "./new-site-samples.js";
-import { formAsAnswered } from "./new-visitor-form.js";
+import { withVisitorForm } from "./new-visitor-form.js";
 import { pausedText } from "./paused.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
@@ -901,9 +901,6 @@ async function createApp(
   const shown = publicReading(files);
   const kept = keptPrivate(files, given);
   files = kept.files;
-  // The form the owner said visitors may send, where the draft gave none; the buttons lead to it.
-  const form = draft && description && !website ? formAsAnswered(files, description) : { files };
-  files = form.files;
   if (given !== undefined && !website) files = withOpenButtons(files);
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
   else if (kept.assumption) {
@@ -912,7 +909,6 @@ async function createApp(
     options.onDraft?.(files, [kept.assumption]);
     options.onAssumptions?.([kept.assumption]);
   }
-  if (draft && form.assumption) draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
   const businessSubject = saved?.businessSubject ?? draft?.businessSubject;
   if (businessSubject) options.onBusinessSubject?.(businessSubject);
   if (draft && description) {
@@ -954,6 +950,13 @@ async function createApp(
         }
         files = offers.files;
         draft.assumptions = [...(draft.assumptions ?? []), ...offers.assumptions];
+      }
+      // Last of what settles who sees what (T7222): a form counts only on a page that visitors can
+      // still open, so one that is missing is put in now, and the buttons may lead to it.
+      const form = withVisitorForm(files, description, teamSendsForm);
+      if (form.assumption) {
+        files = withOpenButtons(form.files);
+        draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
       }
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
