@@ -116,6 +116,97 @@ test("what only a component reads loads nothing again, beside a section that loa
   expect(list).toContain("...partsSearch(s)");
 });
 
+const OWN = "{ type: bool, address: false }";
+
+test("what only the component gives is in no address, and is checked when it reads again", () => {
+  const at = app(`  reader: { custom: Reader, input: { strip: int, adults: ${OWN} } }\n`, {
+    pageLoads: ["Reader"],
+  });
+  const route = at("src/routes/reader/index.tsx") ?? "";
+  const asked = /const asked = [\s\S]*?\n\}\);\n/.exec(route)?.[0] ?? "";
+  expect(asked).toContain("strip: askedWhole(s.strip)");
+  // Neither the address nor what the first page loads can hold it.
+  expect(asked).not.toContain("adults");
+  expect(route).toContain("validateSearch: (s: Search) => optional({ ...asked(s) })");
+  expect(route).toContain("loaderDeps: ({ search }) => asked(search)");
+  expect(route).toContain("({ data: deps })");
+  expect(route).toContain(".validator((data: unknown) => given((data ?? {}) as Search))");
+  expect(route).toContain("adults: askedYesNo(s.adults)");
+  expect(route).toContain(
+    'refresh: async (own?: Pick<PageInput["reader"], "adults">) => (await getReaderData({ data: { ...asked(search), ...own } })).data',
+  );
+  expect(route).toContain("input: { strip: search.strip }");
+  expect(at("src/generated/custom.ts")).toContain(
+    '"reader": { strip?: number | undefined; adults?: boolean | undefined };',
+  );
+  const entries = JSON.parse(at(".smithable/answers.json") ?? "{}").entries;
+  expect(entries.find((e: { name: string }) => e.name === "page:reader")).toMatchObject({
+    input: { strip: "int" },
+    componentInput: { adults: "bool" },
+  });
+});
+
+test("a page asked only by its component has nothing in its address", () => {
+  const at = app(`  reader: { custom: Reader, input: { adults: ${OWN} } }\n`, {
+    pageLoads: ["Reader"],
+  });
+  const route = at("src/routes/reader/index.tsx") ?? "";
+  expect(route).not.toMatch(/validateSearch|useSearch|loaderDeps|const asked|setInput/);
+  expect(route).toContain("loader: () => getReaderData({ data: {} })");
+  expect(route).toContain("{ data: { ...own } }");
+});
+
+test("a section's component gives its own, and the other sections read as before", () => {
+  const at = app(
+    `  home: { route: /, landing: { hero: , strips: { custom: Strips, input: { adults: ${OWN} } }, board: { custom: Board, input: { week: int } } } }
+  visits: { crud: Visit, search: [title], sections: { strips: { custom: Strips, input: { adults: ${OWN} } } } }
+`,
+    { sectionLoads: ["Strips", "Board"] },
+  );
+  const home = at("src/routes/index.tsx") ?? "";
+  expect(home).toContain("loadStrips(caller, { adults: input.adults })");
+  expect(home).toContain('refresh: async (own?: Pick<SectionInput["home.strips"], "adults">) => {');
+  expect(home).toContain("{ data: { ...asked(search), ...own } }");
+  expect(home).toContain("refresh: async () => {");
+  expect(home).toContain("({ data: asked(search) })");
+  const parts = at("src/routes/visits/-visits-parts.tsx") ?? "";
+  expect(parts).not.toMatch(/partsSearch|const asked/);
+  expect(parts).toContain("export async function loadParts() {");
+  // The list beside it takes every key of the address as a filter, as it did.
+  expect(at("src/routes/visits/index.tsx")).not.toContain("partsSearch");
+});
+
+test("an app has the check of a component's own only when it uses it", () => {
+  const kit = (pages: string, loads = {}) => app(pages, loads)("src/kit/given-input.ts");
+  expect(kit(PLANNER, { pageLoads: ["Planner"] })).toBeUndefined();
+  expect(kit(`  reader: { custom: Reader, input: { adults: ${OWN} } }\n`)).toBeUndefined();
+  expect(
+    kit(`  reader: { custom: Reader, input: { adults: ${OWN} } }\n`, { pageLoads: ["Reader"] }),
+  ).toBeDefined();
+});
+
+test("a component's own value of another kind, and a name nobody asked for, are refused", async () => {
+  const { givenInput } = (await import("../templates/src/kit/given-input.ts" as string)) as {
+    givenInput: (sent: object, address: object, own: object) => object;
+  };
+  const { askedWhole, askedYesNo } = (await import(
+    "../templates/src/kit/page-input.ts" as string
+  )) as Record<"askedWhole" | "askedYesNo", (value: unknown) => unknown>;
+  const given = (s: Record<string, unknown>) =>
+    givenInput(s, { strip: askedWhole(s.strip) }, { adults: askedYesNo(s.adults) });
+  expect(given({})).toEqual({});
+  expect(given({ strip: 3, adults: true })).toEqual({ strip: 3, adults: true });
+  expect(given({ strip: undefined, adults: "" })).toEqual({});
+  for (const wrong of [
+    { adults: 1 },
+    { adults: null },
+    { adults: "yes" },
+    { toString: 1 },
+    { drafts: true },
+  ])
+    expect(() => given(wrong)).toThrow("not what this page is asked");
+});
+
 test("code may import the types of what its app is asked, and no others", () => {
   const types = (pages: string) =>
     surfaceOf(read(pages).ir as SpecIR)

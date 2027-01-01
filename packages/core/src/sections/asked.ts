@@ -1,9 +1,10 @@
 // What a page or a section of your own can be asked (`input: { day: date }`): values in the page's
-// address, as a list's search and filters are, checked before its `load` runs.
+// address, as a list's search and filters are, checked before its `load` runs. One with
+// `address: false` is never read there, so no link can choose it: only the component gives it.
 import type { ParsedNode } from "yaml";
-import { isScalar } from "yaml";
-import { mapEntries, type ParseContext, readString } from "../context.js";
-import type { FieldIR, PageIR } from "../ir.js";
+import { isMap, isScalar } from "yaml";
+import { checkKeys, mapEntries, type ParseContext, readString } from "../context.js";
+import type { AskedIR, PageIR } from "../ir.js";
 import type { JsonSchema } from "../section.js";
 import { parseFieldShorthand } from "./field-type.js";
 import { FIELD_NAME_PATTERN } from "./names.js";
@@ -16,14 +17,29 @@ export const ASKED_SCHEMA: JsonSchema = {
   description:
     "What a page or section of your own can be asked, kept in the page's address, e.g. { day: date, search: string }. Each is optional: string, int, decimal, date, bool or a choice (open | closed).",
   propertyNames: { pattern: FIELD_NAME_PATTERN.source },
-  additionalProperties: { type: "string", description: 'Field shorthand, e.g. "date".' },
+  additionalProperties: {
+    anyOf: [
+      { type: "string", description: 'Field shorthand, e.g. "date".' },
+      {
+        type: "object",
+        required: ["type", "address"],
+        additionalProperties: false,
+        description:
+          "A choice kept in the person's browser, which no link may make: only the component gives it, with refresh({ … }).",
+        properties: {
+          type: { type: "string", description: 'Field shorthand, e.g. "bool".' },
+          address: { enum: [false], description: "Never read from the page's address." },
+        },
+      },
+    ],
+  },
 };
 
 /** Where each input is written, for what is checked once the whole page is read. */
-const nodes = new WeakMap<FieldIR, ParsedNode>();
+const nodes = new WeakMap<AskedIR, ParsedNode>();
 
-export function readAsked(ctx: ParseContext, node: ParsedNode | null, where: string): FieldIR[] {
-  const fields: FieldIR[] = [];
+export function readAsked(ctx: ParseContext, node: ParsedNode | null, where: string): AskedIR[] {
+  const fields: AskedIR[] = [];
   const of = `the input of ${where}`;
   for (const { key, keyNode, value } of mapEntries(ctx, node, of) ?? []) {
     const wrong = (message: string, hint?: string) =>
@@ -36,10 +52,22 @@ export function readAsked(ctx: ParseContext, node: ParsedNode | null, where: str
       );
       continue;
     }
+    // The long form says that the address never gives it.
+    const long = isMap(value)
+      ? checkKeys(ctx, mapEntries(ctx, value, of) ?? [], `"${key}" in ${of}`, {
+          allowed: ["type", "address"],
+        })
+      : undefined;
+    const address = long?.find((e) => e.key === "address");
+    if (long && !(isScalar(address?.value) && address.value.value === false)) {
+      wrong('"address" is false or left out.', `Write it as ${key}: date, with its own kind.`);
+      continue;
+    }
+    const kind = long ? (long.find((e) => e.key === "type")?.value ?? null) : value;
     const text =
-      isScalar(value) && typeof value.value === "string"
-        ? value.value
-        : readString(ctx, value, `"${key}" in ${of}`);
+      isScalar(kind) && typeof kind.value === "string"
+        ? kind.value
+        : readString(ctx, kind, `"${key}" in ${of}`);
     if (text === undefined) continue;
     const parsed = parseFieldShorthand(text);
     if (!parsed.ok) {
@@ -55,7 +83,13 @@ export function readAsked(ctx: ParseContext, node: ParsedNode | null, where: str
     else if (unique || defaultText !== undefined)
       wrong('"unique" and defaults do not apply here.', "Choose the default in load.");
     else {
-      const field: FieldIR = { name: key, type, required: false, unique: false };
+      const field: AskedIR = {
+        name: key,
+        type,
+        required: false,
+        unique: false,
+        ...(long ? { address: false } : {}),
+      };
       nodes.set(field, keyNode);
       fields.push(field);
     }
@@ -93,8 +127,8 @@ function calendarNames(page: PageIR): string[] {
 }
 
 /** All a page can be asked: its own input and its sections', one value for a name they share. */
-export function askedOf(page: PageIR): FieldIR[] {
-  const all = new Map<string, FieldIR>();
+export function askedOf(page: PageIR): AskedIR[] {
+  const all = new Map<string, AskedIR>();
   for (const field of [...(page.input ?? []), ...page.sections.flatMap((s) => s.input ?? [])])
     if (!all.has(field.name)) all.set(field.name, field);
   return [...all.values()];
@@ -109,7 +143,7 @@ export function checkAsked(ctx: ParseContext, page: PageIR): void {
   const first = new Map(askedOf(page).map((f) => [f.name, f]));
   for (const field of [...(page.input ?? []), ...page.sections.flatMap((s) => s.input ?? [])]) {
     const at = nodes.get(field);
-    if (taken.has(field.name))
+    if (taken.has(field.name) && field.address !== false)
       ctx.error(
         at,
         "invalid-name",
@@ -122,6 +156,13 @@ export function checkAsked(ctx: ParseContext, page: PageIR): void {
         "invalid-field",
         `"${field.name}" is an input twice on page "${page.id}", as two kinds of value; the page's address has one "${field.name}".`,
         "Give both the same kind, or one of them another name.",
+      );
+    else if (first.get(field.name)?.address !== field.address)
+      ctx.error(
+        at,
+        "invalid-field",
+        `"${field.name}" is an input twice on page "${page.id}", in the address and never in it.`,
+        "Say address: false of both, or give one of them another name.",
       );
   }
 }

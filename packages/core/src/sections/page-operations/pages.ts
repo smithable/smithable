@@ -9,6 +9,7 @@ import { linkedSections } from "../../patterns/sections.js";
 import { called, noSection, noSuch, taken, unknownPages } from "../../plain.js";
 import { byDefault, siteTarget, writtenLink } from "../../site-menu.js";
 import { nearOrNames } from "../../suggest.js";
+import { ASKED_SCHEMA } from "../asked.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
 import { sectionsPath } from "./shared.js";
 
@@ -324,16 +325,22 @@ const setSiteButton: Operation<{ page: string; section?: string }> = {
 const setPageInput: Operation<{
   page: string;
   section?: string;
-  input: Record<string, string>;
+  input: Record<string, string | { type: string; address: false }>;
 }> = {
   name: "setPageInput",
   sets: [
     "smithable.yml:pages.*.input",
     "smithable.yml:pages.*.input.*",
+    "smithable.yml:pages.*.input.*.address",
+    "smithable.yml:pages.*.input.*.type",
     "smithable.yml:pages.*.landing.*.input",
     "smithable.yml:pages.*.landing.*.input.*",
+    "smithable.yml:pages.*.landing.*.input.*.address",
+    "smithable.yml:pages.*.landing.*.input.*.type",
     "smithable.yml:pages.*.sections.*.input",
     "smithable.yml:pages.*.sections.*.input.*",
+    "smithable.yml:pages.*.sections.*.input.*.address",
+    "smithable.yml:pages.*.sections.*.input.*.type",
   ],
   summary:
     "Set what a page of your own, or a section of your own, can be asked in the page's address (a day, a search, a choice): its load is given the values. An empty input takes it away. A list with search and filters comes first: it needs no code.",
@@ -348,10 +355,9 @@ const setPageInput: Operation<{
         { description: "The section of your own that is asked; left out, the page itself." },
       ),
       input: {
-        type: "object",
-        additionalProperties: { type: "string" },
+        ...ASKED_SCHEMA,
         description:
-          'Every input by its name, each optional: string, int, decimal, date, bool or a choice, e.g. { "day": "date", "status": "open | closed" }.',
+          'Every input by its name, each optional: string, int, decimal, date, bool or a choice, e.g. { "day": "date", "status": "open | closed" }. A choice kept in the browser, which no link may make: { "adults": { "type": "bool", "address": false } }.',
       },
     },
   },
@@ -377,8 +383,7 @@ const setPageInput: Operation<{
         },
       );
     const at = name === undefined ? ["pages", id] : [...sectionsPath(page), name];
-    if (Object.keys(input).length) spec.set([...at, "input"], input);
-    else spec.remove([...at, "input"]);
+    spec.put([...at, "input"], Object.keys(input).length ? input : undefined);
     return [];
   },
 };
