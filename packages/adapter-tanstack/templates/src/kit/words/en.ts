@@ -107,6 +107,7 @@ export const w = {
   /** What the activity log says was done, by the name an event is written down under; an app's
    * own actions go by their labels. */
   did: {
+    "failure seen": "failure marked as seen",
     "account created": "account created",
     called: "called",
     "call not made": "call not made",
@@ -183,6 +184,7 @@ export const w = {
   },
   /** The names of what a line of the activity log says besides (audit.server.ts), as it writes them. */
   detail: {
+    line: "line",
     action: "action",
     after: "after",
     amount: "amount",
@@ -865,6 +867,9 @@ export const w = {
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
   resumeTimerStep: "Carry on from here",
+  markSeen: "Mark as seen",
+  unseenFailures: "Unseen failures",
+  failureCount: (n: number) => `${n} ${n === 1 ? "thing" : "things"} could not be done`,
   sendAgain: "Send again",
   sendInvitation: "Send invitation",
   sendMeACode: "Send me a code",

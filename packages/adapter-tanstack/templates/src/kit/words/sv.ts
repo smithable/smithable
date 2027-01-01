@@ -98,6 +98,7 @@ export const w = {
   finish: "Klar",
   goOn: "Fortsätt",
   did: {
+    "failure seen": "misslyckandet markerades som sett",
     "account created": "skapade ett konto",
     called: "anropade",
     "call not made": "anrop inte gjort",
@@ -175,6 +176,7 @@ export const w = {
     "user removed": "tog bort användaren",
   },
   detail: {
+    line: "rad",
     action: "åtgärd",
     after: "efter",
     amount: "belopp",
@@ -829,6 +831,9 @@ export const w = {
   callsWaiting: (n: number) => `${n} anrop väntar på att adress och hemlighet anges.`,
   sentTo: "Skickat till",
   resumeTimerStep: "Fortsätt härifrån",
+  markSeen: "Markera som sett",
+  unseenFailures: "Osedda misslyckanden",
+  failureCount: (n: number) => `${n} ${n === 1 ? "sak" : "saker"} kunde inte göras`,
   sendAgain: "Skicka igen",
   sendInvitation: "Skicka inbjudan",
   sendMeACode: "Skicka mig en kod",
