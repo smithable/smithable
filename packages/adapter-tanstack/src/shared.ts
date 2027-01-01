@@ -172,6 +172,8 @@ export interface GenerateOptions {
   keepsPayments?: boolean;
   /** Sections of the project's own with a load file beside their component (found by the host). */
   sectionLoads?: string[];
+  /** Pages of the project's own with one, by component (found by the host). */
+  pageLoads?: string[];
   /**
    * The spec files in their order (smithable.yml, auth, ux, content, context, languages), for the
    * app card's version and AI policy (docs/design/app-card.md); the host reads them.

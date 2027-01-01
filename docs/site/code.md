@@ -208,7 +208,7 @@ $ smithable op addSection home uptime --custom Uptime
 
 The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
 
-A section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` exports `load`, which is given who is asking:
+A page or a section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` (for a page, `src/custom/pages/Planner.load.server.ts`) exports `load`, which is given who is asking:
 
 ```ts
 import type { Caller } from "#/generated/use/caller.server";
@@ -229,9 +229,11 @@ type Data = Awaited<ReturnType<typeof load>>;
 type Props = CustomSectionProps & { data: Data; refresh: () => Promise<Data> };
 ```
 
-The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+A page does the same with `CustomPageProps`.
 
-To update a section while it is open, call `await refresh()`. It repeats the page's read as the current viewer and returns just the section's new data. It throws if access is refused or the read fails. Catch that in the component so the rest of the page stays in place. The kiosk's `UpcomingStops` ignores late answers, hides expired stops and tries again after 15 seconds if the connection drops.
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. The page's own access is checked before `load` runs. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows; a page whose `load` does is refused, like any page they may not open. Any other error in it is the page's, so catch what may fail in a call to another service.
+
+To update a page or a section while it is open, call `await refresh()`. It repeats the page's read as the current viewer and returns the new data, for a section just its own. It throws if access is refused or the read fails. Catch that in the component so what is shown stays in place. The kiosk's `UpcomingStops` ignores late answers, hides expired stops and tries again after 15 seconds if the connection drops.
 
 A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 

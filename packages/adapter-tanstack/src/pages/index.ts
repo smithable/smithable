@@ -143,7 +143,13 @@ export const PAGE_GENERATORS: {
     routes: articlesRoutes,
   },
   custom: {
-    routes: (page, { t }) => ({ "index.tsx": customRoute(page, t) }),
+    routes: (page, { t, options }) => ({
+      "index.tsx": customRoute(
+        page,
+        t,
+        options.pageLoads?.includes(page.pattern.component) ?? false,
+      ),
+    }),
   },
   legal: {
     kit: ["src/kit/LegalPage.tsx"],

@@ -183,7 +183,8 @@ export function appFiles(
     customPages: customPages(dir),
     customKitModules: customKitImports(dir),
     ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
-    sectionLoads: sectionLoads(dir),
+    sectionLoads: loads(dir, "sections"),
+    pageLoads: loads(dir, "pages"),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
@@ -1116,6 +1117,6 @@ function customNames(dir: string, folder: string, end: string): string[] {
 /** Pages with their own component in src/custom/pages/<page>.tsx. */
 export const customPages = (dir: string): string[] => customNames(dir, "pages", ".tsx");
 
-/** Sections of the project's own that load records: src/custom/sections/<Component>.load.server.ts. */
-export const sectionLoads = (dir: string): string[] =>
-  customNames(dir, "sections", ".load.server.ts");
+/** Pages or sections of the project's own that load records: <Component>.load.server.ts beside them. */
+const loads = (dir: string, folder: "pages" | "sections"): string[] =>
+  customNames(dir, folder, ".load.server.ts");

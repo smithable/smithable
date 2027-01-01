@@ -7,6 +7,7 @@ import type { Viewer } from "#/kit/access";
 import { caller } from "#/kit/testing";
 import { Route as week } from "#/routes/calendarpage/index";
 import { Route as crud } from "#/routes/crudpage/index";
+import { Route as report } from "#/routes/custompage/index";
 
 const now = vi.hoisted(() => ({ viewer: null as unknown, read: 0 }));
 vi.mock("#/lib/viewer.server", () => ({ currentViewer: async () => now.viewer }));
@@ -74,4 +75,19 @@ test("a role that may not opens the page without them", async () => {
     expect(loaded).toContain("Ada");
     expect(loaded).not.toContain("Members only");
   }
+});
+
+// A page of the project's own: what its load file gives, after the page's own rule.
+const own = async (viewer: Viewer | null) => {
+  now.viewer = viewer;
+  return JSON.stringify(await (report.options.loader as unknown as () => Promise<unknown>)());
+};
+
+test("a page's own load gives a role what it may read", async () => {
+  expect(await own(member)).toContain('"Members only"');
+});
+
+test("a page's own load gives another role nothing of theirs, and a visitor is refused", async () => {
+  expect(await own(guest)).toBe('{"data":{"titles":[]}}');
+  await expect(own(null)).rejects.toMatchObject({ status: 401 });
 });

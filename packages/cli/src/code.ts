@@ -706,7 +706,7 @@ ${
 Rules:
 - Change only files in src/custom/. Everything else is generated or owned by Smithable, and changes there are undone.
 - Import only what is listed under "What custom code may use" below, and the other files in src/custom/. Records are read and changed through the functions there, which keep the access rules; pass them the caller the function is given, or await currentCaller(). Never #/db, drizzle-orm, process.env or Node's modules. Smithable checks every file you change, all of it: what a file used from elsewhere before you came goes too.
-- A landing section with a <Component>.load.server.ts file gets data from load(caller). To update it, await the refresh() prop. It returns fresh data for this section as the current viewer or throws. Handle errors locally and ignore late answers, as in the kiosk's UpcomingStops.
+- A page or section of the owner's own shows records through a <Component>.load.server.ts file beside it, which exports load(caller): the component gets what it returns as its data prop. To update it, await the refresh() prop. It returns fresh data for this page or section as the current viewer or throws. Handle errors locally and ignore late answers, as in the kiosk's UpcomingStops.
 - Keep the exported function's name and signature; its types come from src/generated/.
 - For each rule of this part that you implement, put "// implements rule <id>" above the code, and a Vitest test named "rule <id>: …" in src/custom/ next to it.
 ${own.length ? `- These files are the owner's own: ${own.join(", ")}. Do not change them. A file that uses one already may go on using it; no other file may start to.\n` : ""}${examplesRule}- Finish when "pnpm typecheck" passes; Smithable runs the tests afterwards.
