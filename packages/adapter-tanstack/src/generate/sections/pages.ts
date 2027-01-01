@@ -123,6 +123,7 @@ export const pages: SectionGenerator = {
             : [],
         ),
       ];
+      for (const file of [...actions, ...routes]) ctx.pageOf?.set(file.path, page);
       return [...actions, ...routes, ...modules, ...own];
     }),
 };

@@ -133,6 +133,8 @@ export interface GeneratedFile {
 
 /** What every generator gets: the IR, its texts, sign-in, presentation and the options. */
 export interface GenContext {
+  /** The spec page behind each route and its supporting modules. */
+  pageOf?: Map<string, PageIR>;
   ir: SpecIR;
   t: Texts;
   auth: AuthIR;

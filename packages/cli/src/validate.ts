@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
+import { explainAnswers, marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
   type AskIR,
   type AuthIR,
@@ -73,6 +73,7 @@ import {
   explainThemes,
 } from "./defaults-explained.js";
 import { readFilm, sizeProblems } from "./film-check.js";
+import { appFiles } from "./generate.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { mediaFindings } from "./media-cache.js";
@@ -271,12 +272,8 @@ export function validate(
     return valid ? 0 : 1;
   }
   const found: Diagnostic[] = [];
-  const { ir, path, auth, ux, themes, content, samples } = loadSpec(
-    target,
-    io,
-    extraPlugins,
-    found,
-  );
+  const loaded = loadSpec(target, io, extraPlugins, found);
+  const { ir, path, auth, ux, themes, content, samples } = loaded;
   // Studio loads specs too and names its own next step, so this one is the command's alone.
   if (!ir && !existsSync(path))
     io.err("Run this in a project's folder, or make a project with smithable new my-app.\n");
@@ -343,6 +340,12 @@ export function validate(
     );
   }
   if (explain && shown.auth) {
+    io.out(
+      `${explainAnswers(
+        appFiles(dirname(path), { ...loaded, ...shown, auth: shown.auth }, {}),
+        shown.auth,
+      )}\n`,
+    );
     if (explanation) io.out(`\n${explanation.lines.join("\n")}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);

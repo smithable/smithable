@@ -4,6 +4,17 @@ import { devDomain, hasSignIn } from "./auth.js";
 import { startPages } from "./pages/root.js";
 import { HEADER, join, type Texts } from "./shared.js";
 
+// Keep this retry loop independent of project text so its test can run it on a fake page.
+export const openForMailedCode = `  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto("/sign-in", { timeout: 20_000 });
+      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
+      break;
+    } catch (error) {
+      if (attempt === 3) throw error;
+    }
+  }`;
+
 /**
  * Smoke tests generated from the pages (ARCHITECTURE §12): public pages open for a visitor,
  * protected ones send a visitor to sign-in, and every role opens each page it may, without
@@ -195,15 +206,7 @@ test("signing in with a code from the outbox", async ({ page }) => {
   const address = \`dev-code-\${Date.now()}@${devDomain(auth)}\`;
   // A script that did not load leaves the page without its handlers: open it again, as signIn does.
   test.setTimeout(180_000); // three openings of at most 40 s each, and the minute a test has
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await page.goto("/sign-in", { timeout: 20_000 });
-      await page.locator('body[data-hydrated="true"]').waitFor({ timeout: 20_000 });
-      break;
-    } catch (error) {
-      if (attempt === 3) throw error;
-    }
-  }
+${openForMailedCode}
   await page.locator("#sign-in-email").fill(address);
   await page.locator('form[data-part="email"] button[type="submit"]').click();
   // The page asks for the code (its words differ when the mail stays in the outbox).

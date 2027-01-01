@@ -55,6 +55,8 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 
 Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
 
+**A section with a load file** receives `data` and `refresh()`. Both use the same page function with the current viewer and the page's access rule. Refresh resolves to the new data for that section and throws on failure or refusal. The component decides when to update its display. The kiosk's `UpcomingStops` discards late answers and keeps the remaining stops if the connection drops.
+
 **A customized page starts from generated code,** so it imports what the generated page does (`#/kit/ModelTable`, the model's own server functions). The generator can make that starting file again at any time. What it imports is allowed in that one file, and nothing more.
 
 **A use module is a thin file.** It hands the call on to `<model>Data` and has only the arguments a caller outside the generated code should give:

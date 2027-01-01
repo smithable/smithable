@@ -225,10 +225,13 @@ Run `smithable generate` once after making the file. The page then calls `load` 
 import type { CustomSectionProps } from "#/generated/custom";
 import type { load } from "./Uptime.load.server";
 
-type Props = CustomSectionProps & { data: Awaited<ReturnType<typeof load>> };
+type Data = Awaited<ReturnType<typeof load>>;
+type Props = CustomSectionProps & { data: Data; refresh: () => Promise<Data> };
 ```
 
-The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own, or a section that asks again while it is open, calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+
+To update a section while it is open, call `await refresh()`. It repeats the page's read as the current viewer and returns just the section's new data. It throws if access is refused or the read fails. Catch that in the component so the rest of the page stays in place. The kiosk's `UpcomingStops` ignores late answers, hides expired stops and tries again after 15 seconds if the connection drops.
 
 A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 

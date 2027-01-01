@@ -1,8 +1,10 @@
 import { parse } from "@babel/parser";
 import {
+  type Allowed,
   type AuthIR,
   type ContentIR,
   LANGUAGES,
+  modelAccess,
   type SpecIR,
   validateAuth,
   validateContent,
@@ -16,6 +18,7 @@ import {
   type GeneratedFile,
   generateApp,
 } from "./generate.js";
+import { openForMailedCode } from "./smoke.js";
 import { SURFACE } from "./surface.js";
 import { TEMPLATES } from "./templates.gen.js";
 
@@ -115,6 +118,43 @@ const generatedExamples = Object.entries(examples)
     const spec = ir(path, text);
     return { path, text, auth, spec, files: generateApp(spec, { ...options, auth }) };
   });
+
+test("import and record history list the callers their handlers accept across the examples", () => {
+  let publicForms = 0;
+  let histories = 0;
+  for (const { files, auth, spec } of generatedExamples) {
+    const sources = new Map(files.map((file) => [file.path, file.content]));
+    const { entries } = JSON.parse(sources.get(".smithable/answers.json") ?? "");
+    for (const { handler, file, access, source } of entries as {
+      handler?: string;
+      file?: string;
+      access: Allowed;
+      source: string;
+    }[]) {
+      if (!file) continue;
+      if (handler === "getHistory") {
+        histories++;
+        expect(sources.get(file)).toContain('if (viewer?.role !== "admin") return null');
+        expect(access).toEqual({ public: false, roles: ["admin"], owner: false });
+      } else if (file.endsWith(".import.ts") && handler?.startsWith("import")) {
+        expect(sources.get("src/kit/import.server.ts")).toContain(
+          "!o.viewer || !allows(o.access, o.viewer)",
+        );
+        const model = spec.models.find((m) => source === `models.${m.name}`);
+        if (!model) throw new Error(source);
+        const { create } = modelAccess(model, auth);
+        if (create.public) publicForms++;
+        expect(access).toEqual({
+          public: false,
+          roles: create.public ? auth.roles.map((r) => r.name) : create.roles,
+          owner: false,
+        });
+      }
+    }
+  }
+  expect(publicForms).toBeGreaterThan(0);
+  expect(histories).toBeGreaterThan(0);
+});
 
 function kitReferences(files: GeneratedFile[], auth: AuthIR) {
   const contents = new Map(files.map(({ path, content }) => [path, content]));
@@ -632,10 +672,8 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
   const smoke = generateApp(ir("smithable.yml", spec), { ...options, auth }).find(
     (f) => f.path === "tests/smoke.spec.ts",
   )?.content;
-  const steps = smoke
-    ?.split('test("signing in with a code from the outbox"')[1]
-    ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
-  expect(steps).toBeDefined();
+  const mailedCode = smoke?.split('test("signing in with a code from the outbox"')[1];
+  expect(mailedCode).toContain(`${openForMailedCode}\n`);
   expect(smoke).toContain("test.setTimeout(180_000)");
   // The generated steps themselves, on a page whose first loads never hydrate.
   const opened = async (failing: number) => {
@@ -652,7 +690,7 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
         },
       }),
     };
-    const run = Function("page", `return (async () => {${steps}})()`) as (
+    const run = Function("page", `return (async () => {${openForMailedCode}})()`) as (
       p: unknown,
     ) => Promise<void>;
     const error = await run(page).then(

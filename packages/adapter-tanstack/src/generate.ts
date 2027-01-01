@@ -100,8 +100,15 @@ export { starterSources } from "./generate/starters.js";
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import "./generate/app-files.js";
+import { answerFiles } from "./generate/answers.js";
 import { edit } from "./generate/edit.js";
-import { importsTx, localImports, pagesImported, wordsIfUsed } from "./generate/imports.js";
+import {
+  importedPath,
+  importsTx,
+  localImports,
+  pagesImported,
+  wordsIfUsed,
+} from "./generate/imports.js";
 import {
   CELL_WORDS_FILE,
   FORMATS_FILE,
@@ -196,6 +203,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
         };
   const ctx: GenContext = {
     ir,
+    pageOf: new Map(),
     t: texts(options.content ?? emptyContent()),
     auth: options.auth,
     ux: options.ux ?? emptyUx(),
@@ -286,6 +294,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
+  files.push(...answerFiles(files, ctx));
   // Two parts writing one generated path would leave whichever came last, and the record of what was
   // written could name the other: a model named like one of the app's own files says so instead.
   const seen = new Set<string>();
@@ -338,17 +347,7 @@ function keepImportedKit(
   for (const { path, content } of queue) {
     if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
     for (const module of localImports(content)) {
-      if (module.startsWith("#/")) {
-        keep(`src/${module.slice(2)}`);
-        continue;
-      }
-      const target = path.split("/");
-      target.pop();
-      for (const part of module.split("/")) {
-        if (part === "..") target.pop();
-        else if (part !== ".") target.push(part);
-      }
-      keep(target.join("/"));
+      keep(importedPath(path, module));
     }
   }
   return files.filter(({ path }) => !importedKit.has(path) || needed.has(path));
