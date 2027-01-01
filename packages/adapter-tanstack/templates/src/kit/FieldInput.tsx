@@ -217,13 +217,22 @@ export function FieldInput({
       />
     );
   }
-  const offered = options?.[field.name] ?? [];
+  const loaded = options?.[field.name];
+  const offered = Array.isArray(loaded) ? loaded : (loaded?.rows ?? []);
+  const remote = loaded && !Array.isArray(loaded) && loaded.search ? loaded : undefined;
   // A record chosen before may be one this person may not read: the field says it is set, not empty.
   const records =
-    text && options?.[field.name] && !offered.some((o) => String(o.value) === text)
+    text &&
+    loaded &&
+    (!remote || String(remote.id) === text) &&
+    !offered.some((o) => String(o.value) === text)
       ? [{ value: text, label: w.setNotShown }, ...offered]
       : offered;
-  if ((field.kind === "relation" || field.kind === "user") && field.control === "select") {
+  if (
+    !remote &&
+    (field.kind === "relation" || field.kind === "user") &&
+    field.control === "select"
+  ) {
     return (
       <NativeSelect {...common} value={text} onChange={(e) => onChange(e.target.value)}>
         {!field.required && <option value="">—</option>}
@@ -241,6 +250,11 @@ export function FieldInput({
         id={id}
         value={text}
         options={records}
+        search={remote && (async (text) => (await remote.find({ text: text.slice(0, 100) })).rows)}
+        resolve={
+          remote &&
+          (async (id) => (await remote.find({ id: Number(id) })).rows[0]?.label ?? w.setNotShown)
+        }
         required={field.required}
         invalid={invalid}
         aria-required={common["aria-required"]}

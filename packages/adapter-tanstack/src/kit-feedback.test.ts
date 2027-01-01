@@ -1656,3 +1656,41 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
   expect(refusalText(new Error("order-closed"), "")).toBe("Closed");
 });
+
+test("a choice from a search keeps its name when the next search does not include it", async () => {
+  vi.useFakeTimers();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce([{ value: 5000, label: "Last client" }])
+    .mockResolvedValue([]);
+  const props = { value: "", options: [] };
+  const box = await searchCombobox(search, props);
+  box.event("onFocus");
+  await vi.advanceTimersByTimeAsync(0);
+  box.event("onKeyDown", { key: "ArrowDown", preventDefault() {} });
+  box.event("onKeyDown", { key: "Enter", preventDefault() {} });
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("5000");
+  props.value = "5000";
+  expect(box.input().value).toBe("Last client");
+  box.event("onFocus");
+  box.event("onChange", { target: { value: "different" } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(box.options()).toEqual([]);
+  box.event("onBlur");
+  expect(box.input().value).toBe("Last client");
+});
+
+test("an externally filled reference looks up its name once and ignores a late answer", async () => {
+  const late = Promise.withResolvers<string>();
+  const resolve = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue("Second");
+  const props = { value: "1", options: [], resolve };
+  const box = await searchCombobox(vi.fn(), props);
+  box.draw();
+  props.value = "2";
+  box.draw();
+  await Promise.resolve();
+  late.resolve("First");
+  await Promise.resolve();
+  expect(box.input().value).toBe("Second");
+  expect(resolve.mock.calls).toEqual([["1"], ["2"]]);
+});

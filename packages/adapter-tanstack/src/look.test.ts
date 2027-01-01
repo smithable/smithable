@@ -371,10 +371,12 @@ navigation:
     }).find((f) => f.path === "src/routes/orders/$id.tsx")?.content ?? "";
   // For whoever may add a line; the others read them.
   expect(route).toContain(
-    "rowOptions: { lines: found.canAdd?.lines ? { productId: await productOptions() } : undefined }",
+    "rowOptions: { lines: found.canAdd?.lines ? { productId: await productFormOptions() } : undefined }",
   );
   expect(route).toContain('fields={["productId","quantity"]}');
-  expect(route).toContain("options={rowOptions.lines}");
+  expect(route).toContain(
+    "options={rowOptions.lines && { ...rowOptions.lines, productId: { ...rowOptions.lines.productId, find: (query) => productFormOptions({ data: { ...query } }) } }}",
+  );
   expect(route).toContain(
     "createOrderLine({ data: { ...values, orderId: row.id } as never, headers: once })",
   );

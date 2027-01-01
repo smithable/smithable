@@ -154,8 +154,17 @@ describe("a list closed by its record", () => {
     expect(own).toMatch(/canWrite: allows\(.*\) && !closedIn,/);
     expect(own).toMatch(/canDelete: allows\(.*\) && !closedIn,/);
     expect(file("src/routes/lines/$id.tsx")).toContain("{closedIn && <p");
-    for (const path of ["src/routes/lines/new.tsx", "src/routes/lines/$id.tsx"])
-      expect(file(path)).toContain('await invoiceOptions({ data: "InvoiceLine.invoiceId" })');
+    for (const path of ["src/routes/lines/new.tsx", "src/routes/lines/$id.tsx"]) {
+      expect(file(path)).toContain(
+        'await invoiceFormOptions({ data: { list: "InvoiceLine.invoiceId"',
+      );
+      expect(file(path)).toContain(
+        'invoiceFormOptions({ data: { ...query, list: "InvoiceLine.invoiceId" } })',
+      );
+    }
+    expect(file("invoice.ts")).toContain(
+      'data?.list ? openOnly("Invoice", data.list, rows) : rows',
+    );
     // Its own lists alone may be asked for: another's would say which of that one's records are closed.
     expect(file("invoice.ts")).toContain(
       '.validator(z.enum(["InvoiceLine.invoiceId"]).optional())',
