@@ -23,6 +23,7 @@ export {
   visitorFlaws,
   websiteDraftProblem,
 } from "./draft-operations.js";
+export { cleanBusinessSubject } from "./draft-subject.js";
 export { type Gap, type HonestPlan, PLACES, partOf, type Work } from "./honest-plan.js";
 export {
   LANGUAGE_NAMES,

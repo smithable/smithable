@@ -167,6 +167,7 @@ export async function addLibraryPictures(options: {
   /** Told what was picked and what nothing fitted, before anything is fetched. */
   onPicked?: (picked: ReturnType<typeof pickPictures>) => void;
   heroSubject?: string;
+  businessSubject?: string;
   /** A reload's number (pickPictures): the content view's next picture for a slot. */
   seed?: number;
   /** The library version already read (libraryVersion), so it is read once. */
@@ -190,6 +191,7 @@ export async function addLibraryPictures(options: {
     ir: options.ir,
     ...(options.content ? { content: options.content } : {}),
     ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
+    ...(options.businessSubject ? { businessSubject: options.businessSubject } : {}),
     ...(options.seed ? { seed: options.seed } : {}),
   });
   if (options.website) {

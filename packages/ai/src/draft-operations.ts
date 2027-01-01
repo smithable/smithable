@@ -63,6 +63,7 @@ import {
   repaired,
   repairFieldShorthand,
 } from "./draft-repairs.js";
+import { BUSINESS_SUBJECT_GUIDANCE, cleanBusinessSubject } from "./draft-subject.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
@@ -775,6 +776,7 @@ interface Unfinished {
   refused: Refusal[];
   unsent: Refusal[];
   assumptions: Assumption[];
+  businessSubject: string | undefined;
 }
 
 /** At most this many operations in one draft. */
@@ -836,7 +838,7 @@ export async function draftProjectByOperations(options: {
       { path: "smithable.ux.yml", text: starter["smithable.ux.yml"] ?? "smithableUx: 0.1" },
       spec,
     ).ux?.theme.preset;
-  const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
+  const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\n${BUSINESS_SUBJECT_GUIDANCE}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
   // A promise's round may name changeField, which a first draft is not otherwise given.
   const change = findOperation("changeField");
@@ -891,6 +893,7 @@ export async function draftProjectByOperations(options: {
     }
     let round = 0;
     let assumptions: Assumption[] = unfinished?.assumptions ?? [];
+    let businessSubject = unfinished?.businessSubject;
     let refused: Refusal[] = [];
     // Whether a call was made again after a passing failure: once for each model.
     let again = false;
@@ -958,11 +961,12 @@ export async function draftProjectByOperations(options: {
         operations: steps,
         ...(dropped.length ? { dropped } : {}),
         ...(assumptions.length ? { assumptions } : {}),
+        ...(businessSubject ? { businessSubject } : {}),
       };
     };
     while (round < MAX_ROUNDS) {
       round += 1;
-      let answer: { operations?: unknown; assumptions?: unknown };
+      let answer: { operations?: unknown; assumptions?: unknown; businessSubject?: unknown };
       const answering = adding && offered.length ? lengthening : schema;
       const ask = () =>
         completeDraftJson(provider, { system, user: prompt, schema: answering }, usage);
@@ -978,6 +982,7 @@ export async function draftProjectByOperations(options: {
         ) as {
           operations?: unknown;
           assumptions?: unknown;
+          businessSubject?: unknown;
         };
         // The first answer's choices; a correction round repeats them or not, it does not matter.
         if (assumptions.length === 0) assumptions = assumptionsOf(answer);
@@ -990,7 +995,7 @@ export async function draftProjectByOperations(options: {
         if (nextWaiting()) continue;
         if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
         if (done.length > seeded) {
-          const applied = { files, done: [...done], refused, unsent, assumptions };
+          const applied = { files, done: [...done], refused, unsent, assumptions, businessSubject };
           if (!best) files = mended(files, done);
           // An app has a page at least, beside the team page a mend adds: a name and records nobody
           // can open are no draft yet.
@@ -1017,6 +1022,7 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]).map(withArgs);
+      if (answered.length) businessSubject ??= cleanBusinessSubject(answer.businessSubject);
       const room = MAX_OPERATIONS - done.length;
       const wanted = adding ? addingSteps(files, answered, offered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.

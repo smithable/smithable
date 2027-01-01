@@ -55,6 +55,43 @@ function scripted(answers: unknown[], name = "frontier"): Provider & { prompts: 
 }
 
 describe("starting from a sentence", () => {
+  test.each(["files", "operations"] as const)(
+    "%s drafts carry an optional English business label outside the spec files",
+    async (format) => {
+      for (const [value, expected] of [
+        [" Boat  Hire ", "boat hire"],
+        ["café", "café"],
+        ["boat-hire", undefined],
+        ["boat\nhire", undefined],
+        ["best boat hire", undefined],
+        ["x".repeat(33), undefined],
+        [12, undefined],
+        [undefined, undefined],
+      ]) {
+        const answer =
+          format === "files"
+            ? starters.booking
+            : {
+                operations: [
+                  { op: "setApp", args: { name: "Båtturer" } },
+                  { op: "addModel", args: { model: "Trip", fields: { title: "string!" } } },
+                  { op: "addPage", args: { page: "trips", model: "Trip" } },
+                ],
+              };
+        const provider = scripted([{ ...answer, businessSubject: value }]);
+        const options = { description: "Boka våra båtturer", providers: [provider] };
+        const draft =
+          format === "files"
+            ? await draftProject({ ...options, starter: starters.booking })
+            : await draftProjectByOperations({ ...options, repairs: 0 });
+        if (draft.kind !== "draft") throw Error(draft.message);
+        expect(draft.businessSubject).toBe(expected);
+        expect(Object.values(draft.files).join("\n")).not.toContain("businessSubject");
+        expect(provider.prompts).toHaveLength(1);
+      }
+    },
+  );
+
   test.each(["files", "operations", "vote3"] as const)(
     "%s drafts stop on the first building pause without falling back",
     async (style) => {

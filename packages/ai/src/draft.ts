@@ -22,6 +22,7 @@ import {
 } from "@smithable/core";
 import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
+import { BUSINESS_SUBJECT_GUIDANCE, cleanBusinessSubject } from "./draft-subject.js";
 import { languageNote } from "./language.js";
 import { type Paused, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
@@ -61,6 +62,8 @@ export type Draft =
       kind: "draft";
       files: SpecFiles;
       usage: Usage[];
+      /** The business itself, for the first pictures and look. */
+      businessSubject?: string;
       /** What was left out because it could not be made valid, in words. */
       dropped?: string[];
       /** The choices the draft made where the description left the shape open. */
@@ -165,13 +168,17 @@ ${fenced(REFERENCE["smithable.yml"])}
 Reference smithable.auth.yml (several roles need defaultRole):
 ${fenced(REFERENCE["smithable.auth.yml"])}
 
-Answer with JSON only: {"smithable.yml": "<YAML>", "smithable.auth.yml": "<YAML>", "smithable.content.yml": "<YAML>", "smithable.ux.yml": "<YAML>"}.`;
+Answer with JSON only: {"smithable.yml": "<YAML>", "smithable.auth.yml": "<YAML>", "smithable.content.yml": "<YAML>", "smithable.ux.yml": "<YAML>"}.
+${BUSINESS_SUBJECT_GUIDANCE}`;
 
 function answerSchema(): object {
   return {
     type: "object",
     required: ["smithable.yml", "smithable.auth.yml"],
-    properties: Object.fromEntries(FILES.map((f) => [f, { type: "string" }])),
+    properties: {
+      ...Object.fromEntries(FILES.map((f) => [f, { type: "string" }])),
+      businessSubject: { type: "string" },
+    },
   };
 }
 
@@ -349,14 +356,15 @@ export async function draftProject(options: {
   let problem = "";
   for (const provider of [...options.providers].reverse()) {
     let prompt = user;
+    let businessSubject: string | undefined;
     for (let attempt = 0; attempt < 1 + REPAIRS; attempt++) {
-      let files: SpecFiles;
+      let files: Record<string, unknown>;
       try {
         files = (await completeDraftJson(
           provider,
           { system, user: prompt, schema: answerSchema() },
           usage,
-        )) as SpecFiles;
+        )) as Record<string, unknown>;
       } catch (error) {
         if (error instanceof PausedError)
           return { kind: "failed", message: error.message, paused: error.paused, usage };
@@ -365,10 +373,12 @@ export async function draftProject(options: {
       }
       // A model sometimes starts a file with a "---" line; it is not part of the file.
       const kept = Object.fromEntries(
-        FILES.flatMap((f) =>
-          typeof files[f] === "string" ? [[f, (files[f] as string).replace(/^---.*\n/, "")]] : [],
-        ),
+        FILES.flatMap((f) => {
+          const yaml = files[f];
+          return typeof yaml === "string" ? [[f, yaml.replace(/^---.*\n/, "")]] : [];
+        }),
       );
+      businessSubject ??= cleanBusinessSubject(files.businessSubject);
       let errors = checkSpecFiles(kept);
       // Common slips are fixed without a model, each kept only if it leaves fewer errors.
       for (const repair of [quoteTexts, choiceWithoutBang]) {
@@ -389,7 +399,12 @@ export async function draftProject(options: {
       if (errors.length === 0) {
         kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
         kept["smithable.yml"] = offerTransitions(toProject(kept), []).spec;
-        return { kind: "draft", files: kept, usage };
+        return {
+          kind: "draft",
+          files: kept,
+          usage,
+          ...(businessSubject ? { businessSubject } : {}),
+        };
       }
       problem = errors.map(formatDiagnostic).join("\n");
       // The model fixes its own draft rather than starting over.
