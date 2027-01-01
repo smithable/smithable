@@ -117,6 +117,16 @@ function pageModules(files: GeneratedFile[], { ir, options }: GenContext): Set<s
     modules.set(path, generated(`${path}.tsx`, customPageSource(ir, page.id, options)));
   }
   const queue = sources.filter((f) => f.path.startsWith("src/routes/") && f.path.endsWith(".tsx"));
+  // A page or a section of one's own may start any custom action, shown on a page or not: which
+  // ones is not in the spec, so all of them are, each with its own rule of who may run it.
+  const own = ir.pages.some(
+    (p) => p.pattern.kind === "custom" || p.sections.some((s) => s.component),
+  );
+  if (own || options.customPages?.length)
+    for (const { name, custom } of ir.actions) {
+      const module = custom && modules.get(`src/generated/actions/${kebab(name)}`);
+      if (module) queue.push(module);
+    }
   const seen = new Set<string>();
   for (const file of queue) {
     if (seen.has(file.path)) continue;

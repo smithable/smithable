@@ -202,9 +202,11 @@ pages:
       open: { query: openOrders }
       kept: { sum: Share.kept }
       shared: { sum: Share.each }
+  # A page and a section of its own, each with a button that starts an action no other page shows.
+  board: { custom: Board }
   customers: { crud: Customer }
   orders: { crud: Order, actions: [closeOrder] }
-  callers: { crud: Caller }
+  callers: { crud: Caller, sections: { tidy: { custom: TidyOne } } }
   visits: { crud: Visit, filters: [technician], actions: [handOver, sendBack] }
   rentals: { crud: Rental, filters: [owner] }
   renters: { crud: Renter, filters: [owner] }
