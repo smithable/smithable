@@ -148,7 +148,12 @@ export function cleanUploads(clean: () => void, attempt = 0): void {
     const code = (error as { code?: unknown })?.code;
     if (typeof code === "string" && /^SQLITE_(BUSY|LOCKED)/.test(code) && attempt < 5)
       setTimeout(() => cleanUploads(clean, attempt + 1), 1000 * 2 ** attempt).unref?.();
-    else log.error("Upload cleanup incomplete; inspect receipt and file state", { error });
+    else
+      log.error(
+        "Upload cleanup incomplete; inspect receipt and file state",
+        { error },
+        "files.clean",
+      );
   }
 }
 

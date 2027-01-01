@@ -1,4 +1,4 @@
 {
-  "limit": 460,
-  "reason": "Timer texts share the same receipt boundary as mail and calls, and one forgotten in the log is not sent."
+  "limit": 464,
+  "reason": "Timer texts share the same receipt boundary as mail and calls, and one forgotten in the log is not sent. Each error names its place, for its fault line."
 }

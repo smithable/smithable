@@ -45,6 +45,16 @@ A table in the app's own database, written in the same transaction as the change
 - **It cannot be edited** through the app: no page, operation, API or tool writes to it or deletes from it, and the generated access test proves that for every role.
 - **Keeping:** the client's address and browser, a deleted record's title and the addresses in a line's details are blanked after 90 days (the access-log period), and a row of the outbox that was sent or given up is removed at the same age; the line itself, who did what to which record, is kept 12 months and then removed by the daily job. Both periods are settings.
 
+### 3.4 Fault lines: what went wrong, in codes
+
+Beside an error's own line the same output gets a second one, `{"time":…,"log":"fault","kind":"mail-failed","place":"mail.send"}` (T7254). It exists so that an app's faults can be counted and searched without reading what an error says, since an error's text can repeat what somebody typed.
+
+- **Only codes.** `kind` and `place` are from the fixed lists in `src/kit/faults.server.ts`, and there is nothing else but the time: no text, name, table, page, address, person or trace id. A reader checks both against the lists, so a line imitated by other code can at most be a wrong count. Places are added to, never renamed or removed, so the newest list also reads an older app's lines.
+- **Where.** Each `log.error` of the kit and the generated code names its place, and a test holds it. So do the warnings that are faults: a mail, text or call that does not go, an AI model that does not answer. `log.error` in custom code names none and is `own-code`. What the disk or the database says by its code (full, damaged, not writable, busy) is the kind wherever it happens.
+- **The unforeseen.** A server function that throws answers 200 with the error inside, so the access line does not show it. Every function is therefore watched: a program's mistake, or an error from the database, the disk or the network, is logged with its stack as `unforeseen` and goes on to the page as before. What an app means to say, a refusal or a plain `Error` with words for the person, is not a fault and is not logged. Custom code's own mistakes inside a function are `unforeseen` too: a built app cannot tell them apart. A request that answers 500 without any of this is `unforeseen` at `request`.
+- **Floods.** Five lines of one kind and place in a minute, then one line with the number of the rest (`more`). The errors' own lines are all kept, since a person may quote a reference that finds one.
+- **It goes nowhere.** The app sends it to no one. Whoever runs the app collects its output or does not.
+
 ## 4. Linked to a person, always
 
 "Who" is never empty. A person is their user; a program is the key it used, and the key's line in the audit log says which administrator made it; an incoming call is the call's name and its role; the app's own work (a daily job, a retry from the outbox) is "the app", with the trace id of the request that caused it when there was one. A visitor who may create a record without signing in (a contact form) is "visitor", with the client's details as the only identification, which is all there is.

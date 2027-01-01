@@ -147,12 +147,20 @@ async function deliver(
   }
   // For the operator, who reads the log: the settings by name, never a value.
   if (SMS_PROVIDER !== "46elks") {
-    log.warn("Text not sent: SMS_PROVIDER names a provider that is not supported (46elks is)");
+    log.warn(
+      "Text not sent: SMS_PROVIDER names a provider that is not supported (46elks is)",
+      undefined,
+      "text.settings",
+    );
     return { error: w.smsNoProvider, retry: false };
   }
   if (!SMS_KEY || !SMS_SECRET || !SMS_FROM) {
     const missing = Object.entries({ SMS_KEY, SMS_SECRET, SMS_FROM }).filter(([, value]) => !value);
-    log.warn("Text not sent: settings are missing", { missing: missing.map(([name]) => name) });
+    log.warn(
+      "Text not sent: settings are missing",
+      { missing: missing.map(([name]) => name) },
+      "text.settings",
+    );
     return { error: w.smsNoSettings, retry: false };
   }
   let answer: Response;

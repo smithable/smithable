@@ -266,7 +266,7 @@ const reported = new Map<string, string>();
 function report(reason: string, failed = false) {
   const action = failed ? "failed to handle incoming calls" : "refused incoming calls";
   const details = { incoming: NAME, error: reason };
-  if (failed) log.error(action, details);
+  if (failed) log.error(action, details, "incoming.call");
   else log.warn(action, details);
   try {
     const at = new Date();
@@ -282,7 +282,7 @@ function report(reason: string, failed = false) {
     reported.set(reason, day);
   } catch {
     // A database fault must not change the answer or prevent a later attempt to report it.
-    log.error("Could not record an incoming call in Activity", { incoming: NAME });
+    log.error("Could not record an incoming call in Activity", { incoming: NAME }, "incoming.activity");
   }
 }
 

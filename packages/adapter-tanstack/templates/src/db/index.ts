@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { fault } from "#/kit/faults.server";
 import { fold, sortKey } from "#/kit/people-match";
 import { dataDir, demo, visitor } from "#/kit/visitor";
 import {
@@ -150,6 +151,7 @@ function setAside(earlier: string) {
     else rmSync(earlier, { force: true });
   } catch (error) {
     console.error(`The app could not keep or remove ${earlier}, a copy of its database.`, error);
+    fault("database.copy", error);
   }
 }
 
@@ -489,6 +491,7 @@ function dropOlder() {
       `The app could not remove ${OLDER}, a copy of its database kept too long.`,
       error,
     );
+    fault("database.copy", error);
   }
 }
 

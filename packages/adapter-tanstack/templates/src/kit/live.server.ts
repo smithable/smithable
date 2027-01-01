@@ -83,7 +83,9 @@ export function liveLater(
   live.soon ??= setTimeout(() => {
     live.soon = undefined;
     const pending = live.pending.splice(0);
-    announce(pending).catch((error) => log.error("A live event could not be sent", { error }));
+    announce(pending).catch((error) =>
+      log.error("A live event could not be sent", { error }, "live.event"),
+    );
   }, 0);
 }
 
