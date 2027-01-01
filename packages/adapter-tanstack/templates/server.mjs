@@ -197,9 +197,7 @@ serve({
       const refused = tooLarge(request);
       if (refused)
         return new Response(
-          refused === 413
-            ? `The request is larger than ${maxBody(request) / 1_000_000} MB.`
-            : "Say the request's length.",
+          refused === 413 ? `≤ ${maxBody(request) / 1_000_000} MB` : "Say the request's length.",
           // The body was not read: the connection closes, so no unread bytes meet the next request.
           { status: refused, headers: { ...HEADERS, Connection: "close" } },
         );

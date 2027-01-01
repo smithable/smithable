@@ -1,0 +1,9 @@
+id: app-language-messages
+title: Some page labels and notifications used the wrong language, money limits appeared in cents and large uploads could give an English error.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit: [src/kit/language.server.ts]
+  features: [field:money, field:file, field:files, field:picture, field:pictures]
+migration: none

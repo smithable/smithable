@@ -15,6 +15,7 @@ import { payToCreate } from "../payments.js";
 import type { GenContext } from "../shared.js";
 import {
   closedToVisitors,
+  code,
   dataKey,
   guard,
   HEADER,
@@ -22,6 +23,7 @@ import {
   indexPath,
   literal,
   names,
+  said,
   scalarField,
 } from "../shared.js";
 import { listOrder } from "./landing.js";
@@ -45,7 +47,10 @@ export function orderRoute(
   const picture = scalarField(from, "picture");
   const section = from.fields.find((f) => f.name === p.group);
   const sections = section
-    ? (fieldUi(from, section, t, ir, ux).choices ?? []).map((c) => [c.value, c.label])
+    ? (fieldUi(from, section, t, ir, ux).choices ?? []).map((c) => [
+        c.value,
+        code(said(t, c.label)),
+      ])
     : [];
   // A line as it is stored: its order, what was chosen, how many and the price then.
   const line = ir.models.find((m) => m.name === p.line) as ModelIR;

@@ -67,6 +67,7 @@ import {
   names,
   recordPages,
   said,
+  saidAttr,
   type Texts,
   titleField,
   withOwnNames,
@@ -1115,7 +1116,7 @@ ${askedFields.length ? ASKED_PAGE_STAYS : ""}`
               }
               ownDetails
               stickyActions={false}
-              submitLabel=${own.button ? attr(own.button) : "{w.send}"}
+              submitLabel=${own.button ? saidAttr(t, own.button) : "{w.send}"}
               onSubmit={async (values, once) => {
                 if (human()) await ${n.create}({ data: values, headers: once });
                 sent();

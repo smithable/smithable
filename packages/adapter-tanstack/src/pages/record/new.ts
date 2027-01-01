@@ -23,6 +23,7 @@ import {
   names,
   optionsFor,
   parentRefs,
+  said,
   severalPages,
   type Texts,
 } from "../../shared.js";
@@ -136,7 +137,7 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 ${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length || from ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
-${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
+${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${said(t, n.label.toLowerCase())})),
 ${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `${parents.length ? `  loaderDeps: ({ search }) => ({ ${parents.map(({ field }) => `${field.name}: search.${field.name}`).join(", ")} }),\n` : ""}  loader: async (${parents.length ? "{ deps }" : ""}) => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
 });
 
@@ -149,7 +150,7 @@ ${visitors && !asked.length ? "  const { viewer } = Route.useRouteContext();\n" 
   if (sent)
     return (
       <>
-        <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+        <PageHeader title={w.newOne(${said(t, n.label.toLowerCase())})} />
         <p ref={(thanks) => thanks?.focus()} tabIndex={-1} role="status" className="text-lg outline-none">
           {w.thankYou}
         </p>
@@ -159,12 +160,12 @@ ${visitors && !asked.length ? "  const { viewer } = Route.useRouteContext();\n" 
     : ""
 }  return (
     <>
-      <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+      <PageHeader title={w.newOne(${said(t, n.label.toLowerCase())})} />
       <ModelForm
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
-${options ? `        ${options.prop}\n` : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
+${options ? `        ${options.prop}\n` : ""}        submitLabel={w.createOne(${said(t, n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
         onSubmit={async (values, once) => {
           ${create}
           ${

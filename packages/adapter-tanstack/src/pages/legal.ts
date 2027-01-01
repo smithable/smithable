@@ -24,6 +24,7 @@ import {
   literal,
   modelNamed,
   names,
+  said,
   sorted,
   type Texts,
 } from "../shared.js";
@@ -326,10 +327,19 @@ export function legalRoute(
       ...(asksMail ? ["mailConfigured"] : []),
       ...(mail ? ["mailServer"] : []),
     );
-  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={facts} running={Route.useLoaderData()} />`;
+  // Keep the reviewed facts in their original language. Read model and field labels at render.
+  const records = (rows: { label: ReturnType<typeof code>; fields: string[] }[]) =>
+    rows.map((row) => ({ ...row, fields: row.fields.map((text) => code(said(t, text))) }));
+  const shown = {
+    ...facts,
+    records: records(facts.records),
+    ...(facts.forms ? { forms: records(facts.forms) } : {}),
+    ...(reviewedOn ? { reviewedOn } : {}),
+  };
+  const page_ = `<LegalPage title={${t.pageTitleOf(page.id)}} facts={${t.translated ? "facts()" : "facts"}} running={Route.useLoaderData()} />`;
   return `${HEADER}${imports.render()}
 /** What the page says, from the app's definition when it was generated. */
-const facts: LegalFacts = ${literal({ ...facts, ...(reviewedOn ? { reviewedOn } : {}) })};
+${t.translated ? `function facts(): LegalFacts { return ${literal(shown)}; }` : `const facts: LegalFacts = ${literal(shown)};`}
 
 
 /** What the app is set up with now: for how many whole days it keeps an address, and the services it uses. */

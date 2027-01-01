@@ -91,6 +91,7 @@ async function sendPicture(
         throw new Error(w.pictureNotAdded);
       });
     const response = await send(webp);
+    if (response.status === 413) throw new Error(w.pictureTooLarge);
     if (!response.ok) throw new Error((await response.text()) || w.pictureRefused);
     const stored = (await response.json()) as Omit<PictureValue, "alt"> & { receipt?: string };
     const smaller: NonNullable<PictureValue["smaller"]> = [];

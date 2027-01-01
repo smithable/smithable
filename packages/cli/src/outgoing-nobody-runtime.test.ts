@@ -67,7 +67,8 @@ function load(source: string, given: object): Record<string, (...args: never[]) 
       list
         .split(",")
         .map((name) => name.trim())
-        .filter((name) => name && !name.startsWith("type ")),
+        .filter((name) => name && !name.startsWith("type "))
+        .map((name) => name.replace(/^\w+\s+as\s+/, "")),
   );
   const wanted = [...new Set([...names, "schema"])];
   const exported = [...source.matchAll(/^export (?:async )?function (\w+)/gm)].map(([, n]) => n);
@@ -144,6 +145,7 @@ const appOf = (content: ContentIR) =>
     ...outbox,
     formatValue: (_field: unknown, value: unknown) => String(value ?? ""),
     language: () => "en",
+    translate: (label: string) => label,
     speaking: (_language: string, send: () => void) => send(),
   });
 const app = appOf(none);
