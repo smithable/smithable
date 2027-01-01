@@ -5,6 +5,7 @@ import { write } from "./studio-fixture.mjs";
 import {
   checkAppOwnsPhoneSwipe,
   codeModeOn,
+  focusReturned,
   livePreview,
   openFormEntry,
   openPreviewAddress,
@@ -15,6 +16,86 @@ import {
 } from "./studio-form-checks.mjs";
 import { checkStudioGuideSpeech } from "./studio-guide-speech-checks.mjs";
 import { checkStudioHistory } from "./studio-history-checks.mjs";
+
+export async function checkWindowDismissal(page) {
+  const outbox = page.getByRole("dialog", { name: "Outbox", exact: true });
+  const edit = outbox.getByRole("button", { name: /^Edit mail template for / }).first();
+  const template = page.getByRole("dialog", { name: /^Edit mail template for / });
+  const subject = template.getByRole("textbox", { name: "Subject", exact: true });
+  const question = template.getByRole("dialog", { name: "Discard mail template draft?" });
+  const close = template.getByRole("button", { name: "Close template", exact: true });
+  await (await toolbarAction(page, "Outbox")).click();
+  await edit.click();
+  const original = await subject.inputValue();
+  const draft = `${original} (draft)`;
+  await subject.fill(draft);
+  await subject.press("Escape");
+  await question.waitFor();
+  await question.getByRole("button", { name: "Keep editing", exact: true }).press("Escape");
+  await question.waitFor({ state: "hidden" });
+  await focusReturned(subject, "Escape from the discard question did not return to Subject");
+  assert.equal(await subject.inputValue(), draft);
+  await close.click();
+  await question.getByRole("button", { name: "Keep editing", exact: true }).click();
+  await question.waitFor({ state: "hidden" });
+  await focusReturned(subject, "Keeping the draft did not return to Subject");
+  assert.equal(await subject.inputValue(), draft);
+  await template.getByRole("button", { name: "Back to Mail", exact: true }).click();
+  await question.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await template.waitFor({ state: "detached" });
+  await focusReturned(edit, "Closing the template did not return to Outbox");
+  await edit.click();
+  assert.equal(await subject.inputValue(), original);
+  await close.click();
+  await template.waitFor({ state: "detached" });
+  await outbox.getByRole("button", { name: "Close", exact: true }).click();
+  await outbox.waitFor({ state: "detached" });
+
+  const assets = Array.from({ length: 60 }, (_, index) => ({
+    id: `m_${String(index).padStart(26, "0")}`,
+    kind: "image",
+    state: "ready",
+    name: `Fixture image ${index}`,
+  }));
+  const mediaRoute = /\/_smithable\/media(\/|\?|$)/;
+  let deletes = 0;
+  await page.route(mediaRoute, (route) => {
+    if (route.request().method() === "DELETE") deletes += 1;
+    return new URL(route.request().url()).pathname === "/_smithable/media"
+      ? route.fulfill({ json: { assets } })
+      : route.fulfill({ status: 404 });
+  });
+  try {
+    const library = page.getByRole("dialog", { name: "Media library", exact: true });
+    const closeLibrary = library.getByRole("button", { name: "Close", exact: true });
+    await (await toolbarAction(page, "Media library")).click();
+    const tile = library.getByRole("button", { name: "Picture: Fixture image 0", exact: true });
+    await tile.click();
+    const remove = library.getByRole("button", { name: "Delete", exact: true }).first();
+    const deleteQuestion = library.getByRole("alertdialog", { name: "Delete this file" });
+    await remove.click();
+    await deleteQuestion.getByRole("button", { name: "Keep it", exact: true }).press("Escape");
+    await deleteQuestion.waitFor({ state: "detached" });
+    await focusReturned(remove, "Escape from Delete did not restore its opener");
+    assert.equal(await tile.getAttribute("aria-pressed"), "true");
+    await library.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    assert.ok(await library.evaluate((node) => node.scrollTop > 0));
+    assert.ok(
+      await closeLibrary.evaluate((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+      "The media library's Close must stay reachable when its contents scroll",
+    );
+    await closeLibrary.click();
+    await library.waitFor({ state: "detached" });
+    assert.equal(deletes, 0);
+  } finally {
+    await page.unroute(mediaRoute);
+  }
+}
 
 async function checkBuilder(page, phone) {
   const tab = (name) => page.getByRole("tab", { name, exact: true });
@@ -326,6 +407,7 @@ export async function checkStudioSmoke(browser, base, evidence, asMade) {
       console.log(`  ${layout}: returning browser, Look, Summary, No code, Code and preview`);
       await page.reload();
       // The top-bar click in checkBuilder must succeed without another picker or presentation.
+      await checkWindowDismissal(page);
       await checkBuilder(page, phone);
       assert.equal(await look.count(), 0);
       assert.equal(await presentation.count(), 0);

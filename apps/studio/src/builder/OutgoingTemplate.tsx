@@ -22,6 +22,7 @@ import { parse } from "yaml";
 import { StudioOverlay } from "../StudioOverlay";
 import { Button, Input, useMedia } from "../ui";
 import type { Run } from "./ChangeForms";
+import { type DraftClose, useDraftClose } from "./draft-close";
 import { usePendingEdit } from "./pending-edit";
 import { sampleRecordsOf } from "./sample-records";
 
@@ -265,6 +266,8 @@ export function OutgoingTemplate({
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});
   const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
+  const draftClose = useRef<DraftClose>(undefined);
   // The text now carries the details (generated, or put back by Reset): the list under it goes
   // with the next save, kept through a failed save until it is applied.
   const [dropList, setDropList] = useState(false);
@@ -287,6 +290,21 @@ export function OutgoingTemplate({
     (dropList || (startsGenerated && dirty.includes("text"))) && o?.show !== "none";
   const unsaved = dirty.length > 0 || previousDirty || pendingList;
   usePendingEdit(saving || unsaved);
+  const { requestClose, confirmation } = useDraftClose(
+    draftClose,
+    () => onClose?.(),
+    unsaved,
+    writing,
+    "Discard mail template draft?",
+  );
+  const closeTemplate = () => {
+    if (unsaved && !writing.current) {
+      // The confirmation returns focus to the control that had it when the question opened.
+      const field = focused.current === "subject" ? subjectRef : textRef;
+      field.current?.focus();
+    }
+    requestClose();
+  };
   if (!o) return null;
   const edit = (field: "subject" | "text", text: string) => {
     setFailed(false);
@@ -296,6 +314,8 @@ export function OutgoingTemplate({
     }));
   };
   const save = async () => {
+    if (writing.current) return;
+    writing.current = true;
     setSaving(true);
     setFailed(false);
     try {
@@ -330,6 +350,7 @@ export function OutgoingTemplate({
         setPrevious(undefined);
       } else setFailed(true);
     } finally {
+      writing.current = false;
       setSaving(false);
     }
   };
@@ -470,7 +491,7 @@ export function OutgoingTemplate({
       modal
       closeLabel="Close template"
       canClose={!saving}
-      onClose={onClose}
+      onClose={closeTemplate}
     >
       <div className="space-y-4 p-4 md:p-5">
         <div className="grid items-start gap-5 md:grid-cols-2">
@@ -582,20 +603,15 @@ export function OutgoingTemplate({
           >
             Reset to default
           </Button>
-          <Button variant="ghost" disabled={saving} onClick={onClose}>
-            {fromOutbox
-              ? unsaved
-                ? "Discard and return to Mail"
-                : "Back to Mail"
-              : unsaved
-                ? "Discard and close"
-                : "Close"}
+          <Button variant="ghost" disabled={saving} onClick={closeTemplate}>
+            {fromOutbox ? "Back to Mail" : "Close"}
           </Button>
           <Button disabled={saving || conflicted || !unsaved} onClick={() => void save()}>
             {saving ? "Saving…" : "Save template"}
           </Button>
         </div>
       </div>
+      {confirmation}
     </StudioOverlay>
   );
 }
