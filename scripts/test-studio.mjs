@@ -5590,7 +5590,10 @@ try {
   );
   await step("a message from a window other than the preview is ignored", async () => {
     await page.goto(`${base}/?guide=off`);
-    await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 120000 * P });
+    // Returning from a fix can replace a hydrated frame while Studio is still restoring the app.
+    // Send from the frame Studio has made interactive, including if it was replaced while reading the project.
+    const interactive = livePreview(page).locator("body[data-hydrated=true]");
+    await interactive.waitFor({ timeout: 120000 * P });
     const before = (await project()).files.content;
     const texts = [];
     const onRequest = (request) => {
@@ -5613,12 +5616,10 @@ try {
         })
         .then((r) => r.json())
         .catch((error) => ({ error }));
-      await preview
-        .locator("body")
-        .evaluate(
-          (_, m) => window.parent.postMessage(m, "*"),
-          message("pages.nowhere.title", "From the preview"),
-        );
+      await interactive.evaluate(
+        (_, m) => window.parent.postMessage(m, "*"),
+        message("pages.nowhere.title", "From the preview"),
+      );
       const answer = await heard;
       if (texts.some((t) => t.text !== "From the preview"))
         throw new Error(`the message was acted on: ${JSON.stringify(texts)}`);
