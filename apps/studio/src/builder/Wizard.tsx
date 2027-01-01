@@ -273,7 +273,7 @@ export function Wizard({
                   : proposal.kind === "none"
                     ? proposal.reason
                     : proposal.kind === "failed"
-                      ? plainAskFailure(text.trim().length > 0)
+                      ? plainAskFailure(proposal, text.trim().length > 0)
                       : ""}
             </p>
           )}

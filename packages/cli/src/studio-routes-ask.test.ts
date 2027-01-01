@@ -111,7 +111,8 @@ test.each(["standard", "referenceHelp"] as const)(
     });
     expect(response).toMatchObject({
       kind: "failed",
-      message: "Smith could not get an answer.",
+      reason: "no-answer",
+      message: "",
       report: "offer",
     });
     expect(JSON.stringify(response)).not.toContain("Synthetic provider diagnostic");

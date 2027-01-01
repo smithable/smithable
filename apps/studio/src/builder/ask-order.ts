@@ -10,7 +10,7 @@ export async function receiveAsk<T>(
   try {
     return await request();
   } catch {
-    return { kind: "failed", message: "", id: "", usage: "" };
+    return { kind: "failed", reason: "no-answer", message: "", id: "", usage: "" };
   }
 }
 
@@ -21,7 +21,11 @@ export function clearsAskDraft(
   current: number,
   inThread: boolean,
 ): boolean {
-  return sent === current && kind !== "failed" && (kind !== "paused" || inThread);
+  return (
+    sent === current &&
+    (kind === "question" ||
+      (inThread && (kind === "answer" || kind === "none" || kind === "paused")))
+  );
 }
 
 /**

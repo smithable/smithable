@@ -213,7 +213,11 @@ describe("proposeChange", () => {
     const model = scripted(Array(6).fill(wrong));
     expect(
       await propose("Sales people keep asking where to put a customer's mobile", [model]),
-    ).toMatchObject({ kind: "failed", message: expect.stringMatching(/named "Ordr"\.$/) });
+    ).toMatchObject({
+      kind: "failed",
+      reason: "not-applied",
+      message: expect.stringMatching(/named "Ordr"\.$/),
+    });
   });
 
   test("when a tier cannot do it, the next tier gets the same request; costs add up", async () => {
@@ -372,6 +376,8 @@ describe("proposeChange", () => {
       await propose("Sales people keep asking where to put a customer's mobile", []),
     ).toMatchObject({
       kind: "failed",
+      reason: "no-model",
+      message: expect.stringContaining("none is set up yet"),
     });
   });
 });
@@ -1281,6 +1287,17 @@ describe("an answer that was cut off or cannot be read", () => {
     ["not JSON", () => prose, "The model's answer could not be read."],
     ["reported as malformed", malformed, "The model's answer could not be read."],
   ];
+
+  test.each([...unread, ["timeout", timeout, "timed out"]] as typeof unread)(
+    "%s: no usable reply has its own failure reason",
+    async (_what, failed) => {
+      const { provider } = recorded([failed(), failed()]);
+      expect(await propose(request, [provider])).toMatchObject({
+        kind: "failed",
+        reason: "no-answer",
+      });
+    },
+  );
 
   test.each(unread)("%s: the stronger model behind the address is asked once", async (_w, bad) => {
     const { asked, provider } = recorded([bad(), whole], stronger);

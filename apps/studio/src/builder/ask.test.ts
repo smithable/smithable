@@ -18,7 +18,11 @@ import { askConversation } from "./Thread";
 test("retry omits the unanswered attempt from the model's history without deleting it from the thread", () => {
   const said = [
     { at: "2027-01-01T10:00:00Z", request: "What is shown?", reply: "The front page." },
-    { at: "2027-01-01T10:01:00Z", request: "Add hours", reply: plainAskFailure(true) },
+    {
+      at: "2027-01-01T10:01:00Z",
+      request: "Add hours",
+      reply: plainAskFailure({ message: "" }, true),
+    },
   ];
   const visible = threadLines([], said);
   expect(visible).toEqual(said);

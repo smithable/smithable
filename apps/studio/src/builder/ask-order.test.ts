@@ -36,10 +36,12 @@ test("model failures and transport failures leave the submitted or newly typed d
 });
 
 test("a real reply clears the sent draft and leaves words typed while it was pending", () => {
-  for (const kind of ["answer", "question", "change", "plan", "none"] as const) {
+  for (const kind of ["answer", "question", "none"] as const) {
     expect(clearsAskDraft(kind, 1, 1, true)).toBe(true);
     expect(clearsAskDraft(kind, 1, 2, true)).toBe(false);
   }
+  expect(clearsAskDraft("change", 1, 1, true)).toBe(false);
+  expect(clearsAskDraft("plan", 1, 1, true)).toBe(false);
   expect(clearsAskDraft("paused", 1, 1, true)).toBe(true);
   expect(clearsAskDraft("paused", 1, 1, false)).toBe(false);
 });

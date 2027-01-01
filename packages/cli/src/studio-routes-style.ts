@@ -67,10 +67,20 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
     const { id, answer } = await body();
     const current = pending.standard;
     if (!current || current.id !== id || current.proposal.kind !== "style")
-      return json({ kind: "failed", message: "That proposal is no longer the latest one." });
+      return json({
+        kind: "failed",
+        reason: "not-applied",
+        message: "That proposal is no longer the latest one.",
+        plain: "That proposal is no longer the latest one.",
+      });
     const where = styleWhere(String(answer ?? ""), current.place ?? {});
     if (!where)
-      return json({ kind: "failed", message: "Say Everywhere, this page or this section." });
+      return json({
+        kind: "failed",
+        reason: "not-applied",
+        message: "Say Everywhere, this page or this section.",
+        plain: "Say Everywhere, this page or this section.",
+      });
     const scoped = scopeStyleRule(current.proposal.rule, where);
     if (!scoped.ok) return json({ kind: "none", reason: `${scoped.part}: ${scoped.reason}.` });
     const revision = projectRevision(dir);

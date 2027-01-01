@@ -77,18 +77,40 @@ test("core's plain words are said instead of what the tool printed", () => {
   );
 });
 
-test("Smith's failed replies do not display raw diagnostics", () => {
-  const failed = (message: string) => plainFailure({ message });
-  expect(
-    failed(
-      'No model found a change that applies. addField: addField would make smithable.yml invalid. Unknown type "strng".\nUse one of the types.',
-    ),
-  ).toBe("I could not make that change, so nothing was changed.");
-  expect(failed('local answered 503: {"error":"Unavailable"}')).toBe(
-    "I could not make that change, so nothing was changed.",
-  );
-  expect(plainAskFailure(true)).toBe(
+test("a missing reply gives one plain explanation without exposing the diagnostic", () => {
+  const failure = {
+    reason: "no-answer" as const,
+    message: 'local answered 503: {"error":"Unavailable"}',
+  };
+  expect(plainAskFailure(failure, true)).toBe(
     "I could not get an answer just now. Nothing changed. Your words are still in the box. You can try again.",
   );
-  expect(plainAskFailure(false)).toBe("I could not get an answer just now. Nothing changed.");
+  expect(plainAskFailure(failure, false)).toBe(
+    "I could not get an answer just now. Nothing changed.",
+  );
+});
+
+test("an unusable proposed change keeps its plain reason and omits the diagnostic", () => {
+  const failure = {
+    reason: "not-applied" as const,
+    message: 'addField: the provider returned {"error":"x"}',
+  };
+  expect(plainAskFailure(failure, true)).toBe(
+    "I could not make that change, so nothing was changed. Your words are still in the box.",
+  );
+  expect(plainAskFailure({ ...failure, plain: "There is no page called Jobs." }, true)).toBe(
+    "I could not make that change, so nothing was changed. There is no page called Jobs. Your words are still in the box.",
+  );
+});
+
+test("configuration errors and an unsuccessful build retain their own explanation", () => {
+  expect(plainAskFailure({ reason: "no-model", message: "Set up an AI model first." }, true)).toBe(
+    "Set up an AI model first. Your words are still in the box.",
+  );
+  expect(plainAskFailure({ reason: "spec-errors", message: "The spec has errors." }, true)).toBe(
+    "The spec has errors. Your words are still in the box.",
+  );
+  expect(plainFailure({ message: "The build failed its check. Open the report to see why." })).toBe(
+    "The build failed its check. Open the report to see why.",
+  );
 });

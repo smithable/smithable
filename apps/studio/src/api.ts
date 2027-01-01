@@ -350,7 +350,12 @@ export type Proposal = {
       unsettled?: true;
       note?: string;
     }
-  | { kind: "failed"; message: string; plain?: string }
+  | {
+      kind: "failed";
+      reason?: "no-model" | "no-answer" | "not-applied" | "spec-errors";
+      message: string;
+      plain?: string;
+    }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
@@ -968,10 +973,11 @@ export const api = {
   /** Starts the preview's server again; `why` goes to the log. */
   /** Where a proposed style rule applies: the rule placed there, or why it cannot be (T3060). */
   stylePlace: (id: string, answer: string) =>
-    call<StyleProposal | { kind: "none"; reason: string } | { kind: "failed"; message: string }>(
-      "/api/style/place",
-      { id, answer },
-    ),
+    call<
+      | StyleProposal
+      | { kind: "none"; reason: string }
+      | Pick<Extract<Proposal, { kind: "failed" }>, "kind" | "reason" | "message" | "plain">
+    >("/api/style/place", { id, answer }),
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
     changing(

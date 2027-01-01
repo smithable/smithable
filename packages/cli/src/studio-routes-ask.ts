@@ -162,12 +162,21 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           ...(before?.failed ? { unseen: true as const } : {}),
         }
       : undefined;
-    if (!proposal) return json({ kind: "failed", message: "The spec has errors.", usage: "", id });
+    if (!proposal)
+      return json({
+        kind: "failed",
+        reason: "spec-errors",
+        message: "The spec has errors.",
+        usage: "",
+        id,
+      });
     if (proposal.kind === "failed") {
       // The pending proposal keeps the diagnostic for its report, away from the conversation.
       return json({
         kind: proposal.kind,
-        message: "Smith could not get an answer.",
+        reason: proposal.reason,
+        message: proposal.reason === "no-model" ? proposal.message : "",
+        ...(proposal.reason === "not-applied" && proposal.plain ? { plain: proposal.plain } : {}),
         id,
         usage: usageLine(proposal.usage),
         ...(smithReportOffered(proposal) ? { report: "offer" } : {}),

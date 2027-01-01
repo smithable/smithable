@@ -339,8 +339,13 @@ export function Ask({
       () => undefined,
     );
   };
-  const sayFailure = (text: string, revision: number) => {
+  const sayFailure = (
+    text: string,
+    revision: number,
+    failed: Parameters<typeof plainAskFailure>[0],
+  ) => {
     const reply = plainAskFailure(
+      failed,
       draftRevision.current === revision && requestNow.current.trim().length > 0,
     );
     if (trace) say(text, reply);
@@ -485,7 +490,7 @@ export function Ask({
       );
       if (next.kind === "failed") {
         setProposal(undefined);
-        sayFailure(text, revision);
+        sayFailure(text, revision, next);
         if (next.report) setUnmanaged({ id: next.id, kind: "failed", ...(scope ? { scope } : {}) });
         return;
       }
@@ -857,7 +862,7 @@ export function Ask({
       void receiveAsk(() => api.stylePlace(proposal.id, answer))
         .then((placed) => {
           if (placed.kind === "failed") {
-            sayFailure(answer, revision);
+            sayFailure(answer, revision, placed);
             return;
           }
           setProposal(undefined);
@@ -1202,9 +1207,9 @@ export function Ask({
           </ul>
         )}
         {/* What is being asked now, until it is answered and goes into the thread. */}
-        {busy && proposal?.kind !== "question"
-          ? request.trim() && <p className={MINE}>{request.trim()}</p>
-          : proposal && last.current && <p className={MINE}>{last.current.text}</p>}
+        {proposal?.kind === "question"
+          ? last.current && <p className={MINE}>{last.current.text}</p>
+          : (busy || proposal) && request.trim() && <p className={MINE}>{request.trim()}</p>}
         {busy && !proposal && (
           <p className={cx(SMITHS, "animate-pulse text-quiet")} aria-hidden={!closer}>
             {closer ? "Looking closer…" : "…"}
@@ -1227,7 +1232,7 @@ export function Ask({
                 } else {
                   if (trace)
                     say(
-                      last.current?.text ?? request.trim(),
+                      request.trim(),
                       proposal.kind === "plan" ? leftOut(proposal) : "Discarded.",
                     );
                   // The discarded request's own words do not hold up the ones that wait.
@@ -1241,7 +1246,7 @@ export function Ask({
               scope={scope}
               onOption={answerQuestion}
               onRefine={(more) => {
-                const detailed = `${last.current?.text ?? request.trim()} (${more})`;
+                const detailed = `${request.trim()} (${more})`;
                 setRequest(detailed);
                 void propose(detailed);
               }}

@@ -24,14 +24,34 @@ export function refusalReason({ message, hint, plain }: Diagnostic): string {
 }
 
 /** A failed change may carry a plain explanation. Its diagnostic is kept in the report. */
-export function plainFailure({ plain }: { message: string; plain?: string }): string {
-  return ["I could not make that change, so nothing was changed.", plain].filter(Boolean).join(" ");
+export function plainFailure({ message, plain }: { message: string; plain?: string }): string {
+  const reason =
+    /^No model found a change that applies\. (?:[a-z]+[A-Z]\w*: )?(?:\w+ would make \S+ invalid\. )?(.*)$/s.exec(
+      message,
+    )?.[1];
+  if (reason === undefined) return message;
+  return `I could not make that change, so nothing was changed. ${plain ?? reason}`.trim();
 }
 
 const NO_ANSWER = "I could not get an answer just now. Nothing changed.";
 
-export function plainAskFailure(draftKept: boolean): string {
-  return draftKept ? `${NO_ANSWER} Your words are still in the box. You can try again.` : NO_ANSWER;
+interface AskFailure {
+  reason?: "no-model" | "no-answer" | "not-applied" | "spec-errors";
+  message: string;
+  plain?: string;
+}
+
+export function plainAskFailure(failed: AskFailure, draftKept: boolean): string {
+  const { reason, message, plain } = failed;
+  const reply =
+    reason === "no-model" || reason === "spec-errors"
+      ? message
+      : reason === "not-applied"
+        ? ["I could not make that change, so nothing was changed.", plain].filter(Boolean).join(" ")
+        : NO_ANSWER;
+  if (!draftKept) return reply;
+  const kept = `${reply} Your words are still in the box.`;
+  return reply === NO_ANSWER ? `${kept} You can try again.` : kept;
 }
 
 export const isUnanswered = (reply: string) => reply.startsWith(NO_ANSWER);
