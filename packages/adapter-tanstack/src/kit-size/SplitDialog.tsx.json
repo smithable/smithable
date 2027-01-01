@@ -1,3 +1,4 @@
 {
-  "limit": 200
+  "limit": 205,
+  "reason": "Dismissal waits for a pending split to finish."
 }

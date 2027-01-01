@@ -1,4 +1,4 @@
 {
-  "limit": 1120,
-  "reason": "The site header's filled button in the bar and in both phone menus, and links to a section (T7021)."
+  "limit": 1135,
+  "reason": "The site header's filled button and section links (T7021), and dismissal for both phone menu layouts (T4183)."
 }

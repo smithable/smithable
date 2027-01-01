@@ -564,7 +564,7 @@ async function calendarFlow(base) {
       .getByText(/^\d+ of \d+ places? left$/)
       .waitFor({ timeout: 10000 * P });
     await page.getByRole("dialog").getByRole("link", { name: "Sign in to book" }).waitFor();
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await page.getByRole("dialog").locator('[data-part="dialog-close"]').click();
     // Close goes back in the history: the next click waits for it, or the back lands after it.
     await page.waitForURL((url) => !url.searchParams.has("open"));
     // The schedule's own view (A 215): the coming days side by side, each a list, seven of them.
@@ -794,7 +794,7 @@ async function openClass(page, panel) {
       const closed = await panel.getByText(/^Booking closed at /).count();
       const full = await panel.getByText(/^No mats left$/).count();
       if (!closed && !full) return { nth: i, schedule };
-      await panel.getByRole("button", { name: "Close" }).click();
+      await panel.locator('[data-part="dialog-close"]').click();
       await panel.waitFor({ state: "hidden", timeout: 10000 * P });
     }
   }
@@ -1616,7 +1616,7 @@ async function bookingFlow(dir, base) {
       .getByText("You're booked")
       .waitFor({ timeout: 10000 * P });
     // Close takes the class out of the address; one opened on the schedule is closed by Back.
-    await again.getByRole("button", { name: "Close" }).click();
+    await again.locator('[data-part="dialog-close"]').click();
     await visit.waitForURL((url) => !url.searchParams.has("open"), { timeout: 10000 * P });
     await session(visit).click();
     await visit.waitForURL(/[?&]open=\d+/, { timeout: 10000 * P });
@@ -3129,7 +3129,7 @@ async function importFlow(dir, base) {
       "Line 5, Amount: Not a number.",
     ])
       await dialog.getByText(line).waitFor();
-    await dialog.getByRole("button", { name: "Import 2 records" }).click();
+    await dialog.getByRole("button", { name: "Import 2 records", exact: true }).click();
     await dialog.getByText("2 records were added.").waitFor({ timeout: 20000 * P });
     const added = one(
       "select count(*) as n from orders where number like 'IMP-%' and deleted_at is null",
@@ -3561,7 +3561,7 @@ async function supportFlow(dir, base) {
     await signInAs(page, base, "admin");
     const [agent] = query(dir, "select id from user where name = 'Dev agent'");
     const removing = page.getByRole("dialog");
-    const removeUser = removing.getByRole("button", { name: "Remove user" });
+    const removeUser = removing.getByRole("button", { name: "Remove user", exact: true });
     const assigned = async (status) => {
       write(dir, `update support_cases set assignee_id = null where assignee_id = '${agent.id}'`);
       write(
@@ -6813,7 +6813,7 @@ async function painterFlow(dir, base) {
     await page.getByRole("button", { name: "Next picture", exact: true }).click();
     await captionShows(secondName);
     await loaded(shownWhole.locator("img"));
-    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.locator('dialog[open] [data-part="dialog-close"]').click();
     await page.locator("dialog[open]").waitFor({ state: "detached" });
 
     // One job without pictures among pictured ones keeps the cards even with a placeholder; a
@@ -9068,7 +9068,7 @@ async function sessionFlow(base) {
         .locator("tr", { hasText: "Dev staff" })
         .getByRole("button", { name: "Remove" })
         .click();
-      await adminPage.getByRole("button", { name: "Remove user" }).click();
+      await adminPage.getByRole("button", { name: "Remove user", exact: true }).click();
       await adminPage
         .locator("tr", { hasText: "Dev staff" })
         .waitFor({ state: "detached", timeout: 10000 * P });
@@ -9178,6 +9178,12 @@ async function askPanelFlow(dir, base) {
     const askLauncher = page.locator('[data-kit="ask-launch"]');
     if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
       throw new Error("Ask's launcher is not named Ask");
+    const askSheet = page.getByRole("region", { name: "Ask" });
+    await hydrated(page);
+    await hint.click();
+    await hint.waitFor({ state: "detached" });
+    if (await askSheet.isVisible()) throw new Error("dismissing the hint opened Ask");
+    await focusOn(askLauncher, "Ask's launcher after dismissing its hint");
     await page.mouse.move(0, 0);
     const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
     await askLauncher.hover();
@@ -9276,10 +9282,7 @@ async function askPanelFlow(dir, base) {
     await probeLauncher(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
-    // The hint opens Ask as the button does, and once Ask has opened it is gone for good.
-    await hydrated(page);
-    await hint.click();
-    const askSheet = page.getByRole("region", { name: "Ask" });
+    await askLauncher.click();
     await askSheet.waitFor();
     // Opened with nothing asked (T4157): the box is empty, no sentence in it, and two to four
     // questions to try stand above it, the rules' own (the app's records), no turn in the log yet.
@@ -9444,7 +9447,7 @@ async function askPanelFlow(dir, base) {
       await questionBox.fill("");
       if ((await told()) !== null) throw new Error("dictation left a mark in the browser");
     }
-    // The notice's "?" overlay, whole on top of Ask at both widths: Escape and a click beside it
+    // The notice's "?" overlay, whole on top of Ask at both widths: ×, Escape and a click beside it
     // close it, not Ask, and the focus goes back to "?".
     const whichAi = askSheet.locator('[data-part="which-ai"]');
     const overlay = askSheet.locator('[data-part="which-ai-overlay"]');
@@ -9454,6 +9457,7 @@ async function askPanelFlow(dir, base) {
     ]) {
       await page.setViewportSize(size);
       for (const [how, close] of [
+        ["the cross on", () => overlay.locator('[data-chat="close"]').click()],
         ["Escape on", () => page.keyboard.press("Escape")],
         ["a click beside", () => page.mouse.click(5, 5)],
       ]) {
@@ -9469,7 +9473,7 @@ async function askPanelFlow(dir, base) {
     }
     await page.keyboard.press("Escape");
     await hint.waitFor({ state: "detached" });
-    // Opened from the hint, which is gone, Ask gives the focus to its launcher when it closes (T2788).
+    // Ask gives the focus to its launcher when it closes (T2788).
     await askSheet.waitFor({ state: "hidden" });
     await page
       .waitForFunction(
@@ -9638,7 +9642,7 @@ async function askPanelFlow(dir, base) {
       throw new Error(
         `consent covers Ask's box or send button: ${JSON.stringify(hitsUnderConsent)}`,
       );
-    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.locator('[data-part="dialog-close"]').click();
     await sheet.waitFor({ state: "hidden" });
     const consentReachable = await page.evaluate(() => {
       const r = document.getElementById("t-consent-ok").getBoundingClientRect();
@@ -9720,7 +9724,7 @@ async function askPanelFlow(dir, base) {
       throw new Error("Play was silent after a paused final sentence finished");
     await answered.getByRole("button", { name: "Sound on", exact: true }).click();
     const canceledBeforeClose = await page.evaluate(() => window.__answerSpeech.cancels);
-    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sheet.locator('[data-part="dialog-close"]').click();
     await sheet.waitFor({ state: "hidden" });
     await page.waitForFunction(
       (before) => window.__answerSpeech.current === null && window.__answerSpeech.cancels > before,
@@ -10790,13 +10794,13 @@ async function invoiceMailFlow(dir, base) {
     const [sent, refused] = drafts;
     await signInAs(page, base, "admin");
     const sendInvoice = page
-      .getByRole("button", { name: "Send invoice" })
+      .getByRole("button", { name: "Send invoice", exact: true })
       .filter({ visible: true });
     // Send invoice asks first; its dialog's own button runs it.
     const confirmed = () =>
       page
         .getByRole("dialog", { name: "Send invoice" })
-        .getByRole("button", { name: "Send invoice" })
+        .getByRole("button", { name: "Send invoice", exact: true })
         .click();
     let count = mails().length;
     let refusedFirst = false;
@@ -10934,10 +10938,13 @@ async function sentLinkFlow(dir, base) {
     await signInAs(page, base, "admin");
     const before = new Set(mails());
     await open(page, `${base}/invoices/${invoice.id}`);
-    await page.getByRole("button", { name: "Send invoice" }).filter({ visible: true }).click();
+    await page
+      .getByRole("button", { name: "Send invoice", exact: true })
+      .filter({ visible: true })
+      .click();
     await page
       .getByRole("dialog", { name: "Send invoice" })
-      .getByRole("button", { name: "Send invoice" })
+      .getByRole("button", { name: "Send invoice", exact: true })
       .click();
     for (let i = 0; i < 100 * P && mails().every((m) => before.has(m)); i++)
       await page.waitForTimeout(100);
@@ -12521,7 +12528,7 @@ async function pictureDialogFlow(base) {
       await stays("Next");
       if ((await picture.getAttribute("alt")) === alt)
         throw new Error(`Next stays on the ${shape} picture`);
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.locator('[data-part="dialog-close"]').click();
       await dialog.waitFor({ state: "detached" });
     }
     console.log(
@@ -12954,10 +12961,13 @@ async function invoicePaymentFlow(dir, base) {
     const mails = () =>
       existsSync(outbox) ? readdirSync(outbox).filter((f) => !f.startsWith(".")) : [];
     const before = new Set(mails());
-    await page.getByRole("button", { name: "Send invoice" }).filter({ visible: true }).click();
+    await page
+      .getByRole("button", { name: "Send invoice", exact: true })
+      .filter({ visible: true })
+      .click();
     await page
       .getByRole("dialog", { name: "Send invoice" })
-      .getByRole("button", { name: "Send invoice" })
+      .getByRole("button", { name: "Send invoice", exact: true })
       .click();
     for (let i = 0; i < 100 * P && mails().every((m) => before.has(m)); i++)
       await page.waitForTimeout(100);
@@ -13210,12 +13220,15 @@ async function recordDocumentFlow(dir, base) {
     // so and offers no Send invoice.
     await open(page, `${base}/invoices/${id("DOC-004")}`);
     await hydrated(page);
-    await page.getByRole("button", { name: "Send invoice" }).filter({ visible: true }).click();
+    await page
+      .getByRole("button", { name: "Send invoice", exact: true })
+      .filter({ visible: true })
+      .click();
     const nobody = page.getByRole("dialog", { name: "Send invoice" });
     await nobody.getByText("would reach nobody").waitFor({ timeout: 5000 * P });
-    if (await nobody.getByRole("button", { name: "Send invoice" }).isVisible())
+    if (await nobody.getByRole("button", { name: "Send invoice", exact: true }).isVisible())
       throw new Error("the question offers Send invoice although the mail would reach nobody");
-    await nobody.getByRole("button", { name: "Close" }).click();
+    await nobody.locator('[data-part="dialog-close"]').click();
     if (query(dir, `select status from invoices where number = 'DOC-004'`)[0].status !== "draft")
       throw new Error("the invoice whose mail would reach nobody was sent");
     console.log("  ✓ browser: an action whose mail would reach nobody says so instead of asking");
@@ -14448,7 +14461,7 @@ async function browserFlow(dir, base) {
       .locator('[data-kit="selection-bar"]')
       .getByRole("button", { name: /^Delete/ })
       .click();
-    await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
     await page
       .getByRole("rowheader", { name: "Mariehamn Marine AB", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
@@ -14572,14 +14585,14 @@ async function browserFlow(dir, base) {
     await removeDialog.getByText("1 customer has Dev sales as account manager.").waitFor();
     // Remove waits for an heir only with its reason beside it (T2813).
     if (
-      (await removeDialog.getByRole("button", { name: "Remove user" }).isDisabled()) &&
+      (await removeDialog.getByRole("button", { name: "Remove user", exact: true }).isDisabled()) &&
       !(await removeDialog.getByText("Choose who takes these over, then remove.").isVisible())
     )
       throw new Error("Remove user is disabled with no reason given");
     await removeDialog
       .getByRole("combobox", { name: "Give them to" })
       .selectOption({ label: "Dev admin" });
-    await removeDialog.getByRole("button", { name: "Remove user" }).click();
+    await removeDialog.getByRole("button", { name: "Remove user", exact: true }).click();
     await page
       .locator("tr", { hasText: "Dev sales" })
       .waitFor({ state: "detached", timeout: 10000 * P });
@@ -14688,7 +14701,7 @@ async function browserFlow(dir, base) {
       page.locator("tr").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
     await rowOf("Arctic Outdoor Co").getByRole("checkbox").check();
     await rowOf("Arctic Outdoor").getByRole("checkbox").check();
-    await page.getByRole("button", { name: "Merge customers" }).click();
+    await page.getByRole("button", { name: "Merge customers", exact: true }).click();
     const merging = page.getByRole("dialog", { name: "Merge customers" });
     await merging
       .getByRole("combobox", { name: "Keep" })
@@ -14698,7 +14711,7 @@ async function browserFlow(dir, base) {
       .getByRole("group", { name: "Notes" })
       .getByRole("radio", { name: "All of them, one after the other" })
       .check();
-    await merging.getByRole("button", { name: "Merge customers" }).click();
+    await merging.getByRole("button", { name: "Merge customers", exact: true }).click();
     await page
       .getByRole("rowheader", { name: "Arctic Outdoor", exact: true })
       .waitFor({ state: "detached", timeout: 10000 * P });
@@ -14758,7 +14771,7 @@ async function browserFlow(dir, base) {
     await rowOf("Arctic Outdoor Co").getByRole("checkbox").check();
     await rowOf("Arctic Outdoor").getByRole("checkbox").check();
     await page.getByText("2 selected").waitFor();
-    if (await page.getByRole("button", { name: "Merge customers" }).count())
+    if (await page.getByRole("button", { name: "Merge customers", exact: true }).count())
       throw new Error("sales can merge customers");
     if (await page.getByRole("link", { name: "Schedule follow ups" }).count())
       throw new Error("sales can schedule follow-ups");

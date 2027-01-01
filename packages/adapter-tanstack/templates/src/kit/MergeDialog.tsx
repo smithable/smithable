@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
+import { Dialog } from "./Dialog";
 import { formatValue } from "./format";
 import { mergeLabels } from "./merge-labels";
 import type { AppUi, ModelUi } from "./model";
@@ -170,10 +171,6 @@ export function MergeDialog({
     (m) => `${m.count} ${(m.count === 1 ? m.label : m.plural).toLowerCase()}`,
   );
   const labels = (keys: string[]) => keys.map((k) => tx(field(k)?.label ?? k));
-  const close = () => {
-    dialog.current?.close();
-    onClose();
-  };
   const merge = async () => {
     if (!facts) return;
     setBusy(true);
@@ -200,8 +197,9 @@ export function MergeDialog({
     setBusy(false);
   };
   return (
-    <dialog
+    <Dialog
       ref={dialog}
+      pending={busy}
       data-kit="merge-dialog"
       aria-label={tx(label)}
       onClose={onClose}
@@ -309,7 +307,12 @@ export function MergeDialog({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={close}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => dialog.current?.close()}
+          >
             {w.cancel}
           </Button>
           <Button type="button" disabled={!facts || Boolean(facts.refused) || busy} onClick={merge}>
@@ -317,7 +320,7 @@ export function MergeDialog({
           </Button>
         </div>
       </Card>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -392,7 +395,7 @@ export function MergeButton({
         </span>
       )}
       {into && (
-        <dialog
+        <Dialog
           ref={picker}
           aria-label={w.mergeInto}
           className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
@@ -434,7 +437,7 @@ export function MergeButton({
               </Button>
             </div>
           </Card>
-        </dialog>
+        </Dialog>
       )}
       {open && (
         <MergeDialog

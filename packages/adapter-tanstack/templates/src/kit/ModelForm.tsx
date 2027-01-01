@@ -2,15 +2,16 @@
 // To customize a form, copy this file into src/custom/components/ and edit the copy.
 import { useBlocker } from "@tanstack/react-router";
 import { Calculator, CircleAlert } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Label } from "#/components/ui/input";
 import { announce } from "./announce";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Dialog, DiscardDialog } from "./Dialog";
 import { FieldInput } from "./FieldInput";
-import { focusField, focusTarget } from "./focus";
+import { focusAfter, focusField, focusTarget } from "./focus";
 import { formatValue, fromInput, toInput } from "./format";
 import {
   type AppUi,
@@ -61,6 +62,9 @@ interface ModelFormProps<S extends z.ZodType> {
   /** `once` names this submission: the headers of the call that makes a record (once.ts). */
   onSubmit: (values: z.output<S>, once: Once) => Promise<unknown>;
   onCancel?: () => void;
+  /** A containing dialog requests the same guarded dismissal as the form's Cancel button. */
+  dismissRef?: Ref<() => void>;
+  onDismissPending?: (pending: boolean) => void;
   /** The cancel button's text, e.g. "Back" in a step of an onboarding. */
   cancelLabel?: string;
   /** Deletes the record; `together` takes what points to it along (docs/design/delete-together.md). */
@@ -152,6 +156,20 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   const [start, setStart] = useState(inputs);
   const leaving = useRef(false);
   const dirty = !readOnly && Object.keys(inputs).some((k) => inputs[k] !== start[k]);
+  const [busy, setBusy] = useState(false);
+  // Fields still working on their value (a picture on its way): saving now would leave it out.
+  const [working, setWorking] = useState(0);
+  const pending = busy || working > 0;
+  const { onDismissPending } = props;
+  useLayoutEffect(() => onDismissPending?.(pending), [onDismissPending, pending]);
+  const [discard, setDiscard] = useState(false);
+  const dismiss = () => {
+    if (!props.dismissRef) return onCancel?.();
+    if (pending) return;
+    if (dirty) setDiscard(true);
+    else onCancel?.();
+  };
+  useImperativeHandle(props.dismissRef, () => dismiss);
   /** Saves what is written in the page's rows; whether nothing in them is left unsaved. */
   const rowsSaved = async () => {
     const all = await Promise.all([...(props.rows ?? [])].map((row) => row.save()));
@@ -162,6 +180,11 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     enableBeforeUnload: () =>
       !leaving.current && (dirty || [...(props.rows ?? [])].some((row) => row.unsaved())),
     withResolver: true,
+  });
+  // An action may still be saving even though the usual form guard lets a successful save navigate.
+  useBlocker({
+    shouldBlockFn: () => Boolean(props.dismissRef && pending),
+    enableBeforeUnload: () => Boolean(props.dismissRef && pending),
   });
   // Computed fields follow what has been entered so far.
   // The record comes first so values that are not inputs (like related lines) are included.
@@ -187,9 +210,6 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // A delete refused because other records point to the record: the facts, for the dialog.
   const [inUse, setInUse] = useState<InUse>();
   const { cleared, ask } = useCleared();
-  const [busy, setBusy] = useState(false);
-  // Fields still working on their value (a picture on its way): saving now would leave it out.
-  const [working, setWorking] = useState(0);
   const confirmDelete = useRef<HTMLDialogElement>(null);
   // A change that tells people, waiting for the person to confirm it (A 134).
   const confirmTell = useRef<HTMLDialogElement>(null);
@@ -214,6 +234,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
   // Ids unique to this form: a page may show the same form twice (a row's action dialog in the
   // phone list and in the table), and a label must reach its own field.
   const formId = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const once = useRef<Once>(undefined);
   const recordName = initial?.[ui.titleField];
@@ -568,7 +589,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
         bare={bare}
         pictures={picturesLook}
         wide={wide}
-        onCancel={onCancel}
+        onCancel={onCancel && dismiss}
         cancelLabel={cancelLabel}
       />
     );
@@ -692,12 +713,17 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
           className={`${props.stickyActions === false ? "" : "sticky bottom-0 z-10 "}-mx-card flex flex-wrap items-center gap-3 border-t bg-card px-card py-4${onDelete ? "" : " -mb-card rounded-b-lg"}`}
         >
           {!readOnly && !settled && (
-            <Button type="submit" disabled={busy || hold || working > 0}>
+            <Button ref={saveButton} type="submit" disabled={busy || hold || working > 0}>
               {busy ? w.saving : working > 0 ? w.adding : submitLabel}
             </Button>
           )}
           {onCancel && (
-            <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={dismiss}
+              disabled={busy || Boolean(props.dismissRef && working)}
+            >
               {cancelLabel ?? (readOnly || settled ? w.back : w.cancel)}
             </Button>
           )}
@@ -742,9 +768,10 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             />
           )}
           {(tells || ui.asks) && (
-            <dialog
+            <Dialog
               ref={confirmTell}
               aria-labelledby={`${formId}tell`}
+              onClose={() => focusAfter(() => saveButton.current)}
               className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-card text-card-foreground backdrop:bg-black/50"
             >
               <h2 id={`${formId}tell`} className="text-lg">
@@ -782,7 +809,7 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
                   {submitLabel}
                 </Button>
               </div>
-            </dialog>
+            </Dialog>
           )}
           {onDelete && (!trash || clears) && (
             <ConfirmDialog
@@ -800,49 +827,21 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
               </p>
             </ConfirmDialog>
           )}
-          {blocker.status === "blocked" && (
-            <LeaveDialog onStay={() => blocker.reset?.()} onLeave={() => blocker.proceed?.()} />
+          {discard && (
+            <DiscardDialog
+              onStay={() => setDiscard(false)}
+              onDiscard={() => {
+                setDiscard(false);
+                onCancel?.();
+              }}
+            />
+          )}
+          {blocker.status === "blocked" && !discard && (
+            <DiscardDialog onStay={() => blocker.reset?.()} onDiscard={() => blocker.proceed?.()} />
           )}
         </>
       </form>
     </Card>
-  );
-}
-
-/** Leaving a form with edits not saved: stay (the default, Escape) or leave without them. */
-function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const title = useId();
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        onStay();
-      }}
-      // Escape answers this dialog only, not a dialog the form is in.
-      onKeyDown={(event) => {
-        if (event.key === "Escape") event.stopPropagation();
-      }}
-      className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-xl border bg-card p-card text-card-foreground backdrop:bg-black/50"
-    >
-      <h2 id={title} className="text-lg">
-        {w.leaveWithoutSaving}
-      </h2>
-      <p className="mt-2 text-muted-foreground">{w.editsWillBeLost}</p>
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <Button type="button" variant="outline" onClick={onStay}>
-          {w.keepEditing}
-        </Button>
-        <Button type="button" variant="destructive" onClick={onLeave}>
-          {w.leaveWithout}
-        </Button>
-      </div>
-    </dialog>
   );
 }
 

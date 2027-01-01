@@ -7,6 +7,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "#/components/ui/button";
+import { Dialog } from "./Dialog";
 import { FORMATS } from "./formats";
 import { dateText, shownZone, wallClock, whenOf } from "./time-text";
 import { w } from "./words";
@@ -720,7 +721,7 @@ export function Calendar({
         })}
       </div>
 
-      <dialog
+      <Dialog
         ref={panel}
         onClose={closed}
         aria-labelledby="calendar-record"
@@ -752,7 +753,7 @@ export function Calendar({
             {w.close}
           </Button>
         </div>
-      </dialog>
+      </Dialog>
     </div>
   );
 }

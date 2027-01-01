@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
+import { Dialog } from "./Dialog";
 import { refusalText } from "./refusal";
 import { tx, w } from "./words";
 
@@ -83,8 +84,9 @@ export function SplitButton({
       >
         {w.splitIt}
       </Button>
-      <dialog
+      <Dialog
         ref={dialog}
+        pending={busy}
         aria-label={tx(label)}
         className="m-auto w-full max-w-lg bg-transparent p-0 backdrop:bg-black/50"
       >
@@ -117,7 +119,12 @@ export function SplitButton({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => dialog.current?.close()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => dialog.current?.close()}
+            >
               {w.cancel}
             </Button>
             <Button type="button" disabled={!fits || busy} onClick={split}>
@@ -125,7 +132,7 @@ export function SplitButton({
             </Button>
           </div>
         </Card>
-      </dialog>
+      </Dialog>
     </span>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
+import { Dialog } from "./Dialog";
 import { type Cleared, type InUse, inUseFacts } from "./refusal";
 import { w } from "./words";
 
@@ -82,8 +83,9 @@ export function TogetherDialog({
   // Shown as soon as the facts are there; Escape closes it.
   useEffect(() => dialog.current?.showModal(), []);
   return (
-    <dialog
+    <Dialog
       ref={dialog}
+      pending={busy}
       data-part="together"
       aria-labelledby={title}
       className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-lg border bg-card p-0 text-card-foreground backdrop:bg-black/50"
@@ -104,7 +106,12 @@ export function TogetherDialog({
           {facts.loose.length > 0 && <WillShowNone cleared={[{ ...facts, label: rootLabel }]} />}
         </div>
         <div className="flex flex-wrap justify-end gap-3">
-          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => dialog.current?.close()}
+            disabled={busy}
+          >
             {facts.together ? w.cancel : w.close}
           </Button>
           {facts.together && (
@@ -114,6 +121,6 @@ export function TogetherDialog({
           )}
         </div>
       </Card>
-    </dialog>
+    </Dialog>
   );
 }

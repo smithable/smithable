@@ -13,6 +13,7 @@ import { AppLink } from "./AppLink";
 import { STARTERS, type Turn } from "./ask";
 import type { Answer } from "./assistant.server";
 import { Turn as Bubble, ChatHeader, ChatLauncher, ChatLog, ChatNotice, ChatPanel } from "./Chat";
+import { DialogClose } from "./Dialog";
 import {
   afterEdit,
   appended,
@@ -309,7 +310,12 @@ function AskPanel({
               {ai && (
                 // That it is AI, may be wrong and what is sent, at the first interaction and on
                 // (U6): its first sentence, the whole of it with which service and where under "?".
-                <ChatNotice text={w.aiNotice(Boolean(ai.eu))} label={w.aiWhich} close={w.close}>
+                <ChatNotice
+                  text={w.aiNotice(Boolean(ai.eu))}
+                  label={w.aiWhich}
+                  close={w.close}
+                  closeLabel={w.closeNamed(w.aiWhich)}
+                >
                   <p>
                     {w.aiSentTo(
                       ai.region
@@ -327,9 +333,7 @@ function AskPanel({
                   )}
                 </ChatNotice>
               )}
-              <button type="button" aria-label={w.close} onClick={closePanel}>
-                ✕
-              </button>
+              <DialogClose name={name} onClick={closePanel} />
             </ChatHeader>
           }
           composer={

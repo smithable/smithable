@@ -59,7 +59,9 @@ const isGroup = (m: LandingLink | LandingGroup): m is LandingGroup => "items" in
 /** One open list at a time, closed by Escape (back on its button) and once Tab has left it. */
 const listKeys = {
   onKeyDown: (e: React.KeyboardEvent<HTMLDetailsElement>) => {
-    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !e.currentTarget.open) return;
+    e.preventDefault();
+    e.stopPropagation();
     e.currentTarget.open = false;
     e.currentTarget.querySelector("summary")?.focus();
   },
@@ -334,7 +336,12 @@ function GroupedMenu({
       {menu.map((m) =>
         isGroup(m) ? (
           <li key={m.label}>
-            <details name="site-menu-phone" data-part="menu-group" className="group">
+            <details
+              name="site-menu-phone"
+              data-part="menu-group"
+              className="group"
+              onKeyDown={listKeys.onKeyDown}
+            >
               <summary
                 className={cn(
                   row,
@@ -605,7 +612,9 @@ function LandingLayoutView({
   }, [open]);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeByEscape = (e: React.KeyboardEvent) => {
-    if (e.key !== "Escape") return;
+    if (e.key !== "Escape" || e.defaultPrevented || !open) return;
+    e.preventDefault();
+    e.stopPropagation();
     setOpen(false);
     menuButton.current?.focus();
   };
@@ -856,10 +865,14 @@ function LandingLayoutView({
                   type="button"
                   aria-expanded={open}
                   aria-controls="site-menu"
-                  aria-label={w.menu}
+                  aria-label={open ? w.closeMenu : w.menu}
                   onClick={() => setOpen(!open)}
-                  onKeyDown={grouped ? closeByEscape : undefined}
-                  className={cn(buttonVariants({ variant: "ghost" }), !tight && "md:hidden")}
+                  onKeyDown={closeByEscape}
+                  className={cn(
+                    buttonVariants({ variant: "ghost" }),
+                    "min-h-11 min-w-11",
+                    !tight && "md:hidden",
+                  )}
                 >
                   {open ? (
                     <X aria-hidden className="size-5" />
@@ -891,7 +904,13 @@ function LandingLayoutView({
             </nav>
           )}
           {open && folds && !grouped && (
-            <nav ref={phoneMenu} id="site-menu" aria-label={w.site} className="border-t md:hidden">
+            <nav
+              ref={phoneMenu}
+              id="site-menu"
+              aria-label={w.site}
+              className="max-h-[calc(100dvh-5rem)] overflow-auto overscroll-contain border-t md:hidden"
+              onKeyDown={closeByEscape}
+            >
               <ul className="mx-auto max-w-(--landing-width) px-5 py-2 [overflow-wrap:anywhere]">
                 {buttonRow}
                 {barMenu.length > 0 &&

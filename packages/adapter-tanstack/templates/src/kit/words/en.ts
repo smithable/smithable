@@ -368,7 +368,7 @@ export const w = {
   editsWillBeLost: "What you entered on this form is not saved.",
   fieldsToFix: (n: number) => (n === 1 ? "1 field to fix:" : `${n} fields to fix:`),
   keepEditing: "Keep editing",
-  leaveWithout: "Leave without saving",
+  discardChanges: "Discard changes",
   leaveWithoutSaving: "Leave without saving?",
   trashKeepsIt: "It stays in the trash for 30 days, where it can be restored.",
   checkingPlaces: "Checking places…",
@@ -381,6 +381,8 @@ export const w = {
   choosePictures: "Choose pictures",
   chooseSomeone: "Choose someone",
   close: "Close",
+  closeNamed: (name: string) => `Close ${name}`,
+  finishingChanges: "Wait for the changes to finish.",
   closeMenu: "Close menu",
   code: "Code",
   codeKept:

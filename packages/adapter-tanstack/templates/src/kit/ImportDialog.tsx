@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { parseCsv } from "./csv-read";
+import { Dialog } from "./Dialog";
 import { type ImportRefusal, importable } from "./import";
 import type { ModelUi } from "./model";
 import { refusalText } from "./refusal";
@@ -133,8 +134,9 @@ export function ImportDialog({
       >
         {w.importIt}
       </Button>
-      <dialog
+      <Dialog
         ref={dialog}
+        pending={busy}
         aria-label={w.importTitle(tx(ui.pluralLabel))}
         // The list loads again with what went in (or came back out).
         onClose={() => (done || undone || stopped) && void router.invalidate()}
@@ -267,7 +269,12 @@ export function ImportDialog({
                 {w.importUndo}
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={() => dialog.current?.close()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => dialog.current?.close()}
+            >
               {done ? w.close : w.cancel}
             </Button>
             {!done && (
@@ -281,7 +288,7 @@ export function ImportDialog({
             )}
           </div>
         </Card>
-      </dialog>
+      </Dialog>
     </>
   );
 }
