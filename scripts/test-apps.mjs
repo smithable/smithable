@@ -2674,6 +2674,41 @@ async function kioskFlow(dir, base) {
       .locator('[data-field="wanted"][aria-invalid="true"]')
       .waitFor({ timeout: 15000 * P });
     await wanted.fill("");
+    // A closure while the details are open stops the insert. The same basket can be
+    // sent after reopening. A message on its own must not keep the shop closed.
+    const now = Date.now();
+    const send = page.getByRole("button", { name: "Send the order", exact: true });
+    write(
+      dir,
+      `insert into openings (state, "from", note, created_at, updated_at)
+      values ('closed', ${now}, 'Kitchen break', ${now}, ${now})`,
+    );
+    try {
+      await send.click();
+      const status = page
+        .locator('[data-kit="order"] [role="status"]')
+        .filter({ hasText: "Kitchen break" });
+      await status.waitFor({ timeout: 15000 * P });
+      if (
+        specFailed(
+          "order-opening",
+          !(await send.isDisabled()) || !(await status.innerText()).includes("Closed for orders"),
+        )
+      )
+        throw new Error("the shop closed but the details still take orders or do not say why");
+      write(
+        dir,
+        `update openings set state = null, note = 'Winter menu' where note = 'Kitchen break'`,
+      );
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await page.getByText("Winter menu", { exact: true }).waitFor({ timeout: 15000 * P });
+      await waitFor("orders to reopen", () => send.isEnabled());
+    } finally {
+      write(
+        dir,
+        `delete from openings where created_at = ${now} and note in ('Kitchen break', 'Winter menu')`,
+      );
+    }
     // The price changes while they write: the confirmation shows the one the order got.
     write(dir, "update dishes set price = 1234 where name = 'Fish soup'");
     await page.getByRole("button", { name: "Send the order" }).click();
