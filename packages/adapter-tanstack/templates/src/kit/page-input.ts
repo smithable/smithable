@@ -30,8 +30,8 @@ export function askedWhole(value: unknown): number | undefined {
 
 /** Yes or no, else nothing. */
 export function askedYesNo(value: unknown): boolean | undefined {
-  const given = String(value);
-  return given === "true" ? true : given === "false" ? false : undefined;
+  if (value === true || value === "true") return true;
+  return value === false || value === "false" ? false : undefined;
 }
 
 /** A text of at most `max` characters; an empty one is none. */

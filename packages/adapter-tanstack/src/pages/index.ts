@@ -210,6 +210,8 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
 function withParts(page: PageIR, route: string, name: string, module: string): string {
   const loads = module.includes("export async function loadParts");
   const searches = module.includes("export const partsSearch");
+  /** What the parts load depends on the address; they may have keys there that load nothing. */
+  const asks = module.includes("export async function loadParts(deps");
   /** The route with one piece replaced: a route of another shape is a fault, never left as it was. */
   const swap = (text: string, found: RegExp, to: (...match: string[]) => string) => {
     if (!found.test(text)) throw new Error(`The route of page "${page.id}" takes no parts.`);
@@ -271,7 +273,7 @@ function withParts(page: PageIR, route: string, name: string, module: string): s
       out,
       /\n {2}beforeLoad: \(\{ context, location \}\) => (guardPage\(.*\)),\n/,
       (_, guard = "") =>
-        `\n  beforeLoad: async ({ context, location${searches ? ", search" : ""} }) => {\n    ${guard};\n    return { parts: await loadParts(${searches ? "search" : ""}) };\n  },\n`,
+        `\n  beforeLoad: async ({ context, location${asks ? ", search" : ""} }) => {\n    ${guard};\n    return { parts: await loadParts(${asks ? "search" : ""}) };\n  },\n`,
     );
   return out;
 }

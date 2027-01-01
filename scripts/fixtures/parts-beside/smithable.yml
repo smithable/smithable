@@ -132,3 +132,19 @@ pages:
   askedparts:
     sections:
       picker: { custom: Picker, input: { day: date } }
+  # Asked what only its component reads, beside a section that loads and is asked nothing.
+  asideopen:
+    landing:
+      hero:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }
+  asideparts:
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }
+  asidelist:
+    crud: Person
+    search: [name]
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }

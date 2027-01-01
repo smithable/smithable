@@ -83,6 +83,15 @@ function ownNames(page: PageIR): string[] {
   }
 }
 
+/**
+ * The names the page's first calendar section uses there: it has them as they are, where the page is
+ * no kind of its own beside it (the adapter's sectionCalendar); every other one's carry its name.
+ */
+function calendarNames(page: PageIR): string[] {
+  const drawn = page.sections.some((s) => s.model && s.view === "calendar" && s.starts);
+  return drawn && !page.sections.some((s) => s.own) ? ["day", "week", "month", "from", "open"] : [];
+}
+
 /** All a page can be asked: its own input and its sections', one value for a name they share. */
 export function askedOf(page: PageIR): FieldIR[] {
   const all = new Map<string, FieldIR>();
@@ -93,7 +102,10 @@ export function askedOf(page: PageIR): FieldIR[] {
 
 /** Refuses a name the page uses in its address already, and one name for two kinds of value. */
 export function checkAsked(ctx: ParseContext, page: PageIR): void {
-  const taken = new Set(ownNames(page));
+  const taken = new Map([
+    ...calendarNames(page).map((name) => [name, "calendar"] as const),
+    ...ownNames(page).map((name) => [name, page.pattern.kind] as const),
+  ]);
   const first = new Map(askedOf(page).map((f) => [f.name, f]));
   for (const field of [...(page.input ?? []), ...page.sections.flatMap((s) => s.input ?? [])]) {
     const at = nodes.get(field);
@@ -101,7 +113,7 @@ export function checkAsked(ctx: ParseContext, page: PageIR): void {
       ctx.error(
         at,
         "invalid-name",
-        `"${field.name}" cannot be an input on page "${page.id}": its ${page.pattern.kind} uses ${field.name} in the address already.`,
+        `"${field.name}" cannot be an input on page "${page.id}": its ${taken.get(field.name)} uses ${field.name} in the address already.`,
         "Give the input another name.",
       );
     else if (JSON.stringify(first.get(field.name)?.type) !== JSON.stringify(field.type))

@@ -518,6 +518,8 @@ function writeLanding(
   const askedFields = askedOf({ ...page, input: undefined, sections });
   const askedCheck = askedCode(askedFields, imports);
   const asksRows = sections.some((s) => s.input && ownLoad(s));
+  /** What is loaded depends on the address: a section may be asked what only its component reads. */
+  const loadsByAddress = calendars.length > 0 || asksRows;
   if (askedFields.length) {
     imports.add("#/generated/custom", "type SectionInput");
     if (framed !== "parts") imports.add("@tanstack/react-router", "useNavigate");
@@ -620,12 +622,15 @@ ${values.join("\n")}
   const loaded = Boolean(rows || charts || calendars.length);
   // The calendars' place in the address decides what is loaded; an open record loads nothing again.
   const opens = calendars.map((c, i) => `${c.open}: _open${i || ""}`);
+  const rowsLoader = loaded
+    ? `  loader: ${charts ? `async () => ({ ${rows ? `...(await ${rows}), ` : ""}${charts} })` : `() => ${rows}`},\n`
+    : "";
   const dates = searched.length
     ? `  validateSearch: (s: Search) => optional({
     ${searched.join(",\n    ")},
   }),
 ${
-  loaded
+  loaded && loadsByAddress
     ? `  loaderDeps: ({ search${opens.length ? `: { ${opens.join(", ")}, ...period }` : ""} }) => ${opens.length ? "period" : "search"},
   loader: async ({ deps }) => {
 ${calendars.map((c) => `    ${c.range}\n`).join("")}    return {
@@ -633,16 +638,13 @@ ${calendars.map((c) => `    ${c.range}\n`).join("")}    return {
     };
   },
 ${askedFields.length ? ASKED_PAGE_STAYS : ""}`
-    : ""
+    : rowsLoader
 }`
     : "";
   const useDates = searched.length
     ? `  const search = Route.useSearch();\n  const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });\n`
     : "";
   const datesFn = calendars.map((c) => `\n${c.code}`).join("");
-  const rowsLoader = loaded
-    ? `  loader: ${charts ? `async () => ({ ${rows ? `...(await ${rows}), ` : ""}${charts} })` : `() => ${rows}`},\n`
-    : "";
   const loader = dates || rowsLoader;
   const items = (name: string, featurePictures = false) =>
     literal(
@@ -1395,7 +1397,7 @@ export function pageSearch<S extends object>(search: S) {
     const load = values.length
       ? `
 /** What the parts show, loaded with the page. */
-export async function loadParts(${calendars.length || asksRows ? "deps: ReturnType<typeof partsSearch>" : ""}) {
+export async function loadParts(${loadsByAddress ? "deps: ReturnType<typeof partsSearch>" : ""}) {
   ${calendars.map((c) => `${c.range}\n  `).join("")}return {
     ${values.join(",\n    ")},
   };

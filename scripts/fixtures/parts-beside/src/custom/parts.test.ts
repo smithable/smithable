@@ -112,6 +112,16 @@ test("a value that is not of its kind counts as not given", async () => {
   expect(
     kept({ search: "x".repeat(201), status: "gone", people: "1.5", part: "a", mine: "1" }),
   ).toEqual({});
+  // A list of one is no value of its own, whatever it holds.
+  for (const one of [true, "false", 1, "2", "open", "2026-01-01"])
+    expect(
+      kept({ search: [one], status: [one], people: [one], part: [one], mine: [one], day: [one] }),
+    ).toEqual({});
+  expect([kept({ mine: true }), kept({ mine: "true" }), kept({ mine: false })]).toEqual([
+    { mine: true },
+    { mine: true },
+    { mine: false },
+  ]);
   expect(
     kept({ search: " ada ", status: "open", people: "-2", part: "1.5", mine: "false" }),
   ).toEqual({

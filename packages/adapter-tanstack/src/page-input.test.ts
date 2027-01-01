@@ -94,6 +94,28 @@ test("a section is asked for its own, on a landing page and beside a page's own 
   expect(at("src/generated/custom.ts")).toContain('"visits.board": { week?: number | undefined };');
 });
 
+test("what only a component reads loads nothing again, beside a section that loads", () => {
+  const sections = "picker: { custom: Picker, input: { day: date } }, tally: { custom: Tally }";
+  const at = app(
+    `  home: { route: /, landing: { hero: , ${sections} } }
+  parts: { sections: { ${sections} } }
+  visits: { crud: Visit, search: [title], sections: { ${sections} } }
+`,
+    { sectionLoads: ["Tally"] },
+  );
+  for (const path of ["src/routes/index.tsx", "src/routes/parts/index.tsx"]) {
+    const route = at(path) ?? "";
+    expect(route).toContain("...asked(s)");
+    expect(route).toMatch(/\n {2}loader: \(\) => get\w+Rows\(\),\n/);
+    expect(route).not.toContain("loaderDeps");
+  }
+  expect(at("src/routes/visits/-visits-parts.tsx")).toContain("function loadParts() {");
+  const list = at("src/routes/visits/index.tsx") ?? "";
+  expect(list).toContain("beforeLoad: async ({ context, location }) =>");
+  expect(list).toContain("await loadParts()");
+  expect(list).toContain("...partsSearch(s)");
+});
+
 test("code may import the types of what its app is asked, and no others", () => {
   const types = (pages: string) =>
     surfaceOf(read(pages).ir as SpecIR)
@@ -146,4 +168,29 @@ test.each([
         .join(),
     ).toContain(`"${name}" cannot be an input on page "thing"`);
   }
+});
+
+test("the names a page's first calendar section reads are refused, and free where it has its own", () => {
+  const diary = "diary: { records: Visit, view: calendar, starts: hour }";
+  const asked = (name: string) => `board: { custom: Board, input: { ${name}: string } }`;
+  for (const [page, file] of [
+    [(more: string) => `landing: { hero: , ${diary}${more} }`, "src/routes/thing/index.tsx"],
+    [(more: string) => `sections: { ${diary}${more} }`, "src/routes/thing/index.tsx"],
+  ] as const) {
+    const route = app(`  thing: { ${page("")} }\n`)(file) ?? "";
+    const check = /validateSearch: \(s: Search\) => optional\(\{([\s\S]*?)\}\),\n/.exec(route)?.[1];
+    const names = [...new Set([...(check ?? "").matchAll(/\bs\.([a-z]\w*)/g)].map((m) => m[1]))];
+    expect(names).toContain("week");
+    for (const name of names as string[])
+      expect(
+        read(`  thing: { ${page(`, ${asked(name)}`)} }\n`)
+          .diagnostics.map((d) => d.message)
+          .join(),
+      ).toContain(`"${name}" cannot be an input on page "thing": its calendar uses ${name}`);
+  }
+  // Beside a list the calendar's names carry its own.
+  const beside = app(`  thing: { crud: Visit, sections: { ${diary}, ${asked("week")} } }\n`);
+  const parts = beside("src/routes/thing/-thing-parts.tsx") ?? "";
+  expect(parts).toContain("week: askedText(s.week, 200)");
+  expect(parts).toContain('"diary.week": shaped(');
 });
