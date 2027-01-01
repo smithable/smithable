@@ -283,13 +283,16 @@ import { AccessDenied${imports.length ? ", type Viewer" : ""} } from "#/kit/acce
 import { guardPage } from "#/kit/page-guard";
 import { ActivityLog } from "#/kit/ActivityLog";
 import { PageHeader } from "#/kit/AppShell";
-import { forgetInLog } from "#/kit/audit.server";
+import { forgetInLog, markFailureSeen, pendingFailure } from "#/kit/audit.server";
 import { count, optional, type Search, text } from "#/kit/params";
-${steps ? 'import { continueTimer } from "#/generated/timers.server";\n' : ""}${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}${imports.length || steps ? 'import { getRequestHeaders } from "@tanstack/react-start/server";\nimport { writeAllowed } from "#/kit/limit";\n' : ""}import { w } from "#/kit/words";
+${steps ? 'import { continueTimer } from "#/generated/timers.server";\n' : ""}${mails ? `import { sendAgain${targets.length ? ", waitingCalls" : ""} } from "#/kit/outgoing.server";\n` : ""}${imports.map((m) => `import { ${importNames(m).canUndo}, ${importNames(m).undoRows} } from "${importNames(m).server}";\n`).join("")}import { getRequestHeaders } from "@tanstack/react-start/server";
+import { writeAllowed } from "#/kit/limit";
+import { w } from "#/kit/words";
 import { currentViewer } from "#/lib/viewer.server";
 
 /** The activity's filters, from the address. */
 const filters = (s: Search) => optional({
+  failures: s.failures === "yes" ? "yes" : undefined,
   who: text(s.who),
   model: text(s.model),
   record: count(s.record),
@@ -310,6 +313,7 @@ const getActivity = createServerFn()
       .from(auditLog)
       .where(
         and(
+          data.failures ? pendingFailure() : undefined,
           data.who ? eq(auditLog.who, data.who) : undefined,
           data.model ? eq(auditLog.model, data.model) : undefined,
           data.record ? eq(auditLog.recordId, data.record) : undefined,
@@ -340,6 +344,14 @@ ${imports.map((m) => `      [${JSON.stringify(m.name)}, ${importNames(m).canUndo
     // The models by label, for the filter (the labels live on the server with the lines).
     const models = Object.entries(LABELS).map(([name, label]) => ({ name, label }));
     return { lines, people, actions, models${targets.length ? ", waiting: data.target ? waitingCalls(data.target) : 0" : ""} };
+  });
+
+const markSeen = createServerFn({ method: "POST" })
+  .validator(z.number().int().positive())
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    writeAllowed(viewer, getRequestHeaders());
+    markFailureSeen(viewer, data);
   });
 
 const forget = createServerFn({ method: "POST" })
@@ -408,6 +420,10 @@ function ActivityPage() {
         actions={actions}${targets.length ? `\n        targets={${JSON.stringify(targets)}}\n        waiting={waiting}` : ""}
         app={app}
         onFilter={(next) => navigate({ to: ${JSON.stringify(route)}, search: next, replace: true, resetScroll: false })}
+        onSeen={async (id) => {
+          await markSeen({ data: id });
+          await router.invalidate();
+        }}
         onForget={async (target) => {
           await forget({ data: target });
           await router.invalidate();

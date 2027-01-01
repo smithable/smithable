@@ -116,10 +116,12 @@ const draws = (module: string) =>
   module === "class-variance-authority";
 const ofApp = (module: string) => module.startsWith("#/") || module.startsWith("./");
 
-interface Taken extends Import {
+export interface Taken extends Import {
   line: number;
   /** Written as a type (`import type`): nothing of the file runs. */
   type?: true;
+  /** This name alone is written as a type (`import { type A }`): the file still runs. */
+  nameOnly?: true;
 }
 
 const identifier = (node: unknown, name?: string) =>
@@ -217,12 +219,13 @@ function read(
   const taken: Taken[] = [];
   const globs: ReturnType<typeof read>["globs"] = [];
   const outside: { line: number; what: string; says: string }[] = [];
-  const take = (node: Node, specifier: string, name?: string, type = false) =>
+  const take = (node: Node, specifier: string, name?: string, type = false, kind?: unknown) =>
     taken.push({
       line: lineOf(node),
       module: moduleOf(specifier, file.path),
       ...(name === undefined ? {} : { name }),
       ...(type ? { type } : {}),
+      ...(kind === "type" ? { nameOnly: true } : {}),
     });
   const unread = (node: Node, what: string) =>
     outside.push({
@@ -262,6 +265,7 @@ function read(
                 ? exported(s.imported)
                 : "default",
             node.importKind === "type",
+            s.importKind,
           );
         break;
       }
@@ -276,6 +280,7 @@ function read(
             from,
             s.type === "ExportSpecifier" ? exported(s.local) : "*",
             node.exportKind === "type",
+            s.exportKind,
           );
         break;
       }
@@ -483,7 +488,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
 }
 
 /** What a file's imports are, for a customized page's starting file. */
-export const importsOf = (file: SourceText): (Import & { line: number })[] => read(file).taken;
+export const importsOf = (file: SourceText): Taken[] => read(file).taken;
 
 /** Which of the given files of src/custom/ a file takes, by an import or by import.meta.glob. */
 export function takenOf(

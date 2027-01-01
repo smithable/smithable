@@ -11,7 +11,7 @@ import {
 } from "@smithable/adapter-tanstack";
 import { describe, expect, test } from "vitest";
 import { customNew, customOutside, ownFiles, startingImports } from "./custom-code.js";
-import { detachedText } from "./detach.js";
+import { detachedText, LISTED } from "./detach.js";
 import { importsOf, outsideLine, outsideOf } from "./surface-check.js";
 import { loadSpec } from "./validate.js";
 
@@ -230,6 +230,8 @@ test.each(examples)(
     const { ir, auth } = example.loaded;
     const said = example.files
       .filter((f) => f.path.startsWith("src/") && !f.path.startsWith("src/custom/"))
+      // Detaching takes this one away.
+      .filter((f) => f.path !== LISTED)
       .map((f) => [f.path, detachedText(f.content)] as const)
       .concat([["README.md", readme(ir, true, auth)]])
       .flatMap(([path, text]) =>

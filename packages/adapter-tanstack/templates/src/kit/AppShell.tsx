@@ -72,6 +72,8 @@ interface ShellProps {
   settings?: React.ReactNode;
   /** A number beside a menu entry, by its route: the files waiting on the review page. */
   counts?: Record<string, number>;
+  /** A link to Activity filtered to what still needs an administrator's attention. */
+  failures?: { count: number; href: string };
   /**
    * Where the menu sits on a wide screen (the ux file's navigation): the sidebar, or a bar across
    * the top with the name at the start or centred between the links. Phones always have the bar.
@@ -207,6 +209,14 @@ export function AppShell({ children, ...shell }: ShellProps & { children: React.
         tabIndex={-1}
         className="min-w-0 flex-1 scroll-mt-[100dvh] px-5 py-6 lg:px-9 lg:py-8"
       >
+        {shell.failures && shell.failures.count > 0 && (
+          <AppLink
+            href={shell.failures.href}
+            className="mb-5 block rounded-md bg-warning px-4 py-3 text-sm font-medium text-warning-foreground underline underline-offset-4"
+          >
+            {w.failureCount(shell.failures.count)}
+          </AppLink>
+        )}
         {children}
       </main>
     </div>

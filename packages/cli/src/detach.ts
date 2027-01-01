@@ -38,7 +38,7 @@ export const detachedText = (text: string) =>
     );
 
 /** The build's comparison with the spec's list: a detached project may answer at what it likes. */
-const LISTED = "src/kit/listed-answers.ts";
+export const LISTED = "src/kit/listed-answers.ts";
 export const withoutListed = (config: string) =>
   config
     .replace(/^import \{ listedAnswers \} from "\.\/src\/kit\/listed-answers\.ts";\n/m, "")
