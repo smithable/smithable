@@ -65,7 +65,6 @@ import {
   mergeActions,
   modelNamed,
   names,
-  openArgs,
   opensAsked,
   opensAt,
   optionsFor,
@@ -73,6 +72,7 @@ import {
   ownerKey,
   quotedText,
   recordPages,
+  referenceOptions,
   references,
   severalPages,
   splitActions,
@@ -116,7 +116,7 @@ export function recordPageRoute(
   const fn = `get${pascal(page.id)}`;
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
+      ? optionsFor(model, t, ir, auth, (ref) => `row?.${dataKey(ref)}`)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
   // Where the app starts for whoever opens this: their own first page when not all of them may open that one.
@@ -189,7 +189,7 @@ function ${component}() {
         schema={${n.schema}}
         initial={row ?? undefined}
         readOnly={!canSave}
-        hold={fetching}${options ? "\n        options={options}" : ""}
+        hold={fetching}${options ? `\n        ${options.prop}` : ""}
         submitLabel={w.saveChanges}
         onSubmit={async (values, once) => {
           setSaved(false);
@@ -264,7 +264,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${theirs ? `  
         ui={{ ...${n.ui}, fields: ${n.ui}.fields.filter((f) => current.fields.includes(f.name)) }}
         app={app}
         schema={current.schema}
-        initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
+        initial={current.fields.some((f) => f in values) ? values : undefined}${options ? `\n        ${options.prop}` : ""}
         submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
         onSubmit={async (stepValues, once) => {
           const all = { ...values, ...stepValues };
@@ -307,7 +307,7 @@ export function detailRoute(
       : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${templateText(n.label)} #\${row.id}\``;
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
+      ? optionsFor(model, t, ir, auth, (ref) => `found.row.${dataKey(ref)}`)
       : undefined;
   // The trash (docs/design/trash.md): Move to trash, and a trashed record read-only with Restore.
   const trash = Boolean(model.trash && !within);
@@ -615,6 +615,8 @@ export function detailRoute(
       const ref = dataKey(add.ref);
       const shown = inlineFields(target, model.name);
       const picks = shown.filter((f) => f.type.kind === "relation");
+      const bindings: string[] = [];
+      const loaded = `rowOptions.${field.name}`;
       if (picks.length) {
         rowOptions.push(
           `${field.name}: found.canAdd?.${field.name} ? { ${picks
@@ -627,8 +629,12 @@ export function detailRoute(
                 return `${dataKey(f)}: await ${tn.userOptions}()`;
               }
               const o = names(modelNamed(ir, to), t);
-              imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
-              return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
+              imports.set(o.module, [
+                ...new Set([...(imports.get(o.module) ?? []), o.formOptions]),
+              ]);
+              const refOptions = referenceOptions(ir, target, f, o.formOptions);
+              bindings.push(refOptions.bind(loaded));
+              return refOptions.entry;
             })
             .join(", ")} } : undefined`,
         );
@@ -666,7 +672,7 @@ export function detailRoute(
           beside={beside}
           under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
-          fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
+          fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={${bindings.length ? `${loaded} && { ...${loaded}, ${bindings.join(", ")} }` : loaded}}` : ""}
           label=${attr(tn.label.toLowerCase())}
           create={${changes("values")}}
           update={${changes("id, values")}}
@@ -1063,7 +1069,7 @@ ${
         initial={row}
         readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixedNow ? `\n        fixed={${fixedNow}}` : ""}
         hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
-${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
+${options ? `        ${options.prop}\n` : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           await back();

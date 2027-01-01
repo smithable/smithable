@@ -628,3 +628,37 @@ pages:
   expect(rentals).toContain("values.renterId !== before?.renterId && !renterData.canRead(");
   expect(rentals).toContain("checkReferences(viewer, updated, before);");
 });
+
+test("a reference search checks subtitles and open records beyond the first batch", async () => {
+  const path: string = "../templates/src/kit/search.ts";
+  type Choice = { value: number; label: string; detail?: string };
+  type Page = { id?: number; text: string; offset: number };
+  const { formChoices } = (await import(path)) as {
+    formChoices(
+      query: { id?: number; text?: string },
+      many: () => boolean,
+      load: (page?: Page) => Choice[],
+      open: (rows: Choice[]) => Choice[],
+      computed: boolean,
+    ): Promise<{ rows: Choice[]; search: boolean }>;
+  };
+  const choices = Array.from({ length: 250 }, (_, i) => ({
+    value: i + 1,
+    label: `Client ${i + 1}`,
+    detail: i === 249 ? "Unique subtitle" : "",
+  }));
+  const load = (page?: Page) =>
+    !page
+      ? choices
+      : page.id
+        ? choices.filter((c) => c.value === page.id)
+        : choices.slice(page.offset, page.offset + 200);
+  const open = (rows: Choice[]) => rows.filter((c) => c.value > 210);
+  expect((await formChoices({ id: 100 }, () => true, load, open, true)).rows).toEqual([]);
+  expect((await formChoices({ text: "unique" }, () => true, load, open, true)).rows).toEqual([
+    choices.at(-1),
+  ]);
+  expect((await formChoices({ text: "" }, () => true, load, open, true)).rows).toEqual(
+    choices.slice(210, 230),
+  );
+});

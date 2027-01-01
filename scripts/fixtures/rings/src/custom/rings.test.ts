@@ -3,7 +3,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { count, isNotNull } from "drizzle-orm";
+import { count, eq, isNotNull } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
 
 // A database of its own: the sample data goes only into empty tables.
@@ -79,16 +79,22 @@ test("a record's page lists those of its own kind that refer to it, and adds the
 
 test("a page loads the choices of its references for whoever may change it, and none for a reader", async () => {
   const loans = {
-    currentLoanId: expect.arrayContaining([{ value: 1, label: expect.any(String) }]),
+    currentLoanId: {
+      search: false,
+      rows: expect.arrayContaining([{ value: 1, label: expect.any(String) }]),
+    },
   };
   for (const role of ["admin", "member"]) {
     now.viewer = caller(role);
     expect(await load(copy, 2)).toMatchObject({
       canWrite: true,
       options: loans,
-      rowOptions: { remarks: { bookingId: [] } },
+      rowOptions: { remarks: { bookingId: { search: false, rows: [] } } },
     });
-    expect(await load(desk)).toMatchObject({ canSave: true, options: { crateId: { length: 8 } } });
+    expect(await load(desk)).toMatchObject({
+      canSave: true,
+      options: { crateId: { search: false, rows: { length: 8 } } },
+    });
   }
   now.viewer = caller("reader");
   const read = await load(copy, 2);
@@ -136,4 +142,35 @@ test("sign-in leads each role to a page it may open, and nobody further than tha
   };
   expect([await done("admin"), await done("helper")]).toEqual(["/", "/loans"]);
   now.viewer = caller("admin");
+});
+
+test("a form searches from 200 records and loads just the saved name among 5,000", async () => {
+  now.viewer = caller("admin");
+  const { seriesFormOptions } = await import("#/generated/series");
+  const create = (await import("#/routes/series/new")).Route;
+  const fresh = create.options.loader as (args: unknown) => Promise<Loaded>;
+  const add = (from: number, to: number) => {
+    for (let i = from; i <= to; i += 100) {
+      const rows = Array.from({ length: Math.min(100, to - i + 1) }, (_, index) => ({
+        name: `Volume ${i + index}`,
+      }));
+      db.insert(schema.serieses).values(rows).run();
+    }
+  };
+  add(9, 199);
+  expect(await seriesFormOptions()).toMatchObject({ search: false, rows: { length: 199 } });
+  add(200, 200);
+  expect(await seriesFormOptions()).toMatchObject({ search: true, rows: [] });
+  add(201, 5000);
+  db.update(schema.serieses).set({ continuesId: 5000 }).where(eq(schema.serieses.id, 2)).run();
+  const last = [{ value: 5000, label: "Volume 5000" }];
+  const empty = await fresh({ deps: {} });
+  expect(empty.options).toMatchObject({ continuesId: { search: true, rows: [] } });
+  for (const page of [await load(series, 2), await fresh({ deps: { continues: 5000 } })]) {
+    expect(page.options).toMatchObject({ continuesId: { search: true, rows: last } });
+    expect(Buffer.byteLength(JSON.stringify(page.options))).toBeLessThan(10_000);
+  }
+  expect((await seriesFormOptions({ data: { text: "uMe 5000" } })).rows).toEqual(last);
+  expect((await seriesFormOptions({ data: { text: "volume" } })).rows).toHaveLength(20);
+  expect((await seriesFormOptions({ data: { id: 5001 } })).rows).toEqual([]);
 });

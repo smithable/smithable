@@ -352,6 +352,7 @@ export function names(model: ModelIR, t: Texts) {
     deleteRule: `${own}DeleteRule`,
     module: `#/generated/${kebab(model.name)}`,
     options: `${own}Options`,
+    formOptions: `${own}FormOptions`,
     ownerOptions: `${own}OwnerOptions`,
     /** The people its User fields can hold, for whom may see them (T3261). */
     userOptions: `${own}UserOptions`,
@@ -484,34 +485,44 @@ export function fieldOrder(page: PageIR, model: ModelIR, ux: UxIR, t?: Texts): s
   return props.map((p) => `\n        ${p}`).join("");
 }
 
-/**
- * What a form's loader gives the options of a reference that a closed list goes by, so a new line
- * is offered open records only; empty for any other reference.
- */
-export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
-  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
-  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
-};
+/** From this many readable records, forms and list filters search on the server. */
+export const PICK_SEARCH_FROM = 200;
 
-/** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
+/** The loader carries only data. Attach the server call when rendering the field. */
+export function referenceOptions(
+  ir: SpecIR,
+  model: ModelIR,
+  ref: FieldIR,
+  fn: string,
+  id?: string,
+) {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  const scope = list ? `list: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)}` : "";
+  const args = [scope, id && `id: ${id}`].filter(Boolean).join(", ");
+  const key = dataKey(ref);
+  return {
+    entry: `${key}: await ${fn}(${args ? `{ data: { ${args} } }` : ""})`,
+    bind: (options: string) =>
+      `${key}: { ...${options}.${key}, find: (query) => ${fn}({ data: { ...query${scope ? `, ${scope}` : ""} } }) }`,
+  };
+}
+
 export function optionsFor(
   model: ModelIR,
   t: Texts,
   ir: SpecIR,
-  auth?: AuthIR,
-): { imports: string[]; names: string[]; expr: string } {
-  const refs = references(model);
+  auth: AuthIR | undefined,
+  selected: (ref: FieldIR) => string | undefined,
+) {
   const modules = new Map<string, string[]>();
-  for (const ref of refs) {
+  const refs = references(model).map((ref) => {
     const target = names(modelNamed(ir, ref.type.model), t);
     const list = modules.get(target.module) ?? [];
-    if (!list.includes(target.options)) list.push(target.options);
+    if (!list.includes(target.formOptions)) list.push(target.formOptions);
     modules.set(target.module, list);
-  }
-  const entries = refs.map(
-    (ref) =>
-      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
-  );
+    return referenceOptions(ir, model, ref, target.formOptions, selected(ref));
+  });
+  const entries = refs.map((r) => r.entry);
   // The people a User field can hold, only for a role that may change everyone's (null leaves
   // the field out of anyone else's form; whose record it is is chosen the same way, below).
   const users = userFields(model).filter((f) => f.name !== model.ownedBy);
@@ -546,6 +557,9 @@ export function optionsFor(
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
     names: [...modules.values()].flat(),
     expr: `{ ${entries.join(", ")} }`,
+    prop: refs.length
+      ? `options={options && { ...options, ${refs.map((r) => r.bind("options")).join(", ")} }}`
+      : "options={options}",
   };
 }
 

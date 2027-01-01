@@ -1,3 +1,4 @@
 {
-  "limit": 352
+  "limit": 370,
+  "reason": "A reference can search on the server and resolve an external selection while keeping an unreadable saved choice marked as set."
 }

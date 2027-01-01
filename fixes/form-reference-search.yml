@@ -1,0 +1,8 @@
+id: form-reference-search
+title: Forms with many related records could be slow to open.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [field:reference]
+migration: none

@@ -1,7 +1,7 @@
 // Smithable app kit: the audit log (docs/design/logging.md §3.3): who changed what, written in
 // the same transaction as the change, so there is no change without its line and no line for a
-// change that did not happen. Nothing in the app edits or deletes these lines; only pruning
-// blanks who they name and removes lines after their time, and with them what the app has sent.
+// change that did not happen. Nothing in the app edits or deletes these lines; only removing a person
+// (their earlier names) and pruning blank who they name; pruning removes them, and what was sent.
 import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "#/db";

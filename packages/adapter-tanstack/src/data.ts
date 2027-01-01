@@ -111,6 +111,7 @@ import {
   ownerKey,
   ownerNamedBySome,
   ownerOf,
+  PICK_SEARCH_FROM,
   parentRefs,
   recordPages,
   references,
@@ -387,6 +388,9 @@ export function modelModule(model: ModelIR, t: Texts, ir: SpecIR, auth: AuthIR, 
   const stays = shuts.length ? ` && !staysWhole(${JSON.stringify(model.name)}, id)` : open;
   // Once paid, its amount and Delete are not offered to whoever is held to it (payments.md §4.8).
   const paid = paidFor(ir, model).self;
+  const listType = offersOpen
+    ? `z.enum(${JSON.stringify([...new Set(shuts.map((c) => `${c.child.name}.${dataKey(c.back)}`))])}).optional()`
+    : "";
   const options = referenced
     ? `
 /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}. */
@@ -394,7 +398,7 @@ export const ${n.options} = createServerFn()${
         offersOpen
           ? `
   // For a new record in a list that its record closes: only those that are open now.
-  .validator(z.enum(${JSON.stringify([...new Set(shuts.map((c) => `${c.child.name}.${dataKey(c.back)}`))])}).optional())
+  .validator(${listType})
   .handler(async ({ data: list }) =>
     asPerson(async () => {
       const all = await ${n.data}.options(await currentViewer());
@@ -405,6 +409,17 @@ export const ${n.options} = createServerFn()${
   asPerson(async () => ${n.data}.options(await currentViewer())),
 );`
       }
+
+/** A reference field's choices, or its saved choice and a search. */
+export const ${n.formOptions} = createServerFn()
+  .validator(z.object({ id: z.number().int().nullish(), text: z.string().max(100).optional()${offersOpen ? `, list: ${listType}` : ""} }).optional())
+  .handler(async ({ data }) => asPerson(async () => {
+    const viewer = await currentViewer();
+    return formChoices(data, () => ${n.data}.pickCount(viewer) >= ${PICK_SEARCH_FROM},
+      (page) => ${n.data}.options(viewer, page),
+      (rows) => ${offersOpen ? `data?.list ? openOnly(${JSON.stringify(model.name)}, data.list, rows) : rows` : "rows"},
+      ${Boolean(composedName(model) || linesParts(ir, ux, model).length)});
+  }));
 `
     : "";
   // Whose record it is (ownedBy): the people to choose from, only for a role that may change
@@ -546,7 +561,7 @@ ${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model
     : ""
 }${paid ? 'import { paidAndKept } from "./paid.guard.server";\n' : ""}import { writeAllowed } from "#/kit/limit";
 import { ${payToCreate(ir, model) ? "once" : "onceRecord"} } from "#/kit/once.server";${formPage ? `\nimport { ${formAsked ? "pageFor" : "pageAccess"} } from "./pages";` : ""}${ownerField ? '\nimport { userChoices } from "./user-choices.server";' : ""}
-import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";' : ""}
+import { currentViewer } from "#/lib/viewer.server";${referenced ? '\nimport { asPerson } from "#/kit/person-time.server";\nimport { formChoices } from "#/kit/search";' : ""}
 import { ${n.schema}${capacity && oneStep ? `, type ${n.values}` : ""} } from "./${kebab(model.name)}.schema";
 
 export type { ${n.settableValues}, ${n.values} } from "./${kebab(model.name)}.schema";
@@ -1182,6 +1197,7 @@ export function dataModule(
     hasListPage ||
     capacity ||
     holds.length ||
+    referenced ||
     filteredBy
       ? ["count"]
       : []),
@@ -1531,7 +1547,17 @@ const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} }
 }export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${namesPeople(model, ir) ? addressedFunctions({ model, n, ir, t }) : ""}${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
-${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
+${
+  referenced || filteredBy
+    ? `  /** How many records the viewer may choose from, without listing them. */
+  pickCount(viewer: Viewer | null): number {
+    if (readScope(${n.access}.read, viewer) === "none") return 0;
+    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
+  },
+
+`
+    : ""
+}${filteredBy ? pickFunctions({ model, n, ir, titleColumn }) : ""}
 ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${capacity && signedIn ? placesFunctions({ model, n, ir, capacity, capacityCounted, capacityMax, deadlineOf, withRefs: withReferences(model) }) : ""}${occ ? freeTimesMember(occ, n, names(occ.resource, t).data, occ.lengthTarget && names(occ.lengthTarget.model, t).data) : ""}${occ && signedIn ? cancelMembers(occ, model, n, ownerOf(model, n), closes) : ""}${getFunctions({ model, n, signedIn, ir, t, auth, getWith, ownedAuto, shownOne, liveList, compute, veils })}
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
   trashing
@@ -2292,13 +2318,7 @@ interface PickBlock {
 function pickFunctions(c: PickBlock): string {
   const { model, n, ir, titleColumn } = c;
   const self = n.data;
-  return `  /** How many ${inert(n.pluralLabel.toLowerCase())} the viewer may read, for a list's filter on them (A 208), without listing them. */
-  pickCount(viewer: Viewer | null): number {
-    if (readScope(${n.access}.read, viewer) === "none") return 0;
-    return db.select({ n: count() }).from(${n.table}).where(${self}.readable(viewer)).get()?.n ?? 0;
-  },
-
-  /**
+  return `  /**
    * For a list's filter on them: up to twenty the viewer may read whose ${titleColumn} has the text, or
    * those of the ids given (a filter's chosen ones, named), by ${titleColumn}; one the viewer may not read
    * is not there.
@@ -2495,33 +2515,38 @@ function optionsFunctions(c: OptionsBlock): string {
   /** Choices for fields that refer to a ${inert(n.label.toLowerCase())}: the ones the viewer may read. */
 ${
   composedName(model) || lined
-    ? `  async options(viewer: Viewer | null) {
+    ? `  async options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(${n.access}.read, viewer) === "none") return [];
     // Named by its parts (record-names.md), with the line under the name a picker shows: ordered
     // by the first part's value.
     // Through shownRefs: a part the viewer may not read names nothing here either.
-    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({ where: ${self}.readable(viewer), ...${nameColumns(ir, model, "", linesParts(ir, ux, model))} }));
+    const rows = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
+      where: and(${self}.readable(viewer), page?.id ? eq(${n.table}.id, page.id) : undefined),
+      ...${nameColumns(ir, model, "", linesParts(ir, ux, model))},
+      ...(page ? { orderBy: ${n.table}.id, limit: 200, offset: page.offset } : {}),
+    }));
     return sortRows(
       rows.map((row) => ({ value: row.id, label: ${composedName(model) ? `${nameFunction(model)}(row)` : titleColumn === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${titleColumn} ?? \`${templateText(n.label)} #\${row.id}\`)`}, first: ${composedName(model) ? firstPart(model, ir) : titleColumn === "id" ? "row.id" : `row.${titleColumn} ?? null`}${lined ? `, detail: ${linesFunction(model)}(row).subtitle` : ""} })),
       "first",
     ).map(({ value, label${lined ? ", detail" : ""} }) => ({ value, label${lined ? ", detail" : ""} }));
   },
 `
-    : `  options(viewer: Viewer | null) {
+    : `  options(viewer: Viewer | null, page?: { id?: number; text: string; offset: number }) {
     if (readScope(${n.access}.read, viewer) === "none") return [];
-    return db
-      .select({ value: ${n.table}.id, label: ${
-        titleColumn === "id"
-          ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
-          : model.fields.find((f) => f.name === titleColumn)?.required
-            ? `${n.table}.${titleColumn}`
-            : // An optional title: the record's number where it is empty, so every choice has a name.
-              `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
-      } })
+    const label = ${
+      titleColumn === "id"
+        ? `sql<string>\`'${sqlText(n.label)} #' || \${${n.table}.id}\``
+        : model.fields.find((f) => f.name === titleColumn)?.required
+          ? `${n.table}.${titleColumn}`
+          : // An optional title: the record's number where it is empty, so every choice has a name.
+            `sql<string>\`coalesce(\${${n.table}.${titleColumn}}, '${sqlText(n.label)} #' || \${${n.table}.id})\``
+    };
+    const choices = db
+      .select({ value: ${n.table}.id, label })
       .from(${n.table})
-      .where(${self}.readable(viewer))
-      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn})`})
-      .all();
+      .where(and(${self}.readable(viewer), page?.id ? eq(${n.table}.id, page.id) : page?.text ? has(label, page.text) : undefined))
+      .orderBy(${titleColumn === "id" ? `${n.table}.id` : `asc(${n.table}.${titleColumn}), ${n.table}.id`});
+    return page ? choices.limit(200).offset(page.offset).all() : choices.all();
   },
 `
 }`;
@@ -4471,6 +4496,14 @@ function importsFunction(c: ImportsBlock): string {
     mails,
   } = c;
   const { filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists } = c;
+  const searchImports = [
+    ...(filteredBy ||
+    ((referenced || paged) && titleColumn !== "id") ||
+    (paged && (searched.length || nameSearch.some((c) => c.includes("contains("))))
+      ? ["contains"]
+      : []),
+    ...(referenced && !composedName(model) && !lined ? ["has"] : []),
+  ];
   const { docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others } = c;
   const { labelledKinds, sided, formulas, formulaDefaults, counted, needed, together } = c;
   const people = c.signedIn ? chosenPeople(model) : [];
@@ -4522,7 +4555,7 @@ ${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === mode
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${filteredBy || ((referenced || paged) && titleColumn !== "id") || (paged && (searched.length || nameSearch.some((c) => c.includes("contains(")))) ? `import { contains } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
+  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${searchImports.length ? `import { ${searchImports.join(", ")} } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
 ${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? `import { ${workedAmount(model.fields.find((f) => f.name === payEntry.amount) as FieldIR) ? "amountToPay, " : ""}askPayment } from "#/kit/payments.server";` + '\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices, withAddresses } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[

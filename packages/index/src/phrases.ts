@@ -245,6 +245,25 @@ const RULES: Rule[] = [
       return [{ op: "setSignUp", args: { who: invited ? "invited" : "anyone" } }];
     },
   },
+  {
+    // "only administrators may change names", "people can change their own name"
+    name: "name changes",
+    match(text, scope) {
+      const admins =
+        /^only (?:admins|administrators|an administrator|the administrators) (?:may|can|should be able to|are allowed to|is allowed to) change (?:names|people's names|a person's name|users' names)$/.test(
+          text,
+        );
+      const people =
+        /^(?:let |allow )?(?:people|users|everyone|members) (?:may |can |should be able to |to )?change their (?:own )?names?$/.test(
+          text,
+        );
+      if (!admins && !people) return undefined;
+      const signIn = scope.auth?.signIn;
+      if (!signIn || signIn === "none") return null;
+      if (signIn.changeOwnName === people) return null;
+      return [{ op: "setNameChange", args: { who: admins ? "admins" : "people" } }];
+    },
+  },
   ...PAGE_RULES,
   {
     // "add an action to merge customers": the name and what it is for; its input, output and
