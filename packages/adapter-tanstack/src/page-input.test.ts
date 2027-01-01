@@ -3,6 +3,7 @@
 import { type AuthIR, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { surfaceOf } from "./surface.js";
 
 const HEAD = `smithable: 0.1
 app: { name: Loans }
@@ -91,6 +92,24 @@ test("a section is asked for its own, on a landing page and beside a page's own 
   // The list takes every other key of the address as a filter: not the section's.
   expect(parts).toContain("const { week: _0, ...own }");
   expect(at("src/generated/custom.ts")).toContain('"visits.board": { week?: number | undefined };');
+});
+
+test("code may import the types of what its app is asked, and no others", () => {
+  const types = (pages: string) =>
+    surfaceOf(read(pages).ir as SpecIR)
+      .filter((e) => e.module === "#/generated/custom")
+      .flatMap((e) => e.names ?? [])
+      .slice(2);
+  expect(types(PLANNER)).toEqual(["PageInput"]);
+  expect(types("  planner: { custom: Planner }\n")).toEqual([]);
+  expect(
+    types("  about: { sections: { board: { custom: Board, input: { week: int } } } }\n"),
+  ).toEqual(["SectionInput"]);
+});
+
+test("an app that is asked has the kit's search box for its code, and no other app gets one by it", () => {
+  expect(app(PLANNER)("src/kit/SearchBox.tsx")).toBeDefined();
+  expect(app("  planner: { custom: Planner }\n")("src/kit/SearchBox.tsx")).toBeUndefined();
 });
 
 test("an app that asks nothing has none of it", () => {

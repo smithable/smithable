@@ -329,8 +329,11 @@ const setPageInput: Operation<{
   name: "setPageInput",
   sets: [
     "smithable.yml:pages.*.input",
+    "smithable.yml:pages.*.input.*",
     "smithable.yml:pages.*.landing.*.input",
+    "smithable.yml:pages.*.landing.*.input.*",
     "smithable.yml:pages.*.sections.*.input",
+    "smithable.yml:pages.*.sections.*.input.*",
   ],
   summary:
     "Set what a page of your own, or a section of your own, can be asked in the page's address (a day, a search, a choice): its load is given the values. An empty input takes it away. A list with search and filters comes first: it needs no code.",
