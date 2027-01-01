@@ -143,7 +143,7 @@ An app answers at what its spec names, and at nothing else: its pages, what they
 | a button that changes something | an action with `custom: true` |
 | an address another service calls | an entry under `incoming` |
 
-A server function in your own code, a file added in `src/routes/`, `src/generated/` or `src/kit/`, or a file there changed by hand is refused. `smithable validate` and `smithable custom-code` name the file and what to do instead, publishing stops, and the app's build stops at a page, an address or a function that is not on the list. Changing the app through Smithable goes on meanwhile. Taking a file as your own (below) does not change this.
+A server function in your own code, a file added in `src/routes/`, `src/generated/` or `src/kit/`, or a file there changed by hand is refused. `smithable validate` and `smithable custom-code` name the file and what to do instead, publishing stops, and the app's build stops at a page, an address or a function that is not on the list. The running app holds to the list too: what is not on it is not found, and while you work on the app the answer says what the spec does not name and where it belongs. Changing the app through Smithable goes on meanwhile. Taking a file as your own (below) does not change this.
 
 When you need an address the spec cannot name, [detach the app](leave.md#if-you-leave-smithable-for-good): it is then an ordinary project, which answers at what you like.
 

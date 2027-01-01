@@ -72,5 +72,7 @@ test("a translation with dollar signs reaches the app as written", () => {
 test("an app in two languages with sign-in keeps the person's time", () => {
   const content = { ...emptyContent(), language: "en" as const, languages: ["sv" as const] };
   const start = generateApp(spec, { ...options, content }).find((f) => f.path === "src/start.ts");
-  expect(start?.content).toContain("requestMiddleware: [trace, personTime, language, ownPages]");
+  expect(start?.content).toContain(
+    "requestMiddleware: [trace, listed, personTime, language, ownPages]",
+  );
 });

@@ -37,12 +37,36 @@ export const detachedText = (text: string) =>
       "  const mine = offered(viewer);",
     );
 
-/** The build's comparison with the spec's list: a detached project may answer at what it likes. */
-export const LISTED = "src/kit/listed-answers.ts";
-export const withoutListed = (config: string) =>
-  config
-    .replace(/^import \{ listedAnswers \} from "\.\/src\/kit\/listed-answers\.ts";\n/m, "")
-    .replace(/^ *listedAnswers\(import\.meta\.dirname\),\n/m, "");
+/** What holds an app to its spec's list: a detached project may answer at what it likes. */
+export const LISTED = ["src/kit/listed-answers.ts", "src/kit/listed.server.ts"];
+/** Where the app uses it: what goes from each file, and the name that is not left in it. */
+const USES: Record<string, { name: string; lines: RegExp[] }> = {
+  "vite.config.ts": {
+    name: "listedAnswers",
+    lines: [
+      /^import \{ listedAnswers \} from "\.\/src\/kit\/listed-answers\.ts";\n/m,
+      /^ *listedAnswers\(import\.meta\.dirname\),\n/m,
+    ],
+  },
+  "src/router.tsx": {
+    name: "listedTree",
+    lines: [
+      /^import \{ listedTree \} from "\.\/kit\/listed\.server";\n/m,
+      /^\/\*\* On the server each route answers only [^\n]*\nconst listed = [^;]*;\n\n/m,
+      /(?<=^ {4}routeTree): listed\(routeTree\)(?=,$)/m,
+    ],
+  },
+  "src/start.ts": {
+    name: "refusedCall",
+    lines: [
+      /^import \{ refusedCall \} from "#\/kit\/listed\.server";\n/m,
+      /^\/\*\* A server function that is not on [^\n]*\nconst listed = [^;]*;\n\n/m,
+      /(?<=requestMiddleware: \[trace, )listed, /,
+    ],
+  },
+};
+export const withoutListed = (path: string, text: string) =>
+  (USES[path]?.lines ?? []).reduce((left, line) => left.replace(line, ""), text);
 
 /**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
@@ -68,20 +92,21 @@ export function detach(dir: string, io: Io): number {
   if (!ir) return 1;
 
   const { files } = readRecord(dir);
-  const config = join(dir, "vite.config.ts");
-  if (existsSync(config)) {
-    const text = readFileSync(config, "utf8");
-    const plain = withoutListed(text);
+  const freed: [string, string][] = [];
+  for (const [path, { name }] of Object.entries(USES)) {
+    if (!existsSync(join(dir, path))) continue;
+    const text = withoutListed(path, readFileSync(join(dir, path), "utf8"));
     // An edit by hand can have written it another way: then nothing is half taken out.
-    if (plain.includes("listedAnswers")) {
+    if (text.includes(name) || /\blisted\b/.test(text)) {
       io.err(
-        "vite.config.ts was edited, so its check of what the app answers cannot be taken out. Take out the import of listedAnswers and the line that uses it, commit, and detach again.\n",
+        `${path} was edited, so its check of what the app answers cannot be taken out. Take out the import of ${name} and what uses it, commit, and detach again.\n`,
       );
       return 1;
     }
-    if (plain !== text) writeFileSync(config, plain);
-    rmSync(join(dir, LISTED), { force: true });
+    freed.push([path, text]);
   }
+  for (const [path, text] of freed) writeFileSync(join(dir, path), text);
+  for (const path of LISTED) rmSync(join(dir, path), { force: true });
   let cleaned = 0;
   for (const path of Object.keys(files)) {
     const file = join(dir, path);

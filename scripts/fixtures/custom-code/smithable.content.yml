@@ -1,4 +1,6 @@
 smithableContent: 0.1
+# A second language, so that an address is also written with one (/sv/orders).
+languages: [sv]
 outgoing:
   billSent: { subject: Your bill, text: "Pay here: {pay}" }
   shareTold: { subject: "{name}", text: "Each pays {each}." }

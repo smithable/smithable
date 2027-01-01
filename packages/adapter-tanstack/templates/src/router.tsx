@@ -3,6 +3,7 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { Loading } from "./kit/AppShell";
 import { ANNOUNCER, announce } from "./kit/announce";
 import { focusTarget } from "./kit/focus";
+import { listedTree } from "./kit/listed.server";
 import { asTyped } from "./kit/params";
 import { routeTree } from "./routeTree.gen";
 
@@ -13,6 +14,11 @@ import { routeTree } from "./routeTree.gen";
 const ssrOptions = createIsomorphicFn().server(() => ({
   nonce: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16)))),
 }));
+
+/** On the server each route answers only what it is listed with (src/kit/listed.server.ts). */
+const listed = createIsomorphicFn()
+  .server((tree: typeof routeTree) => listedTree(tree))
+  .client((tree: typeof routeTree) => tree);
 
 /**
  * Announces page changes, or focuses the new heading when the old control disappears: the main
@@ -78,7 +84,7 @@ function followNavigation(router: AnyRouter) {
 
 export function getRouter() {
   const router = createRouter({
-    routeTree,
+    routeTree: listed(routeTree),
     scrollRestoration: true,
     parseSearch: parseSearchWith(asTyped),
     defaultPreload: "intent",
