@@ -13,7 +13,14 @@ test("the build runs just the owner's tests unless the publisher already ran the
   );
   const exec = vi.fn();
   const files = ["src/kit/contact.test.ts", "src/generated/access.test.ts"];
-  const env = { SMITHABLE_TESTED_FOR_BUILD: "", VITEST: "", VITEST_POOL_ID: "" };
+  const env = {
+    PATH: "/bin",
+    SMTP_URL: "unused",
+    PAYMENTS_SECRET_KEY: "unused",
+    SMITHABLE_TESTED_FOR_BUILD: "",
+    VITEST: "",
+    VITEST_POOL_ID: "",
+  };
   const build = new Function(
     "process",
     "globSync",
@@ -45,6 +52,6 @@ test("the build runs just the owner's tests unless the publisher already ran the
   expect(exec).toHaveBeenCalledExactlyOnceWith(
     "node",
     [join("/app", "node_modules/vitest/vitest.mjs"), "run", "--passWithNoTests=false", ...own],
-    expect.objectContaining({ stdio: "inherit" }),
+    expect.objectContaining({ stdio: "inherit", env: { PATH: "/bin", NODE_ENV: "test", CI: "1" } }),
   );
 });

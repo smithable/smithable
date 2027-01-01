@@ -261,18 +261,22 @@ export const resultPending = (v: Verification | undefined): boolean =>
 export async function smithTestFinding(
   revision: string,
   read: (ids: string[]) => Promise<Record<string, Verification>>,
+  current = () => true,
 ): Promise<string | undefined> {
   const unknown = "The change was saved. Check the test result in Changes.";
   const until = Date.now() + KEPT_WAIT;
-  while (Date.now() < until) {
+  while (current() && Date.now() < until) {
     const result = await read([revision]).catch(() => undefined);
     const v = result?.[revision];
-    if (v?.revision !== revision) return unknown;
-    const tests = v.checks.find((c) => c.id === "tests");
-    if (tests?.state === "passed") return undefined;
-    if (!tests?.evidence?.pendingSince) {
-      const finding = tests && ownerCheck(tests, v);
-      return finding ? `The change was saved. ${finding}` : unknown;
+    // A failed read or a result not yet written can be tried again.
+    if (v) {
+      if (v.revision !== revision) return unknown;
+      const tests = v.checks.find((c) => c.id === "tests");
+      if (tests?.state === "passed") return undefined;
+      if (!tests?.evidence?.pendingSince) {
+        const finding = tests && ownerCheck(tests, v);
+        return finding ? `The change was saved. ${finding}` : unknown;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }

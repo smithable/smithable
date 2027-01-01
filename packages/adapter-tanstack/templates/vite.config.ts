@@ -45,6 +45,22 @@ function testOwnCode() {
         (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/")),
     );
   if (!files.length) return;
+  // Keep the build's service settings out of tests. Match the background test runner.
+  const passed = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "PATHEXT",
+  ];
+  const base = Object.fromEntries(
+    passed.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+  );
   // No shell. Keep Vitest's report (including the failing file and test) in the build output.
   execFileSync(
     process.execPath,
@@ -52,7 +68,7 @@ function testOwnCode() {
     {
       cwd,
       stdio: "inherit",
-      env: { ...process.env, NODE_ENV: "test", CI: "1" },
+      env: { ...base, NODE_ENV: "test", CI: "1" },
     },
   );
 }

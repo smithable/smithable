@@ -249,37 +249,43 @@ async function checkOne(
         check: { ...running("Being checked now."), id: kind },
       });
   });
-  // A queued test gets its own clock once the kept checks finish.
-  let testsStarted = mine.started;
-  const { read, found, why, tests } = await run(root, revision, asked, async () => {
+  // Save the rules as soon as they finish, even if the tests later stop without an answer.
+  // Both writers hold the results lock and leave a newer run for this revision alone.
+  const finishRules = ({ read, found, why }: Ran) => {
+    if (!asked.rules) return;
+    const current = readRules(root, revision, where);
+    if (current?.run !== id || current.ended) return;
+    // A run that ended without telling anything is inconclusive, never "not run".
+    const none = { state: "inconclusive" as const, says: why ?? "The check could not be run." };
+    const check: Check = {
+      id: "kept",
+      kind: "unit",
+      at: new Date().toISOString(),
+      ...(read
+        ? keptCheck(read.rules.map((rule) => keptResult(rule, read, found, none)))
+        : { ...none, reason: "a kept rule cannot be told" }),
+    };
+    writeRules(root, revision, where, { ...mine, ended: true, check });
+  };
+  const result = await run(root, revision, asked, async (rules) => {
     await withProjectMutation(folder, async () => {
+      finishRules(rules);
       const current = readRules(root, revision, where, "tests");
-      if (current?.run !== id) return;
-      testsStarted = Date.now();
-      writeRules(root, revision, where, { ...current, started: testsStarted });
+      if (current?.run === id)
+        writeRules(root, revision, where, { ...current, started: Date.now() });
     });
   });
-  // A run that ended without telling anything is inconclusive, never "not run".
-  const none = { state: "inconclusive" as const, says: why ?? "The check could not be run." };
-  const check: Check = {
-    id: "kept",
-    kind: "unit",
-    at: new Date().toISOString(),
-    ...(read
-      ? keptCheck(read.rules.map((rule) => keptResult(rule, read, found, none)))
-      : { ...none, reason: "a kept rule cannot be told" }),
-  };
   await withProjectMutation(folder, async () => {
-    // A run started later for the same revision has the word, also when this one ends last.
-    for (const kind of due(asked)) {
-      if (readRules(root, revision, where, kind)?.run !== id) continue;
-      writeRules(root, revision, where, {
-        ...mine,
-        started: kind === "tests" ? testsStarted : mine.started,
-        ended: true,
-        check: kind === "kept" ? check : (tests ?? noTests("The app's tests could not run.")),
-      });
-    }
+    // When no test started (including a failed copy), this is the rules' only answer.
+    finishRules(result);
+    if (!asked.own) return;
+    const current = readRules(root, revision, where, "tests");
+    if (current?.run !== id) return;
+    writeRules(root, revision, where, {
+      ...current,
+      ended: true,
+      check: result.tests ?? noTests("The app's tests could not run."),
+    });
   });
 }
 
@@ -370,7 +376,7 @@ export async function runCopy(
   dir: string,
   revision: string,
   { rules, own }: Pick<Asked, "rules" | "own"> = { rules: true, own: false },
-  startTests?: () => Promise<void>,
+  startTests?: (rules: Ran) => Promise<void>,
 ): Promise<Ran> {
   const since = Date.now();
   let read: Rules | undefined;
@@ -387,11 +393,11 @@ export async function runCopy(
       const result: Ran =
         read && helpers.length ? await tryRules(copy, read, since, helpers) : { read };
       if (files.length) {
+        await startTests?.(result);
         if (helpers.length) {
           removeTree(join(copy, "data"));
           changeTree(helpers.map(({ path }) => ({ path: join(copy, path), data: null })));
         }
-        await startTests?.();
         result.tests = await tryTests(copy, files);
       }
       return result;

@@ -109,7 +109,7 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
           ...result.check,
           evidence: { ...result.check.evidence, ownOnly: true },
         };
-      else if (!current || Date.now() - waiting >= RULES_MOST || (result && !holds(result)))
+      else if (!current || (result ? !holds(result) : Date.now() - waiting >= RULES_MOST))
         setCheck(v, "tests", "not-run", "The app's own tests have not run for this change.", {
           evidence: { ownOnly: true },
           reason: "Run smithable verify --depth tests.",

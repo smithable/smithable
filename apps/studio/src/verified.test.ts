@@ -2,6 +2,7 @@ import { noKeptRule, setCheck, unverified } from "@smithable/core";
 import { expect, test, vi } from "vitest";
 import {
   checkLines,
+  KEPT_WAIT,
   keptPending,
   nextDepth,
   resultPending,
@@ -274,7 +275,9 @@ test("local changes refresh pending tests and Smith reads the same revision befo
     );
     setCheck(failed, "tests", "passed", "Passed.");
     expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toBeUndefined();
-    expect(await smithTestFinding(revision, async () => ({}))).toContain("Check the test result");
+    const unavailable = smithTestFinding(revision, async () => ({}));
+    await vi.advanceTimersByTimeAsync(KEPT_WAIT);
+    expect(await unavailable).toContain("Check the test result");
   } finally {
     vi.useRealTimers();
   }
@@ -320,3 +323,30 @@ test.each(["studio", "hosted"] as const)(
     expect(nextDepth(v)).toBe("tests");
   },
 );
+
+test("Smith retries a missing result and leaves a new request alone", async () => {
+  const v = applied();
+  const { revision } = v;
+  setCheck(v, "tests", "passed", "Passed.");
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({})
+    .mockResolvedValue({ [revision]: v });
+  vi.useFakeTimers();
+  try {
+    const answer = smithTestFinding(revision, read);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await answer).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(3);
+    let current = true;
+    read.mockResolvedValueOnce({});
+    const previous = smithTestFinding(revision, read, () => current);
+    current = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    await previous;
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});

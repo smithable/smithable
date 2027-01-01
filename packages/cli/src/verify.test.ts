@@ -610,6 +610,8 @@ test("only a matching test run that started after the pending mark can answer", 
     engine: env.engine,
     check: { ...checkOf(v, "tests"), state: "passed" as const, says: "An earlier pass." },
   };
+  mark(since - RULES_MOST);
+  expect(read().says).toContain("have not run for this change");
   writeRules(dir, revision, "local", ended);
   mark(since);
   expect(read().evidence?.pendingSince).toBe(since);
@@ -624,6 +626,9 @@ test("only a matching test run that started after the pending mark can answer", 
   expect(older.stdout).toContain("have not run for this change");
   mark(since - RULES_MOST);
   writeRules(dir, revision, "local", { ...ended, ended: false });
+  expect(read().evidence?.pendingSince).toBe(since - RULES_MOST);
+  mark(since - 2 * RULES_MOST);
+  writeRules(dir, revision, "local", { ...ended, started: since - 2 * RULES_MOST, ended: false });
   expect(read().evidence?.pendingSince).toBeUndefined();
   expect(read().says).toContain("have not run for this change");
   writeRules(dir, revision, "local", ended);

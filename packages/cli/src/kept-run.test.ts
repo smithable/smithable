@@ -670,3 +670,27 @@ test("the committed revision alone selects the app's tests", () => {
   markOwnTests(dir, added);
   expect(checkOf(added, "tests").evidence?.pendingSince).toBeDefined();
 });
+
+test("the rules have a saved answer while the app's own tests are still running", async () => {
+  const dir = project();
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  writeFileSync(join(dir, "src/custom/price.test.ts"), "");
+  const revision = commit(dir, "test the price");
+  const v = resultFor(dir, revision, environment("local"), "change");
+  markOwnTests(dir, v);
+  keep(dir, v);
+  let during: RulesFile | undefined;
+  await checkKept(dir, "local", {
+    revision,
+    run: async (_root, _at, _asked, startTests) => {
+      const result = await ran(dir, { found: found("allowed", "refused") })();
+      await startTests?.(result);
+      during = readRules(dir, revision, "local");
+      expect(readRules(dir, revision, "local", "tests")?.ended).toBeFalsy();
+      return { read: undefined, why: "The test process stopped." };
+    },
+  });
+  expect(during?.ended).toBe(true);
+  expect(during?.check.state).toBe("passed");
+  expect(readRules(dir, revision, "local")).toEqual(during);
+});
