@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs, parseEnv } from "node:util";
 import { readHistory } from "../apps/studio/src/history.ts";
 import {
+  answerTo,
   CutOffAnswerError,
   cached,
   completeJson,
@@ -165,10 +166,12 @@ export async function runTalk(scenario, { project, person, providers, docsIndex,
       } else entry.visible = { kind: "refusal", text: "Nothing to undo." };
       continue;
     }
-    const request =
-      previous?.proposal.kind === "question" && previous.proposal.options.includes(words)
-        ? `${previous.request} (${words})`
-        : words;
+    const chose =
+      previous?.proposal.kind === "question" && previous.proposal.options.includes(words);
+    const request = chose ? `${previous.request} (${words})` : words;
+    // What the option stands for, as Studio keeps it with the question it asked (T3291).
+    const said = chose ? answerTo(previous.proposal, words) : undefined;
+    const answers = said ? [...previous.answers, said] : [];
     const history = conversation.slice(-6).map(({ request, reply }) => ({
       request: request.slice(0, 500),
       reply: reply.slice(0, 500),
@@ -181,6 +184,7 @@ export async function runTalk(scenario, { project, person, providers, docsIndex,
         providers,
         docsIndex,
         history,
+        answers,
       );
       usage.push(...phraseUsage);
       proposal = await retryLimited(ask, (previous) => usage.push(...(previous.usage ?? [])));
@@ -194,7 +198,7 @@ export async function runTalk(scenario, { project, person, providers, docsIndex,
     }
     entry.visible = visibleProposal(proposal);
     if (proposal.kind === "change" || proposal.kind === "question")
-      pending = { request, proposal, visible: entry.visible };
+      pending = { request, proposal, answers, visible: entry.visible };
     else {
       conversation.push({ request, reply: entry.visible.text });
       if (proposal.kind === "answer" || proposal.kind === "none")

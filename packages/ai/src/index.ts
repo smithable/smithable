@@ -1,4 +1,4 @@
-export { LOSS_NO } from "./access-loss.js";
+export { type AccessAnswer, answerTo } from "./access-answer.js";
 export { answerOf } from "./answer-operations.js";
 export type { Clarification, Question } from "./clarify.js";
 export { clarifyProject, describedWith } from "./clarify.js";
