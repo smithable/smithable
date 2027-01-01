@@ -1,0 +1,101 @@
+# Opening and closing for orders
+
+A kitchen runs out of bread at noon. Staff close orders until tomorrow and write
+“Sold out today.” A customer with a basket sees the message and the next opening.
+The basket stays in the tab. When the kitchen restocks early, staff can open again.
+
+## One decision for a period of time
+
+```yaml
+models:
+  Opening:
+    fields:
+      state: { type: open | closed, required: true }
+      from: datetime!
+      until: datetime
+      note: text
+pages:
+  menu:
+    order:
+      from: Dish
+      into: Order
+      opening: Opening
+      hours: { mon-fri: "11:00-20:00" }
+```
+
+As with a schedule's `away`, the value names an ordinary model. Its four stored
+fields are a required choice of open or closed, the required start, the optional
+end and optional public text. Resolve them by type and requiredness. Refuse an
+incompatible model or public access to it. Only the active message is public.
+The editor labels the note “Shown to customers” for both states.
+
+At any instant, take the live record with the latest start that has begun and
+has no end or ends strictly later. Break ties by greatest record id. Otherwise
+use the weekly hours in `app.timezone`, or always open if omitted. To say when
+the state changes, consider starts, ends and weekly boundaries in order. Skip
+boundaries that leave it unchanged. A closure ending at midnight on Saturday
+in the example means “Open again Monday at 11:00”. Show a date for a distant
+opening. Never promise a time when none is known.
+
+## What staff and customers see
+
+> yes, they can always override that, and they can also switch between automatic open on open hours or manual so they always select when they open and close.
+
+- **By the opening hours.** Open or close now until the next change of hours
+  (the default when available), local midnight, the same time tomorrow or
+  indefinitely. Calculate calendar boundaries in the app's zone across clock
+  changes. A planned closure has a future start and an end after it.
+- **By hand.** A decision without an end holds across weekly changes. A timed
+  exception can temporarily cover it. Switching back to hours ends all active
+  decisions and keeps future closures. Each press runs in one transaction,
+  ending superseded decisions and recording the new one. Serialize concurrent
+  presses so the last wins, even within a clock tick. At most one decision
+  without an end may remain. Keep ordinary record history and write checks.
+
+> It should be very clear on the pages where they look for orders if orders are open or not.
+
+Above the order list, each order and dashboards listing orders, show a sign
+and words such as “Orders are open until 20:00” or “Orders are closed. Open
+again Friday at 11:00”. Show the source and note. Keep the status in view on a
+phone on arrival. Only staff with create and write access to the opening model
+get controls. Check those grants on the server for every press. Refresh on a
+boundary, on return to the tab and periodically for changes by a colleague.
+
+> On the order page I think there could be a message from the shop shown as a notification where it says the reason for why not being open that the owner can put in.
+> This is especially for when not open during regular open hours, but it can always be used and should perhaps even say that it's closed for orders by default if we don't have that already.
+
+Show the note as plain text in the menu and details status area, even when open.
+Always say “Closed for orders” when closed, even without a note. Refresh both
+steps like the staff view. The order page returns the effective state, its next
+change and the current note alongside its usual choices and earliest time.
+Never send customers the records, history or future notes.
+
+> I suppose at least ordering is disabled?
+
+Disable adding, continuing and sending while closed. Check again in the order
+insert's transaction, including for a basket started earlier. Refusal refreshes
+the status and keeps the basket. No lines, charge or notification follow.
+A retry of an already accepted order still returns its receipt.
+
+Always enforce lead time for a requested time. A closing record covering that
+time rules it out. Give the next opening when known. An opening record permits
+pickup outside weekly hours up to its end, or without a time limit if indefinite.
+While taking orders outside hours on a timed opening, keep pickup within that
+opening. Keep the existing allowance for pickup at the weekly closing instant
+unless an explicit closure applies. Use the same rules for the earliest hint.
+
+> Also I think opening hours should be optional (low prio if needs a separate task).
+
+Hours remain optional. Existing pages without `opening` work as before. Smith
+and Studio use `setOrder menu --opening Opening` to attach the model, creating
+it if missing. Detaching with `--opening none` keeps the records. The kiosk and
+new order apps start with the key and no decisions, following their hours.
+
+## The five questions in [Architecture §2.4](../ARCHITECTURE.md#24-growing-the-dsl)
+
+1. Cafés, farm shops and bakeries all need to stop or resume orders at short notice.
+2. Start, end, record id and the app clock determine the result for every instant.
+3. One binding makes the menu, staff pages and final write agree without asking AI.
+4. The key names a model and requires only choices, times and text.
+5. A custom banner alone cannot protect a pending order. Sharing the rule with
+   the transaction also keeps the pickup hint and the refusal consistent.
