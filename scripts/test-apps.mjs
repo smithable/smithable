@@ -2748,7 +2748,11 @@ async function kioskFlow(dir, base) {
       subjects(before).includes("We cannot make your order"),
     );
     const sorry = quotedPrintable(
-      read(mails().slice(before).find((m) => /^Subject: We cannot make your order$/im.test(read(m)))),
+      read(
+        mails()
+          .slice(before)
+          .find((m) => /^Subject: We cannot make your order$/im.test(read(m))),
+      ),
     );
     if (!sorry.includes("this time. The fish soup is sold out today."))
       throw new Error(`the mail of a declined order said ${JSON.stringify(sorry.slice(-600))}`);
