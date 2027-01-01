@@ -13,7 +13,25 @@ import {
   threadLines,
 } from "./Ask";
 import { accessWords } from "./Ready";
-import { askConversation } from "./Thread";
+import { askConversation, lineKeys, linesAfter } from "./Thread";
+
+test("only lines after the last one heard are said aloud, never the thread from its start (T7285)", () => {
+  const line = (reply: string) => ({ request: "Add a field", reply });
+  const replies = (lines: { reply: string }[], heard: string) =>
+    linesAfter(lines, lineKeys(lines), heard).map((l) => l.reply);
+  const thread = [line("One"), line("Two")];
+  const heard = lineKeys(thread).at(-1) as string;
+  expect(replies(thread, heard)).toEqual([]);
+  // The same words once more are a line of their own.
+  expect(replies([...thread, line("Two"), line("Three")], heard)).toEqual(["Two", "Three"]);
+  // An undo changes the words of the line heard last.
+  expect(replies([line("One"), line("Two (undone)"), line("Undid: Two")], heard)).toEqual([
+    "Undid: Two",
+  ]);
+  // The first lines of an empty thread are all new.
+  expect(replies(thread, "")).toEqual(["One", "Two"]);
+  expect(replies([], heard)).toEqual([]);
+});
 
 test("retry omits the unanswered attempt from the model's history without deleting it from the thread", () => {
   const said = [

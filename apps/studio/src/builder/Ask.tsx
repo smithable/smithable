@@ -67,7 +67,7 @@ import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./P
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
-import { askConversation, type Said, Thread, threadLines } from "./Thread";
+import { askConversation, lineKeys, linesAfter, type Said, Thread, threadLines } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
@@ -304,6 +304,8 @@ export function Ask({
   // ("yes", "the second one", "also for orders") goes with it; anything else stands alone.
   const last = useRef<{ text: string; at: number; question: boolean }>(undefined);
   const [said, setSaid] = useState<Said[]>([]);
+  /** Whether the kept conversation has come (or will not): until then its lines are not new ones. */
+  const [saidRead, setSaidRead] = useState(helpRequest !== undefined);
   const saidRevision = useRef(0);
   const startedAsking = useRef(false);
   useEffect(() => {
@@ -312,9 +314,11 @@ export function Ask({
     const revision = saidRevision.current;
     void api.said().then(
       (kept) => {
-        if (active && saidRevision.current === revision) setSaid(kept.said);
+        if (!active) return;
+        if (saidRevision.current === revision) setSaid(kept.said);
+        setSaidRead(true);
       },
-      () => undefined,
+      () => active && setSaidRead(true),
     );
     void api.openQuestion().then(
       ({ question, request }) => {
@@ -330,6 +334,9 @@ export function Ask({
   }, [helpRequest]);
   const say = (request: string, reply: string) => {
     const revision = ++saidRevision.current;
+    // Said before the kept conversation came: this line is new, whatever is kept.
+    lastHeard.current ??= lastKey;
+    setSaidRead(true);
     setSaid((list) => [...list, { at: new Date().toISOString(), request, reply }]);
     if (helpRequest !== undefined) return;
     void api.said({ request, reply }).then(
@@ -971,27 +978,20 @@ export function Ask({
   // Smith says aloud what he writes, where sound is on (§5): his greeting once, then each new
   // line of the thread, a proposal and its question, and what he answers by himself.
   // The lines after the last one heard, by their time and words; the thread as it first loads is
-  // only marked, never read out. Server timestamps may replace optimistic timestamps.
+  // only marked, never read out: its kept lines come after the change log, in a call too (T7285).
+  // Server timestamps may replace optimistic timestamps.
   const lines = trace ? threadLines(trace, said, words) : undefined;
   const lastHeard = useRef<string | undefined>(undefined);
-  const occurrences = new Map<string, number>();
-  const speechKeys = lines?.map((line) => {
-    const content = JSON.stringify([line.request, line.reply]);
-    const occurrence = (occurrences.get(content) ?? 0) + 1;
-    occurrences.set(content, occurrence);
-    return `${content}|${occurrence}`;
-  });
+  const speechKeys = lines && lineKeys(lines);
   const lastKey = speechKeys?.at(-1) ?? "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new last line is the signal
   useEffect(() => {
-    if (!lines) return;
+    if (!lines || !saidRead) return;
     const keys = speechKeys ?? [];
-    if (lastHeard.current !== undefined) {
-      const from = keys.indexOf(lastHeard.current);
-      for (const line of lines.slice(from + 1)) speech.speak(line.reply);
-    }
+    if (lastHeard.current !== undefined)
+      for (const line of linesAfter(lines, keys, lastHeard.current)) speech.speak(line.reply);
     lastHeard.current = keys.at(-1) ?? "";
-  }, [lastKey]);
+  }, [lastKey, saidRead]);
   const greeted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when a voice is there
   useEffect(() => {

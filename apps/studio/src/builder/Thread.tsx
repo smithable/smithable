@@ -128,3 +128,24 @@ export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
     ...said,
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
+
+/** Each line by its words, and which time they stand there: a line's time may still be replaced. */
+export function lineKeys(lines: { request?: string | undefined; reply: string }[]): string[] {
+  const seen = new Map<string, number>();
+  return lines.map(({ request, reply }) => {
+    const content = JSON.stringify([request, reply]);
+    const time = (seen.get(content) ?? 0) + 1;
+    seen.set(content, time);
+    return `${content}|${time}`;
+  });
+}
+
+/**
+ * The lines that came after the one heard last ("" in a thread that was empty). Where that one is
+ * no longer there (an undo writes "(undone)" on it), only the newest is new: the thread is never
+ * read out from its start.
+ */
+export function linesAfter<T>(lines: T[], keys: string[], heard: string): T[] {
+  const from = keys.indexOf(heard);
+  return lines.slice(from < 0 && heard ? -1 : from + 1);
+}

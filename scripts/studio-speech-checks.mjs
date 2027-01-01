@@ -636,6 +636,19 @@ async function checkSmithCall(page) {
   // A phone keeps the preview visible when the call is hidden. Its audio state avoids animation.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
+  // The conversation kept from before comes only once the call has started, as on a slow machine.
+  const before = "This was answered before the call.";
+  let letIn;
+  const slow = new Promise((resolve) => {
+    letIn = resolve;
+  });
+  const kept = async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await slow;
+    const said = [{ at: new Date(0).toISOString(), request: "What is here?", reply: before }];
+    await route.fulfill({ json: { said } });
+  };
+  await page.route("**/api/said", kept);
   await page.goto(new URL("?guide=off", page.url()).href);
   const header = page.locator("[data-studio-header]");
   const face = header.getByRole("button", { name: "Smith", exact: true });
@@ -668,6 +681,9 @@ async function checkSmithCall(page) {
     window.speechFixture.utterances.some((u) => u.text === "Hi, it’s Smith."),
   );
   assert.equal(await page.evaluate(() => window.speechFixture.captures), 1);
+  letIn();
+  await page.getByText(before, { exact: true }).waitFor();
+  await page.unroute("**/api/said", kept);
   await page.getByRole("button", { name: "Close Smith", exact: true }).click();
   await speaking.waitFor();
   await hint.waitFor();
