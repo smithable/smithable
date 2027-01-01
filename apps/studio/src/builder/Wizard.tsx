@@ -104,6 +104,7 @@ export function Wizard({
       return next;
     });
   const [refused, setRefused] = useState<string>();
+  const [failedDraft, setFailedDraft] = useState<string>();
   // Said when the app moved under the proposal: what it does now is shown, and Create asks again.
   const [moved, setMoved] = useState<string>();
   // The newest request: an answer to an older one (Enter, then Next) is left.
@@ -140,20 +141,23 @@ export function Wizard({
   };
   const propose = async () => {
     if (!text.trim() || busy) return;
+    const sent = text.trim();
     const n = ++asking.current;
     setChosen("");
     setBusy(true);
     setRefused(undefined);
     setMoved(undefined);
     setProblems({});
-    const next = await receiveAsk(() => api.ask(`${asked}${text.trim()}`));
+    const next = await receiveAsk(() => api.ask(`${asked}${sent}`));
     if (n !== asking.current) return;
+    setFailedDraft(next.kind === "failed" ? sent : undefined);
     setProposal(next);
     setOperations(next.kind === "change" ? next.operations : []);
     setBusy(false);
   };
   const takePart = async (id: string) => {
     const n = asking.current;
+    setFailedDraft(undefined);
     setBusy(true);
     const next = await receiveAsk(() => api.partOfPlan(id));
     if (n !== asking.current) return;
@@ -273,7 +277,7 @@ export function Wizard({
                   : proposal.kind === "none"
                     ? proposal.reason
                     : proposal.kind === "failed"
-                      ? plainAskFailure(proposal, text.trim().length > 0)
+                      ? plainAskFailure(proposal, text.trim() === failedDraft)
                       : ""}
             </p>
           )}

@@ -70,6 +70,7 @@ export async function styleRoutes(ctx: StudioContext, x: Exchange): Promise<bool
       return json({
         kind: "failed",
         reason: "not-applied",
+        stale: true,
         message: "That proposal is no longer the latest one.",
         plain: "That proposal is no longer the latest one.",
       });

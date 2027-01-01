@@ -229,7 +229,9 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     if (!current || !part)
       return json({
         kind: "failed",
+        reason: "not-applied",
         message: "That plan is no longer the latest one; ask again.",
+        plain: "That plan is no longer the latest one. Ask again for the change.",
         usage: "",
         id,
       });

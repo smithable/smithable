@@ -96,6 +96,16 @@ test("the search phrase model can report a building pause in one call", async ()
   expect(asked).toHaveLength(1);
 });
 
+test("taking a stale plan's part returns a plain explanation without asking the model", async () => {
+  const { post, asked } = studio([]);
+  expect(await post("/api/ask/part", { id: "stale" })).toMatchObject({
+    kind: "failed",
+    reason: "not-applied",
+    plain: "That plan is no longer the latest one. Ask again for the change.",
+  });
+  expect(asked).toEqual([]);
+});
+
 test.each(["standard", "referenceHelp"] as const)(
   "a failed ask keeps the diagnostic on the server for %s",
   async (slot) => {

@@ -684,13 +684,14 @@ export function Ask({
   const takePart = async () => {
     if (proposal?.kind !== "plan") return;
     setBusy(true);
-    try {
-      setProposal(await api.partOfPlan(proposal.id, scope));
-    } catch (error) {
-      setOutput((error as Error).message);
-    } finally {
-      setBusy(false);
+    const next = await receiveAsk(() => api.partOfPlan(proposal.id, scope));
+    if (next.kind === "failed") {
+      if (next.reason === "not-applied") setProposal(undefined);
+      setOutput(plainAskFailure(next, false));
+    } else {
+      setProposal(next);
     }
+    setBusy(false);
   };
 
   // "Build the rest": a coder writes it, all of it or nothing.
@@ -862,6 +863,10 @@ export function Ask({
       void receiveAsk(() => api.stylePlace(proposal.id, answer))
         .then((placed) => {
           if (placed.kind === "failed") {
+            if ("stale" in placed && placed.stale) {
+              setProposal(undefined);
+              dismissQuestion(proposal.id);
+            }
             sayFailure(answer, revision, placed);
             return;
           }

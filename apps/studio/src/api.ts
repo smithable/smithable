@@ -976,7 +976,9 @@ export const api = {
     call<
       | StyleProposal
       | { kind: "none"; reason: string }
-      | Pick<Extract<Proposal, { kind: "failed" }>, "kind" | "reason" | "message" | "plain">
+      | (Pick<Extract<Proposal, { kind: "failed" }>, "kind" | "reason" | "message" | "plain"> & {
+          stale?: true;
+        })
     >("/api/style/place", { id, answer }),
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
