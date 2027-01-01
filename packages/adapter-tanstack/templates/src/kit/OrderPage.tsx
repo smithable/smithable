@@ -4,7 +4,7 @@
 // shown before that are for choosing: the server reads them again when the order is placed.
 
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { Minus, Plus } from "lucide-react";
+import { CircleMinus, Megaphone, Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
@@ -236,14 +236,41 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     <div ref={root} data-kit="order">
       <div className="mx-auto max-w-2xl pb-5">
         <PageHeader title={title} />
-        {(!menu.open || menu.note) && (
-          <p role="status" className="mx-5 rounded-md border bg-muted p-3 text-sm">
-            {!menu.open && w.orderClosed(opens, menu.until !== undefined)}
-            {menu.note && (
-              <span className="block whitespace-pre-wrap break-words">{menu.note}</span>
+        {menu.until === undefined
+          ? !menu.open && (
+              <p role="status" className="mx-5 rounded-md border bg-muted p-3 text-sm">
+                {w.orderClosed(opens)}
+              </p>
+            )
+          : (!menu.open || menu.note) && (
+              <div
+                role="status"
+                className={`mx-5 flex gap-3 rounded-md border p-4 ${menu.open ? "bg-card text-card-foreground" : "border-foreground bg-foreground text-background"}`}
+              >
+                {menu.open ? (
+                  <Megaphone aria-hidden className="size-7 shrink-0 text-primary" />
+                ) : (
+                  <CircleMinus aria-hidden className="size-7 shrink-0" />
+                )}
+                <div className="min-w-0 wrap-anywhere">
+                  <strong className={menu.open ? "text-sm" : "text-lg"}>
+                    {menu.open ? w.orderMessage(app.name) : w.orderClosedForOrders}
+                  </strong>
+                  {!menu.open && opens && <p className="text-sm">{w.orderReopens(opens)}</p>}
+                  {menu.note && (
+                    <p
+                      className={
+                        menu.open
+                          ? "whitespace-pre-wrap"
+                          : "mt-2 border-t border-current/35 pt-2 whitespace-pre-wrap"
+                      }
+                    >
+                      {menu.note}
+                    </p>
+                  )}
+                </div>
+              </div>
             )}
-          </p>
-        )}
         {step === "details" ? (
           <div className="space-y-3 p-5">
             <h2 className="text-lg">{w.orderDetails}</h2>

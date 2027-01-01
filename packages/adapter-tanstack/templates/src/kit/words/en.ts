@@ -1358,10 +1358,10 @@ export const w = {
   orderDetails: "Your details",
   orderPlace: "Send the order",
   orderPlaced: (number: string) => `Order ${number} is in.`,
-  orderClosed: (opens?: string, forOrders = false) => {
-    const closed = forOrders ? "Closed for orders" : "Closed";
-    return opens ? `${closed}, opens ${opens}` : closed;
-  },
+  orderClosed: (opens?: string) => (opens ? `Closed, opens ${opens}` : "Closed"),
+  orderClosedForOrders: "Closed for orders",
+  orderMessage: (name: string) => `From ${name}`,
+  orderReopens: (time: string) => `We open again ${time}.`,
   orderSoldOut: (label: string) => `Sold out: ${label}`,
   orderEarliest: (time: string) => `The earliest time is ${time}.`,
   orderOutsideHours: "We are closed then. Choose a time when we are open.",

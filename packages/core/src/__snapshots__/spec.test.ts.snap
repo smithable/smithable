@@ -5450,6 +5450,50 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
       ],
       "name": "CateringEnquiry",
     },
+    {
+      "fields": [
+        {
+          "name": "state",
+          "required": false,
+          "type": {
+            "kind": "choice",
+            "values": [
+              "open",
+              "closed",
+            ],
+          },
+          "unique": false,
+        },
+        {
+          "name": "from",
+          "required": true,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "name": "until",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "datetime",
+          },
+          "unique": false,
+        },
+        {
+          "name": "note",
+          "required": false,
+          "type": {
+            "kind": "scalar",
+            "name": "text",
+          },
+          "unique": false,
+        },
+      ],
+      "name": "Opening",
+    },
   ],
   "navigation": [
     {
@@ -5623,6 +5667,13 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
         "line": "OrderLine",
         "lines": "lines",
         "number": "number",
+        "opening": {
+          "from": "from",
+          "model": "Opening",
+          "note": "note",
+          "state": "state",
+          "until": "until",
+        },
         "price": "price",
         "quantity": "quantity",
         "unitPrice": "unitPrice",

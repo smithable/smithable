@@ -58,6 +58,8 @@ vi.mock("lucide-react", () => ({
   ChevronRight: "i",
   ChevronUp: "i",
   CircleAlert: "i",
+  CircleMinus: "i",
+  Megaphone: "i",
   Download: "i",
   FilePlus: "i",
   FileText: "i",
@@ -1505,7 +1507,12 @@ const ONCE = { "x-once": "one" };
 async function orderPage(props: Props = {}, kept = new Map<string, string>()) {
   const { OrderPage } = await kitFile("OrderPage");
   const { ModelForm } = await kitFile("ModelForm");
-  vi.stubGlobal("window", { location: { pathname: "/", assign: vi.fn() } });
+  vi.stubGlobal("window", {
+    location: { pathname: "/", assign: vi.fn() },
+    setInterval: vi.fn(),
+    clearInterval: vi.fn(),
+    clearTimeout: vi.fn(),
+  });
   vi.stubGlobal("sessionStorage", {
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => kept.set(key, value),
@@ -1740,9 +1747,11 @@ test("closing holds the details form and the tab keeps its basket", async () => 
   const menu = {
     open: true,
     opens: null,
+    until: null,
     note: "Winter menu",
     choices: [{ id: 1, name: "Soup", price: 900, available: true }],
   };
+  vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
   const page = await orderPage({ menu });
   page.press("Add Soup");
   page.press("Order");
