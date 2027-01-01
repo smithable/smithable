@@ -71,8 +71,10 @@ test("a picture beside words in a row shares the room with them", () => {
       .slice(css.indexOf(` .${part}-1 {`))
       .split("}")[0]
       ?.replace(/\s+/g, " ");
-  expect(rule("picture")).toContain("flex: 1 1 0");
-  expect(rule("line")).toContain("flex: 1 1 0");
+  expect(rule("picture")).toContain("flex: 1 1 9rem");
+  expect(rule("line")).toContain("flex: 1 1 9rem");
+  // Where that is too little for both, one goes under the other.
+  expect(rule("row")).toContain("flex-wrap: wrap");
 });
 
 test("with the drawing taken off, or its file gone, the app is byte for byte as before", () => {

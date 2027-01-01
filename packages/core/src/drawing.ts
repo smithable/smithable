@@ -185,7 +185,7 @@ class Reader {
     if (!get("smithableDrawing"))
       ctx.error(root, "missing-key", 'A drawing starts with "smithableDrawing: 0.1".');
     else this.only(get("smithableDrawing")?.value, '"smithableDrawing"', [0.1]);
-    const name = path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
+    const name = path.replace(/^.*[\\/]/, "").replace(/\.ya?ml$/, "");
     if (!DRAWING_NAME.test(name))
       ctx.error(
         root,
@@ -328,20 +328,29 @@ class Reader {
     };
   }
 
-  private children(at: Entry | undefined, what: string, around: Around): DrawingNode[] {
+  private children(get: Getter, kind: "stack" | "row" | "sheet", around: Around): DrawingNode[] {
+    const at = get(kind);
+    const what = `"${kind}"`;
     const nodes = this.list(at?.value, what, 1, 12);
+    const align = (get("align")?.value as { value?: unknown } | undefined)?.value;
     const children = nodes.map((child) => this.node(child, { ...around, depth: around.depth + 1 }));
     // Art that reaches into what follows it lies on that sheet's empty top, never on its words.
     children.forEach((child, i) => {
       if (child?.kind !== "art" || child.into === 0) return;
       const next = children[i + 1];
-      const room = next?.kind === "sheet" && what === '"stack"' ? next.pad[0] : 0;
-      if (child.into > room)
+      const sheet = next?.kind === "sheet" && kind === "stack" ? next : undefined;
+      const room = sheet?.pad[0] ?? 0;
+      // A sheet that leans comes up to meet it on one side: by half the art's width when the art
+      // hangs in the middle, and by as much as half the sheet's own when it stands at a side.
+      const lean = Math.max(0, ...(sheet?.turn ?? []).map(Math.abs));
+      const side = (child.place ?? align) === "center" ? child.size[0] : (sheet?.width?.[1] ?? 640);
+      const reach = child.into + Math.ceil(Math.sin((lean * Math.PI) / 180) * (side / 2));
+      if (reach > room)
         this.ctx.error(
           nodes[i],
           "invalid-value",
           room
-            ? `It reaches ${child.into} into the sheet under it, which has ${room} free at its top.`
+            ? `It reaches ${reach} into the sheet under it, which has ${room} free at its top${reach > child.into ? " and leans" : ""}.`
             : "Only art in a stack, right over a sheet, can reach into what follows it.",
         );
     });
@@ -363,7 +372,7 @@ class Reader {
       kind: "stack",
       ...this.placed(get),
       ...this.lay(get),
-      children: this.children(get("stack"), '"stack"', around),
+      children: this.children(get, "stack", around),
     };
   }
 
@@ -385,7 +394,7 @@ class Reader {
       ...this.lay(get),
       reverse: !!reverse && this.only(reverse.value, '"reverse"', [true, false]) === true,
       stacks: !!phone && this.only(phone.value, '"phone"', ["row", "stack"]) === "stack",
-      children: this.children(get("row"), '"row"', around),
+      children: this.children(get, "row", around),
     };
   }
 
@@ -426,7 +435,7 @@ class Reader {
     const size = cornerSize ? (this.number(cornerSize.value, '"cornerSize"', 0, 40) ?? 0) : 0;
     const width = get("width");
     const sheet = { words: false };
-    const children = this.children(get("sheet"), '"sheet"', {
+    const children = this.children(get, "sheet", {
       depth: around.depth,
       sheet,
     });
@@ -460,7 +469,7 @@ class Reader {
   }
 
   private art(node: At): DrawingNode {
-    const get = this.keys(node, "art", ["art", "size", "into", "place", "turn"]);
+    const get = this.keys(node, "art", ["art", "size", "into", "place"]);
     const into = get("into");
     const size = this.pair(get("size")?.value, '"size"', 4, 480);
     if (Number((into?.value as { value?: unknown } | undefined)?.value) > size[1])

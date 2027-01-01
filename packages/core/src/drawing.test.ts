@@ -57,6 +57,9 @@ describe("a drawing", () => {
   });
 
   it("has a file name that can be no path", () => {
+    expect(read(text, "C:\\app\\drawings\\pinned-cards-v1.yml").drawing?.name).toBe(
+      "pinned-cards-v1",
+    );
     for (const path of ["Pinned", "a--b", "-a", "default", "inherit"].map(
       (n) => `drawings/${n}.yml`,
     ))
@@ -65,8 +68,16 @@ describe("a drawing", () => {
 
   it("never lets art lie on words", () => {
     expect(said("into: 20", "into: 30")).toContain(
-      "reaches 30 into the sheet under it, which has 26",
+      "reaches 31 into the sheet under it, which has 26",
     );
+    // A sheet that leans comes up to meet it, the more the further it stands from the middle.
+    const leaning = text.replace("turn: [1.5, -1, 0.5]", "turn: [3]");
+    expect(read(leaning).diagnostics).toEqual([]);
+    expect(
+      read(leaning.replace("place: center", "place: start"))
+        .diagnostics.map((d) => d.message)
+        .join(),
+    ).toContain("reaches 37 into the sheet under it, which has 26 free at its top and leans");
     // No further than it is high, or the sheet would be drawn up over what stands before the art.
     expect(said("size: [24, 36]", "size: [24, 12]")).toContain("12 high, and can reach no further");
     // Over the picture's sheetless neighbour there is no free room to reach into.

@@ -142,7 +142,7 @@ const SIZE = {
   small: "0.875rem",
   normal: "1rem",
   large: "1.125rem",
-  huge: "clamp(2rem, 1.7rem + 1vw, 2.35rem)",
+  huge: "clamp(1.5rem, 1.25rem + 1.5vw, 2.35rem)",
 };
 const SHADOW = "drop-shadow(0 1px 1px rgb(0 0 0 / 0.18)) drop-shadow(0 6px 10px rgb(0 0 0 / 0.14))";
 
@@ -163,12 +163,13 @@ const cut = (by: number, topOnly: boolean) =>
     `0 ${by}px`,
   ].join(", ")})`;
 
-/** Whether it takes the room it is given: a picture, and words on no sheet of their own. */
+/** Whether it takes the room it is given: all but art, and a sheet of a width of its own. */
 const fills = (node: DrawingNode): boolean =>
-  node.kind === "words" ||
-  node.kind === "picture" ||
-  (node.kind === "sheet" && !node.width && partsOf(node).includes("picture")) ||
-  ((node.kind === "stack" || node.kind === "row") && node.children.some(fills));
+  node.kind === "sheet"
+    ? !node.width
+    : "children" in node
+      ? node.children.some(fills)
+      : node.kind !== "art";
 
 function drawingCss(drawing: DrawingIR): string {
   const classes = named(drawing.item);
@@ -193,8 +194,9 @@ function drawingCss(drawing: DrawingIR): string {
     const at = ` .${classes.get(node)}`;
     const own: (string | false | undefined)[] = [
       node.place && `align-self: ${ALIGN[node.place]}`,
-      // In a row the pictures and the words share what the sheets and the art leave.
-      around.row && (fills(node) ? "flex: 1 1 0" : "flex: none"),
+      // In a row the pictures and the words share what is left, and go to a line of their own
+      // where that is too little to read or to see.
+      around.row && (fills(node) ? "flex: 1 1 9rem" : "flex: none"),
       around.row && "min-width: 0",
       around.row && "max-width: 100%",
     ];
@@ -207,6 +209,7 @@ function drawingCss(drawing: DrawingIR): string {
           "display: flex",
           `flex-direction: ${row ? (node.reverse ? "row-reverse" : "row") : "column"}`,
           `align-items: ${ALIGN[node.align]}`,
+          row && "flex-wrap: wrap",
           node.gap > 0 && `gap: ${node.gap}px`,
         );
         if (node.kind === "sheet") {
@@ -243,9 +246,13 @@ function drawingCss(drawing: DrawingIR): string {
             );
         }
         rule(at, own);
-        if (row && node.stacks)
-          rule(at, ["flex-direction: column", "align-items: stretch"], "(max-width: 39.99rem)");
         for (const child of node.children) walk(child, { gap: node.gap, row });
+        // After its parts' own rules: each is as high as what it holds.
+        if (row && node.stacks) {
+          const phone = "(max-width: 39.99rem)";
+          rule(at, ["flex-flow: column", "align-items: stretch"], phone);
+          rule(`${at} > *`, ["flex: none"], phone);
+        }
         break;
       }
       case "art":
