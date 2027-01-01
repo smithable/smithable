@@ -2,6 +2,9 @@
 smithableContent: 0.1
 
 models:
+  Order:
+    fields:
+      reason: { help: The customer gets this by email. Call them if the order has no email address. }
   Stop:
     fields:
       place: { label: Venue }
@@ -84,6 +87,9 @@ outgoing:
   orderAccepted:
     subject: Your order is being made
     text: Thank you. The kitchen has your order and has started on it. We mail you again when it is ready at the hatch.
+  orderDeclined:
+    subject: We cannot make your order
+    text: We are sorry, but we cannot make your order this time. {reason}
   orderReady:
     subject: Your order is ready
     text: Your order waits at the hatch. Tell us your order number when you come. We keep hot food warm for about fifteen minutes.
