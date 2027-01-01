@@ -35,6 +35,13 @@ function expressions(source: string): string[] {
   return found;
 }
 
+test("contact links and their displayed values have a 2048 character limit", () => {
+  const full = `/${"a".repeat(2047)}`;
+  expect(contactHref(full) === full).toBe(true);
+  expect(contactHref(`${full}b`) === undefined).toBe(true);
+  expect(contactHref("/contact", `${full}b`)).toBeUndefined();
+});
+
 test("reserved sample contacts stay inert through URL and entity encodings", () => {
   for (const href of [
     "tel:+9990000001",

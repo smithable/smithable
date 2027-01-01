@@ -36,13 +36,23 @@ export const framedLocally: Middleware = (req, res, next) => {
   next();
 };
 
+function picturePath(path: string): boolean {
+  try {
+    const decoded = decodeURIComponent(path);
+    return /^\/(images|media|uploads)\//.test(decoded) || /\.svg$/i.test(decoded);
+  } catch {
+    // When the path cannot be read, use the policy for pictures.
+    return true;
+  }
+}
+
 /**
  * A picture opened on its own runs nothing (as the app's own server, server.mjs): an SVG with a
  * script in it is only a picture, and none is read as anything but its type.
  */
 export const picturesSandboxed: Middleware = (req, res, next) => {
   const path = (req.url ?? "").split("?")[0] ?? "";
-  if (/^\/(images|media|uploads)\//.test(path) || path.endsWith(".svg")) {
+  if (picturePath(path)) {
     res.setHeader(
       "Content-Security-Policy",
       "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'",
