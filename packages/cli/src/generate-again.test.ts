@@ -21,6 +21,7 @@ vi.mock("./generate.js", async (importOriginal) => {
   };
 });
 
+type Output = ReturnType<typeof captureIo>;
 const repo = resolve(import.meta.dirname, "../../..");
 const quiet = { out: () => {}, err: () => {} };
 const examples = readdirSync(join(repo, "examples")).filter((name) =>
@@ -72,8 +73,8 @@ test.each(examples)(
     const landing = ir.pages.find((p) => p.pattern.kind === "landing")?.id;
     const list = ir.pages.find((p) => p.pattern.kind === "crud")?.id;
     const op = (operation: string, args: Parameters<typeof runOperation>[3]) =>
-      [operation, (io) => runOperation(dir, io, operation, args, { yes: true })] as const;
-    const steps: (readonly [string, (io: ReturnType<typeof captureIo>) => Promise<number>])[] = [
+      [operation, (io: Output) => runOperation(dir, io, operation, args, { yes: true })] as const;
+    const steps: (readonly [string, (io: Output) => Promise<number>])[] = [
       op("addCustomPage", { page: "again", component: "Again" }),
       op("addIncoming", { name: "againCall", custom: true, signed: true }),
       ...(landing ? [op("addSection", { page: landing, section: "again", custom: "Again" })] : []),
@@ -83,7 +84,7 @@ test.each(examples)(
             op("addQuery", { query: "againQuery", returns: model }),
           ]
         : []),
-      ...(list ? [["customize", (io) => customize(dir, io, `page:${list}`)] as const] : []),
+      ...(list ? [["customize", (io: Output) => customize(dir, io, `page:${list}`)] as const] : []),
     ];
     for (const [step, run] of steps) {
       const io = captureIo();
