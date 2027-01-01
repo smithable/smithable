@@ -1,6 +1,7 @@
 // Generated-app visual regression fixtures. All setup writes stay in this run's own temporary app.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -137,6 +138,7 @@ const selected = process.env.VISUAL_STATES_ONLY
     ? cases.slice(0, Number(process.env.VISUAL_LIMIT))
     : cases;
 const fixed = Date.UTC(2026, 10, 2, 12);
+const door = randomUUID();
 let fixtureImage;
 const long = "Återkommande uppföljningar för skärgårdsbornas gemensamma återvinningssamordning";
 function sources(row, index) {
@@ -313,7 +315,7 @@ async function serve() {
   const server = spawn(process.execPath, [bin, ...devServerArgs(port)], {
     cwd: dir,
     detached: true,
-    env: { ...env, PORT: String(port), TZ: "UTC" },
+    env: { ...env, PORT: String(port), TZ: "UTC", DEV_DOOR_SECRET: door },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";
@@ -389,6 +391,15 @@ try {
     sources(row, index);
     const recordName = row.copy === "swedish-long" ? long : "Visual handoff";
     stop = await serve();
+    // Render the initial HTML at the same instant the browser uses for hydration.
+    const at = new Date(fixed).toISOString();
+    const clock = await fetch(`${base}/_dev/clock`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dev-door": door },
+      body: JSON.stringify({ at }),
+    });
+    assert.equal(clock.status, 200);
+    assert.equal((await clock.json()).now, at);
     seed(recordName);
     const baseline = domain();
     const zoom = Number(row.zoom) / 100;
