@@ -71,13 +71,27 @@ describe("a drawing", () => {
       "reaches 31 into the sheet under it, which has 26",
     );
     // A sheet that leans comes up to meet it, the more the further it stands from the middle.
-    const leaning = text.replace("turn: [1.5, -1, 0.5]", "turn: [3]");
-    expect(read(leaning).diagnostics).toEqual([]);
-    expect(
-      read(leaning.replace("place: center", "place: start"))
+    const leaning = (art: string, sheet: string) =>
+      read(
+        text
+          .replace("turn: [1.5, -1, 0.5]", `turn: [3]${sheet}`)
+          .replace("place: center", `place: ${art}`),
+      )
         .diagnostics.map((d) => d.message)
-        .join(),
-    ).toContain("reaches 37 into the sheet under it, which has 26 free at its top and leans");
+        .join();
+    const own = "\n      width: [200, 480]";
+    expect(leaning("center", "")).toBe("");
+    expect(leaning("center", `${own}\n      place: center`)).toBe("");
+    const far = "reaches 33 into the sheet under it, which has 26 free at its top and leans";
+    for (const [art, sheet] of [
+      ["start", `${own}\n      place: center`],
+      ["center", `${own}\n      place: end`],
+      // A sheet with a width, and no word of its place, begins at the side.
+      ["center", own],
+    ] as const)
+      expect(leaning(art, sheet)).toContain(far);
+    expect(leaning("start", "")).toContain("is not over its middle");
+    expect(leaning("center", "\n      place: end")).toContain("is not over its middle");
     // No further than it is high, or the sheet would be drawn up over what stands before the art.
     expect(said("size: [24, 36]", "size: [24, 12]")).toContain("12 high, and can reach no further");
     // Over the picture's sheetless neighbour there is no free room to reach into.

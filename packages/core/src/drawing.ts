@@ -340,11 +340,24 @@ class Reader {
       const next = children[i + 1];
       const sheet = next?.kind === "sheet" && kind === "stack" ? next : undefined;
       const room = sheet?.pad[0] ?? 0;
-      // A sheet that leans comes up to meet it on one side: by half the art's width when the art
-      // hangs in the middle, and by as much as half the sheet's own when it stands at a side.
+      // A sheet that leans turns about the middle of its top, and comes up to meet the art the more
+      // the further it is from there: half the art's width when both stand in the middle, and up to
+      // half the sheet's own when either does not. A sheet without a width may be of any.
       const lean = Math.max(0, ...(sheet?.turn ?? []).map(Math.abs));
-      const side = (child.place ?? align) === "center" ? child.size[0] : (sheet?.width?.[1] ?? 640);
-      const reach = child.into + Math.ceil(Math.sin((lean * Math.PI) / 180) * (side / 2));
+      const across = sheet?.place ?? align ?? "stretch";
+      const middle =
+        (child.place ?? align) === "center" &&
+        (across === "center" || (across === "stretch" && !sheet?.width));
+      const side = middle ? child.size[0] : sheet?.width?.[1];
+      if (lean && side === undefined) {
+        this.ctx.error(
+          nodes[i],
+          "invalid-value",
+          "It reaches into a sheet that leans, and is not over its middle: give both place: center, or the sheet a width.",
+        );
+        return;
+      }
+      const reach = child.into + Math.ceil(Math.sin((lean * Math.PI) / 180) * ((side ?? 0) / 2));
       if (reach > room)
         this.ctx.error(
           nodes[i],
