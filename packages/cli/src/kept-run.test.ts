@@ -13,6 +13,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
 import { checkKept, foundIn, keptAtFirst, type Ran } from "./kept-run.js";
+import { markOwnTests } from "./own-tests.js";
 import {
   afterProjectChange,
   withProjectMutation,
@@ -25,6 +26,7 @@ import {
   environment,
   keep,
   keptNow,
+  keptPath,
   processPlace,
   type RulesFile,
   readKept,
@@ -271,7 +273,10 @@ function inTurn(dir: string) {
   const held = new Promise<void>((done) => {
     end = done;
   });
-  const answer = ran(dir, { found: found("allowed", "refused") });
+  const answer = ran(dir, {
+    found: found("allowed", "refused"),
+    tests: { id: "tests", kind: "unit", state: "passed", says: "Passed." },
+  });
   const ask = (revision: string) =>
     checkKept(dir, "local", {
       revision,
@@ -287,11 +292,18 @@ function inTurn(dir: string) {
 test("five commits in a row have at most two runs, the last one of the last commit", async () => {
   const dir = project();
   const { of, ask, end } = inTurn(dir);
+  const mark = () => {
+    const v = resultFor(dir, headOf(dir), environment("local"), "change");
+    setCheck(v, "tests", "not-run", "Checking.", { evidence: { pendingSince: Date.now() } });
+    keep(dir, v);
+  };
+  mark();
   const commits = [headOf(dir)];
   const first = ask(headOf(dir));
   await vi.waitFor(() => expect(of).toHaveLength(1));
   for (const message of ["second", "third", "fourth", "fifth"]) {
     commits.push(commit(dir, message));
+    mark();
     // Its process has nothing more to do: the one that checks goes on with the newest.
     expect(await ask(headOf(dir))).toBeUndefined();
     expect(kept(dir)).toMatchObject({
@@ -310,6 +322,10 @@ test("five commits in a row have at most two runs, the last one of the last comm
     "passed",
   ]);
   expect(kept(dir, commits[2]).says).toBe("Not checked: a newer change came right after.");
+  const tests = commits.map((id) => checkOf(readKept(dir, id, "local") as Verification, "tests"));
+  expect(tests.map((c) => c.state)).toEqual(["passed", "not-run", "not-run", "not-run", "passed"]);
+  expect(tests[2]?.says).toContain("a newer change");
+  expect(tests.every((c) => !c.evidence?.pendingSince)).toBe(true);
   // The turn is free again.
   const next = commit(dir, "sixth");
   await ask(next);
@@ -573,4 +589,108 @@ test("verify --kept refuses a place it does not know", async () => {
     await run(["verify", "--kept", "--where", "../elsewhere", "--dir", project()], io),
   ).not.toBe(0);
   expect(io.stderr).toContain("local, studio or hosted");
+});
+
+test.each(["local", "hosted"] as const)(
+  "the %s worker keeps rules and tests separate and leaves deeper answers alone",
+  async (where) => {
+    const dir = project();
+    if (where === "hosted") vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+    mkdirSync(join(dir, "src/custom"), { recursive: true });
+    writeFileSync(join(dir, "src/custom/price.test.ts"), "");
+    writeFileSync(join(dir, ".gitignore"), "data\nnode_modules\n");
+    const revision = commit(dir, "test the price");
+    mkdirSync(join(dir, "node_modules/vitest"), { recursive: true });
+    writeFileSync(
+      join(dir, "node_modules/vitest/vitest.mjs"),
+      `
+    import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+    const report = process.env.SMITHABLE_KEPT_REPORT;
+    if (report) {
+      writeFileSync(report, JSON.stringify(${JSON.stringify(found("allowed", "refused"))}));
+      mkdirSync("data", {recursive: true});
+      writeFileSync("data/leftover", "");
+      writeFileSync("tried", "");
+    } else {
+      if (!existsSync("tried") || ["data/leftover","kept.vitest.config.ts","src/generated/kept.test.ts",
+        "src/generated/kept-guard.ts","src/generated/kept-cases.json"].some(existsSync)) process.exit(2);
+      writeFileSync(process.argv[process.argv.indexOf("--outputFile.json") + 1],
+        JSON.stringify({numPassedTests: 1, numFailedTests: 0}));
+    }
+  `,
+    );
+    const v = resultFor(dir, revision, environment(where), "change");
+    keptAtFirst(dir, v);
+    markOwnTests(dir, v);
+    keep(dir, v);
+    const raw = () => readFileSync(keptPath(dir, revision, where), "utf8");
+    const saved = raw();
+    const before = captureIo();
+    expect(await run(["verify", "--dir", dir], before)).toBe(0);
+    expect(before.stdout).toContain("The spec has no errors.");
+    expect(raw()).toBe(saved);
+    const elapsed = await checkKept(dir, where, { revision });
+    const answer = readKept(dir, revision, where) as Verification;
+    if (where === "hosted") {
+      expect(elapsed).toBeUndefined();
+      expect(checkOf(answer, "tests").state).toBe("not-run");
+      expect(checkOf(answer, "tests").evidence?.pendingSince).toBeUndefined();
+      expect(before.stdout).toContain("when the app is published");
+      expect(readRules(dir, revision, where, "tests")).toBeUndefined();
+      expect(readRules(dir, revision, where)).toBeUndefined();
+      return;
+    }
+    expect(before.stdout).toContain("being checked");
+    expect(checkOf(answer, "tests").state, checkOf(answer, "tests").says).toBe("passed");
+    expect(checkOf(answer, "kept").state).toBe("passed");
+    expect(readRules(dir, revision, where, "tests")?.started).toBeGreaterThan(
+      readRules(dir, revision, where)?.started ?? Infinity,
+    );
+    const after = captureIo();
+    expect(await run(["verify", "--dir", dir], after)).toBe(0);
+    expect(after.stdout).toContain("1 of 1 tests passed. Other tests have not run.");
+    expect(raw()).toBe(saved);
+    setCheck(v, "tests", "failed", "A later run failed.");
+    keep(dir, v);
+    expect(checkOf(readKept(dir, revision, where) as Verification, "tests").state).toBe("failed");
+  },
+);
+
+test("the committed revision alone selects the app's tests", () => {
+  const dir = project();
+  const file = join(dir, "src/custom/wip.test.ts");
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  writeFileSync(file, "");
+  const v = resultFor(dir, headOf(dir), environment("local"), "change");
+  markOwnTests(dir, v);
+  expect(checkOf(v, "tests").evidence?.pendingSince).toBeUndefined();
+  const revision = commit(dir, "include the test");
+  rmSync(file);
+  const added = resultFor(dir, revision, environment("local"), "change");
+  markOwnTests(dir, added);
+  expect(checkOf(added, "tests").evidence?.pendingSince).toBeDefined();
+});
+
+test("the rules have a saved answer while the app's own tests are still running", async () => {
+  const dir = project();
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  writeFileSync(join(dir, "src/custom/price.test.ts"), "");
+  const revision = commit(dir, "test the price");
+  const v = resultFor(dir, revision, environment("local"), "change");
+  markOwnTests(dir, v);
+  keep(dir, v);
+  let during: RulesFile | undefined;
+  await checkKept(dir, "local", {
+    revision,
+    run: async (_root, _at, _asked, startTests) => {
+      const result = await ran(dir, { found: found("allowed", "refused") })();
+      await startTests?.(result);
+      during = readRules(dir, revision, "local");
+      expect(readRules(dir, revision, "local", "tests")?.ended).toBeFalsy();
+      return { read: undefined, why: "The test process stopped." };
+    },
+  });
+  expect(during?.ended).toBe(true);
+  expect(during?.check.state).toBe("passed");
+  expect(readRules(dir, revision, "local")).toEqual(during);
 });

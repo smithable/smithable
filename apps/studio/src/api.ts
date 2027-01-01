@@ -1031,6 +1031,7 @@ export const api = {
       sendChange<
         Result & {
           rest?: Proposal;
+          testing?: string;
           again?: string;
           /** Of a question asked again: the reason, in a sentence of its own. */
           why?: string;

@@ -138,6 +138,11 @@ const UNDECIDED: Kept[] = [
 
 const ON_PURPOSE: Kept[] = [
   {
+    why: "the Windows environment variable passed by name to the app's test process",
+    in: /^vite\.config\.ts$/,
+    says: /^SystemRoot$/,
+  },
+  {
     why: "what the development server says to the person building the app, and the log; a built app says Not found",
     in: /^src\/kit\/listed\.server\.ts$/,
     says: /^(The app's spec does not name …\. …|A page of your own is .*|The app is being written\. .*|Not on the list of what the app answers: …|a server function|the server function …|… at …|the route …|Not found)$/,

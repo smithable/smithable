@@ -13,6 +13,8 @@ import { checkOf, setCheck, unverified, type Verification } from "@smithable/cor
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { changesRoutes } from "./studio-routes-changes.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import {
@@ -21,7 +23,12 @@ import {
   environment,
   keep,
   keptPath,
+  notPassedLines,
+  RULES_MOST,
   readKept,
+  runDeeper,
+  testReport,
+  testResult,
   verify,
   writeRules,
 } from "./verify.js";
@@ -477,4 +484,181 @@ test("over MCP a report is a file of the project, and a refusal quotes none of t
   expect(verify(dir, inside, { json: true, record: "..notes.json", inProject: true })).toBe(1);
   expect(inside.stderr).toContain("not a JSON report among the project's files");
   expect(inside.stderr).not.toContain("PRIVATE");
+});
+
+test("deep checks also run tests unrelated to the changed field and show their names in hosted Studio", async () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, where: "hosted" as const }, "tests"), revision };
+  v.changed.fields.push("Item.name");
+  for (const folder of ["src/custom", "src/generated/actions", "node_modules/.bin"])
+    mkdirSync(join(dir, folder), { recursive: true });
+  for (const file of ["custom/price", "generated/actions/send", "added", "generated/unrelated"])
+    writeFileSync(join(dir, "src", `${file}.test.ts`), "");
+  const bin = join(dir, "node_modules/.bin/vitest");
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+    const args = process.argv;
+    const all = require("node:fs").existsSync("expect-all");
+    if (all ? args.some(arg => arg.endsWith(".test.ts")) :
+        !["src/custom/price.test.ts", "src/generated/actions/send.test.ts", "src/added.test.ts"].every(file => args.includes(file)) ||
+        args.includes("src/generated/unrelated.test.ts")) process.exit(2);
+    require("node:fs").writeFileSync(args[args.indexOf("--outputFile.json") + 1], JSON.stringify({
+      numFailedTests: 1, numPassedTests: 2,
+      testResults: [{name:"src/added.test.ts", status:"failed", assertionResults:[{title:"keeps the tax",status:"failed"}]}]
+    }));
+    process.exitCode = 1;
+  `,
+  );
+  chmodSync(bin, 0o755);
+  runDeeper(dir, v, false);
+  expect(checkOf(v, "tests").says).toContain("keeps the tax (src/added.test.ts)");
+  // Without an index Vitest gets no file filters, so the generated tests run too.
+  writeFileSync(join(dir, "expect-all"), "");
+  const noIndex = structuredClone(v);
+  setCheck(noIndex, "tests", "not-run", "Not tried.");
+  writeFileSync(join(dir, "smithable.yml"), "invalid: [");
+  runDeeper(dir, noIndex, false);
+  expect(checkOf(noIndex, "tests").says).toContain("keeps the tax (src/added.test.ts)");
+  keep(dir, v);
+  const json = vi.fn(() => true as const);
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  try {
+    await changesRoutes(
+      { dir } as StudioContext,
+      {
+        req: { method: "POST" },
+        url: new URL("http://localhost/api/verified"),
+        body: async () => ({ ids: [revision] }),
+        json,
+      } as unknown as Exchange,
+    );
+    expect(json).toHaveBeenCalledWith({
+      [revision]: expect.objectContaining({
+        checks: expect.arrayContaining([checkOf(v, "tests")]),
+      }),
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a broken file is named without its output or paths outside the app", () => {
+  const report = JSON.stringify({
+    numFailedTests: 0,
+    numPassedTests: 0,
+    numFailedTestSuites: 1,
+    testResults: [
+      { name: "src/added.test.ts", status: "failed", message: "private" },
+      { name: "../outside.test.ts", status: "failed" },
+    ],
+  });
+  expect(testReport("/app", ["src/added.test.ts"], report, 1)).toEqual({
+    ran: 0,
+    failed: 0,
+    broken: 1,
+    failures: ["src/added.test.ts"],
+  });
+});
+
+test("a broken file and a failed assertion both count in the same run", () => {
+  const files = ["src/added.test.ts", "src/load.test.ts"];
+  const report = testReport(
+    "/app",
+    files,
+    JSON.stringify({
+      numPassedTests: 1,
+      numFailedTests: 1,
+      numFailedTestSuites: 2,
+      testResults: [
+        {
+          name: files[0],
+          status: "failed",
+          assertionResults: [{ title: "keeps tax", status: "failed" }],
+        },
+        { name: files[1], status: "failed", message: "private" },
+      ],
+    }),
+    1,
+  );
+  expect(report).toEqual({
+    ran: 2,
+    failed: 1,
+    broken: 1,
+    failures: ["keeps tax (src/added.test.ts)", "src/load.test.ts"],
+  });
+  const result = testResult(2, 2, report);
+  expect(result.says).toContain("1 test file could not run");
+  expect(result.says).toContain("1 of 2 tests failed");
+});
+
+test("the test summary names at most three failures and the result keeps them all", () => {
+  const failures = ["one", "two", "three", "four", "five"];
+  const result = testResult(1, 1, { ran: 5, failed: 5, failures });
+  expect(result.says).toBe("5 of 5 tests failed. one, two, three and 2 more.");
+  expect(result.evidence?.failures).toEqual(failures);
+  expect(testResult(1, 1, { ran: 3, failed: 3, failures: failures.slice(0, 3) }).says).toBe(
+    "3 of 3 tests failed. one, two, three.",
+  );
+});
+
+test("only a matching test run that started after the pending mark can answer", () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, env, "change"), revision };
+  const since = Date.now();
+  const read = () => checkOf(readKept(dir, revision, "local") as Verification, "tests");
+  const mark = (time: number, engine = env.engine) => {
+    setCheck(v, "tests", "not-run", "Checking now.", { evidence: { pendingSince: time } });
+    keep(dir, { ...v, environment: { ...env, engine } });
+  };
+  const ended = {
+    run: "earlier",
+    started: since - 1,
+    ended: true,
+    engine: env.engine,
+    check: { ...checkOf(v, "tests"), state: "passed" as const, says: "An earlier pass." },
+  };
+  mark(since - RULES_MOST);
+  expect(read().says).toContain("have not run for this change");
+  writeRules(dir, revision, "local", ended);
+  mark(since);
+  expect(read().evidence?.pendingSince).toBe(since);
+  const pending = captureIo();
+  verify(dir, pending, {});
+  expect(pending.stdout).toContain("Checking now.");
+  mark(since - 1, "older");
+  expect(read().evidence?.pendingSince).toBeUndefined();
+  expect(read().says).toContain("have not run for this change");
+  const older = captureIo();
+  verify(dir, older, {});
+  expect(older.stdout).toContain("have not run for this change");
+  mark(since - RULES_MOST);
+  writeRules(dir, revision, "local", { ...ended, ended: false });
+  expect(read().evidence?.pendingSince).toBe(since - RULES_MOST);
+  mark(since - 2 * RULES_MOST);
+  writeRules(dir, revision, "local", { ...ended, started: since - 2 * RULES_MOST, ended: false });
+  expect(read().evidence?.pendingSince).toBeUndefined();
+  expect(read().says).toContain("have not run for this change");
+  writeRules(dir, revision, "local", ended);
+  expect(read().says).toBe("An earlier pass.");
+  expect(notPassedLines(readKept(dir, revision, "local") as Verification)).toContain(
+    "Other tests have not run.",
+  );
+});
+
+test("verify explains a missing change result while keeping the reasons already recorded", () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, env, "change"), revision };
+  for (const id of ["generate", "migrate", "data"] as const) setCheck(v, id, "not-run", "Not run.");
+  setCheck(v, "outside", "not-run", "Not tried.", { reason: "read before Apply" });
+  keep(dir, v);
+  const io = captureIo();
+  expect(verify(dir, io, { json: true })).toBe(0);
+  const now = JSON.parse(io.stdout) as Verification;
+  expect(checkOf(now, "outside").reason).toBe("read before Apply");
+  for (const id of ["generate", "migrate", "data"] as const)
+    expect(checkOf(now, id).reason).toContain("no result from one");
 });

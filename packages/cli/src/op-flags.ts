@@ -50,6 +50,8 @@ export interface Outcome {
   cutOff?: CutOffQuestion;
   /** The change it made, by its id; none when there was nothing to change. */
   change?: string;
+  /** Smith checks this saved revision before reporting completion. */
+  testing?: string | undefined;
 }
 
 /** What a host needs whose caller may agree to a loss alone, or may not read the app's texts. */

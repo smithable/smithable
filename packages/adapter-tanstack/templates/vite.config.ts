@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
@@ -28,11 +29,66 @@ const englishValidation = {
   },
 };
 
+// The app's own tests, including the examples of custom actions. The kit and the other
+// generated tests belong to the full suite. Keep this selection in step with the CLI.
+function testOwnCode() {
+  // A publisher may already have run the full suite on these very files.
+  if (process.env.SMITHABLE_TESTED_FOR_BUILD === "1") return;
+  // A test may itself build the app. Starting the same suite from that build would recurse.
+  if (process.env.VITEST === "true" && process.env.VITEST_POOL_ID) return;
+  const cwd = import.meta.dirname;
+  const files = globSync("src/**/*.test.ts", { cwd })
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter(
+      (file) =>
+        !file.startsWith("src/kit/") &&
+        (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/")),
+    );
+  if (!files.length) return;
+  // Keep the build's service settings out of tests. Match the background test runner.
+  const passed = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LANG",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "PATHEXT",
+  ];
+  const base = Object.fromEntries(
+    passed.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+  );
+  // No shell. Keep Vitest's report (including the failing file and test) in the build output.
+  execFileSync(
+    process.execPath,
+    [join(cwd, "node_modules/vitest/vitest.mjs"), "run", "--passWithNoTests=false", ...files],
+    {
+      cwd,
+      stdio: "inherit",
+      env: { ...base, NODE_ENV: "test", CI: "1" },
+    },
+  );
+}
+
 let functions: ReturnType<typeof functionManifest>;
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
+    {
+      name: "own-tests",
+      apply: "build",
+      // Vite resolves the config again for client and server. Check once before either builds.
+      buildApp: {
+        order: "pre",
+        async handler() {
+          testOwnCode();
+        },
+      },
+    },
     tailwindcss(),
     // A route's loader is fetched with its page, like its component: what the loaders use (the
     // models' modules, their schemas) stays out of the first page every visitor downloads.

@@ -2,7 +2,7 @@
 // short line in a fixed order (applied or not; data; then a failed or inconclusive check if any,
 // else the deepest check not run, leaving the outside out unless something would fire), and the
 // checks behind it. Never a check that was not run said as passed. Outside Code mode both are said
-// in an owner's words, without the checks' names, a file's or a command (T5762).
+// in an owner's words, without commands or technical labels. A failing test names its file.
 import { type Check, type CheckId, humanize, type Verification } from "@smithable/core";
 
 export const LABEL: Record<CheckId, string> = {
@@ -76,6 +76,7 @@ const sentence = (text: string) => {
 function ownerProblem(c: Check): string {
   if (c.state !== "failed") return `It could not be told whether ${FINDS[c.id]}.`;
   if (c.id === "data") return dataSays(c.says);
+  if (c.id === "tests" && c.evidence?.failures?.length) return c.says;
   if (c.id === "tests")
     return c.evidence?.failed
       ? `${c.evidence.failed} of the app's own tests failed.`
@@ -99,6 +100,10 @@ const sends = (v: Verification) => v.consequences.some((c) => c.about === "outsi
 /** What an owner has not had tested: nothing yet, else the browser, else what the app sends. */
 function ownerNotTested(v: Verification): string[] {
   const missed = (id: CheckId) => v.checks.some((c) => c.id === id && untested(c));
+  const tests = v.checks.find((c) => c.id === "tests");
+  if (tests?.evidence?.ownOnly && tests.state === "passed")
+    return ["The app's own tests passed. The change as a whole has not been tested."];
+  if (tests?.evidence?.ownOnly || tests?.evidence?.pendingSince) return [tests.says];
   if (missed("tests")) return ["The app has not been tested after this change."];
   if (missed("browser")) return ["The app has not been tried in a browser after this change."];
   return missed("outside") && sends(v) ? ["What the app sends has not been checked."] : [];
@@ -134,6 +139,9 @@ const keptSays = (c: Check) =>
 /** One check to an owner; none for one the app has nothing for. */
 function ownerCheck(c: Check, v: Verification): string | undefined {
   if (c.id === "outside" && c.state === "not-run" && !sends(v)) return undefined;
+  if (c.evidence?.ownOnly && c.state === "passed")
+    return "The app's own tests passed. Other tests have not run.";
+  if (c.evidence?.pendingSince || (c.evidence?.ownOnly && c.state === "not-run")) return c.says;
   if (c.id !== "kept" && untested(c)) return `Not checked: whether ${FINDS[c.id]}.`;
   if (c.state === "not-configured")
     return c.id === "outside"
@@ -163,6 +171,11 @@ export function verifiedLine(v: Verification, codeMode: boolean): string {
   const bad = v.checks.find(
     (c) => c.id !== "data" && (c.state === "failed" || c.state === "inconclusive"),
   );
+  const tests = check("tests");
+  if (tests?.state === "not-run" && (tests.evidence?.ownOnly || tests.evidence?.pendingSince))
+    parts.push(tests.says);
+  if (tests?.state === "passed" && tests.evidence?.ownOnly)
+    parts.push("The app's own tests passed. Other tests have not run.");
   if (bad) parts.push(`${LABEL[bad.id]} ${STATE[bad.state]}: ${bad.says}`);
   // The rules the owner keeps, in their own words: what the run said, or that it has not (§5).
   const kept = check("kept");
@@ -178,6 +191,8 @@ export function verifiedLine(v: Verification, codeMode: boolean): string {
           c.state === "not-run" &&
           c.id !== "data" &&
           c.id !== "kept" &&
+          !c.evidence?.ownOnly &&
+          !c.evidence?.pendingSince &&
           (c.id !== "outside" || sends(v)),
       );
     if (deepest) parts.push(notRun(deepest.id));
@@ -197,13 +212,17 @@ export function checkLines(
     });
   // An app without a rule to keep has nothing to say of it.
   const said = v.checks.filter((c) => c.id !== "kept" || c.state !== "not-configured");
-  return said.map((c) => ({
-    id: c.id,
-    state: c.state,
-    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${
-      c.reason && c.state !== "passed" ? ` (${c.reason})` : ""
-    }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
-  }));
+  return said.map((c) => {
+    const { id, state, evidence } = c;
+    let text = `${LABEL[id]}: ${STATE[state]}`;
+    if (state !== "not-run" || id === "kept" || evidence?.pendingSince || evidence?.ownOnly)
+      text += `. ${c.says}`;
+    if (state === "passed" && evidence?.ownOnly) text += " Other tests have not run.";
+    if (c.reason && state !== "passed") text += ` (${c.reason})`;
+    if (evidence?.ran !== undefined)
+      text += ` ${evidence.ran} ran${evidence.failed ? `, ${evidence.failed} failed` : ""}.`;
+    return { id, state, text };
+  });
 }
 
 /** Each kept rule with its own state, when there are more than the check's one line tells. */
@@ -234,9 +253,41 @@ export const keptPending = (v: Verification): boolean =>
  * Whether the newest change has more to tell: its rules' answer, or its whole result. An undo's is
  * written only once the preview has its database back, after Changes already shows it.
  */
-export const resultPending = (v: Verification | undefined): boolean => !v || keptPending(v);
+export const resultPending = (v: Verification | undefined): boolean =>
+  !v || keptPending(v) || v.checks.some((c) => c.id === "tests" && !!c.evidence?.pendingSince);
+
+/** Smith can tell the owner the change is saved immediately. Only the result on that
+ * commit can say the tests passed, even if the app has since been changed again. */
+export async function smithTestFinding(
+  revision: string,
+  read: (ids: string[]) => Promise<Record<string, Verification>>,
+  current = () => true,
+): Promise<string | undefined> {
+  const unknown = "The change was saved. Check the test result in Changes.";
+  const until = Date.now() + KEPT_WAIT;
+  while (current() && Date.now() < until) {
+    const result = await read([revision]).catch(() => undefined);
+    const v = result?.[revision];
+    // A failed read or a result not yet written can be tried again.
+    if (v) {
+      if (v.revision !== revision) return unknown;
+      const tests = v.checks.find((c) => c.id === "tests");
+      if (tests?.state === "passed") return undefined;
+      if (!tests?.evidence?.pendingSince) {
+        const finding = tests && ownerCheck(tests, v);
+        return finding ? `The change was saved. ${finding}` : unknown;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return unknown;
+}
 
 /** The depth "Test it" runs next, or none when the deepest has run. */
 export function nextDepth(v: Verification): "tests" | "browser" | undefined {
-  return v.depth === "change" ? "tests" : v.depth === "tests" ? "browser" : undefined;
+  return v.depth === "change" || v.checks.some((c) => c.evidence?.ownOnly)
+    ? "tests"
+    : v.depth === "tests"
+      ? "browser"
+      : undefined;
 }
