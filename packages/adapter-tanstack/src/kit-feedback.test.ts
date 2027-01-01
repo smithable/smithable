@@ -342,6 +342,24 @@ test("an arrow starts from the chosen option, or from an end when none is chosen
   expect(empty.marked()).toBe("Aaltonen");
 });
 
+test("an arrow opening a server-backed picker marks the chosen row when fresh results arrive", async () => {
+  const fresh = Promise.withResolvers<typeof companies>();
+  const search = vi.fn().mockResolvedValueOnce(companies).mockReturnValueOnce(fresh.promise);
+  const box = await companyBox({}, search);
+
+  box.press("ArrowDown");
+  await vi.waitFor(() => expect(box.marked()).toBe("Carlsson"));
+  box.event("onBlur");
+
+  box.press("ArrowDown");
+  expect(box.input()["aria-expanded"]).toBe(true);
+  expect(box.marked()).toBeUndefined();
+  fresh.resolve(companies.toReversed());
+  await vi.waitFor(() => expect(box.marked()).toBe("Carlsson"));
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("3");
+});
+
 test("typing marks the first match, and text without a match does not save the form (T5164)", async () => {
   const box = await companyBox();
   box.event("onChange", { target: { value: "a" } });
