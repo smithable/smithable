@@ -198,7 +198,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
     if (path) {
       const methods = Array.from(
         (content.split("handlers: {")[1] ?? "").matchAll(
-          /(?:^|\n)\s*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS):\s/g,
+          /^[ \t]*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS):\s/gm,
         ),
         (m) => m[1] as string,
       );

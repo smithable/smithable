@@ -18,6 +18,7 @@ import {
   type GeneratedFile,
   generateApp,
 } from "./generate.js";
+import { openForMailedCode } from "./smoke.js";
 import { SURFACE } from "./surface.js";
 import { TEMPLATES } from "./templates.gen.js";
 
@@ -674,7 +675,7 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
   const steps = smoke
     ?.split('test("signing in with a code from the outbox"')[1]
     ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
-  expect(steps).toBeDefined();
+  expect(steps).toBe(openForMailedCode);
   expect(smoke).toContain("test.setTimeout(180_000)");
   // The generated steps themselves, on a page whose first loads never hydrate.
   const opened = async (failing: number) => {
@@ -691,7 +692,7 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
         },
       }),
     };
-    const run = Function("page", `return (async () => {${steps}})()`) as (
+    const run = Function("page", `return (async () => {${openForMailedCode}})()`) as (
       p: unknown,
     ) => Promise<void>;
     const error = await run(page).then(
