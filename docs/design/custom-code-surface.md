@@ -28,7 +28,7 @@ Read at `23e07d998`.
 | `#/generated/app`, `#/generated/pages`, `#/kit/page-guard` | the app's zone and currency, a page's own access |
 | `#/kit/Landing`, `AppLink`, `contact-href` | drawing |
 | `#/kit/now`, `format`, `time-text`, `zoned` | the clock, dates and amounts |
-| `react`, `@tanstack/react-start` (`createServerFn`) | |
+| `react`, `@tanstack/react-start` (`createServerFn`, no longer on the list: §4) | |
 | **`#/db`, `#/db/schema`, `drizzle-orm`** | three files, each for a reason of its own (below) |
 
 - **Kiosk, `UpcomingStops`:** a condition for `list`.
@@ -53,7 +53,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
 | **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AiMarked` and the type `PictureKind` (`#/kit/AiMark`), which marks a picture an AI made; `SearchBox`, which waits until typing stops; `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 
-Beside them: `react`; `createServerFn` and `useServerFn` (`@tanstack/react-start`); `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
+Beside them: `react`; `getRouteApi`, `Link` and the navigation hooks (`@tanstack/react-router`); `zod`; the packages `smithable.context.yml` declares; and the project's other files in `src/custom/`. A test may also use `vitest`, `outbox` (`#/kit/mail`) and `#/kit/testing` (§3.4).
 
 **A page or a section with a load file** receives `data` and `refresh()`. Both use the same page function with the current viewer and the page's access rule, which is checked before `load` runs. Refresh resolves to the new data for that page or section and throws on failure or refusal. A `load` that is refused leaves a section out and refuses a page. The component decides when to update its display. The kiosk's `UpcomingStops` discards late answers and keeps the remaining stops if the connection drops.
 

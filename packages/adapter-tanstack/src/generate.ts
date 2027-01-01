@@ -3,6 +3,8 @@ import {
   closedLists,
   emptyContent,
   emptyUx,
+  isFiles,
+  isPictures,
   isSound,
   isUpload,
   kebab,
@@ -1079,9 +1081,13 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/receipts.server.ts",
           "src/routes/files/$model.$field.ts",
           "src/routes/files/$model.$id.$field.ts",
-          "src/routes/files/$model.$id.$field.$n.ts",
         ],
         used: ({ ir }) => hasUploads(ir),
+      },
+      {
+        // One of several: where no field holds several there is nothing for it to answer.
+        files: ["src/routes/files/$model.$id.$field.$n.ts"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some((f) => isFiles(f) || isPictures(f))),
       },
       {
         files: ["src/kit/PictureInput.tsx"],

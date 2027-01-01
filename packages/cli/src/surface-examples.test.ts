@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
 import { parse } from "@babel/parser";
 import {
@@ -11,8 +11,12 @@ import {
 } from "@smithable/adapter-tanstack";
 import { describe, expect, test } from "vitest";
 import { customNew, customOutside, ownFiles, startingImports } from "./custom-code.js";
-import { detachedText } from "./detach.js";
+import { detachedText, LISTED } from "./detach.js";
+import { generate } from "./generate.js";
 import { importsOf, outsideLine, outsideOf } from "./surface-check.js";
+import { tempDir } from "./test-dir.js";
+import { captureIo } from "./test-io.js";
+import { unlisted } from "./unlisted.js";
 import { loadSpec } from "./validate.js";
 
 // The approved surface against the apps it is for (docs/design/custom-code-surface.md §6).
@@ -154,6 +158,24 @@ describe.each(examples.map((e) => [e.name, e] as const))("%s", (name, example) =
     expect(outsideOf(made, rules).map(outsideLine)).toEqual([]);
   });
 
+  test("generated, no file of it is refused as one the spec does not name", async () => {
+    const app = tempDir("smithable-listed-");
+    cpSync(dir, app, { recursive: true });
+    const io = captureIo();
+    expect(await generate(app, io, { tools: false, force: false }), io.stderr).toBe(0);
+    const { ir, auth, ...rest } = loadSpec(app, quiet);
+    if (!ir || !auth) throw new Error("invalid");
+    const spec = { ...rest, ir, auth };
+    for (const whole of [false, true])
+      expect(unlisted(app, spec, whole).map(outsideLine)).toEqual([]);
+    // One of its own functions, moved to a file that Smithable does not write, is.
+    writeFileSync(
+      join(app, "src/lib/more.ts"),
+      'import { createServerFn } from "@tanstack/react-start";\nexport const more = createServerFn().handler(async () => 1);\n',
+    );
+    expect(unlisted(app, spec).map((o) => o.file)).toEqual(["src/lib/more.ts"]);
+  }, 60_000);
+
   test("its own code passes, but for a file that is the owner's own", () => {
     // The menu of today is read past the visitor's rights on purpose (§5).
     const own = name === "restaurant" ? ["src/custom/sections/todays-menu.server.ts"] : [];
@@ -230,6 +252,8 @@ test.each(examples)(
     const { ir, auth } = example.loaded;
     const said = example.files
       .filter((f) => f.path.startsWith("src/") && !f.path.startsWith("src/custom/"))
+      // Detaching takes this one away.
+      .filter((f) => f.path !== LISTED)
       .map((f) => [f.path, detachedText(f.content)] as const)
       .concat([["README.md", readme(ir, true, auth)]])
       .flatMap(([path, text]) =>

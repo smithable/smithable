@@ -41,6 +41,8 @@ interface Answer {
   access: Allowed;
   /** What the page can be asked in its address, by name (a page or section of your own). */
   input?: Record<string, string>;
+  /** The route file's own name for it, as the framework's route tree has it. */
+  route?: string;
   file?: string;
   handler?: string;
   development?: boolean;
@@ -200,6 +202,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
               : everyone;
 
     if (path) {
+      const before = entries.length;
       const methods = Array.from(
         (content.split("handlers: {")[1] ?? "").matchAll(
           /^[ \t]*(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS):\s/gm,
@@ -331,6 +334,7 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
               input,
             );
       }
+      for (const entry of entries.slice(before)) entry.route = address as string;
     }
 
     if (!reached.has(file) || !content.includes(" = createServerFn(")) continue;

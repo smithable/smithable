@@ -37,6 +37,13 @@ export const detachedText = (text: string) =>
       "  const mine = offered(viewer);",
     );
 
+/** The build's comparison with the spec's list: a detached project may answer at what it likes. */
+export const LISTED = "src/kit/listed-answers.ts";
+export const withoutListed = (config: string) =>
+  config
+    .replace(/^import \{ listedAnswers \} from "\.\/src\/kit\/listed-answers\.ts";\n/m, "")
+    .replace(/^ *listedAnswers\(import\.meta\.dirname\),\n/m, "");
+
 /**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
  * generated-file headers and Smithable's records, keeps the spec files as documentation in
@@ -61,6 +68,20 @@ export function detach(dir: string, io: Io): number {
   if (!ir) return 1;
 
   const { files } = readRecord(dir);
+  const config = join(dir, "vite.config.ts");
+  if (existsSync(config)) {
+    const text = readFileSync(config, "utf8");
+    const plain = withoutListed(text);
+    // An edit by hand can have written it another way: then nothing is half taken out.
+    if (plain.includes("listedAnswers")) {
+      io.err(
+        "vite.config.ts was edited, so its check of what the app answers cannot be taken out. Take out the import of listedAnswers and the line that uses it, commit, and detach again.\n",
+      );
+      return 1;
+    }
+    if (plain !== text) writeFileSync(config, plain);
+    rmSync(join(dir, LISTED), { force: true });
+  }
   let cleaned = 0;
   for (const path of Object.keys(files)) {
     const file = join(dir, path);
@@ -98,6 +119,7 @@ export function detach(dir: string, io: Io): number {
   io.out(
     `Detached: ${cleaned} files no longer mention Smithable, the README is rewritten, and ${specs.join(", ")} ` +
       `moved to docs/smithable/ as documentation.\nThis is now an ordinary TanStack Start + Drizzle project.\n` +
+      "It may have any page or address you write. A detached app is not hosted on smithable.ai for now.\n" +
       // One change, not committed (ARCHITECTURE §6.8): the person looks at it, then keeps it or not.
       "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n" +
       "Local undo history and the deployment key are kept in data/.smithable.\n",

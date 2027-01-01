@@ -32,7 +32,7 @@ import {
 import { noSignIn, summarize } from "@smithable/index";
 import { readBeta } from "./beta.js";
 import { leftNames } from "./carried-names.js";
-import { customNew, outsideLines, ownFiles } from "./custom-code.js";
+import { outsideLines, ownFiles } from "./custom-code.js";
 import { recordedFixes } from "./generation-lock.js";
 import { gitRead } from "./git.js";
 import type { Io } from "./io.js";
@@ -50,6 +50,7 @@ import type { Level, Result } from "./security.js";
 import { specOf } from "./spec-of.js";
 import { projectMigrations, startOf } from "./taken-back.js";
 import { changeTree } from "./tree-files.js";
+import { refusedCode } from "./unlisted.js";
 import { loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
 
@@ -783,12 +784,8 @@ export function releaseReview(dir: string, options: { hosted?: boolean } = {}) {
     ownCode:
       current.ir && current.auth
         ? outsideLines(
-            customNew(dir, {
-              ir: current.ir,
-              auth: current.auth,
-              content: current.content,
-              ux: current.ux,
-            }) ?? [],
+            refusedCode(dir, { ...current, ir: current.ir, auth: current.auth }, { whole: true }) ??
+              [],
           )
         : [],
     // The files the owner has taken as their own (smithable own): told, and no reason to stop.
