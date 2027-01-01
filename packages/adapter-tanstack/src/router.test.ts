@@ -7,9 +7,10 @@ vi.mock("@tanstack/react-router", () => ({
 // kit/focus.ts has hooks beside the condition the router takes from it.
 vi.mock("react", () => ({ useEffect: vi.fn(), useRef: vi.fn() }));
 vi.mock("@tanstack/react-start", () => ({
-  createIsomorphicFn: () => ({ server: () => vi.fn() }),
+  createIsomorphicFn: () => ({ server: () => Object.assign(vi.fn(), { client: () => vi.fn() }) }),
 }));
 vi.mock("../templates/src/kit/AppShell", () => ({ Loading: null }));
+vi.mock("../templates/src/kit/listed.server", () => ({ listedTree: vi.fn() }));
 vi.mock("../templates/src/kit/params", () => ({ asTyped: vi.fn() }));
 vi.mock("./routeTree.gen", () => ({ routeTree: {} }));
 
