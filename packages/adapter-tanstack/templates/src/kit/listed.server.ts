@@ -118,7 +118,10 @@ function hold(route: AnyRoute, id: string, listed: Listed): void {
     };
     before.set(route, was);
   }
-  const name = (child: AnyRoute) => id + (child.options.id ?? child.options.path ?? "");
+  const name = (child: AnyRoute) => {
+    const own: { id?: string; path?: string } = child.options;
+    return id + (own.id ?? own.path ?? "");
+  };
   const kept = was.children.filter(
     // A page that is not listed is as an address that is nothing: the app's own page says so.
     (child) => import.meta.env.DEV || !child.options.component || listed.routes.has(name(child)),

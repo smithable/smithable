@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -217,6 +218,15 @@ export function Added() {
   const made = captureIo();
   expect(await generate(dir, made, { tools: false, force: false }), made.stderr).toBe(0);
   expect(readFileSync(join(dir, "src/routes/added.ts"), "utf8")).toBe(added);
+
+  // Wherever in src/ it is: this folder holds none of Smithable's files.
+  const beside = "src/components/Beside.tsx";
+  renameSync(join(dir, own), join(dir, beside));
+  const moved = await said();
+  expect(moved).toMatchObject({ codes: [1, 1], surface: 2 });
+  for (const text of [moved.validated, moved.custom, moved.review.join("\n")])
+    expect(text).toContain(beside);
+  rmSync(join(dir, beside));
 
   // The same file with the framework's mark and a type of its is an honest one.
   rmSync(join(dir, "src/routes/added.ts"));

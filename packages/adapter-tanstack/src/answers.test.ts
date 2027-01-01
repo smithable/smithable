@@ -176,6 +176,26 @@ test("every route file of every example app is on its list", () => {
   }
 });
 
+test.each(["file", "files", "picture", "pictures", "sound"])(
+  "an app whose only upload is of the kind %s has each of its file routes on its list",
+  (kind) => {
+    const text = `smithable: 0.1\napp: { name: Desk }\nmodels:\n  Task: { fields: { title: string!, held: ${kind} } }\npages:\n  tasks: { crud: Task }\n`;
+    const app = validateSpec({ path: "smithable.yml", text }).ir as SpecIR;
+    const made = generateApp(app, { auth, smithableVersion: "0.0.0" });
+    const listed = JSON.parse(
+      made.find((f) => f.path === ".smithable/answers.json")?.content ?? "",
+    ).entries.map((e: Entry) => e.route);
+    const routes = made.flatMap(
+      (f) =>
+        (f.path.startsWith("src/routes/files/") &&
+          /createFileRoute\("([^"]+)"\)/.exec(f.content)?.[1]) ||
+        [],
+    );
+    expect(routes).toHaveLength(kind.endsWith("s") ? 3 : 2);
+    for (const route of routes) expect(listed).toContain(route);
+  },
+);
+
 test("the build's route tree is compared with the list by each route's own name", async () => {
   const { compareRoutes } = await import(listedPath);
   const compare = (source: string) => compareRoutes(entries, source);

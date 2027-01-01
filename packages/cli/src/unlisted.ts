@@ -43,10 +43,11 @@ export const takesFunctions = (file: SourceText) =>
       !nameOnly,
   );
 
-/** Server functions in the project's own code and in a plugin's files. */
+/** Server functions in all code but what `files` holds to the spec: the project's own, and a plugin's. */
 function functions(dir: string): Outside[] {
-  return ["src/custom", "src/components/ui", "src/generated/plugins"].flatMap((folder) =>
-    customSources(dir, true, folder).files.flatMap((file) => {
+  return customSources(dir, true, "src")
+    .files.filter(({ path }) => !ENGINE.test(path) || path.startsWith("src/generated/plugins/"))
+    .flatMap((file) => {
       if (TEST.test(file.path)) return [];
       try {
         const taken = takesFunctions(file);
@@ -57,8 +58,7 @@ function functions(dir: string): Outside[] {
         // The check of the approved surface says that it cannot be read.
         return [];
       }
-    }),
-  );
+    });
 }
 
 /**
