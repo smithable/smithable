@@ -33,7 +33,7 @@ test("a custom action's list input is an array of ids, all checked for reading i
   expect(input).toContain("label: z.string().trim().min(1, w.required)");
   expect(input).toContain("notes: z.string().max(10000, w.atMostCharacters(10000))");
   expect(of("src/generated/customer.ts")).toContain("export const customerOptions =");
-  expect(of("src/generated/customer.server.ts")).toContain("options(viewer: Viewer | null)");
+  expect(of("src/generated/customer.server.ts")).toContain("options(viewer: Viewer | null, page?:");
   expect(of("src/generated/actions/tag.server.ts")).toContain(
     "if (!customerData.canReadAll(viewer, data.customers)) throw new AccessDenied(true);",
   );

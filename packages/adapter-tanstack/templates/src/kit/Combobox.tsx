@@ -21,7 +21,8 @@ interface ComboboxProps {
   invalid: boolean;
   describedBy?: string;
   onChange: (value: string) => void;
-  /** Finds the choices whose name has the text; `options` then holds only the chosen one. */
+  resolve?: (id: string) => Promise<string>;
+  /** Finds choices by name when the field only loads the chosen one. */
   search?: (text: string) => Promise<{ value: string | number; label: string }[]>;
 }
 
@@ -37,6 +38,7 @@ export function Combobox({
   describedBy,
   onChange,
   search,
+  resolve,
 }: ComboboxProps) {
   const list = useId();
   // What is typed is no choice until one is made, which takes a page that is ready.
@@ -45,27 +47,49 @@ export function Combobox({
     () => true,
     () => false,
   );
-  // Keep the last rows for resolving a selected label, even when the next search fails.
   const [found, setFound] = useState<{
     query: string | null;
     rows: ComboboxProps["options"];
     failed: boolean;
   } | null>(null);
-  const labelOf = (v: string) =>
-    [...options, ...(found?.rows ?? [])].find((o) => String(o.value) === v)?.label ?? "";
-  const [text, setText] = useState(() => labelOf(value));
+  // The chosen name must survive the next page of results. An inline row or a previous
+  // onboarding step may also start with an id the page did not load.
+  const [chosen, setChosen] = useState<{ value: string; label: string }>();
+  const label =
+    options.find((o) => String(o.value) === value)?.label ??
+    (chosen?.value === value ? chosen.label : undefined);
+  const lookup = useRef(resolve);
+  lookup.current = resolve;
+  const missing = resolve && value && label === undefined ? value : "";
+  useEffect(() => {
+    if (!missing) return;
+    let current = true;
+    lookup.current?.(missing).then(
+      (name) => {
+        if (current) setChosen({ value: missing, label: name });
+      },
+      () => {
+        if (current) setChosen({ value: missing, label: w.setNotShown });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [missing]);
+  const [edit, setText] = useState<string | null>(null);
+  const text = edit ?? label ?? "";
   const [clearOnBlur, setClearOnBlur] = useState(false);
   // A choice made from outside (a time picker choosing who) shows as if it were typed here.
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
-    setText(labelOf(value));
+    setText(null);
     setClearOnBlur(false);
   }
   const [open, setOpen] = useState(false);
   // The option Enter chooses; null until the person types or uses an arrow key.
   const [active, setActive] = useState<number | null>(null);
-  const typed = text !== labelOf(value);
+  const typed = text !== (label ?? "");
   const query = typed ? text.trim() : "";
   // Asked once typing pauses; an answer to an older text is dropped. The page may hand a new
   // function on every render, so the latest is kept aside rather than asked again for it.
@@ -83,7 +107,7 @@ export function Combobox({
           setActive((i) => (i === null ? null : 0));
         }
       } catch {
-        if (current) setFound((previous) => ({ query, rows: previous?.rows ?? [], failed: true }));
+        if (current) setFound({ query, rows: [], failed: true });
       }
     };
     // Opening the list should wait only for the server. Debounce edits to a search term.
@@ -120,8 +144,10 @@ export function Combobox({
     setOpen(true);
   };
   const choose = (v: string) => {
+    const selected = shown.find((o) => String(o.value) === v);
+    setChosen(selected && { value: v, label: selected.label });
     onChange(v);
-    setText(labelOf(v));
+    setText(null);
     setClearOnBlur(false);
     setActive(null);
     setOpen(false);
@@ -134,7 +160,7 @@ export function Combobox({
     }
     setActive(null);
     setOpen(false);
-    setText(labelOf(value));
+    setText(null);
     setClearOnBlur(false);
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -184,7 +210,7 @@ export function Combobox({
           setText(e.target.value);
           setClearOnBlur(e.target.value.trim() === "");
           // Back at the chosen one's name, nothing is typed: the list is whole again.
-          setActive(e.target.value === labelOf(value) ? null : 0);
+          setActive(e.target.value === (label ?? "") ? null : 0);
           show();
         }}
         onFocus={show}

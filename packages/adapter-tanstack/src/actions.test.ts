@@ -641,8 +641,8 @@ test("a form that refers to its own model and to a person imports both choices",
     "status: open | done\n      parent: Task\n      assignee: User",
   );
   const form = file("src/routes/tasks/new.tsx");
-  expect(form).toContain('import { taskOptions, taskUserOptions } from "#/generated/task";');
-  expect(form).toContain("parentId: await taskOptions(), assigneeId: await taskUserOptions()");
+  expect(form).toContain('import { taskFormOptions, taskUserOptions } from "#/generated/task";');
+  expect(form).toContain("parentId: await taskFormOptions(), assigneeId: await taskUserOptions()");
 });
 
 test("a copy has what it names of the fields the app fills, and starts the others afresh", () => {

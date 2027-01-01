@@ -101,7 +101,7 @@ test("the data functions load what the name needs and set it on what the viewer 
 
 test("the picker's choices are named by their parts, with the page's subtitle under each", () => {
   const session = file("src/generated/session.server.ts");
-  expect(session).toContain("async options(viewer: Viewer | null) {");
+  expect(session).toContain("async options(viewer: Viewer | null, page?:");
   expect(session).toContain("label: sessionName(row)");
   expect(session).toContain("detail: sessionLines(row).subtitle");
   expect(file("src/generated/session.name.ts")).toContain(

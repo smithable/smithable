@@ -1656,3 +1656,66 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
   expect(refusalText(new Error("order-closed"), "")).toBe("Closed");
 });
+
+test("a choice from a search keeps its name when the next search does not include it", async () => {
+  vi.useFakeTimers();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce([{ value: 5000, label: "Last client" }])
+    .mockResolvedValue([]);
+  const props = { value: "", options: [] };
+  const box = await searchCombobox(search, props);
+  box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.options()).toHaveLength(1);
+  box.event("onKeyDown", { key: "ArrowDown", preventDefault() {} });
+  box.event("onKeyDown", { key: "Enter", preventDefault() {} });
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("5000");
+  props.value = "5000";
+  expect(box.input().value).toBe("Last client");
+  box.event("onFocus");
+  box.event("onChange", { target: { value: "different" } });
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(250);
+  expect(search).toHaveBeenLastCalledWith("different");
+  expect(box.options()).toEqual([]);
+  box.event("onBlur");
+  expect(box.input().value).toBe("Last client");
+});
+
+test("an externally filled reference looks up its name once and ignores a late answer", async () => {
+  const late = Promise.withResolvers<string>();
+  const resolve = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue("Second");
+  const props = { value: "1", options: [], resolve };
+  const box = await searchCombobox(vi.fn(), props);
+  box.draw();
+  props.value = "2";
+  box.draw();
+  await Promise.resolve();
+  late.resolve("First");
+  await Promise.resolve();
+  expect(box.input().value).toBe("Second");
+  expect(resolve.mock.calls).toEqual([["1"], ["2"]]);
+});
+
+test("a reference keeps the requested name if a lookup now returns a small list", async () => {
+  const { FieldInput } = await vi.importActual<{ FieldInput: Component }>(
+    "../templates/src/kit/FieldInput.tsx",
+  );
+  const find = vi.fn().mockResolvedValue({
+    rows: [
+      { value: 1, label: "First" },
+      { value: 2, label: "Second" },
+    ],
+  });
+  const input = FieldInput({
+    field: { name: "clientId", kind: "relation" },
+    value: "2",
+    options: { clientId: { search: true, rows: [], find } },
+  });
+  const resolve = input.props.resolve as (id: string) => Promise<string>;
+  expect(await resolve("2")).toBe("Second");
+  expect(find).toHaveBeenCalledWith({ id: 2 });
+  expect(await resolve("3")).not.toBe("First");
+});

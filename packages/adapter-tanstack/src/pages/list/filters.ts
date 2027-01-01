@@ -28,6 +28,7 @@ import {
   modelNamed,
   names,
   ownerKey,
+  PICK_SEARCH_FROM,
   relatedTitle,
   scalarField,
   shownTitle,
@@ -496,6 +497,3 @@ const ${v} = createServerFn()
     },
   };
 }
-
-/** From how many related records the viewer may read a filter on them is a search (A 208). */
-const PICK_SEARCH_FROM = 200;
