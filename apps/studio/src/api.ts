@@ -350,7 +350,12 @@ export type Proposal = {
       unsettled?: true;
       note?: string;
     }
-  | { kind: "failed"; message: string; plain?: string }
+  | {
+      kind: "failed";
+      reason?: "no-model" | "no-answer" | "not-sent" | "not-applied" | "spec-errors";
+      message: string;
+      plain?: string;
+    }
   /** Free building paused on the hosted service (B's T745): why, until when, where to invite. */
   | {
       kind: "paused";
@@ -490,6 +495,9 @@ export class StudioRequestError extends Error {
   }
 }
 
+/** A readable connection or service refusal from Studio's API client. */
+export class StudioSendError extends Error {}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const send = () =>
     fetch(path, {
@@ -520,7 +528,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     }
     text = await response.text();
   } catch {
-    throw new Error(LOST);
+    throw new StudioSendError(LOST);
   } finally {
     // A send that failed outright ends the wait too: the bar never stays.
     waking.set(undefined);
@@ -535,7 +543,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       response.status >= 400 &&
       response.status < 500 &&
       response.headers.get("content-type")?.startsWith("text/plain");
-    throw new Error((refused && text.trim()) || LOST);
+    throw new StudioSendError((refused && text.trim()) || LOST);
   }
   if (!response.ok) {
     const answer = parsed as {
@@ -968,10 +976,13 @@ export const api = {
   /** Starts the preview's server again; `why` goes to the log. */
   /** Where a proposed style rule applies: the rule placed there, or why it cannot be (T3060). */
   stylePlace: (id: string, answer: string) =>
-    call<StyleProposal | { kind: "none"; reason: string } | { kind: "failed"; message: string }>(
-      "/api/style/place",
-      { id, answer },
-    ),
+    call<
+      | StyleProposal
+      | { kind: "none"; reason: string }
+      | (Pick<Extract<Proposal, { kind: "failed" }>, "kind" | "reason" | "message" | "plain"> & {
+          stale?: true;
+        })
+    >("/api/style/place", { id, answer }),
   /** Applies a shown style rule: refused when it is not the one shown or the app moved since. */
   styleApply: (style: StyleProposal, words: string) =>
     changing(

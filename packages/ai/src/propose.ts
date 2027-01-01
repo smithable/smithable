@@ -121,6 +121,7 @@ export type Proposal =
   | { kind: "style"; rule: string; note?: string; usage: Usage[] }
   | {
       kind: "failed";
+      reason?: "no-model" | "no-answer" | "not-applied";
       message: string;
       /** The refusal in it for a person who does not read the spec, when it was written. */
       plain?: string;
@@ -539,6 +540,7 @@ export async function proposeChange(options: {
   if (providers.length === 0)
     return {
       kind: "failed",
+      reason: "no-model",
       message: options.anyConfigured
         ? `No model is available under the AI policy: ${options.unsaid ? `${options.unsaid} See` : "check ai.policy and SMITHABLE_AI_POLICY or set up a model that fits. See"} AI setup (docs.smithable.ai/ai.html).`
         : "This needs an AI model, and none is set up yet: see AI setup (docs.smithable.ai/ai.html). A local model, the Smithable model or Claude Code can do it.",
@@ -569,6 +571,7 @@ export async function proposeChange(options: {
         }
       : {
           kind: "failed",
+          reason: "not-applied",
           message: `${message}${held}`,
           ...(plain ? { plain: `${plain}${held}` } : {}),
           usage,
@@ -940,7 +943,7 @@ export async function proposeChange(options: {
   // one named is no gap yet.
   return reached
     ? ended(message, plain)
-    : { kind: "failed", message, ...(plain ? { plain } : {}), usage, ...tries(), ...unreached() };
+    : { kind: "failed", reason: "no-answer", message, usage, ...tries(), ...unreached() };
 }
 
 /**
