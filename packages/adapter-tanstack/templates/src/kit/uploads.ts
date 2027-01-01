@@ -393,9 +393,11 @@ export function uploadsMax(): number {
   if (Number.isFinite(bytes) && bytes >= 0) return Math.floor(bytes);
   if (!badMaxSaid) {
     badMaxSaid = true;
-    log.error("UPLOADS_MAX_BYTES is not a number of bytes; no file is stored until it is", {
-      value: text,
-    });
+    log.error(
+      "UPLOADS_MAX_BYTES is not a number of bytes; no file is stored until it is",
+      { value: text },
+      "file.settings",
+    );
   }
   return -1;
 }

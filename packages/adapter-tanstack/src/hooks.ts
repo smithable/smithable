@@ -135,7 +135,7 @@ export async function runDaily(): Promise<void> {
       try {
         await asApp("daily", async (caller) => job(caller));
       } catch (error) {
-        log.error("A daily job failed", { error });
+        log.error("A daily job failed", { error }, "daily.job");
       }
     }
 }
@@ -150,7 +150,7 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     try {
       next = await daily(runDaily);
     } catch (error) {
-      log.error("The daily jobs could not be looked at", { error });
+      log.error("The daily jobs could not be looked at", { error }, "daily.look");
     }
     nextDue("daily", next);
     setTimeout(look, Math.max(next - Date.now(), 1000)).unref();

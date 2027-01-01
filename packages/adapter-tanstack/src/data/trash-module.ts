@@ -47,7 +47,7 @@ export function purgeTrash(now = Date.now()): number {
     try {
       gone += data.purge(now);
     } catch (error) {
-      log.error("The trash could not be emptied", { model, error });
+      log.error("The trash could not be emptied", { model, error }, "trash.empty");
     }
   }
   return gone;

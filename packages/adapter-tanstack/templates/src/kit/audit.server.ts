@@ -348,7 +348,7 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     try {
       pruneAudit();
     } catch (error) {
-      log.error("The audit log could not be pruned", { error });
+      log.error("The audit log could not be pruned", { error }, "activity.prune");
     }
   };
   setTimeout(prune, 60_000).unref();

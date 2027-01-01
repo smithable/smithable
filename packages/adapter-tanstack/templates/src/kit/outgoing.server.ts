@@ -514,23 +514,32 @@ async function recordDelivery(
       return;
     } catch (error) {
       if (attempt === 1)
-        log.error("An outbox result is waiting for database write access", {
-          error: codes ? codes(error) : error,
-        });
+        log.error(
+          "An outbox result is waiting for database write access",
+          { error: codes ? codes(error) : error },
+          "outbox.result",
+          error,
+        );
       if (attempt >= RECORD_TRIES) {
         const why = `The result was not recorded: ${(codes ?? wordsOf)(error)}`;
         if (!failed) {
-          log.error("An outbox result could not be recorded; the row stays due", {
-            error: codes ? codes(error) : error,
-          });
+          log.error(
+            "An outbox result could not be recorded; the row stays due",
+            { error: codes ? codes(error) : error },
+            "outbox.result",
+            error,
+          );
           return;
         }
         try {
           failed(why);
         } catch (again) {
-          log.error("An outbox result could not be recorded", {
-            error: codes ? codes(again) : again,
-          });
+          log.error(
+            "An outbox result could not be recorded",
+            { error: codes ? codes(again) : again },
+            "outbox.result",
+            again,
+          );
         }
         return;
       }
@@ -678,7 +687,7 @@ async function sendMails(now: number): Promise<number> {
           undefined,
           codes,
         );
-        log.warn("A mail could not be sent", { mail: mail.id, tries, error: why });
+        log.warn("A mail could not be sent", { mail: mail.id, tries, error: why }, "mail.send");
       }
     }
   } finally {
@@ -697,7 +706,9 @@ export function sendSoon() {
   outbox.soon = setTimeout(() => {
     outbox.soon = undefined;
     outsideTrace(() => {
-      sendDue().catch((error) => log.error("The outbox could not be sent", { error }));
+      sendDue().catch((error) =>
+        log.error("The outbox could not be sent", { error }, "outbox.send"),
+      );
     });
   }, 0).unref?.();
 }
@@ -920,12 +931,11 @@ async function sendCalls(now: number): Promise<{ done: number; more: boolean }> 
             });
         }),
       );
-      log.warn("A call could not be made", {
-        call: call.id,
-        target: call.target,
-        tries,
-        error: why,
-      });
+      log.warn(
+        "A call could not be made",
+        { call: call.id, target: call.target, tries, error: why },
+        "call.send",
+      );
     }
   }
   return { done, more: due.length === BATCH };

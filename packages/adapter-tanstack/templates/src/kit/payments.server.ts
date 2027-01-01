@@ -249,7 +249,11 @@ export async function receive(request: Request, name: string): Promise<Response>
     events = await chosen.verifyEvent(request, body, appId());
   } catch (error) {
     // The provider could not be asked (a provider that verifies by asking): it calls again.
-    log.error("A payments call could not be verified now", { provider: name, error });
+    log.error(
+      "A payments call could not be verified now",
+      { provider: name, error },
+      "payment.verify",
+    );
     return answer(500);
   }
   if (!events) {
@@ -267,7 +271,7 @@ export async function receive(request: Request, name: string): Promise<Response>
     return answer(200);
   } catch (error) {
     // Not recorded: the provider tries again.
-    log.error("A payments call failed", { provider: name, error });
+    log.error("A payments call failed", { provider: name, error }, "payment.call");
     return answer(500);
   }
 }
@@ -371,9 +375,11 @@ async function askState(payment: Payment, chosen: Provider | undefined, close = 
     applyEvent(state, chosen) !== "unknown"
   )
     return "paid";
-  log.error("A payment is paid, but what its provider says of it does not fit", {
-    payment: payment.id,
-  });
+  log.error(
+    "A payment is paid, but what its provider says of it does not fit",
+    { payment: payment.id },
+    "payment.mismatch",
+  );
   return "processing";
 }
 
@@ -404,7 +410,7 @@ export async function checkout(id: number): Promise<string> {
   if (payment.checkoutUrl) {
     const state = await askState(payment, chosen).catch((error) => {
       // Not reached: the page kept is the best there is.
-      log.error("A payment's provider could not be asked", { payment: id, error });
+      log.error("A payment's provider could not be asked", { payment: id, error }, "payment.ask");
       return undefined;
     });
     if (state === "paid" || state === "processing") return `/payments/${id}/back`;
@@ -448,7 +454,7 @@ export async function checkout(id: number): Promise<string> {
     }
     return made.url;
   } catch (error) {
-    log.error("A payment's checkout could not be made", { payment: id, error });
+    log.error("A payment's checkout could not be made", { payment: id, error }, "payment.checkout");
     // Given up only while no checkout of it was made: one that is open may still be paid.
     if (
       !db.select({ url: payments.checkoutUrl }).from(payments).where(eq(payments.id, id)).get()?.url
@@ -487,7 +493,9 @@ export function applyEvent(event: PaymentEvent, from: Provider): "done" | "seen"
   const afterwards: (() => Promise<void>)[] = [];
   const result = recordEvent(event, from, afterwards);
   for (const work of afterwards)
-    work().catch((error) => log.error("A paid record's afterCreate failed", { error }));
+    work().catch((error) =>
+      log.error("A paid record's afterCreate failed", { error }, "payment.after"),
+    );
   return result;
 }
 
@@ -811,7 +819,11 @@ async function askRefund(payment: Payment, line: number, amount: number): Promis
   } catch (error) {
     if (!(error instanceof ProviderRefused)) {
       // No clear answer: the line stays asked and the timer asks again.
-      log.error("A refund's provider did not answer", { payment: payment.id, error });
+      log.error(
+        "A refund's provider did not answer",
+        { payment: payment.id, error },
+        "payment.refund",
+      );
       throw new BadInput(w.refundPending);
     }
     log.warn("A refund was refused", { payment: payment.id, error: error.message });
@@ -1096,7 +1108,11 @@ async function askPending(now: number, chosen: Provider | undefined): Promise<vo
       if ((await askState(payment, chosen)) === "closed")
         db.transaction((tx) => fail(tx, payment, "not paid in time"));
     } catch (error) {
-      log.error("A payment's provider could not be asked", { payment: payment.id, error });
+      log.error(
+        "A payment's provider could not be asked",
+        { payment: payment.id, error },
+        "payment.ask",
+      );
     }
   }
 }
@@ -1137,7 +1153,11 @@ export async function releaseExpired(now = Date.now()): Promise<number> {
       if (state && state !== "closed") continue;
     } catch (error) {
       // Not reached: asked again next minute.
-      log.error("A held payment's provider could not be asked", { payment: payment.id, error });
+      log.error(
+        "A held payment's provider could not be asked",
+        { payment: payment.id, error },
+        "payment.ask",
+      );
       continue;
     }
     if (db.transaction((tx) => fail(tx, payment, "not paid in time"))) released++;
@@ -1159,7 +1179,9 @@ if (import.meta.env.SSR) {
   // Part of no request, also when one loaded this module.
   state.appPaymentsTimer = outsideTrace(() =>
     setInterval(() => {
-      releaseExpired().catch((error) => log.error("The hold timer failed", { error }));
+      releaseExpired().catch((error) =>
+        log.error("The hold timer failed", { error }, "payment.hold"),
+      );
     }, every),
   );
   state.appPaymentsTimer.unref?.();

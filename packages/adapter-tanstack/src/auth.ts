@@ -372,7 +372,7 @@ ${
           to: address,
           subject: w.codeSubject(app.name),
           text: w.codeText(app.name, \`\${otp.slice(0, 3)} \${otp.slice(3)}\`),
-        }).catch((error) => log.error("A sign-in code could not be sent", { error }));
+        }).catch((error) => log.error("A sign-in code could not be sent", { error }, "sign-in.code"));
       },
     }),
     tanstackStartCookies(),

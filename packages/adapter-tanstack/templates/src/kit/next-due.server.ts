@@ -31,7 +31,7 @@ export function nextDue(clock: string, at: number | undefined | "starting"): voi
     save("next-due.json", { next });
     saved = next;
   } catch (error) {
-    log.error("When the app is next due could not be saved", { error });
+    log.error("When the app is next due could not be saved", { error }, "next-due.save");
   }
 }
 
