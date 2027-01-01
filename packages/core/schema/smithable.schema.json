@@ -2219,8 +2219,33 @@
                     "pattern": "^[a-z][A-Za-z0-9]*$"
                   },
                   "additionalProperties": {
-                    "type": "string",
-                    "description": "Field shorthand, e.g. \"date\"."
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "Field shorthand, e.g. \"date\"."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "address"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A choice kept in the person's browser, which no link may make: only the component gives it, with refresh({ … }).",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "description": "Field shorthand, e.g. \"bool\"."
+                          },
+                          "address": {
+                            "enum": [
+                              false
+                            ],
+                            "description": "Never read from the page's address."
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               }
@@ -2540,8 +2565,33 @@
                     "pattern": "^[a-z][A-Za-z0-9]*$"
                   },
                   "additionalProperties": {
-                    "type": "string",
-                    "description": "Field shorthand, e.g. \"date\"."
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "Field shorthand, e.g. \"date\"."
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "address"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A choice kept in the person's browser, which no link may make: only the component gives it, with refresh({ … }).",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "description": "Field shorthand, e.g. \"bool\"."
+                          },
+                          "address": {
+                            "enum": [
+                              false
+                            ],
+                            "description": "Never read from the page's address."
+                          }
+                        }
+                      }
+                    ]
                   }
                 }
               }
@@ -2917,8 +2967,33 @@
               "pattern": "^[a-z][A-Za-z0-9]*$"
             },
             "additionalProperties": {
-              "type": "string",
-              "description": "Field shorthand, e.g. \"date\"."
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "Field shorthand, e.g. \"date\"."
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "address"
+                  ],
+                  "additionalProperties": false,
+                  "description": "A choice kept in the person's browser, which no link may make: only the component gives it, with refresh({ … }).",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "Field shorthand, e.g. \"bool\"."
+                    },
+                    "address": {
+                      "enum": [
+                        false
+                      ],
+                      "description": "Never read from the page's address."
+                    }
+                  }
+                }
+              ]
             }
           },
           "actions": {
