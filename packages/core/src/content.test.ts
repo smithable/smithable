@@ -323,7 +323,7 @@ models:
   Project:
     fields: { title: string! }
   Ask:
-    fields: { project: ${project}, name: string!, email: email!, message: text! }
+    fields: { project: ${project}, name: string!, email: email!, message: text!, urgent: bool }
 pages:
   home: { route: /, landing: { contact: { form: Ask } } }
   projects: { crud: Project${contact} }
@@ -339,7 +339,7 @@ pages:
   const required = "cannot require a link to another record (Ask.project)";
   expect(errors("Project!", ", contact: { keep: Ask }")).toContain(required);
   expect(errors("Project!", "")).toContain(required);
-  const atTimes = "{ type: Project, required: { name: Ann } }";
+  const atTimes = "{ type: Project, required: { urgent: true } }";
   expect(errors(atTimes, "")).toContain(required);
   expect(errors(atTimes, ", contact: { keep: Ask }")).toBe("");
   // Kept only: a word the model has no field for would be lost, so each must have one.

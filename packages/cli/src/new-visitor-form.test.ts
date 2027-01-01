@@ -153,10 +153,12 @@ test("no record that fits, or more than one, opens nothing", () => {
   const books = draft({
     enquiry: "      service: Service!\n      starts: datetime!\n      minutes: int!\n",
   });
-  books["smithable.yml"] = books["smithable.yml"].replace(
-    "  Enquiry:\n",
-    "  Enquiry:\n    occupies: { resource: service, starts: starts, duration: minutes }\n",
-  );
+  books["smithable.yml"] = books["smithable.yml"]
+    .replace(
+      "  Enquiry:\n",
+      "  Enquiry:\n    occupies: { resource: service, starts: starts, duration: minutes }\n",
+    )
+    .replace("  Service:\n", '  Service:\n    schedule: { hours: { mon-fri: "09:00-17:00" } }\n');
   for (const files of [two, owned, readable, books]) {
     // Each is an app that lacks the form, so it is the record that decides.
     read(files);
