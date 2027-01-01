@@ -1,6 +1,6 @@
 // Smithable app kit: who has access. Users with their role, open invitations, and what an
-// administrator does with them: invite by email address, change a role, resend or withdraw an
-// invitation, remove a user. The rules (not yourself, the last administrator stays) are checked
+// administrator does with them: invite by email address, change a role or a name, resend or withdraw
+// an invitation, remove a user. The rules (not yourself, the last administrator stays) are checked
 // on the server; this only shows their answers. A table from tablet width, cards on a phone.
 // To customize it, copy this file into src/custom/components/ and edit the copy.
 import { useRef, useState } from "react";
@@ -18,6 +18,7 @@ import {
 } from "#/components/ui/table";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { instantText } from "./format";
+import { NameDialog } from "./NameDialog";
 import { refusalText } from "./refusal";
 import { w } from "./words";
 
@@ -64,6 +65,10 @@ interface UsersProps {
   /** Resolves to whether the invitation stayed in the outbox (the preview sends no mail). */
   onInvite: (email: string, role: string) => Promise<{ kept?: boolean } | undefined>;
   onSetRole: (userId: string, role: string) => Promise<unknown>;
+  /** Corrects a person's name; only for an administrator. */
+  onRename?: (userId: string, name: string) => Promise<unknown>;
+  /** Whether only administrators change names: an invited person then does not choose their own. */
+  namesByAdmins?: boolean;
   /** Removes a person; what names them goes to the heir, else what may be empty is cleared. */
   onRemove: (userId: string, heirId?: string) => Promise<unknown>;
   /** The records that name a person (an assignee, the records that are theirs). */
@@ -105,6 +110,8 @@ export function Users({
   openSignUp,
   onInvite,
   onSetRole,
+  onRename,
+  namesByAdmins,
   onRemove,
   usesOf,
   onResend,
@@ -125,6 +132,7 @@ export function Users({
   const [failure, setFailure] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [removing, setRemoving] = useState<UserRow>();
+  const [naming, setNaming] = useState<UserRow>();
   // What names the person being removed, and whom it goes to ("" is nobody).
   const [uses, setUses] = useState<UserUse[] | "failed">();
   const [heir, setHeir] = useState("");
@@ -209,6 +217,19 @@ export function Users({
           </option>
         ))}
       </NativeSelect>
+    );
+  const nameButton = (u: UserRow) =>
+    onRename && (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-description={[u.name, u.email].filter(Boolean).join(", ")}
+        disabled={busy}
+        onClick={() => setNaming(u)}
+      >
+        {w.changeName}
+      </Button>
     );
   const removeButton = (u: UserRow) =>
     u.id !== viewerId &&
@@ -355,7 +376,9 @@ export function Users({
         {chosen?.description && (
           <p className="mt-2 text-sm text-muted-foreground">{chosen.description}</p>
         )}
-        <p className="mt-2 text-sm text-muted-foreground">{w.invitedNameLater}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {namesByAdmins ? w.invitedNameByAdmin : w.invitedNameLater}
+        </p>
       </Card>
       {failure && (
         <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -386,7 +409,10 @@ export function Users({
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 {roleControl(u)}
-                {removeButton(u)}
+                <div className="flex flex-wrap gap-2">
+                  {nameButton(u)}
+                  {removeButton(u)}
+                </div>
               </div>
             </Card>
           </li>
@@ -426,7 +452,12 @@ export function Users({
                   <WhoCell names={!u.name}>{u.email}</WhoCell>
                   <TableCell>{roleControl(u)}</TableCell>
                   <TableCell>{status(u)}</TableCell>
-                  <TableCell className="text-right">{removeButton(u)}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {nameButton(u)}
+                      {removeButton(u)}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
               {invitations.map((i) => (
@@ -441,6 +472,15 @@ export function Users({
             </TableBody>
           </Table>
         </Card>
+      )}
+      {naming && onRename && (
+        <NameDialog
+          label={naming.id === viewerId ? w.yourName : w.nameOfPerson(called(naming))}
+          name={naming.name}
+          own={naming.id === viewerId}
+          onSave={(name) => onRename(naming.id, name)}
+          onClose={() => setNaming(undefined)}
+        />
       )}
       <ConfirmDialog
         dialog={confirmRemove}

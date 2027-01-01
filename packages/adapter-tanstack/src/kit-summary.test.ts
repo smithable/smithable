@@ -12,6 +12,6 @@ it("says what the kit does by itself in its own words, the menu that stays in vi
   // Smith reads it on every turn: a short line a file (5,000 until PictureDialog, T930; 5,200
   // until PayLink, T1012; 5,300 until ContactFrame, T1950; 5,400 until ShowWindow, T3087; 5,500
   // until SoundInput, T5064; 5,600 until ConfirmDialog, T5166; 5,700 until SkipLink, T5580;
-  // 5,800 until HeroPlace, T6453).
-  expect(lines.join("\n").length).toBeLessThan(5900);
+  // 5,800 until HeroPlace, T6453; 5,900 until NameDialog, T7163).
+  expect(lines.join("\n").length).toBeLessThan(6000);
 });

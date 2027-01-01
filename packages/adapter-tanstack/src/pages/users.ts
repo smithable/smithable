@@ -9,6 +9,7 @@ import {
   type SpecIR,
 } from "@smithable/core";
 import { hasKeys } from "../keys.js";
+import { changesOwnName } from "../people-names.js";
 import { attr, code, guard, HEADER, indexPath, literal, type Texts } from "../shared.js";
 
 /**
@@ -31,7 +32,8 @@ export function usersRoute(page: PageIR, ir: SpecIR, t: Texts, auth: AuthIR): st
   return `${HEADER}import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-${keys ? 'import { app } from "#/generated/app";\n' : ""}import { pageAccess } from "#/generated/pages";
+${keys ? 'import { app } from "#/generated/app";\n' : ""}import { nameUser } from "#/generated/names.server";
+import { pageAccess } from "#/generated/pages";
 import { ROLE_LABELS } from "#/generated/roles";
 import {
   invite,
@@ -95,6 +97,12 @@ const changeRole = createServerFn({ method: "POST" })
     await setRole(await currentViewer(), data.userId, data.role);
   });
 
+const rename = createServerFn({ method: "POST" })
+  .validator(z.object({ userId: z.string().max(100), name: z.string().trim().min(1).max(100) }))
+  .handler(async ({ data }) => {
+    nameUser(await currentViewer(), data.userId, data.name);
+  });
+
 const remove = createServerFn({ method: "POST" })
   .validator(z.object({ userId: z.string().max(100), heirId: z.string().max(100).optional() }))
   .handler(async ({ data }) => {
@@ -147,6 +155,7 @@ function ${component}() {
         }
         onInvite={(email, role) => then(inviteUser({ data: { email, role: role as Role } }))}
         onSetRole={(userId, role) => then(changeRole({ data: { userId, role: role as Role } }))}
+        onRename={viewer?.role === "admin" ? (userId, name) => then(rename({ data: { userId, name } })) : undefined}${changesOwnName(auth) ? "" : "\n        namesByAdmins"}
         onRemove={(userId, heirId) => then(remove({ data: { userId, heirId } }))}
         usesOf={(userId) => uses({ data: { userId } })}
         onResend={(invitationId) => then(resend({ data: { invitationId } }))}

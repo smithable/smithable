@@ -36,6 +36,7 @@ A default is **written out** by `smithable upgrade` where a later change of the 
 | A list's columns | `table.columns` in the UX file | Up to five fields, prioritizing the title, pictures and required fields. The order within each group comes from the model. | `--explain` | No |
 | A list's order | `sort` in the UX file | Newest first | `--explain` | No |
 | Who may make an account | `signIn.selfSignUp` in the auth file | Open to people who can sign in. Configured email domains restrict sign-in. | `--explain` | No |
+| Who may change a person's name | `signIn.changeOwnName` in the auth file | People change their own, and administrators anyone's. | `--explain` | No |
 | The fields carried by an outgoing entry | `show` on the entry, or `columns` for a named view where applicable | The record fields allowed to leave the app when the entry supplies no selection. A subject-only entry carries no record fields. | `--explain` | No |
 | The text on a list's cards | `table.text: field \| false` in the ux file (`setCardText`) | the first required long text that is not the title | `--explain` | where the rule before 2026-12-26 (a field called description or summary) picked another field |
 | A page's menu icon | `icon` in the UX file | An icon for the page's kind or a suggestion based on its model's name. Unmatched names get the list icon. | The menu | No |

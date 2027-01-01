@@ -37,6 +37,38 @@ const setSignUp: Operation<{ who: "anyone" | "invited" }> = {
   },
 };
 
+const setNameChange: Operation<{ who: "people" | "admins" }> = {
+  name: "setNameChange",
+  sets: ["smithable.auth.yml:signIn.changeOwnName"],
+  summary:
+    "Choose who may change a person's name in the app: people their own, or only administrators (needs a users page). Administrators may always correct anyone's.",
+  schema: {
+    type: "object",
+    required: ["who"],
+    additionalProperties: false,
+    properties: {
+      who: {
+        type: "string",
+        enum: ["people", "admins"],
+        description: "people: each their own name; admins: only administrators change names.",
+      },
+    },
+  },
+  positional: ["who"],
+  describe: ({ who }) =>
+    who === "admins"
+      ? "Only administrators may change people's names"
+      : "People may change their own name",
+  destructive: () => false,
+  apply({ auth }, { who }) {
+    if (!auth) throw noAuthFile();
+    if (auth.get(["signIn"]) === "none")
+      throw new OperationError("This app has no sign-in, so nobody has a name to change.");
+    auth.put(["signIn", "changeOwnName"], who === "people" ? undefined : false, { prune: 1 });
+    return [];
+  },
+};
+
 const setProviders: Operation<{ providers: string[] }> = {
   name: "setProviders",
   sets: ["smithable.auth.yml:signIn.providers", "smithable.auth.yml:signIn.providers.*"],
@@ -557,6 +589,7 @@ const setAssistant: Operation<{ for?: string[]; may?: "read" | "change" }> = {
 
 export const authOperations: AnyOperation[] = [
   setSignUp,
+  setNameChange,
   setDomains,
   setDefaultAccess,
   setAdmins,

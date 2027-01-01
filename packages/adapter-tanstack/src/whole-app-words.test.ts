@@ -116,11 +116,6 @@ const UNDECIDED: Kept[] = [
     says: /^Too many (requests|new visitors); try again|^The request is larger than|^Say the request's length/,
   },
   {
-    why: "a name that cannot be changed, in the sign-in library's words",
-    in: /^src\/routes\/__root\.tsx$/,
-    says: /^if \(error\) throw new Error\(error\.message\);$/,
-  },
-  {
     why: "Ask's answer to a visitor where no model is set up",
     in: /^src\/generated\/ask\.server\.ts$/,
     says: /^The app answers questions it can read by itself/,
@@ -221,8 +216,8 @@ const ON_PURPOSE: Kept[] = [
   },
   {
     why: "refusals of a request no page makes",
-    in: /^src\/(generated\/(keys\.server|my-time)\.ts|kit\/(params|push\.server)\.ts|routes\/)/,
-    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^The range is not a week or a month\.$|^Sign in first\.$/,
+    in: /^src\/(generated\/(keys\.server|my-time|names\.server)\.ts|kit\/(params|push\.server)\.ts|routes\/)/,
+    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^The range is not a week or a month\.$|^Sign in first\.$|^A name has 1 to 100 characters\.$/,
   },
   {
     why: "answers to programs: the API's records, /mcp and incoming calls",

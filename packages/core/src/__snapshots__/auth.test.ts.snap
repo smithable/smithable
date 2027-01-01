@@ -81,6 +81,7 @@ exports[`the examples > booking is valid with its auth file 1`] = `
     },
   ],
   "signIn": {
+    "changeOwnName": true,
     "providers": [
       "email",
     ],
@@ -126,6 +127,7 @@ exports[`the examples > crm is valid with its auth file 1`] = `
     "allowedDomains": [
       "acme.example",
     ],
+    "changeOwnName": true,
     "providers": [
       "email",
     ],
@@ -169,6 +171,7 @@ exports[`the examples > invoicing is valid with its auth file 1`] = `
     },
   ],
   "signIn": {
+    "changeOwnName": true,
     "providers": [
       "email",
     ],
