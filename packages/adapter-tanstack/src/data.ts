@@ -151,6 +151,7 @@ import {
   clearedList,
   clearsOf,
   rootInTrashFunction,
+  rootTitle,
   TRASH_CONSTANTS,
   trashRoots,
   usedByFunction,
@@ -1113,12 +1114,19 @@ export function dataModule(
   // the viewer may read, after the others are hidden, so a hidden one names nothing.
   const composedRefs = refs.filter((f) => composedName(modelNamed(ir, f.type.model)));
   const lined = linesParts(ir, ux, model).length > 0;
+  const optionalReviews = (m: ModelIR) =>
+    (m.review ?? []).filter((f) => !m.fields.find((x) => x.name === f)?.required);
   const shownOne = (v: string) => {
     const nested = lists(model)
       .map((f) => {
         const target = modelNamed(ir, f.type.model);
         const read = `${v}.${f.name}`;
-        const rows = summed(target, read);
+        const rows = summed(
+          target,
+          optionalReviews(target).length
+            ? `${names(target, t).data}.veiled(viewer, ${read})`
+            : read,
+        );
         const shown = withReferences(target, model.name).length
           ? `${names(target, t).data}.shownRefs(viewer, ${rows})`
           : rows;
@@ -1135,9 +1143,7 @@ export function dataModule(
   // A list's rows as the viewer gets them: formulas worked out, related records kept for the
   // totals left out. No local of its own: a model's table may have any name (items, for Item).
   const asListed = (given: string, lead: string, tail = "") => {
-    const rows = (model.review ?? []).some((f) => !model.fields.find((x) => x.name === f)?.required)
-      ? `veiled(viewer, ${given})`
-      : given;
+    const rows = optionalReviews(model).length ? `veiled(viewer, ${given})` : given;
     return aggregatedLists(model).length
       ? `// The related records are here for the totals only: some may not be the viewer's to read.
     ${lead}${rows}.map((row) => {
@@ -1179,7 +1185,7 @@ export function dataModule(
   // A reviewed field that is required holds the whole record until its file is approved; the
   // reviewers are admin and the roles granted review (docs/design/file-review.md).
   const held = (model.review ?? []).filter((f) => model.fields.find((x) => x.name === f)?.required);
-  const veils = (model.review ?? []).filter((f) => !held.includes(f));
+  const veils = optionalReviews(model);
   const drizzle = [
     ...(tallied ? ["type SQLWrapper"] : []),
     ...(held.length ? ["notExists"] : []),
@@ -1396,8 +1402,8 @@ export function dataModule(
   };
   const roots = trashRoots(ir, model);
   // The member modules this one calls: trashWith and restoreWith when the group goes together,
-  // erase for the trashed members of a root removed for good. A root's module is never needed:
-  // rootInTrash reads its table.
+  // erase for the trashed members of a root removed for good. The root supplies its read scope.
+  for (const root of roots) if (root !== model) others.add(root);
   for (const m of members)
     if (m !== model && ((together && group.length) || (trashing && m.trash))) others.add(m);
   const dataOf = (m: ModelIR) => (m === model ? self : names(m, t).data);
@@ -1544,7 +1550,7 @@ const REQUIRED = { ${mustGive(model)
 const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} };
 `
     : ""
-}export const ${self} = {${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
+}export const ${self} = {${veils.length ? "\n  veiled," : ""}${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
 ${namesPeople(model, ir) ? addressedFunctions({ model, n, ir, t }) : ""}${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${
@@ -1562,6 +1568,7 @@ ${counts ? countFunction({ n }) : ""}${tallied ? tallyFunction({ n }) : ""}${cap
 ${mailsOwner ? ownerOfFunction({ n }) : ""}${createFunctions({ model, n, signedIn, access, owner, capacity, occ, orderPage, orderLine: isOrderLine(ir, model), payEntry, insertAudited, pointers })}${updateFunction({ closes, keeps, inList, model, n, signedIn, ir, t, owner, ownerField, ownerRequired, locks, loadComputed, selectOwner, rowOwner, capacity, holds, occ, pointers, pictureLists, queue, tell, dropPictures })}${deleteFunctions({ closes, model, n, signedIn, ir, capacity, deadlineOf, group, together, dataOf, trashing, selectOwner, rowOwner, titleKey, tell, sends, dropPictures, needed, guarded, cleared })}${
   trashing
     ? trashFunctions({
+        t,
         paid: paidFor(ir, model),
         groupPaid,
         places: placeKeys(model, ir).length > 0,
@@ -4036,13 +4043,20 @@ ${
    * A ${inert(n.label.toLowerCase())} that comes back from the trash, or was moved with another record, takes its
    * place${occ ? " and its time" : ""} in the same transaction, as a new one does: refused when somebody else has it.
    */
-  checkPlace(tx: Tx, id: number): void {
+  checkPlace(tx: Tx, id: number${capacity?.closes && model.trash ? ", viewer?: Viewer | null" : ""}): void {
     const values = tx.select().from(${n.table}).where(eq(${n.table}.id, id)).get();
     if (!values${model.trash ? " || values.deletedAt" : ""}) return;${
       capacity
         ? `
     const counted = (${capacity.where ? "r" : "_r"}: Record<string, unknown>) => ${countedJs};
-    if (values.${capacity.per}Id != null && counted(values)) {${capacityCheck("id")}
+    if (values.${capacity.per}Id != null && counted(values)) {${capacityCheck("id")}${
+      closedCheck && model.trash
+        ? `
+      // A restore is a new booking for the viewer. A merge only moves an existing booking.
+      if (viewer !== undefined) {${closedCheck.replace(/\n/g, "\n  ")}
+      }`
+        : ""
+    }
     }`
         : ""
     }${occ ? "\n    checkTime(tx, values, id, true);" : ""}
@@ -4629,6 +4643,7 @@ function shownTo<R extends { ownerId: string | null }>(viewer: Viewer | null, ro
 
 /** What a model's trash functions read of it (docs/design/trash.md). */
 interface TrashBlock extends DataBlock {
+  t: Texts;
   /** Whether its records are paid for, or in a list that a paid record's amount adds up (data/paid.ts). */
   paid: ReturnType<typeof paidFor>;
   /** Whether what comes back with a record may be in such a list. */
@@ -4684,9 +4699,8 @@ function trashFunctions(c: TrashBlock): string {
 ${roots
   .map((r) => {
     const tr = tableRef(r);
-    const rt = titleField(r);
-    return `    for (const r of db.select({ id: ${tr}.id${rt === "id" ? "" : `, title: ${tr}.${rt}`} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
-      withTitle.set(\`${r.name}:\${r.id}\`, ${rt === "id" ? "`#${r.id}`" : "String(r.title ?? r.id)"});`;
+    return `    for (const r of db.select({ id: ${tr}.id, title: ${rootTitle(r, c.t)} }).from(${tr}).where(inArray(${tr}.id, rows.flatMap((row) => (row.deletedWith?.startsWith("${r.name}:") ? [Number(row.deletedWith.slice(${r.name.length + 1}))] : [])))).all())
+      withTitle.set(\`${r.name}:\${r.id}\`, String(r.title ?? r.id));`;
   })
   .join("\n")}`
       : ""
@@ -4752,7 +4766,7 @@ ${members
       deletedAt: row.deletedAt as Date,
       by: ${byName},
       until: new Date((row.deletedAt as Date).getTime() + TRASH_DAYS * DAY),
-      heldBy: ${self}.heldBy([id]).get(id) ?? null,${roots.length ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith)?.replace(/^[^:]*:/, "")) || null,' : ""}
+      heldBy: ${self}.heldBy([id]).get(id) ?? null,${roots.length ? '\n      // "Customer:Acme" is the record it went with, while that is still there.\n      withTitle: (row.deletedWith && rootInTrash(row.deletedWith, viewer)?.replace(/^[^:]*:/, "")) || null,' : ""}
     };
   },
 
@@ -4803,7 +4817,7 @@ ${members
           ? `
     // One that went to the trash with another record comes back with it, not alone (delete-together.md).
     for (const row of rows) {
-      const root = row.deletedWith && rootInTrash(row.deletedWith);
+      const root = row.deletedWith && rootInTrash(row.deletedWith, viewer);
       if (root) throw new Conflict(\`restore-root-first:\${root}\`);
     }`
           : ""
@@ -4819,7 +4833,7 @@ ${members
             : ""
         }
           const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.id, row.id)).returning().get();
-          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${places ? `\n          ${self}.checkPlace(tx, row.id);` : ""}${
+          audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: back.${titleKey} });${places ? `\n          ${self}.checkPlace(tx, row.id${model.capacity?.closes ? ", viewer" : ""});` : ""}${
             together && group.length
               ? `
           // What went to the trash with it comes back with it.
@@ -4997,7 +5011,7 @@ ${dropPictures(
   }
     const back = tx.update(${n.table}).set({ deletedAt: null, deletedBy: null, deletedWith: null }).where(eq(${n.table}.deletedWith, tag)).returning().all();
     for (const row of back)${places ? " {" : ""}
-      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${places ? `\n      ${n.data}.checkPlace(tx, row.id);\n    }` : ""}
+      audit(tx, viewer, { action: "restored", model: "${model.name}", record: row.id, title: row.${titleKey}, details: { with: tag } });${places ? `\n      ${n.data}.checkPlace(tx, row.id${model.capacity?.closes ? ", viewer" : ""});\n    }` : ""}
   },`
       : ""
   }`;

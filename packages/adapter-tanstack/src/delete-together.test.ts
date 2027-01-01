@@ -115,7 +115,11 @@ test("the group goes to the trash together, with one mark, and comes back and go
   // The trash view: how many went with a root; a member names its root and is not restored alone.
   expect(customer).toContain("withCount: withCount.get(`Customer:${row.id}`) ?? 0");
   const order = file("src/generated/order.server.ts");
-  expect(order).toContain("function rootInTrash(tag: string): string | undefined");
+  expect(order.match(/customerData\.scoped\(viewer\)/g)).toHaveLength(2);
+  expect(order).toContain("rootInTrash(row.deletedWith, viewer)");
+  expect(order).toContain(
+    "function rootInTrash(tag: string, viewer: Viewer | null = null): string | undefined",
+  );
   expect(order).toContain('case "Customer": {');
   expect(order).toContain("if (root) throw new Conflict(`restore-root-first:${root}`);");
   expect(order).toContain(
