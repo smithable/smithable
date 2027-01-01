@@ -8,7 +8,7 @@ import { customNew, customSources, customTree } from "./custom-code.js";
 import { appFiles, declaredPackages, editedByHand, readRecord } from "./generate.js";
 import { ROUTE_TREE } from "./git.js";
 import { runtimeDrift } from "./maintenance.js";
-import { importsOf, isCode, type Outside } from "./surface-check.js";
+import { importsOf, isCode, type Outside, type SourceText } from "./surface-check.js";
 import type { loadSpec } from "./validate.js";
 
 type Spec = ReturnType<typeof loadSpec>;
@@ -30,17 +30,26 @@ const ADDED = `is not one of the app's files. A page of your own is a page in sm
 const CHANGED =
   "is not as Smithable writes it. Move the change into smithable.yml or src/custom/, then run smithable generate, which says how to give the edit up.";
 
+/**
+ * Where a file takes what makes a server function. The framework's marks for a file of one side
+ * (`import "@tanstack/react-start/server-only"`) and its types make none.
+ */
+export const takesFunctions = (file: SourceText) =>
+  importsOf(file).find(
+    ({ module, name, type, nameOnly }) =>
+      module.startsWith("@tanstack/react-start") &&
+      (name === "*" || name === "createServerFn") &&
+      !type &&
+      !nameOnly,
+  );
+
 /** Server functions in the project's own code and in a plugin's files. */
 function functions(dir: string): Outside[] {
   return ["src/custom", "src/components/ui", "src/generated/plugins"].flatMap((folder) =>
     customSources(dir, true, folder).files.flatMap((file) => {
       if (TEST.test(file.path)) return [];
       try {
-        const taken = importsOf(file).find(
-          ({ module, name }) =>
-            module.startsWith("@tanstack/react-start") &&
-            (name === undefined || name === "*" || name === "createServerFn"),
-        );
+        const taken = takesFunctions(file);
         return taken
           ? [{ file: file.path, line: taken.line, what: "server function", says: FUNCTION }]
           : [];
