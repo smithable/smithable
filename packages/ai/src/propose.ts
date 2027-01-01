@@ -32,6 +32,12 @@ import {
   matchRequest,
   refusalOf,
 } from "@smithable/index";
+import {
+  type AccessAnswer,
+  type AccessQuestion,
+  asked as askedOf,
+  standing,
+} from "./access-answer.js";
 import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
@@ -103,6 +109,8 @@ export type Proposal =
       kind: "question";
       question: string;
       options: string[];
+      /** For a question about access: what each option stands for, kept by the host (T3291). */
+      answers?: AccessAnswer[];
       usage: Usage[];
       /**
        * For a question about access the plan takes away: the plan without the steps that take it,
@@ -395,8 +403,8 @@ export const DICTATED =
  * the everyday changes and what cannot be done as asked. Undefined when a model has to read it.
  */
 export function proposeByRule(
-  options: Pick<Parameters<typeof proposeChange>[0], "request" | "files" | "check">,
-  { ir, bare } = readRequest(options),
+  options: Pick<Parameters<typeof proposeChange>[0], "request" | "files" | "check" | "answers">,
+  { ir, bare, answers } = readRequest(options),
 ): Proposal | undefined {
   const { files } = options;
   // Smith's own offer of a form, pressed (T7222): the form goes in by the step a draft's does, and
@@ -444,6 +452,7 @@ export function proposeByRule(
       files,
       dryRun(files, phrased.operations),
       options.request,
+      answers,
     );
     if (checked.ok && unchanged(files, checked.files))
       return { kind: "none", reason: NOTHING, usage: [] };
@@ -464,7 +473,7 @@ export function proposeByRule(
         generator: "same page",
       };
     if (checked.ok && !refused && !(audience && "problem" in audience)) {
-      if (ask) return { kind: "question", ...ask, usage: [] };
+      if (ask) return { kind: "question", ...askedOf(files, ask), usage: [] };
       const note = [
         audience && "note" in audience ? audience.note : undefined,
         ...planWarnings(files, checked.files, bare, checked.operations),
@@ -486,13 +495,21 @@ export function proposeByRule(
 }
 
 /** What the rules and a model's turn both read: the spec, and the request's own words. */
-function readRequest({ request, files }: { request: string; files: ProjectFiles }) {
+function readRequest({
+  request,
+  files,
+  answers,
+}: {
+  request: string;
+  files: ProjectFiles;
+  answers?: readonly AccessAnswer[];
+}) {
   const ir = validateSpec(
     { path: "smithable.yml", text: files.spec },
     files.plugins ? { plugins: files.plugins } : {},
   ).ir;
   // The answer to a question about visitors is the plan's to settle, not the request's words.
-  return { ir, bare: withoutGapAnswer(request) };
+  return { ir, bare: withoutGapAnswer(request), answers: standing(files, answers) };
 }
 
 /**
@@ -535,13 +552,18 @@ export async function proposeChange(options: {
   onCloser?: () => void;
   /** What the AI policy kept from this request (see `heldBack`), said once when no model managed it. */
   heldBack?: string | undefined;
+  /**
+   * What the person answered to the questions about access asked for this request, oldest first: the
+   * host's record of the options they chose (`answerTo`), never read out of the request's words.
+   */
+  answers?: readonly AccessAnswer[];
 }): Promise<Proposal> {
   const { files, context, providers } = options;
   const usage: Usage[] = [];
   const read = readRequest(options);
   const ruled = proposeByRule(options, read);
   if (ruled) return ruled;
-  const { ir, bare } = read;
+  const { ir, bare, answers } = read;
   // Said for the maker: what is missing and where to read how (the stranger walk, 2026-10-07).
   if (providers.length === 0)
     return {
@@ -837,7 +859,7 @@ export async function proposeChange(options: {
         "problem" in read
           ? ({ ok: false, message: `The answer has no operations: ${read.problem}.` } as const)
           : dryRun(files, read.operations);
-      const { checked, ask, beyond } = settled(files, tried, options.request);
+      const { checked, ask, beyond } = settled(files, tried, options.request, answers);
       // Operations that leave every file as it was are no change: nothing to apply or trace.
       if (checked.ok && unchanged(files, checked.files)) {
         hear(answer);
@@ -869,7 +891,7 @@ export async function proposeChange(options: {
       // once, and when the plan still takes it away, put to the person as its own question.
       const lost =
         checked.ok && !refused && !shut
-          ? lostAccess(files, checked.files, bare, checked.operations)
+          ? lostAccess(files, checked.files, answers, checked.operations)
           : [];
       if (lost.length && (lossTold || attempt === REPAIRS)) {
         // The plan without the steps that take access away, for "No, keep it" (T4661).
@@ -877,6 +899,7 @@ export async function proposeChange(options: {
           ? keptPlan(files, checked.operations, {
               ...options,
               request: bare,
+              answers,
               astray: (steps) => elsewhere(ir, context, steps) !== undefined,
             })
           : undefined;
@@ -885,7 +908,7 @@ export async function proposeChange(options: {
         const whole = !namedAfter(named, answer, []).gaps.length;
         return {
           kind: "question",
-          ...lossQuestion(lost),
+          ...askedOf(files, lossQuestion(lost)),
           usage,
           ...(keep && whole ? { keep } : {}),
         };
@@ -916,7 +939,7 @@ export async function proposeChange(options: {
         .join("\n\n");
       // Asked last: a plan sent back to the model is not one to ask about.
       if (checked.ok && !refused && !shut && !lost.length && !astray) {
-        if (ask) return { kind: "question", ...ask, usage };
+        if (ask) return { kind: "question", ...askedOf(files, ask), usage };
         const plan = {
           operations: checked.operations,
           files: checked.files,
@@ -1079,6 +1102,7 @@ function keptPlan(
   operations: ProposedOperation[],
   options: {
     request: string;
+    answers: readonly AccessAnswer[];
     check?: Parameters<typeof proposeChange>[0]["check"];
     /** Whether the steps change none of what the request names (T4660). */
     astray: (steps: ProposedOperation[]) => boolean;
@@ -1087,9 +1111,13 @@ function keptPlan(
   // Each try goes through settled as any plan does (T4654): one that would still ask about the
   // records of a page opened to visitors, or goes beyond what may be done, is not kept.
   const losses = (plan: ProposedOperation[]) => {
-    const { checked: run, ask, beyond } = settled(files, dryRun(files, plan), options.request);
+    const {
+      checked: run,
+      ask,
+      beyond,
+    } = settled(files, dryRun(files, plan), options.request, options.answers);
     return run.ok && !ask && !beyond
-      ? { run, lost: lostAccess(files, run.files, options.request, run.operations) }
+      ? { run, lost: lostAccess(files, run.files, options.answers, run.operations) }
       : undefined;
   };
   let plan = operations;
@@ -1133,7 +1161,8 @@ function settled(
   files: ProjectFiles,
   checked: Checked,
   request: string,
-): { checked: Checked; ask?: { question: string; options: string[] }; beyond?: string } {
+  answers: readonly AccessAnswer[],
+): { checked: Checked; ask?: AccessQuestion; beyond?: string } {
   if (!checked.ok) return { checked };
   const moved = (now: Checked): Checked => {
     if (!now.ok) return now;
@@ -1142,10 +1171,17 @@ function settled(
     const more = dryRun(files, [...now.operations, ...add]);
     return more.ok ? more : now;
   };
-  const gap = visitorGap(files, checked.files, checked.effects, request, ({ op, args }) => {
-    const result = applyOperation(checked.files, op, args);
-    return result.ok ? result.files : undefined;
-  });
+  const gap = visitorGap(
+    files,
+    checked.files,
+    checked.effects,
+    request,
+    answers,
+    ({ op, args }) => {
+      const result = applyOperation(checked.files, op, args);
+      return result.ok ? result.files : undefined;
+    },
+  );
   if (!gap) return { checked: moved(checked) };
   if ("problem" in gap) return { checked, beyond: gap.problem };
   return "add" in gap
@@ -1194,7 +1230,7 @@ export function buildOf(
   // Every step is of a place the plan names: nothing else comes in with it.
   if (!places.size || !steps.every((step) => places.has(placeOf(step) ?? ""))) return undefined;
   const { checked, ask, beyond } = steps.length
-    ? settled(files, dryRun(files, steps), request)
+    ? settled(files, dryRun(files, steps), request, [])
     : { checked: { ok: true as const, operations: [], files, effects: [] } };
   // A page that would open records to visitors, or asks who it is for, is a change of its own.
   if (!checked.ok || ask || beyond || checked.files.auth !== files.auth) return undefined;

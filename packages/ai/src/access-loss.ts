@@ -12,16 +12,13 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
+import type { AccessAnswer, AccessQuestion } from "./access-answer.js";
 
 /** The answer that keeps it, as the question offers it. */
-export const LOSS_NO = "No, keep it";
+const LOSS_NO = "No, keep it";
 
-/**
- * The answer that lets these losses through, naming them: a yes counts only for the losses it
- * names, whether sent alone or as Studio sends an option, after the request ("… (Yes, take it
- * away: …)"), and never for others the next plan might add.
- */
-export function lossYes(lines: string[]): string {
+/** The answer that lets these losses through, naming them. */
+function lossYes(lines: string[]): string {
   return `Yes, take it away: ${lines.join("; ")}`;
 }
 
@@ -38,12 +35,13 @@ const parsed = (files: ProjectFiles) => {
 
 /**
  * What the change takes away, one plain line each ("customer can no longer create SupportCase
- * records"); empty when nothing is lost, or when the person has just said yes to this very loss.
+ * records"); empty when nothing is lost, or when the person's last answer to such a question was
+ * yes to this very loss, never to others the next plan might add.
  */
 export function lostAccess(
   before: ProjectFiles,
   after: ProjectFiles,
-  request: string,
+  answers: readonly AccessAnswer[] = [],
   operations: readonly { op: string; args: Record<string, unknown> }[] = [],
 ): string[] {
   const was = parsed(before);
@@ -102,19 +100,16 @@ export function lostAccess(
       }
     }
   }
-  // The person said yes to these very losses: they are theirs.
-  // Matched as offered: the model names keep their case (Order is not ORDER).
-  const yes = lossYes(lines);
-  const said = request.trim();
-  if (lines.length && (said === yes || said.endsWith(`(${yes})`))) return [];
-  return lines;
+  const said = answers.findLast((a) => a.loss)?.loss;
+  return said && lossYes(said) === lossYes(lines) ? [] : lines;
 }
 
 /** The question a loss is put as, when the model keeps proposing it. */
-export function lossQuestion(lines: string[]): { question: string; options: string[] } {
+export function lossQuestion(lines: string[]): AccessQuestion {
   return {
     question: `To do this as planned, ${lines.join(", and ")}. Is that what you want?`,
     options: [lossYes(lines), LOSS_NO],
+    means: [{ loss: lines }, { loss: [] }],
   };
 }
 

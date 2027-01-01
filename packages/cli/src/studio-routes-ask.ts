@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { LOSS_NO, PausedError, type Proposal, partOf, searchPhrases } from "@smithable/ai";
+import {
+  type AccessAnswer,
+  answerTo,
+  PausedError,
+  type Proposal,
+  partOf,
+  searchPhrases,
+} from "@smithable/ai";
 import {
   applyProposal,
   goBackFirst,
@@ -27,6 +34,20 @@ const planned = ({ usage: _usage, can, work, ...plan }: Plan, build: BuildOffer 
   work: work.map(({ does, place }) => ({ does, place })),
   ...(build ? { build } : {}),
 });
+
+/**
+ * The option the person chose for the question that is open, when the page names that very question
+ * and sends its request with the option after it. Undefined for anything else, typed words too.
+ */
+function chosen(
+  open: StudioContext["pending"]["standard"],
+  request: string,
+  answer: unknown,
+): AccessAnswer | undefined {
+  const { id, option } = (answer ?? {}) as { id?: unknown; option?: unknown };
+  if (open?.proposal.kind !== "question" || open.id !== id) return undefined;
+  return request === `${open.request} (${option})` ? answerTo(open.proposal, option) : undefined;
+}
 
 /** Smith's: a question's search phrases, a proposal, and applying it. True when one answered. */
 export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -80,7 +101,8 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
   if (req.method === "POST" && url.pathname === "/api/ask") {
     // A model proposes; nothing changes until the proposal is applied. The conversation so
     // far and the docs' parts the page found go with the request (A 152), each cut short.
-    const { request, conversation, docs, scope, place, dictated, turn, rulesOnly } = await body();
+    const { request, conversation, docs, scope, place, dictated, turn, rulesOnly, answer } =
+      await body();
     const slot = scope === "reference-help" ? "referenceHelp" : "standard";
     const text = (value: unknown, max: number) =>
       typeof value === "string" ? value.slice(0, max) : undefined;
@@ -108,12 +130,18 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     const quiet = { out: () => {}, err: (t: string) => log(t) };
     const previous = pending[slot];
     const id = randomUUID();
+    const said = chosen(previous, String(request), answer);
+    // The answers so far go on with the next one, and with the same request sent once more (after
+    // a model that did not answer). More words may take one back, so then it is asked again.
+    const answers = said
+      ? [...(previous?.answers ?? []), said]
+      : previous && previous.request === String(request)
+        ? (previous.answers ?? [])
+        : [];
     // "No, keep it" to a question about access the plan took away: that plan without those
     // steps, kept with the question, and no second model call (T4661).
     const kept =
-      previous?.proposal?.kind === "question" &&
-      previous.proposal.keep &&
-      String(request) === `${previous.request} (${LOSS_NO})`
+      previous?.proposal?.kind === "question" && said?.loss?.length === 0
         ? previous.proposal.keep
         : undefined;
     // The revision the plan is made against, taken before it is made: an edit while the model
@@ -123,7 +151,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
     // the page is told so and asks again with the docs' parts. Nothing has changed until then.
     const ruled =
       rulesOnly === true && !kept
-        ? await proposeFor(dir, quiet, String(request ?? ""), id, { rulesOnly: true })
+        ? await proposeFor(dir, quiet, String(request ?? ""), id, { rulesOnly: true, answers })
         : undefined;
     if (rulesOnly === true && !kept && !ruled) return json({ kind: "unsettled" });
     // A proposal shown and never applied was declined.
@@ -137,6 +165,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
         (await proposeFor(dir, quiet, String(request ?? ""), id, {
           conversation: turns,
           docs: parts,
+          answers,
           dictated: dictated === true,
           gone: gone.signal,
           onCloser: () => {
@@ -157,6 +186,7 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
           id,
           request: String(request),
           proposal,
+          ...(answers.length ? { answers } : {}),
           ...(base ? { base } : {}),
           ...(before?.held ? { held: before.held } : {}),
           ...(before?.failed ? { unseen: true as const } : {}),
@@ -200,8 +230,13 @@ export async function askRoutes(ctx: StudioContext, x: Exchange): Promise<boolea
       });
     }
     const { usage, ...all } = proposal;
-    // The kept plan stays here, for the answer; the page needs the question alone.
-    const { keep: _keep, ...rest } = all as typeof all & { keep?: unknown };
+    // The kept plan and what each option stands for stay here, for the answer; the page needs the
+    // question alone.
+    const {
+      keep: _keep,
+      answers: _answers,
+      ...rest
+    } = all as typeof all & { keep?: unknown; answers?: unknown };
     return json({
       ...rest,
       id,

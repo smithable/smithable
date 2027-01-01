@@ -203,7 +203,8 @@ async function checkChatReload(page, base) {
   });
   assert.ok(kept.ok);
   const asked = await post("/api/ask", { request: "Add a date" });
-  assert.equal((await asked.json()).kind, "question");
+  const { kind, id } = await asked.json();
+  assert.equal(kind, "question");
   const question = page.getByText("A date on what?", { exact: true });
   for (let turn = 0; turn < 2; turn++) {
     await page.reload();
@@ -217,7 +218,10 @@ async function checkChatReload(page, base) {
     (request) => new URL(request.url()).pathname === "/api/ask" && request.method() === "POST",
   );
   await page.getByRole("button", { name: "Orders", exact: true }).click();
-  assert.equal((await followUp).postDataJSON().request, "Add a date (Orders)");
+  const sent = (await followUp).postDataJSON();
+  assert.equal(sent.request, "Add a date (Orders)");
+  // The option goes back with the id of the question it answers, after a reload too (T3291).
+  assert.deepEqual(sent.answer, { id, option: "Orders" });
 }
 
 export async function checkStudioSmoke(browser, base, evidence, asMade) {

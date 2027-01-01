@@ -421,7 +421,12 @@ export function Ask({
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
   // `fromBox`: sent from the composer's own box, the only place a request can be dictated.
-  const propose = async (text: string, revision = draftRevision.current, fromBox = false) => {
+  const propose = async (
+    text: string,
+    revision = draftRevision.current,
+    fromBox = false,
+    answer?: AskAround["answer"],
+  ) => {
     startedAsking.current = true;
     // Said to the model so it reads words that sound alike by what makes sense: only for the box's
     // own text while it came from speech, never for a click, a ready prompt or a typed-over box.
@@ -481,6 +486,7 @@ export function Ask({
         ],
         ...(place ? { place } : {}),
         ...(dictated ? { dictated: true } : {}),
+        ...(answer ? { answer } : {}),
       };
       const next = await receiveAsk(() =>
         trace
@@ -889,7 +895,7 @@ export function Ask({
     }
     const detailed = `${last.current.text} (${answer})`;
     setRequest(detailed);
-    void propose(detailed);
+    void propose(detailed, undefined, false, { id: proposal.id, option: answer });
   };
   // While Smith reads the history the next request waits too, or its answer could come first.
   const holding = busy || history.busy;
