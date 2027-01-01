@@ -100,8 +100,10 @@ const sends = (v: Verification) => v.consequences.some((c) => c.about === "outsi
 /** What an owner has not had tested: nothing yet, else the browser, else what the app sends. */
 function ownerNotTested(v: Verification): string[] {
   const missed = (id: CheckId) => v.checks.some((c) => c.id === id && untested(c));
-  const pending = v.checks.find((c) => c.id === "tests" && c.evidence?.pendingSince);
-  if (pending) return [pending.says];
+  const tests = v.checks.find((c) => c.id === "tests");
+  if (tests?.evidence?.ownOnly && tests.state === "passed")
+    return ["The app's own tests passed. The change as a whole has not been tested."];
+  if (tests?.evidence?.ownOnly || tests?.evidence?.pendingSince) return [tests.says];
   if (missed("tests")) return ["The app has not been tested after this change."];
   if (missed("browser")) return ["The app has not been tried in a browser after this change."];
   return missed("outside") && sends(v) ? ["What the app sends has not been checked."] : [];
@@ -137,7 +139,9 @@ const keptSays = (c: Check) =>
 /** One check to an owner; none for one the app has nothing for. */
 function ownerCheck(c: Check, v: Verification): string | undefined {
   if (c.id === "outside" && c.state === "not-run" && !sends(v)) return undefined;
-  if (c.evidence?.pendingSince) return c.says;
+  if (c.evidence?.ownOnly && c.state === "passed")
+    return "The app's own tests passed. Other tests have not run.";
+  if (c.evidence?.pendingSince || (c.evidence?.ownOnly && c.state === "not-run")) return c.says;
   if (c.id !== "kept" && untested(c)) return `Not checked: whether ${FINDS[c.id]}.`;
   if (c.state === "not-configured")
     return c.id === "outside"
@@ -167,7 +171,8 @@ export function verifiedLine(v: Verification, codeMode: boolean): string {
   const bad = v.checks.find(
     (c) => c.id !== "data" && (c.state === "failed" || c.state === "inconclusive"),
   );
-  if (check("tests")?.evidence?.pendingSince) parts.push("Checking the app's own tests.");
+  const tests = check("tests");
+  if (tests?.state === "not-run" && tests.evidence?.ownOnly) parts.push(tests.says);
   if (bad) parts.push(`${LABEL[bad.id]} ${STATE[bad.state]}: ${bad.says}`);
   // The rules the owner keeps, in their own words: what the run said, or that it has not (§5).
   const kept = check("kept");
@@ -205,7 +210,7 @@ export function checkLines(
   return said.map((c) => ({
     id: c.id,
     state: c.state,
-    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" && !c.evidence?.pendingSince ? "" : `. ${c.says}`}${
+    text: `${LABEL[c.id]}: ${STATE[c.state]}${c.state === "not-run" && c.id !== "kept" && !c.evidence?.pendingSince && !c.evidence?.ownOnly ? "" : `. ${c.says}`}${
       c.reason && c.state !== "passed" ? ` (${c.reason})` : ""
     }${c.evidence?.ran !== undefined ? ` ${c.evidence.ran} ran${c.evidence.failed ? `, ${c.evidence.failed} failed` : ""}.` : ""}`,
   }));
@@ -265,5 +270,9 @@ export async function smithTestFinding(
 
 /** The depth "Test it" runs next, or none when the deepest has run. */
 export function nextDepth(v: Verification): "tests" | "browser" | undefined {
-  return v.depth === "change" ? "tests" : v.depth === "tests" ? "browser" : undefined;
+  return v.depth === "change" || v.checks.some((c) => c.evidence?.ownOnly)
+    ? "tests"
+    : v.depth === "tests"
+      ? "browser"
+      : undefined;
 }

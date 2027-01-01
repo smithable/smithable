@@ -241,9 +241,8 @@ test("a saved change names the failed test and its file in both modes", () => {
   }
 });
 
-test("hosted changes refresh pending tests and Smith reads the same revision before saying done", async () => {
+test("local changes refresh pending tests and Smith reads the same revision before saying done", async () => {
   const v = applied();
-  v.environment.where = "hosted";
   const revision = v.revision;
   setCheck(v, "tests", "not-run", "Checking the app's own tests.", {
     evidence: { pendingSince: Date.now() },
@@ -270,3 +269,38 @@ test("hosted changes refresh pending tests and Smith reads the same revision bef
     vi.useRealTimers();
   }
 });
+
+test("the app's own tests leave the whole change to test", () => {
+  const v = applied();
+  setCheck(v, "tests", "passed", "1 of 1 tests passed.", { evidence: { ownOnly: true } });
+  expect(verifiedLine(v, false)).toContain("The change as a whole has not been tested.");
+  expect(
+    checkLines(v, false)
+      .map((c) => c.text)
+      .join(" "),
+  ).toContain("Other tests have not run.");
+  expect(nextDepth(v)).toBe("tests");
+});
+
+test.each(["studio", "hosted"] as const)(
+  "a skipped %s check explains why in both modes",
+  (where) => {
+    const v = applied();
+    v.environment.where = where;
+    const says =
+      where === "hosted"
+        ? "The app's own tests run when the app is published."
+        : "Not checked: a newer change came right after.";
+    setCheck(v, "tests", "not-run", says, { evidence: { ownOnly: true } });
+    expect(resultPending(v)).toBe(false);
+    for (const code of [true, false]) {
+      expect(verifiedLine(v, code)).toContain(says);
+      expect(
+        checkLines(v, code)
+          .map((c) => c.text)
+          .join(" "),
+      ).toContain(says);
+    }
+    expect(nextDepth(v)).toBe("tests");
+  },
+);

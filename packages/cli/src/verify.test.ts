@@ -26,6 +26,7 @@ import {
   readKept,
   runDeeper,
   testReport,
+  testResult,
   verify,
   writeRules,
 } from "./verify.js";
@@ -509,6 +510,12 @@ test("deep checks also run tests unrelated to the changed field and show their n
   chmodSync(bin, 0o755);
   runDeeper(dir, v, false);
   expect(checkOf(v, "tests").says).toContain("keeps the tax (src/added.test.ts)");
+  // The committed test selection still works if no project index can be built.
+  const noIndex = structuredClone(v);
+  setCheck(noIndex, "tests", "not-run", "Not tried.");
+  writeFileSync(join(dir, "smithable.yml"), "invalid: [");
+  runDeeper(dir, noIndex, false);
+  expect(checkOf(noIndex, "tests").says).toContain("keeps the tax (src/added.test.ts)");
   keep(dir, v);
   const json = vi.fn(() => true as const);
   vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
@@ -548,4 +555,35 @@ test("a broken file is named without its output or paths outside the app", () =>
     broken: 1,
     failures: ["src/added.test.ts"],
   });
+});
+
+test("a broken file and a failed assertion both count in the same run", () => {
+  const files = ["src/added.test.ts", "src/load.test.ts"];
+  const report = testReport(
+    "/app",
+    files,
+    JSON.stringify({
+      numPassedTests: 1,
+      numFailedTests: 1,
+      numFailedTestSuites: 2,
+      testResults: [
+        {
+          name: files[0],
+          status: "failed",
+          assertionResults: [{ title: "keeps tax", status: "failed" }],
+        },
+        { name: files[1], status: "failed", message: "private" },
+      ],
+    }),
+    1,
+  );
+  expect(report).toEqual({
+    ran: 2,
+    failed: 1,
+    broken: 1,
+    failures: ["keeps tax (src/added.test.ts)", "src/load.test.ts"],
+  });
+  const result = testResult(2, 2, report);
+  expect(result.says).toContain("1 test file could not run");
+  expect(result.says).toContain("1 of 2 tests failed");
 });

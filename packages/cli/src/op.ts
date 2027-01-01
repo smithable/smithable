@@ -296,7 +296,8 @@ async function runOperationLocked(
   // Point to the asynchronous result without treating the saved change as a failure.
   if (!flags.onResult && !flags.outcome && !flags.mcp && result.r?.verification?.revision) {
     const tests = result.r.verification.checks.find((c) => c.id === "tests");
-    if (tests?.evidence?.pendingSince) io.out(`${tests.says} See smithable verify.\n`);
+    if (tests?.evidence?.ownOnly)
+      io.out(`${tests.says}${tests.evidence.pendingSince ? " See smithable verify." : ""}\n`);
   }
   if (code !== FAILED) return code;
   if (flags.outcome) flags.outcome.failed = true;

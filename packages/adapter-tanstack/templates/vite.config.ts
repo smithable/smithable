@@ -34,6 +34,8 @@ const englishValidation = {
 function testOwnCode() {
   // A publisher may already have run the full suite on these very files.
   if (process.env.SMITHABLE_TESTED_FOR_BUILD === "1") return;
+  // A test may itself build the app. Starting the same suite from that build would recurse.
+  if (process.env.VITEST === "true" && process.env.VITEST_POOL_ID) return;
   const cwd = import.meta.dirname;
   const files = globSync("src/**/*.test.ts", { cwd }).filter((path) => {
     const file = path.replaceAll("\\", "/");
@@ -60,6 +62,17 @@ let functions: ReturnType<typeof functionManifest>;
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   plugins: [
+    {
+      name: "own-tests",
+      apply: "build",
+      // Vite resolves the config again for client and server. Check once before either builds.
+      buildApp: {
+        order: "pre",
+        async handler() {
+          testOwnCode();
+        },
+      },
+    },
     tailwindcss(),
     // A route's loader is fetched with its page, like its component: what the loaders use (the
     // models' modules, their schemas) stays out of the first page every visitor downloads.
@@ -75,14 +88,6 @@ export default defineConfig({
         },
       },
     }),
-    {
-      name: "own-tests",
-      apply: "build",
-      // Vite resolves the config again for client and server. This hook runs once per app.
-      async buildApp() {
-        testOwnCode();
-      },
-    },
     {
       name: "function-addresses",
       apply: "build",

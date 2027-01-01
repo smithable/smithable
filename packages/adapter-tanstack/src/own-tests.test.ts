@@ -5,14 +5,15 @@ const join = (...parts: string[]) => parts.join("/");
 
 test("the build runs just the owner's tests unless the publisher already ran them", () => {
   const config = TEMPLATES["vite.config.ts"] ?? "";
-  expect(config).toMatch(/async buildApp\(\) \{\s+testOwnCode\(\)/);
+  expect(config).toMatch(/buildApp: \{\s+order: "pre",\s+async handler\(\) \{\s+testOwnCode\(\)/);
+  expect(config.indexOf('name: "own-tests"')).toBeLessThan(config.indexOf("tanstackStart({"));
   const hook = config.slice(
     config.indexOf("function testOwnCode"),
     config.indexOf("let functions:"),
   );
   const exec = vi.fn();
   const files = ["src/kit/contact.test.ts", "src/generated/access.test.ts"];
-  const env = { SMITHABLE_TESTED_FOR_BUILD: "" };
+  const env = { SMITHABLE_TESTED_FOR_BUILD: "", VITEST: "", VITEST_POOL_ID: "" };
   const build = new Function(
     "process",
     "globSync",
@@ -32,6 +33,11 @@ test("the build runs just the owner's tests unless the publisher already ran the
   build();
   expect(exec).not.toHaveBeenCalled();
   env.SMITHABLE_TESTED_FOR_BUILD = "0";
+  env.VITEST = "true";
+  env.VITEST_POOL_ID = "1";
+  build();
+  expect(exec).not.toHaveBeenCalled();
+  env.VITEST_POOL_ID = "";
   exec.mockImplementation(() => {
     throw new Error("failed test");
   });

@@ -197,7 +197,7 @@ export async function checkKept(
   { revision, run = runCopy }: { revision?: string; run?: typeof runCopy } = {},
 ): Promise<number | undefined> {
   const env = environment(where);
-  if (env.where === "hosted" && !revision) return undefined;
+  if (env.where === "hosted") return undefined;
   const root = realpathSync(dir);
   // Without its own history Git may answer for one above: nothing is run or recorded from it.
   if (!ownRepository(root)) return undefined;
@@ -205,7 +205,7 @@ export async function checkKept(
   // The rules of that revision, never of the folder: a later change is asked for by itself.
   if (!at) return undefined;
   const place = revision ? pendingPlace(root, at, env.where) : undefined;
-  const rules = env.where !== "hosted" && git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok;
+  const rules = git(root, ["cat-file", "-e", `${at}:${KEPT_PATH}`]).ok;
   if (!place && !rules) return undefined;
   const folder = join(root, "data/.smithable/verified");
   changeTree([{ path: folder, folder: true }]);
@@ -249,7 +249,16 @@ async function checkOne(
         check: { ...running("Being checked now."), id: kind },
       });
   });
-  const { read, found, why, tests } = await run(root, revision, asked);
+  // A queued test gets its own clock once the kept checks finish.
+  let testsStarted = mine.started;
+  const { read, found, why, tests } = await run(root, revision, asked, async () => {
+    await withProjectMutation(folder, async () => {
+      const current = readRules(root, revision, where, "tests");
+      if (current?.run !== id) return;
+      testsStarted = Date.now();
+      writeRules(root, revision, where, { ...current, started: testsStarted });
+    });
+  });
   // A run that ended without telling anything is inconclusive, never "not run".
   const none = { state: "inconclusive" as const, says: why ?? "The check could not be run." };
   const check: Check = {
@@ -266,6 +275,7 @@ async function checkOne(
       if (readRules(root, revision, where, kind)?.run !== id) continue;
       writeRules(root, revision, where, {
         ...mine,
+        started: kind === "tests" ? testsStarted : mine.started,
         ended: true,
         check: kind === "kept" ? check : (tests ?? noTests("The app's tests could not run.")),
       });
@@ -360,6 +370,7 @@ export async function runCopy(
   dir: string,
   revision: string,
   { rules, own }: Pick<Asked, "rules" | "own"> = { rules: true, own: false },
+  startTests?: () => Promise<void>,
 ): Promise<Ran> {
   const since = Date.now();
   let read: Rules | undefined;
@@ -372,8 +383,17 @@ export async function runCopy(
       const why = prepare();
       if (why) return { read, why, tests: noTests("The app's test packages are unavailable.") };
       if (own) removeTree(join(copy, ".git"));
-      const result: Ran = read?.rules.length ? await tryRules(copy, read, since) : { read };
-      if (files.length) result.tests = await tryTests(copy, files);
+      const helpers = read?.rules.length ? keptRunFiles(read.ir, read.auth, read.rules) : [];
+      const result: Ran =
+        read && helpers.length ? await tryRules(copy, read, since, helpers) : { read };
+      if (files.length) {
+        if (helpers.length) {
+          removeTree(join(copy, "data"));
+          changeTree(helpers.map(({ path }) => ({ path: join(copy, path), data: null })));
+        }
+        await startTests?.();
+        result.tests = await tryTests(copy, files);
+      }
       return result;
     });
   } catch (error) {
@@ -400,11 +420,16 @@ async function tryTests(copy: string, files: string[]): Promise<Check> {
   }
 }
 
-async function tryRules(copy: string, read: Rules, since: number): Promise<Ran> {
+async function tryRules(
+  copy: string,
+  read: Rules,
+  since: number,
+  helpers: ReturnType<typeof keptRunFiles>,
+): Promise<Ran> {
   try {
     const report = join(copy, "data/kept-report.json");
     changeTree([
-      ...keptRunFiles(read.ir, read.auth, read.rules).map(({ path, content }) => ({
+      ...helpers.map(({ path, content }) => ({
         path: join(copy, path),
         data: content,
       })),
@@ -517,9 +542,10 @@ function runVitest(
 export function checkKeptAfterChanges(where?: Where): void {
   afterProjectChange((root, revision) => {
     const place = environment(where).where;
+    if (place === "hosted") return;
     if (
       !pendingPlace(root, revision, place) &&
-      (place === "hosted" || !git(root, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok)
+      !git(root, ["cat-file", "-e", `${revision}:${KEPT_PATH}`]).ok
     )
       return;
     spawn(

@@ -153,6 +153,7 @@ The forecast can only take green away. It never makes a rule pass: that takes th
 
 1. Does a failed kept rule stop Publish? Built as recommended: no. The release review lists the rules and never counts one as an open item, and where one does not hold, the Publish dialog names it and takes one more yes. The owner may need to publish something urgent.
 2. Where it runs on the hosted service. Recommended: in the project's own workspace, where its tests run. That the workspace can hold the copy and refuse outgoing connections is not shown yet; until it is, the hosted service says *not run*, in the change's line and in the release review.
+   The same limit applies to running the app's own tests in the background after a change. For now the hosted service runs them when the app is published. Before enabling background tests, show on a real hosted workspace that the copy fits within its memory and disk limits and that the test process cannot make outgoing connections.
 
 ## 9. The smallest slice, as proposed tasks
 

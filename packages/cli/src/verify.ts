@@ -98,11 +98,15 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       rulesCheck(dir, revision, where, v.checks[at]),
     );
     const waiting = checkOf(v, "tests")?.evidence?.pendingSince;
-    if (waiting && v.environment.engine === VERSION) {
+    if (waiting && where !== "hosted" && v.environment.engine === VERSION) {
       const file = readRules(dir, revision, where, "tests");
       const result = file?.engine === VERSION ? file : undefined;
       // A later explicit verification replaces the pending marker and always wins.
-      if (result?.ended) v.checks[v.checks.findIndex((c) => c.id === "tests")] = result.check;
+      if (result?.ended)
+        v.checks[v.checks.findIndex((c) => c.id === "tests")] = {
+          ...result.check,
+          evidence: { ...result.check.evidence, ownOnly: true },
+        };
       else if (result ? !holds(result) : Date.now() - waiting > RULES_MOST)
         setCheck(v, "tests", "inconclusive", CUT_OFF, {
           reason: "Run smithable verify --depth tests.",
@@ -483,8 +487,7 @@ export function testReport(
     }[];
   };
   const failed = json.numFailedTests;
-  const broken = failed ? 0 : (json.numFailedTestSuites ?? 0);
-  if (status !== 0 && !failed && !broken) return {};
+  let broken = 0;
   const failures: string[] = [];
   const clean = (s: string) =>
     s
@@ -499,8 +502,13 @@ export function testReport(
       if (a.status !== "failed") continue;
       failures.push(`${clean(a.fullName || a.title || "Test")} (${clean(file)})`);
     }
-    if (suite.status === "failed" && before === failures.length) failures.push(clean(file));
+    if (suite.status === "failed" && before === failures.length) {
+      broken++;
+      failures.push(clean(file));
+    }
   }
+  if (!failed && !broken) broken = json.numFailedTestSuites ?? 0;
+  if (status !== 0 && !failed && !broken) return {};
   return { ran: json.numPassedTests + failed, failed, broken, failures };
 }
 
@@ -508,6 +516,8 @@ export function testResult(available: number, named: number, run: TestRun, all =
   const result = testsCheck({ available, named, ...run });
   if (result.state === "passed" && all)
     result.says += " Nothing the change touched is named by a test, so all of them ran.";
+  if (result.state === "failed" && run.failed && run.broken)
+    result.says += ` ${run.failed} of ${run.ran} tests failed.`;
   if (result.state === "failed" && run.failures?.length) {
     result.says += ` ${run.failures.join(", ")}.`;
     result.evidence = { ...result.evidence, failures: run.failures };
@@ -541,12 +551,11 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
       });
       return;
     }
-    if (index) {
+    if (!index) named = own;
+    else {
       const related = concepts.flatMap((c) => findTests(index, c).map((t) => t.file));
       named = [...new Set([...related, ...own])].sort();
     }
-    // cmd.exe must never interpret an owner's file name.
-    if (process.platform === "win32" && named.length) named = all;
   }
   let run: TestRun = {};
   if (all.length && named.length) {
@@ -557,20 +566,24 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
     mkdirSync(folder, { recursive: true });
     // A report left by an earlier run is never read as this one's.
     rmSync(file, { force: true });
-    const [command, args] = tool(dir, "vitest", [
+    const options = [
       "run",
       "--reporter",
       "json",
       "--outputFile.json",
       file,
       ...(named === all ? [] : named),
-    ]);
+    ];
+    // Keep file names out of cmd.exe on Windows.
+    const [command, args]: [string, string[]] =
+      process.platform === "win32"
+        ? [process.execPath, [join(dir, "node_modules/vitest/vitest.mjs"), ...options]]
+        : tool(dir, "vitest", options);
     const spawned = spawnSync(command, command === "pnpm" ? verifyPnpmArgs(dir, args) : args, {
       ...childOptions(),
       cwd: dir,
       stdio: "ignore",
       timeout: 15 * 60_000,
-      shell: process.platform === "win32",
     });
     try {
       if (spawned.error) throw spawned.error;
@@ -746,6 +759,10 @@ export function notPassedLines(v: Verification): string {
       lines.push(`${c.says} See smithable verify.\n`);
       continue;
     }
+    if (c.evidence?.ownOnly && c.state === "not-run") {
+      lines.push(`${c.says}\n`);
+      continue;
+    }
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;
@@ -776,7 +793,7 @@ function allLines(v: Verification): string {
     .filter((c) => !nothingKept(c))
     .map(
       (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
+        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" && !c.evidence?.ownOnly ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
     )
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }
@@ -889,10 +906,12 @@ export function verify(
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
   const v = resultFor(dir, revision, env, depth, kept);
-  if (v !== kept) {
+  if (v !== kept || checkOf(v, "spec").state === "not-run") {
     // The rules have a run of their own, and what the change did was told when it did it: both
     // stand, whatever the spec's check says now.
-    const stands = v.checks.filter((c) => c.id === "kept" || kept?.checks.includes(c));
+    const stands = v.checks.filter(
+      (c) => c.id === "kept" || (c.id !== "spec" && kept?.checks.includes(c)),
+    );
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -907,6 +926,10 @@ export function verify(
         });
     v.checks = v.checks.map((c) => stands.find((s) => s.id === c.id) ?? c);
   }
+  // Reading a saved change must not write back a snapshot of a background run. A worker
+  // can finish between this read and the end of the command.
+  if (v === kept && depth === "change" && !flags.record && !flags.out)
+    return print(v, v.checks.some((c) => c.state === "failed") ? 1 : 0);
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);
   if (flags.record) {

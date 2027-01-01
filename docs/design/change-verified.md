@@ -118,12 +118,14 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 ### 3.3 Depth
 
 - `change` (the default everywhere) checks the spec, generation, migration, data and outside
-  effects. After an operation or undo, the owner’s tests start in the background once the
+  effects. Locally, after an operation or undo, the owner’s tests start in the background once the
   project lock is released. The tests and `kept` rules share a disposable copy of that revision
-  and its installed packages. Each has a separate result. Missing packages give an inconclusive
+  and its installed packages. Each has a separate timer and result. The rules’ temporary files
+  and data are removed before the tests start. Missing packages give an inconclusive
   result. A newer change can replace a queued one. The skipped revision says why it did not run.
   Studio reads the result again while tests are pending. Smith checks the saved revision before
-  reporting completion. Use `smithable verify` to see the result from the command line.
+  reporting completion. On the hosted service the app’s tests run at publication (see
+  [keep-checking.md](keep-checking.md) §8). Use `smithable verify` to see the result from the command line.
 - `tests` adds dependency setup, type checking and the tests for `changed`. The selection always
   includes the owner's tests, even when they name none of the changed concepts. Run
   `smithable op … --verify tests` or `smithable verify --depth tests` on the current revision.
@@ -135,7 +137,8 @@ The owner's tests are the app's `src/**/*.test.ts` files outside `src/kit/` and
 An app without any of these starts no extra test process. A failure names the test and its
 file in the change result. A file that fails to load is named on its own. Every generated
 app build runs this selection before compiling, unless the publisher has already run the
-full suite successfully for that build. A failing test stops the build.
+full suite successfully for that build. A build started inside a test skips this hook
+to avoid running the same test recursively. A failing test stops the build.
 
 The gate's plan (`scripts/gate.sh --plan`: phases from what changed, skipped ones named) is the
 model; the gate itself stays the engine's.

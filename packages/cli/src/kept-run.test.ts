@@ -26,6 +26,7 @@ import {
   environment,
   keep,
   keptNow,
+  keptPath,
   processPlace,
   type RulesFile,
   readKept,
@@ -591,7 +592,7 @@ test("verify --kept refuses a place it does not know", async () => {
 });
 
 test.each(["local", "hosted"] as const)(
-  "the %s worker checks the same copy once and leaves deeper answers alone",
+  "the %s worker keeps rules and tests separate and leaves deeper answers alone",
   async (where) => {
     const dir = project();
     if (where === "hosted") vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
@@ -603,13 +604,16 @@ test.each(["local", "hosted"] as const)(
     writeFileSync(
       join(dir, "node_modules/vitest/vitest.mjs"),
       `
-    import { existsSync, writeFileSync } from "node:fs";
+    import { existsSync, mkdirSync, writeFileSync } from "node:fs";
     const report = process.env.SMITHABLE_KEPT_REPORT;
     if (report) {
       writeFileSync(report, JSON.stringify(${JSON.stringify(found("allowed", "refused"))}));
+      mkdirSync("data", {recursive: true});
+      writeFileSync("data/leftover", "");
       writeFileSync("tried", "");
     } else {
-      if (existsSync("tried") !== ${where === "local"}) process.exit(2);
+      if (!existsSync("tried") || ["data/leftover","kept.vitest.config.ts","src/generated/kept.test.ts",
+        "src/generated/kept-guard.ts","src/generated/kept-cases.json"].some(existsSync)) process.exit(2);
       writeFileSync(process.argv[process.argv.indexOf("--outputFile.json") + 1],
         JSON.stringify({numPassedTests: 1, numFailedTests: 0}));
     }
@@ -619,12 +623,50 @@ test.each(["local", "hosted"] as const)(
     keptAtFirst(dir, v);
     markOwnTests(dir, v);
     keep(dir, v);
-    await checkKept(dir, where, { revision });
+    const raw = () => readFileSync(keptPath(dir, revision, where), "utf8");
+    const saved = raw();
+    const before = captureIo();
+    expect(await run(["verify", "--dir", dir], before)).toBe(0);
+    expect(before.stdout).toContain("The spec has no errors.");
+    expect(raw()).toBe(saved);
+    const elapsed = await checkKept(dir, where, { revision });
     const answer = readKept(dir, revision, where) as Verification;
-    expect(checkOf(answer, "tests").state).toBe("passed");
-    expect(checkOf(answer, "kept").state).toBe(where === "hosted" ? "not-run" : "passed");
+    if (where === "hosted") {
+      expect(elapsed).toBeUndefined();
+      expect(checkOf(answer, "tests").state).toBe("not-run");
+      expect(checkOf(answer, "tests").evidence?.pendingSince).toBeUndefined();
+      expect(before.stdout).toContain("when the app is published");
+      expect(readRules(dir, revision, where, "tests")).toBeUndefined();
+      expect(readRules(dir, revision, where)).toBeUndefined();
+      return;
+    }
+    expect(before.stdout).toContain("being checked");
+    expect(checkOf(answer, "tests").state, checkOf(answer, "tests").says).toBe("passed");
+    expect(checkOf(answer, "kept").state).toBe("passed");
+    expect(readRules(dir, revision, where, "tests")?.started).toBeGreaterThan(
+      readRules(dir, revision, where)?.started ?? Infinity,
+    );
+    const after = captureIo();
+    expect(await run(["verify", "--dir", dir], after)).toBe(0);
+    expect(after.stdout).toContain("1 of 1 tests passed");
+    expect(raw()).toBe(saved);
     setCheck(v, "tests", "failed", "A later run failed.");
     keep(dir, v);
     expect(checkOf(readKept(dir, revision, where) as Verification, "tests").state).toBe("failed");
   },
 );
+
+test("the committed revision alone selects the app's tests", () => {
+  const dir = project();
+  const file = join(dir, "src/custom/wip.test.ts");
+  mkdirSync(join(dir, "src/custom"), { recursive: true });
+  writeFileSync(file, "");
+  const v = resultFor(dir, headOf(dir), environment("local"), "change");
+  markOwnTests(dir, v);
+  expect(checkOf(v, "tests").evidence?.pendingSince).toBeUndefined();
+  const revision = commit(dir, "include the test");
+  rmSync(file);
+  const added = resultFor(dir, revision, environment("local"), "change");
+  markOwnTests(dir, added);
+  expect(checkOf(added, "tests").evidence?.pendingSince).toBeDefined();
+});

@@ -80,6 +80,8 @@ The app reads these from its environment. Only `BETTER_AUTH_SECRET` and `BETTER_
 | `APP_CHANGE_MIGRATIONS` | none | Set by the CLI during development changes so the app can verify that the pending migrations still match the approved plan. |
 | `TRUST_PROXY` | off | `1` behind a proxy you run: the visitor's address and host are read from its `X-Forwarded-For` (last hop) and `X-Forwarded-Host`. Leave it off when the app is reached directly, or anyone could claim any address. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | none | An egress proxy for the app's outgoing calls (connections, SMS, payments, the assistant). Without one, the app checks each address itself and refuses its own machine and private networks. |
+| `SMITHABLE_TESTED_FOR_BUILD` | unset | A publisher sets this to `1` for one build immediately after the full test suite passed on the same files. Leave it unset for normal builds. |
+| `VITEST`, `VITEST_POOL_ID` | unset | Vitest sets these while running a test. A build called from a test skips starting the same suite again. |
 | `NODE_ENV` | `production` in the image | In production, each mail kept in the outbox for want of mail settings is also logged as a warning. |
 
 **Sign-in**
