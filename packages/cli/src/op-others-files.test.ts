@@ -325,10 +325,15 @@ test("every edit and undo runs the owner's tests without passing data, settings 
   const result = () => readKept(dir, out("rev-parse", "HEAD").trim(), "local");
   const v = result();
   expect(v?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
+  expect(io.stdout).toContain(failure);
   expect(JSON.stringify(v)).not.toContain("private output");
   expect(read("src/custom/price.test.ts")).toBe("// price");
   expect(read("data/original")).toBe("keep");
-  expect(await undoChange(dir, io, out("rev-parse", "HEAD"), { yes: true }), io.stderr).toBe(0);
+  const undone = captureIo();
+  expect(
+    await undoChange(dir, undone, out("rev-parse", "HEAD"), { yes: true }),
+    undone.stderr,
+  ).toBe(0);
   expect(result()?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
-  expect(io.stdout).toContain(failure);
+  expect(undone.stdout).toContain(failure);
 });
