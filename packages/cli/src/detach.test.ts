@@ -232,15 +232,29 @@ test("detaching changes the notice key and the hosted push choice only in their 
   );
 });
 
-test("detach takes out the build's comparison with the list, or says how when the file was edited", () => {
-  const config = readFileSync(
-    join(import.meta.dirname, "../../adapter-tanstack/templates/vite.config.ts"),
-    "utf8",
+test("detach takes out what holds the app to the list, or says how when a file was edited", () => {
+  const names = {
+    "vite.config.ts": "listedAnswers",
+    "src/router.tsx": "listedTree",
+    "src/start.ts": "refusedCall",
+  };
+  const texts = Object.fromEntries(
+    Object.keys(names).map((path) => [
+      path,
+      readFileSync(join(import.meta.dirname, "../../adapter-tanstack/templates", path), "utf8"),
+    ]),
   );
-  expect(config).toContain("listedAnswers");
-  expect(withoutListed(config)).not.toContain("listedAnswers");
-  expect(withoutListed(config)).toContain("functionManifest(JSON.parse(");
-  const project = (text: string) => {
+  for (const [path, name] of Object.entries(names)) {
+    expect(texts[path]).toContain(name);
+    expect(withoutListed(path, texts[path] as string)).not.toMatch(/listed/i);
+  }
+  expect(withoutListed("src/router.tsx", texts["src/router.tsx"] as string)).toContain(
+    "    routeTree,\n",
+  );
+  expect(withoutListed("src/start.ts", texts["src/start.ts"] as string)).toContain(
+    "requestMiddleware: [trace, ownPages],",
+  );
+  const project = (edited: Record<string, string> = {}) => {
     const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
     dirs.push(dir);
     writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: Shop\n");
@@ -248,24 +262,33 @@ test("detach takes out the build's comparison with the list, or says how when th
     mkdirSync(join(dir, ".smithable"));
     writeFileSync(join(dir, ".smithable", "files.json"), '{"files":[]}');
     mkdirSync(join(dir, "src/kit"), { recursive: true });
-    writeFileSync(join(dir, "src/kit/listed-answers.ts"), "export {};\n");
-    writeFileSync(join(dir, "vite.config.ts"), text);
+    for (const kit of ["listed-answers.ts", "listed.server.ts"])
+      writeFileSync(join(dir, "src/kit", kit), "export {};\n");
+    for (const [path, text] of Object.entries({ ...texts, ...edited }))
+      writeFileSync(join(dir, path), text);
     return dir;
   };
-  const dir = project(config);
+  const dir = project();
   const io = captureIo();
   expect(detach(dir, io), io.stderr).toBe(0);
-  expect(readFileSync(join(dir, "vite.config.ts"), "utf8")).toBe(withoutListed(config));
+  for (const [path, text] of Object.entries(texts))
+    expect(readFileSync(join(dir, path), "utf8")).toBe(withoutListed(path, text));
   expect(readdirSync(join(dir, "src/kit"))).toEqual([]);
 
-  const edited = config.replace(
-    "    listedAnswers(import.meta.dirname),",
-    "    listedAnswers(here),",
-  );
-  const kept = project(edited);
-  const refused = captureIo();
-  expect(detach(kept, refused)).toBe(1);
-  expect(refused.stderr).toContain("vite.config.ts was edited");
-  expect(readFileSync(join(kept, "vite.config.ts"), "utf8")).toBe(edited);
-  expect(readdirSync(kept)).toContain("smithable.yml");
+  // One edited file stops it before any other is touched.
+  for (const [path, from, to] of [
+    ["vite.config.ts", "listedAnswers(import.meta.dirname)", "listedAnswers(here)"],
+    ["src/router.tsx", "listed(routeTree)", "listed(routeTree as never)"],
+    ["src/start.ts", "[trace, listed, ownPages]", "[listed, trace, ownPages]"],
+  ] as const) {
+    const edited = (texts[path] as string).replace(from, to);
+    expect(edited).not.toBe(texts[path]);
+    const kept = project({ [path]: edited });
+    const refused = captureIo();
+    expect(detach(kept, refused), path).toBe(1);
+    expect(refused.stderr).toContain(`${path} was edited`);
+    for (const [other, text] of Object.entries({ ...texts, [path]: edited }))
+      expect(readFileSync(join(kept, other), "utf8")).toBe(text);
+    expect(readdirSync(kept)).toContain("smithable.yml");
+  }
 });
