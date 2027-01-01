@@ -129,6 +129,14 @@ export const Route = createFileRoute("/added")({ server: { handlers: { GET, POST
 `,
   );
   put(
+    "src/routes/added-between.ts",
+    `import { createFileRoute } from "@tanstack/react-router";
+import { createMiddleware } from "@tanstack/react-start";
+const between = createMiddleware().server(() => new Response("let in") as never);
+export const Route = createFileRoute("/added-between")({ server: { middleware: [between] } });
+`,
+  );
+  put(
     "src/routes/added-page.tsx",
     `import { createFileRoute } from "@tanstack/react-router";
 import { addedNow } from "#/custom/added";
@@ -138,7 +146,12 @@ export const Route = createFileRoute("/added-page")({
 `,
   );
   const made = build();
-  for (const path of ["src/custom/added.ts", "src/routes/added.ts", "src/routes/added-page.tsx"])
+  for (const path of [
+    "src/custom/added.ts",
+    "src/routes/added.ts",
+    "src/routes/added-between.ts",
+    "src/routes/added-page.tsx",
+  ])
     rmSync(join(copy, path));
   put("vite.config.ts", config);
   expect(made.status, made.said).toBe(0);
@@ -151,7 +164,7 @@ export const Route = createFileRoute("/added-page")({
         )?.[1] ?? [],
     )[0];
   expect(id).toBeDefined();
-  const short = ["/added", "/ADDED", "/%61dded", "/added/", "/sv/added"];
+  const short = ["/added", "/ADDED", "/%61dded", "/added/", "/sv/added", "/added-between"];
   const answers = Object.fromEntries([
     ...short.flatMap((path) =>
       ["GET", "POST", "DELETE"].map((m) => [`${m} ${path}`, "404 refused"]),

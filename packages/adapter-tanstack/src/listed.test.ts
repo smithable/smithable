@@ -42,7 +42,7 @@ interface Route {
   options: {
     id?: string;
     component?: () => null;
-    server?: { handlers?: Record<string, unknown> };
+    server?: { handlers?: Record<string, unknown>; middleware?: unknown[] };
   };
   children?: Route[];
 }
@@ -106,6 +106,21 @@ test("a route answers its listed methods, a page is drawn, and the rest is a sho
         /^404 .*does not name the route \/added.*custom: Name/,
       );
   expect(warned).toContain("Not on the list of what the app answers: the route /added");
+});
+
+test("no route keeps middleware, which would answer before its handlers", async () => {
+  write(JSON.stringify({ entries }));
+  const { listedTree } = await load();
+  const between = { server: { middleware: [() => new Response("between")], handlers: {} } };
+  const tree = listedTree(
+    route("__root__", between, [
+      route("/orders/", { ...page, ...between }),
+      route("/added", between),
+    ]),
+  );
+  expect(tree.options.server).toBeUndefined();
+  for (const id of ["/orders/", "/added"])
+    expect(Object.keys(at(tree, id)?.options.server ?? {}), id).toEqual(["handlers"]);
 });
 
 test("a route under another is known by its whole name", async () => {

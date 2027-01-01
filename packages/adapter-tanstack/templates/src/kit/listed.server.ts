@@ -124,6 +124,8 @@ function hold(route: AnyRoute, id: string, listed: Listed): void {
   );
   if (was.children.length) route.children = kept;
   for (const child of kept) hold(child, name(child), listed);
+  // Middleware of a route runs before its handlers, and the app's own routes have none.
+  route.options.server = undefined;
   if (!id) return;
   const methods = listed.routes.get(id);
   const page = Boolean(route.options.component) && methods;
@@ -132,7 +134,6 @@ function hold(route: AnyRoute, id: string, listed: Listed): void {
       ? next()
       : refuse(methods ? `${request.method} at ${id}` : `the route ${id}`);
   route.options.server = {
-    ...route.options.server,
     handlers: {
       ...Object.fromEntries(
         Object.entries(was.handlers).filter(([method]) => methods?.has(method)),
