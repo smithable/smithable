@@ -5,6 +5,7 @@ import {
   type ContentIR,
   camel,
   closedLists,
+  type DrawingIR,
   type FieldContent,
   type FieldIR,
   humanize,
@@ -183,6 +184,8 @@ export interface GenerateOptions {
   ux?: UxIR;
   /** The project's own themes (themes/<name>.yml), which the ux file's preset may name. */
   themes?: ThemeIR[];
+  /** The project's drawings (drawings/<name>.yml), which a section's look may name. */
+  drawings?: DrawingIR[];
   /** Project plugins: their extra files (ARCHITECTURE §5.1). */
   plugins?: SpecPlugin[];
   /** Libraries for custom code, from smithable.context.yml: name → exact version. */

@@ -23,6 +23,10 @@ export const pages: SectionGenerator = {
     {
       files: ["src/kit/HeroPlace.tsx", "src/kit/WordShade.tsx"],
     },
+    // A section drawn by a drawing of the project's own.
+    {
+      files: ["src/kit/DrawnRecords.tsx", "src/kit/drawing-fits.ts"],
+    },
     // What a page or section of your own is asked in its address.
     {
       files: ["src/kit/page-input.ts"],

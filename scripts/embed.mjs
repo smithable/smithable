@@ -8,6 +8,7 @@
 // The sources are what Git lists, so an ignored file is in no app. A new file that is not ignored is
 // embedded while writing; --check leaves it out, so after a build it names it until it is added.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -111,7 +112,8 @@ function writeTemplates(entries) {
       "/",
     );
     const file = `${module}.ts`;
-    const name = `template${imports.length}`;
+    // Escape the separator itself too, so different paths cannot name the same import.
+    const name = `template_${key.replace(/[^A-Za-z0-9]/gu, (char) => `$${char.codePointAt(0).toString(16)}$`)}`;
     paths.add(join(repo, root, file));
     output(`${root}/${file}`, `${header}\nexport default ${JSON.stringify(text)};\n`);
     imports.push(`import ${name} from ${JSON.stringify(`./${module}.js`)};`);
@@ -211,17 +213,23 @@ for (const [, files] of assets) {
     assetCounts.set(payload, (assetCounts.get(payload) ?? 0) + 1);
   }
 }
-const sharedAssets = [...assetCounts.keys()].filter((payload) => assetCounts.get(payload) > 1);
-const sharedAssetIndices = new Map(sharedAssets.map((payload, index) => [payload, index]));
-const sharedAssetDeclaration = sharedAssets.length
-  ? `const SHARED_STARTER_ASSETS = ${JSON.stringify(sharedAssets)} as const;\n\n`
+// Name shared bytes independently of where a starter first uses them.
+const sharedAssets = new Map(
+  [...assetCounts]
+    .filter(([, count]) => count > 1)
+    .map(([payload]) => [payload, `asset_${createHash("sha256").update(payload).digest("hex")}`]),
+);
+const sharedAssetRows = [...sharedAssets]
+  .map(([payload, name]) => `  ${name}: ${JSON.stringify(payload)},`)
+  .sort();
+const sharedAssetDeclaration = sharedAssetRows.length
+  ? `const SHARED_STARTER_ASSETS = {\n${sharedAssetRows.join("\n")}\n} as const;\n\n`
   : "";
 const assetBody = assets
   .map(([name, files]) => {
     const entries = Object.entries(files).map(([path, payload]) => {
-      const index = sharedAssetIndices.get(payload);
-      const value =
-        index === undefined ? JSON.stringify(payload) : `SHARED_STARTER_ASSETS[${index}]`;
+      const shared = sharedAssets.get(payload);
+      const value = shared ? `SHARED_STARTER_ASSETS.${shared}` : JSON.stringify(payload);
       return `${JSON.stringify(path)}:${value}`;
     });
     return `  ${JSON.stringify(name)}: {${entries.join(",")}},`;

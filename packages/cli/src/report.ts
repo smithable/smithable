@@ -221,7 +221,7 @@ export interface Feedback {
   failure?: Report;
 }
 
-/** The spec files as a report sends them: the five files and the themes, addresses left out. */
+/** The spec files as a report sends them: the five files, the themes and the drawings, addresses left out. */
 export function specFilesOf(dir: string): Record<string, string> {
   const files: Record<string, string> = {};
   // Each as the project's own file: one that is not (a link put in the tree) is left out, and so
@@ -234,9 +234,12 @@ export function specFilesOf(dir: string): Record<string, string> {
     files[name] = redact(bytes.toString("utf8"));
   };
   for (const name of Object.values(SPEC_FILES)) add(name);
-  const themes = join(dir, "themes");
-  if (existsSync(themes))
-    for (const name of readdirSync(themes).filter((f) => f.endsWith(".yml"))) add(`themes/${name}`);
+  for (const folder of ["themes", "drawings"]) {
+    const at = join(dir, folder);
+    if (existsSync(at))
+      for (const name of readdirSync(at).filter((f) => f.endsWith(".yml")))
+        add(`${folder}/${name}`);
+  }
   return files;
 }
 

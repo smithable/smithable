@@ -338,6 +338,9 @@ export interface SectionLook {
   field?: string;
   /** Its cards, a cards look by name (look-plugins.ts) or none: the theme's card, opaque. */
   cards?: string;
+  /** A records section's cards drawn by a drawing of the project's (drawings/<name>.yml); where it
+   * does not fit, the section is as the other keys say. */
+  drawing?: string;
   /** A hero shows the app logo in place of its visible title. */
   mark?: "title" | "logo";
   /** A cover or photo hero's wash over its picture: the brand's, a dark scrim (look-gap §4), or

@@ -110,6 +110,22 @@ export function SectionAppearance({
             return null;
           if (key === "eyebrow" && !sections.some((s) => s.kind === "contact") && !current)
             return null;
+          // A drawing is chosen by its name elsewhere; here it is said, with the way back.
+          if (values === "drawing")
+            return !current ? null : (
+              <div key={`${section.name}.${key}`} className="flex items-center gap-2">
+                <span className="flex-1">
+                  {label}: {humanize(String(current))}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void set("default")}
+                  className="h-8 rounded border border-line px-2 text-xs"
+                >
+                  Use the ordinary look
+                </button>
+              </div>
+            );
           if (values === "unit")
             return !["ledger", "dates"].includes(ux.looks?.[section.name]?.layout ?? "") ? null : (
               <FigureChoice

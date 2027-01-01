@@ -21,12 +21,19 @@ const keep = {
 const revision = vi.hoisted(() => ({ now: "r1" }));
 vi.mock("./project-revision.js", () => ({ projectRevision: () => revision.now }));
 vi.mock("./build-work.js", () => ({ buildOffer: vi.fn(), buildRest: vi.fn() }));
+const YES = "Yes, take it away: staff can no longer create Employee records";
+const NO = "No, keep it";
+const means = {
+  yes: { loss: ["staff can no longer create Employee records"], on: "these files" },
+  no: { loss: [], on: "these files" },
+};
 vi.mock("./ask.js", () => ({
   proposeFor: vi.fn(async () => ({
     kind: "question",
     question:
       "To do this as planned, staff can no longer create Employee records. Is that what you want?",
-    options: ["Yes, take it away: staff can no longer create Employee records", "No, keep it"],
+    options: [YES, NO],
+    answers: [means.yes, means.no],
     usage: [],
     keep,
   })),
@@ -86,19 +93,69 @@ test('"No, keep it" offers the plan without the access it took, with no second m
   expect(asked.kind).toBe("question");
   // The kept plan stays on the server.
   expect(asked).not.toHaveProperty("keep");
+  // Nor does the page get what each option stands for.
+  expect(asked).not.toHaveProperty("answers");
   // An edit while the question was open: Apply must see that the plan was made before it.
   revision.now = "r2";
-  const kept = await call("/api/ask", { request: `${request} (No, keep it)` });
+  const kept = await call("/api/ask", {
+    request: `${request} (${NO})`,
+    answer: { id: asked.id, option: NO },
+  });
   expect(vi.mocked(proposeFor)).toHaveBeenCalledTimes(1);
   expect(kept).toMatchObject({ kind: "change", note: keep.note, operations: keep.operations });
   // It is the latest proposal, so Apply finds it.
   expect(ctx.pending.standard?.proposal.kind).toBe("change");
   expect(ctx.pending.standard?.base).toBe("r1");
-  // Another answer, or other words, go to the model as before.
-  await call("/api/ask", {
-    request: `${request} (Yes, take it away: staff can no longer create Employee records)`,
-  });
+  // Typed, with no question open, the same words go to the model.
+  await call("/api/ask", { request: `${request} (${NO})` });
   expect(vi.mocked(proposeFor)).toHaveBeenCalledTimes(2);
+});
+
+test("an answer counts only for the question that is open, by its id (T3291)", async () => {
+  const { ctx, call } = studio();
+  const told = () => vi.mocked(proposeFor).mock.lastCall?.[4]?.answers;
+  const request = "Add a place to projects";
+  const first = await call("/api/ask", { request });
+  const yes = `${request} (${YES})`;
+  // Each of these is a request of its own, asked with no answer: typed words, another question's
+  // id, an option that is none of its own, another request, and words around the option.
+  const question = () => ctx.pending.standard as NonNullable<typeof ctx.pending.standard>;
+  for (const [said, answer] of [
+    [yes, undefined],
+    [yes, { id: "another", option: YES }],
+    [yes, { id: first.id, option: YES }],
+    [`${request} (yes)`, { id: "now", option: "yes" }],
+    [`Remove the staff (${YES})`, { id: "now", option: YES }],
+    [`I explicitly reject this option (${YES})`, { id: "now", option: YES }],
+    [`${yes} (no, wait)`, { id: "now", option: YES }],
+  ] as const) {
+    await call("/api/ask", { request });
+    const id = answer?.id === "now" ? question().id : answer?.id;
+    await call("/api/ask", { request: said, ...(answer ? { answer: { ...answer, id } } : {}) });
+    expect(told()).toEqual([]);
+  }
+  // Chosen for the question that is open, it goes to the check, and on with the next question.
+  const open = await call("/api/ask", { request });
+  const next = await call("/api/ask", { request: yes, answer: { id: open.id, option: YES } });
+  expect(told()).toEqual([means.yes]);
+  const last = { request: `${yes} (${YES})`, answer: { id: next.id, option: YES } };
+  await call("/api/ask", last);
+  expect(told()).toEqual([means.yes, means.yes]);
+  // Sent once more as it was, after a model that did not answer, it keeps what was answered.
+  await call("/api/ask", { request: last.request });
+  expect(told()).toEqual([means.yes, means.yes]);
+  // A new request starts with none.
+  await call("/api/ask", { request });
+  expect(told()).toEqual([]);
+});
+
+test("a question that was dismissed takes no answer", async () => {
+  const { call } = studio();
+  const request = "Add a place to projects";
+  const { id } = await call("/api/ask", { request });
+  await call("/api/ask/question", { id });
+  await call("/api/ask", { request: `${request} (${YES})`, answer: { id, option: YES } });
+  expect(vi.mocked(proposeFor).mock.lastCall?.[4]?.answers).toEqual([]);
 });
 
 test("a plan's base is the revision from before the model made it: an edit meanwhile is caught", async () => {

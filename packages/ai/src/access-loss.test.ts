@@ -25,13 +25,10 @@ const files = (ops: { op: string; args: Record<string, unknown> }[]) => {
   return result.files;
 };
 
-test("visitors losing a public read is a loss, whatever the request says", () => {
+test("visitors losing a public read is a loss", () => {
   const before = files([{ op: "setPublic", args: { pages: [], read: ["Customer"] } }]);
   const after = files([{ op: "setPublic", args: { pages: [], read: [] } }]);
-  for (const request of ["add a phone number to customers", "hide customers from the navigation"])
-    expect(lostAccess(before, after, request)).toEqual([
-      "visitors can no longer read Customer records",
-    ]);
+  expect(lostAccess(before, after)).toEqual(["visitors can no longer read Customer records"]);
 });
 
 test("a model renamed and then narrowed is compared with what it was", () => {
@@ -40,16 +37,11 @@ test("a model renamed and then narrowed is compared with what it was", () => {
     op: "grant",
     args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
   };
-  expect(
-    lostAccess({ spec, auth }, files([rename, narrow]), "rename customers to clients", [
-      rename,
-      narrow,
-    ]),
-  ).toEqual(["sales can no longer create Client (was Customer) records"]);
+  expect(lostAccess({ spec, auth }, files([rename, narrow]), [], [rename, narrow])).toEqual([
+    "sales can no longer create Client (was Customer) records",
+  ]);
   // Renamed alone: nothing lost.
-  expect(
-    lostAccess({ spec, auth }, files([rename]), "rename customers to clients", [rename]),
-  ).toEqual([]);
+  expect(lostAccess({ spec, auth }, files([rename]), [], [rename])).toEqual([]);
 });
 
 test("a name renamed away and used again names a new model, with nothing lost", () => {
@@ -57,9 +49,7 @@ test("a name renamed away and used again names a new model, with nothing lost", 
     { op: "renameModel", args: { from: "Customer", to: "Client" } },
     { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
   ];
-  expect(lostAccess({ spec, auth }, files(plan), "rename customers, add a new kind", plan)).toEqual(
-    [],
-  );
+  expect(lostAccess({ spec, auth }, files(plan), [], plan)).toEqual([]);
 });
 
 test("a new model under a reused name, renamed again, stays new", () => {
@@ -68,7 +58,7 @@ test("a new model under a reused name, renamed again, stays new", () => {
     { op: "addModel", args: { model: "Customer", fields: { name: "string" } } },
     { op: "renameModel", args: { from: "Customer", to: "Prospect" } },
   ];
-  expect(lostAccess({ spec, auth }, files(plan), "rename, add, rename", plan)).toEqual([]);
+  expect(lostAccess({ spec, auth }, files(plan), [], plan)).toEqual([]);
 });
 
 test("a model given another's name is named with what it was, so a yes to one is no yes to the other", () => {
@@ -78,7 +68,7 @@ test("a model given another's name is named with what it was, so a yes to one is
     op: "grant",
     args: { role: "sales", what: "create", names: ["Order", "FollowUp"] },
   };
-  expect(lostAccess({ spec, auth }, files([first]), "", [first])).toEqual([
+  expect(lostAccess({ spec, auth }, files([first]), [], [first])).toEqual([
     "sales can no longer create Customer records",
   ]);
   const plan = [
@@ -86,7 +76,7 @@ test("a model given another's name is named with what it was, so a yes to one is
     { op: "renameModel", args: { from: "FollowUp", to: "Customer" } },
     { op: "grant", args: { role: "sales", what: "create", names: ["Order", "Client"] } },
   ];
-  expect(lostAccess({ spec, auth }, files(plan), "", plan)).toEqual([
+  expect(lostAccess({ spec, auth }, files(plan), [], plan)).toEqual([
     "sales can no longer create Customer (was FollowUp) records",
   ]);
 });
@@ -103,12 +93,12 @@ test("a role's read given to everyone instead is no loss for that role", () => {
   ];
   const after = applyOperations(before, opened);
   if (!after.ok) throw new Error(after.message);
-  expect(lostAccess(before, after.files, "", opened)).toEqual([]);
+  expect(lostAccess(before, after.files, [], opened)).toEqual([]);
   // Taken away without opening it: a loss.
   const taken = [opened[0] as (typeof opened)[number]];
   const closed = applyOperations(before, taken);
   if (!closed.ok) throw new Error(closed.message);
-  expect(lostAccess(before, closed.files, "", taken)).toEqual([
+  expect(lostAccess(before, closed.files, [], taken)).toEqual([
     "sales can no longer read Order records other than their own",
   ]);
 });
@@ -122,7 +112,7 @@ test("a public read withdrawn names each role left without it, so two plans read
   const plan = (ops: { op: string; args: Record<string, unknown> }[]) => {
     const after = applyOperations(before, ops);
     if (!after.ok) throw new Error(after.message);
-    return lostAccess(before, after.files, "", ops);
+    return lostAccess(before, after.files, [], ops);
   };
   const closed = { op: "setPublic", args: { pages: [], read: [] } };
   // Sales keeps it by a grant: only visitors lose it.

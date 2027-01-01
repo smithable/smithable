@@ -286,6 +286,12 @@ outgoing:
   );
   expect(at("src/db/schema.ts")).toContain('"mail_threads"');
   const outgoing = at("src/generated/outgoing.server.ts");
+  // A message belongs to its first record, even when two arrive in the same second.
+  expect(route).toContain("orderBy(asc(mailThreads.at), asc(mailThreads.id))");
+  expect(outgoing).toContain(
+    "eq(schema.mailThreads.model, model), eq(schema.mailThreads.messageId, got)",
+  );
+  expect(outgoing).toContain("if (got && !known)");
   expect(outgoing).toContain("tag: `[${app.name} #${record}]`,");
   expect(outgoing).toContain(
     'thread: thread(tx, "Request", r.id as number, process.env.INCOMING_SUPPORT_ADDRESS),',

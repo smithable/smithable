@@ -1,0 +1,8 @@
+id: picture-addresses
+title: The server treated some picture addresses differently from others.
+severity: security
+exposure: A picture opened on its own could be treated as a page.
+introduced: unknown
+affects:
+  features: [any]
+migration: none

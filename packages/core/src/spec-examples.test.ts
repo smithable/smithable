@@ -4,6 +4,7 @@ import reference from "../../../docs/spec/v0.1.md?raw";
 import { validateAuth } from "./auth.js";
 import { validateContent } from "./content.js";
 import { validateContext } from "./context-file.js";
+import { parseDrawing } from "./drawing.js";
 import { validateKept } from "./kept-rules.js";
 import { validateSpec } from "./spec.js";
 import { parseTheme } from "./theme.js";
@@ -80,6 +81,7 @@ pages:
     landing:
       hero:
       classes: { records: Session }
+      members: { records: Session }
       story: { text: }
       services: { records: Service }
       features:
@@ -139,6 +141,7 @@ test("the companion examples are read by their parsers", () => {
     context: (text) => validateContext({ path: "smithable.context.yml", text }),
     kept: (text) => validateKept({ path: "smithable.kept.yml", text }).diagnostics,
     theme: (text) => parseTheme({ path: "themes/forest.yml", text }).diagnostics,
+    drawing: (text) => parseDrawing({ path: "drawings/pinned-cards-v1.yml", text }).diagnostics,
   };
   const seen = new Set<string>();
   const refused: string[] = [];
@@ -148,9 +151,11 @@ test("the companion examples are read by their parsers", () => {
     const file =
       part === "### Themes"
         ? "theme"
-        : section === "## Access"
-          ? "auth"
-          : /smithable\.(content|auth|ux|context|kept)\.yml/.exec(section)?.[1];
+        : part.startsWith("### Drawings")
+          ? "drawing"
+          : section === "## Access"
+            ? "auth"
+            : /smithable\.(content|auth|ux|context|kept)\.yml/.exec(section)?.[1];
     if (!file) {
       // What is not read as a companion file must be of smithable.yml: a companion's own key here
       // says the example needs its file named above.
