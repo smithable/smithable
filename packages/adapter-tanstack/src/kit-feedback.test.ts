@@ -172,7 +172,7 @@ test("server search has distinct loading, failure, and empty states and leaves t
     .mockResolvedValueOnce([]);
   const box = await searchCombobox(search);
 
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   expect(search).toHaveBeenCalledExactlyOnceWith("");
   await vi.advanceTimersByTimeAsync(0);
@@ -198,7 +198,7 @@ test("server search has distinct loading, failure, and empty states and leaves t
 
 test("clearing an optional choice by deleting its label works after the default search fails", async () => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
-  box.event("onFocus");
+  box.event("onClick");
   box.event("onChange", { target: { value: "" } });
   await Promise.resolve();
   expect(box.status()).toBe("Could not search for options. Please try again.");
@@ -212,7 +212,7 @@ test.each([
   { name: "cancelled edit", props: {}, edit: true, cancel: true },
 ])("a failed search preserves the choice for a $name", async ({ props, edit, cancel }) => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")), props);
-  box.event("onFocus");
+  box.event("onClick");
   if (edit) box.event("onChange", { target: { value: "" } });
   expect(box.status()).toBe("Loading…");
   await Promise.resolve();
@@ -225,7 +225,7 @@ test.each([
 
 test("the explicit Clear button still works after a search fails", async () => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   await Promise.resolve();
   expect(box.status()).toBe("Could not search for options. Please try again.");
@@ -246,7 +246,7 @@ test("reopening searches immediately and only shows the fresh response", async (
     .mockReturnValueOnce(late.promise)
     .mockReturnValueOnce(fresh.promise);
   const box = await searchCombobox(search);
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(0);
   expect(box.options()).toHaveLength(1);
@@ -257,7 +257,7 @@ test("reopening searches immediately and only shows the fresh response", async (
   expect(search).toHaveBeenNthCalledWith(2, "old query");
   box.event("onBlur");
   box.draw();
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   expect(search).toHaveBeenNthCalledWith(3, "");
   expect(box.options()).toHaveLength(0);
@@ -300,7 +300,9 @@ async function companyBox(props: Props = {}, search?: unknown) {
 
 test("Enter in an untouched reference field keeps the choice and is left to the form (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
+  expect(box.options()).toHaveLength(0);
+  expect(box.press("Enter")).toBe(true);
+  box.event("onClick");
   expect(box.options()).toHaveLength(4);
   expect(box.marked()).toBeUndefined();
   expect(box.press("Enter")).toBe(true);
@@ -310,7 +312,7 @@ test("Enter in an untouched reference field keeps the choice and is left to the 
 
 test("an untouched reference field that searches the server marks nothing when the rows arrive (T5164)", async () => {
   const box = await companyBox({}, vi.fn().mockResolvedValue(companies));
-  box.event("onFocus");
+  box.event("onClick");
   box.draw();
   await vi.waitFor(() => expect(box.options()).toHaveLength(4));
   expect(box.marked()).toBeUndefined();
@@ -320,7 +322,6 @@ test("an untouched reference field that searches the server marks nothing when t
 
 test("an arrow starts from the chosen option, or from an end when none is chosen (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
   box.press("ArrowDown");
   expect(box.marked()).toBe("Carlsson");
   box.press("ArrowDown");
@@ -334,7 +335,6 @@ test("an arrow starts from the chosen option, or from an end when none is chosen
 
   hooks.values.clear();
   const empty = await companyBox({ value: "" });
-  empty.event("onFocus");
   empty.press("ArrowUp");
   expect(empty.marked()).toBe("Dahl");
   empty.press("Escape");
@@ -344,7 +344,6 @@ test("an arrow starts from the chosen option, or from an end when none is chosen
 
 test("typing marks the first match, and text without a match does not save the form (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
   box.event("onChange", { target: { value: "a" } });
   expect(box.marked()).toBe("Aaltonen");
   // Typed back to the chosen name: as if untouched.
@@ -367,7 +366,7 @@ test("the marked option scrolls into view (T5164)", async () => {
       scrolled.push(i);
     },
   }));
-  box.event("onFocus");
+  box.event("onClick");
   const [listbox] = byRole(box.draw(), "listbox");
   if (!listbox) throw new Error("the list is missing");
   (listbox.props.ref as { current: unknown }).current = { children };
@@ -383,7 +382,6 @@ test("the marked option scrolls into view (T5164)", async () => {
 test("a click opens the list again after a choice and after Escape (T5164)", async () => {
   const box = await companyBox();
   const isOpen = () => box.input()["aria-expanded"];
-  box.event("onFocus");
   box.press("ArrowDown");
   box.press("Enter");
   expect(isOpen()).toBe(false);
@@ -1665,7 +1663,7 @@ test("a choice from a search keeps its name when the next search does not includ
     .mockResolvedValue([]);
   const props = { value: "", options: [] };
   const box = await searchCombobox(search, props);
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(0);
   expect(box.options()).toHaveLength(1);
@@ -1674,7 +1672,7 @@ test("a choice from a search keeps its name when the next search does not includ
   expect(box.onChange).toHaveBeenCalledExactlyOnceWith("5000");
   props.value = "5000";
   expect(box.input().value).toBe("Last client");
-  box.event("onFocus");
+  box.event("onClick");
   box.event("onChange", { target: { value: "different" } });
   expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(250);
