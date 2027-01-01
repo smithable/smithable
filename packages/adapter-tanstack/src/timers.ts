@@ -303,6 +303,7 @@ function writeTimers(ir: SpecIR, t: Texts, called: Called): string {
       const shiftMs = offset ? (sign === "-" ? -1 : 1) * offset.amount * UNIT_MS[offset.unit] : 0;
       const {
         query,
+        ahead,
         instant: at,
         date,
         prelude,
@@ -383,6 +384,17 @@ ${
     if ((madeUp || expired || arrivedLate) && summary.records.length < 20) summary.records.push(label);
   }
   return summary;
+};
+
+/** When ${timer.name} next has a record due after \`now\`. */
+const ${camel(timer.name)}Next = (now: number): number | undefined => {${prelude}
+  let next: number | undefined;
+  for (const row of ${ahead}) {
+    if (row.at == null) continue;
+    const due = ${instant}${shift};
+    if (due > now && (next === undefined || due < next)) next = due;
+  }
+  return next;
 };
 ${forRecord}`;
     }
@@ -481,7 +493,8 @@ const ${camel(timer.name)}Timer: ClockTimer = {
     drizzle.add("ne");
   }
   use("#/kit/zoned", "instantOf", "wallTime");
-  use("#/kit/clock", "latestMoment", "tooSoonAfterRecovery", "type Clock");
+  use("#/kit/clock", "latestMoment", "nextMoment", "tooSoonAfterRecovery", "type Clock");
+  use("#/kit/next-due.server", "nextDue");
   use("./app", "app");
   const record = ir.timers.filter((x) => x.schedule.kind === "record");
   const clock = ir.timers.filter((x) => x.schedule.kind !== "record");
@@ -812,6 +825,8 @@ const RECORD_TIMERS: Record<string, RecordTimer> = {${record.map((x) => `\n  ${J
 };
 const CLOCK_TIMERS: Record<string, ClockTimer> = {${clock.map((x) => `\n  ${JSON.stringify(x.name)}: ${camel(x.name)}Timer,`).join("")}
 };
+/** When each record timer next has a record due. */
+const RECORD_NEXT: ((now: number) => number | undefined)[] = [${record.map((x) => `${camel(x.name)}Next`).join(", ")}];
 /** The model of each timer that runs for records. */
 const MODELS: Record<string, string> = {${ir.timers.flatMap((x) => (x.on ? [`\n  ${JSON.stringify(x.name)}: ${JSON.stringify(x.on)},`] : [])).join("")}
 };
@@ -970,10 +985,41 @@ export async function runTimer(name: string, now = clockNow()): Promise<number> 
     .all().length;
 }
 
+/** Each clock timer's next time, worked out again only when it has come. */
+const ahead = new Map<string, number>();
+
+/** When the next timer is due, by the records as they are now; undefined when none is. */
+export function nextTime(now = clockNow()): number | undefined {
+  const times = RECORD_NEXT.map((next) => next(now.getTime()));
+  for (const [name, { clock }] of Object.entries(CLOCK_TIMERS)) {
+    const known = ahead.get(name);
+    // One with no time within a year is looked at again then.
+    const until = new Date(now.getTime() + 366 * DAY);
+    const at = known !== undefined && known > now.getTime() ? known : (nextMoment(clock, now, until, app.timeZone) ?? until.getTime());
+    ahead.set(name, at);
+    times.push(at);
+  }
+  const first = Math.min(...times.filter((time) => time !== undefined));
+  return Number.isFinite(first) ? first : undefined;
+}
+
 // Every minute in production, from a second past the minute.
 if (import.meta.env.SSR && import.meta.env.PROD) {
-  const next = () =>
-    setTimeout(() => void tick().catch((error) => log.error("The timers' tick failed", { error })).finally(next), 60_000 - (Date.now() % 60_000) + 1000).unref();
+  const minute = async () => {
+    try {
+      await tick();
+    } catch (error) {
+      log.error("The timers' tick failed", { error });
+    }
+    try {
+      nextDue("timers", nextTime());
+    } catch (error) {
+      log.error("When the next timer is due could not be worked out", { error });
+    }
+    next();
+  };
+  const next = () => setTimeout(() => void minute(), 60_000 - (Date.now() % 60_000) + 1000).unref();
+  nextDue("timers", "starting");
   // Part of no request, also when one loaded this module.
   outsideTrace(next);
 }
@@ -988,7 +1034,7 @@ function recordQuery(
   drizzle: Set<string>,
   shiftMs: number,
   notificationOnly: boolean,
-): { query: string; instant: string; date: boolean; prelude: string } {
+): { query: string; ahead: string; instant: string; date: boolean; prelude: string } {
   const schedule = timer.schedule as Extract<TimerIR["schedule"], { kind: "record" }>;
   const table = tableRef(model);
   const [first, second] = schedule.path;
@@ -1039,7 +1085,13 @@ function recordQuery(
         `relatedUpdatedAt: ${targetTable}.updatedAt`,
       );
   }
+  // What lies ahead, the earliest first. Of dates a few: one a little before the window may head them.
+  const after = date
+    ? `gte(${column}, ${day(`now - (${shiftMs}) - ${4 * UNIT_MS.day}`)})`
+    : `gt(${column}, new Date(now - (${shiftMs})))`;
+  const ahead = [...conditions.slice(1).filter((c) => !bounds.includes(c)), after];
   return {
+    ahead: `db.selectDistinct({ at: ${column} }).from(${table})${join}.where(and(${ahead.join(", ")})).orderBy(${column}).limit(${date ? 10 : 1}).all()`,
     query: `db.select({ ${columns.join(", ")} }).from(${table})${join}${where}.all()`,
     // A date is its day's start in the app's zone.
     instant: date ? "instantOf(`${row.at}T00:00`, app.timeZone).getTime()" : "row.at.getTime()",

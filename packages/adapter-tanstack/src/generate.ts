@@ -872,6 +872,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         ],
       },
       {
+        // When the app next has something to do by itself: its daily jobs (hooks.ts) and its timers.
+        files: ["src/kit/next-due.server.ts"],
+        used: ({ ir }) => ir.models.length > 0 || ir.timers.length > 0,
+      },
+      {
         // Numbers counting up (orders.md §4): the counter a record's number is taken from.
         files: ["src/kit/sequence.server.ts"],
         used: ({ ir }) => ir.models.some((m) => m.fields.some((f) => f.sequence)),

@@ -1,0 +1,8 @@
+id: timers-while-asleep
+title: An app that its host puts to sleep when nobody visits did not say when its next timer was due, so a reminder or a planned post waited for the next visit.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [section:timers]
+migration: none
