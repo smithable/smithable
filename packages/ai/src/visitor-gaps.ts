@@ -1,11 +1,14 @@
 // A plan that opens a page to visitors and leaves its records closed to them (T4654): "Visitors may
 // see projects" once opened the page alone, and Smith said they could see every project. Found by
 // the validator's own rule, never by reading the request, and put to the person as one question:
-// opening records to the internet is theirs to say, and the yes names the records it opens.
+// opening records to the internet is theirs to say, and the yes names the records it opens. Where a
+// form was asked for, nothing is to be read: a page that would list what visitors send is a wrong
+// plan, never a question (T7222).
 import {
   type ClosedRecords,
   closedRecords,
   type Effect,
+  formForVisitors,
   humanize,
   listed,
   type OperationArgs,
@@ -14,6 +17,7 @@ import {
   validateSpec,
   visitorWarnings,
 } from "@smithable/core";
+import { formOpen, isMessage, offersForm, reaches, wantsForm } from "./visitor-form.js";
 
 const parsed = (files: ProjectFiles) => {
   const ir = validateSpec(
@@ -128,7 +132,33 @@ export function visitorGap(
         problem: `It lets visitors read ${listed(extra)} records, which the person did not agree to. Leave them out of "read".`,
       };
   }
-  const gaps = opened(was, is, effects);
+  const bare = withoutGapAnswer(request);
+  // Smith's own offer of a form opens what visitors send to nobody, whatever the plan says.
+  if (offersForm(bare)) {
+    const had = was?.auth.public.read ?? [];
+    const sent = is.auth.public.read.filter((m) => !had.includes(m) && takesIn(is, m));
+    if (sent.length)
+      return {
+        problem: `It lets visitors read ${listed(sent)} records, and they only asked for a form to send one. Leave them out of "read".`,
+      };
+  }
+  let gaps = opened(was, is, effects);
+  if (gaps.length && wantsForm(bare)) {
+    // Opened for adding alone, such a page is the form itself and shows no list.
+    gaps = gaps.filter(({ page }) => {
+      const at = is.ir.pages.find((p) => p.id === page);
+      return !at || !formForVisitors(at, is.auth);
+    });
+    // Where the plan gives them their form, another page that lists people is a question as ever.
+    const placed = formOpen(after) !== undefined;
+    const wrong = (m: string) => is.auth.public.create.includes(m) || (!placed && takesIn(is, m));
+    const lists = gaps.find(({ models }) => models.some(wrong));
+    const model = lists?.models.find(wrong);
+    if (lists && model)
+      return {
+        problem: `It opens the ${humanize(lists.page).toLowerCase()} page to visitors, which lists ${model} records, where a form to send one was asked for. Leave that page closed, and put the form on a page visitors open: addSection with section "contact" and form "${model}", and ${model} in "create" (setPublic), never in "read".`,
+      };
+  }
   if (!gaps.length) return undefined;
   const models = [...new Set(gaps.flatMap((g) => g.models))];
   const names = models.map(named);
@@ -140,11 +170,20 @@ export function visitorGap(
   const known = new Set(is.warnings.map((w) => w.says));
   const shows = (open && parsed(open)?.warnings.filter((w) => !known.has(w.says))) || [];
   const pages = gaps.map((g) => humanize(g.page).toLowerCase());
+  // What visitors send in with their own address or number is closed unless the owner insists.
+  const personal = is.ir.models.some(
+    (m) => models.includes(m.name) && is.auth.public.create.includes(m.name) && reaches(m),
+  );
+  const answers = [gapYes(names), gapNo(names)];
   return {
     question: [
       `Visitors could open the ${listed(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${listed(names)} records are closed to them, so they would find none there. Should visitors be able to read every ${listed(names)} record?`,
       ...shows.map((w) => `If so: ${w.says}`),
     ].join(" "),
-    options: [gapYes(names), gapNo(names)],
+    options: personal ? answers.reverse() : answers,
   };
 }
+
+/** Whether a kind of record is what visitors send: they may add it, or it has a message's shape. */
+const takesIn = ({ ir, auth }: Parsed, name: string) =>
+  auth.public.create.includes(name) || ir.models.some((m) => m.name === name && isMessage(m));

@@ -9,6 +9,7 @@ import {
   checkStyleRule,
   type Effect,
   forModels,
+  humanize,
   newVisitorWarnings,
   type OperationArgs,
   operationsFor,
@@ -65,6 +66,7 @@ import {
 } from "./provider.js";
 import { smallTalk } from "./small-talk.js";
 import { withoutUnwritten } from "./unwritten-actions.js";
+import { formOpen, offeredForm, offersForm, visitorForm, wantsForm } from "./visitor-form.js";
 import { visitorGap, withoutGapAnswer } from "./visitor-gaps.js";
 
 export interface ProposedOperation {
@@ -395,13 +397,26 @@ export function proposeByRule(
   { ir, bare } = readRequest(options),
 ): Proposal | undefined {
   const { files } = options;
+  // Smith's own offer of a form, pressed (T7222): the form goes in by the step a draft's does, and
+  // it is there already only when visitors can open it and send it.
+  const offered = ir && offeredForm(files, bare);
+  const there = offered && formOpen(files, offered.model);
+  if (there)
+    return {
+      kind: "answer",
+      text: `Visitors have that form already: it is on the ${humanize(there).toLowerCase()} page.`,
+      concepts: [],
+      usage: [],
+      generator: "visitor form",
+    };
+  const form = offered && visitorForm(files, { ...offered, opens: true });
   // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
   // operations get the same dry run and host check; when they do not apply, a model reads it.
   // Tier 0 for small talk: a greeting or thanks is answered like a chat, by rule (A 151).
-  const talk = smallTalk(options.request, ir);
+  const talk = offered ? undefined : smallTalk(options.request, ir);
   if (talk) return { kind: "answer", text: talk, concepts: [], usage: [], generator: "small talk" };
   // Tier 0 for questions: what the spec answers on its own (who can, what is, is it public…).
-  const answered = ir && questionTier(files, ir, options.request);
+  const answered = ir && !offered && questionTier(files, ir, options.request);
   if (answered)
     return {
       kind: "answer",
@@ -410,10 +425,12 @@ export function proposeByRule(
       usage: [],
       generator: answered.rule,
     };
-  const phrased = ir && phraseTier(files, ir, bare);
+  const phrased = form
+    ? { operations: form.operations, rule: "visitor form" }
+    : ir && !offered && phraseTier(files, ir, bare);
   // The rules read it and it cannot be done as asked (the field is there already, no field has
   // that name): the reason, not a model that would meet the same.
-  const why = phrased || !ir ? undefined : refusalTier(files, ir, bare);
+  const why = phrased || !ir || offered ? undefined : refusalTier(files, ir, bare);
   if (why) return { kind: "none", reason: why.refusal, usage: [] };
   if (phrased) {
     const { checked, ask, beyond } = settled(
@@ -604,6 +621,7 @@ export async function proposeChange(options: {
   let waited: ModelTimeoutError | undefined;
   if (
     first &&
+    !offersForm(bare) &&
     !looksLikeInstruction(options.request) &&
     (looksLikeQuestion(options.request) || matchesNothing)
   ) {
@@ -702,6 +720,17 @@ export async function proposeChange(options: {
         [text, ...leftLines(namedAfter(named, answer, [ALREADY, ...steps]))]
           .filter(Boolean)
           .join("\n\n");
+      // "Already done" of a form is so only when visitors can open one and send it (T7222): a
+      // contact section without a form says how to reach the team and takes nothing in.
+      if (
+        /^already done\b/i.test((answer.kind === "none" ? answer.reason : answer.text) ?? "") &&
+        wantsForm(bare) &&
+        !formOpen(files)
+      ) {
+        problem = NO_FORM_YET;
+        again(answer);
+        continue;
+      }
       if (answer.kind === "answer" && answer.text)
         return { kind: "answer", text: beside(answer.text), concepts: [], usage };
       if (answer.kind === "question" && answer.question)
@@ -1018,6 +1047,8 @@ function questionTier(files: ProjectFiles, ir: SpecIR, request: string) {
   return answerQuestion(ir, request, auth, content);
 }
 
+const NO_FORM_YET =
+  "No page that visitors can open has a form they can send; a contact section has one only when it names it (form).";
 const NOTHING = "This changes nothing.";
 /** Said when a model's plan came to nothing: that is his failing, not that it cannot be done. */
 const NOTHING_FOUND =

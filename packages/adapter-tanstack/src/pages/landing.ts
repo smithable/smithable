@@ -1092,7 +1092,7 @@ ${askedFields.length ? ASKED_PAGE_STAYS : ""}`
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
-        // Nor a reference that the form on a record's page fills (core refuses any other).
+        // Nor a reference: staff set it, or the form on a record's page (core refuses a required one).
         const unasked = [
           ...model.fields
             .filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula)

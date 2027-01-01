@@ -199,6 +199,26 @@ test("addSection places a section where asked and adds a calculator", () => {
   ).toMatch(/no section named "nowhere"/);
 });
 
+test("addSection puts a form in a contact section that is there without one, where it stands", () => {
+  const args = { page: "home", section: "contact" };
+  const bare = ok("addSection", { ...args, before: "faq" }).files;
+  const texts = {
+    ...bare,
+    content: "smithableContent: 0.1\npages: { home: { contact: { title: Hi } } }\n",
+  };
+  const placed = ok("addSection", { ...args, form: "Profile" }, texts);
+  expect(placed.description).toBe("Put a form for Profile in the contact section of the home page");
+  expect(page(placed.files.spec, "home").landing.contact).toEqual({ form: "Profile" });
+  expect(Object.keys(page(placed.files.spec, "home").landing)).toEqual(
+    Object.keys(page(bare.spec, "home").landing),
+  );
+  expect(placed.files.content).toBe(texts.content);
+  // A second form, or anything but a form, is a second section, as before.
+  const twice = /already has a section named "contact"/;
+  expect(refused("addSection", { ...args, form: "Profile" }, placed.files)).toMatch(twice);
+  expect(refused("addSection", args, bare)).toMatch(twice);
+});
+
 test("addSection explains which defaults visitors see on a public contact form", () => {
   const withMessage = spec.replace(
     "  Profile:\n",

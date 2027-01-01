@@ -1,7 +1,7 @@
 import { A_FORM, describedWith, unkeptPromises, visitorsQuestion } from "@smithable/ai";
 import { modelAccess, validateAuth, validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { formAsAnswered } from "./new-visitor-form.js";
+import { withVisitorForm } from "./new-visitor-form.js";
 
 const WANTED =
   "A website for a roofing firm. Visitors see our services and our contact details, and send an enquiry asking for a quote. We see the enquiries.";
@@ -90,7 +90,7 @@ const read = (files: Record<string, string>) => {
 test("the answer that visitors can send a form opens one kind of record, for adding only, with its form", () => {
   const before = draft();
   expect(unkeptPromises(before, said(SEND)).map((u) => u.what)).toContain(A_FORM);
-  const { files, assumption } = formAsAnswered(before, said(SEND));
+  const { files, assumption } = withVisitorForm(before, said(SEND));
   const [was, is] = [read(before), read(files)];
   // Adding one record is all that changed in who may do what.
   expect(is.auth).toEqual({ ...was.auth, public: { ...was.auth.public, create: ["Enquiry"] } });
@@ -108,7 +108,7 @@ test("the answer that visitors can send a form opens one kind of record, for add
   );
   expect(assumption?.options).toEqual(["Nothing: close the form"]);
   // Both yes choices pressed together say it too.
-  expect(formAsAnswered(before, said(`${LOOK}, ${SEND}`)).assumption).toBeDefined();
+  expect(withVisitorForm(before, said(`${LOOK}, ${SEND}`)).assumption).toBeDefined();
 });
 
 test("no other answer opens anything, nor do the words of a description", () => {
@@ -127,21 +127,20 @@ test("no other answer opens anything, nor do the words of a description", () => 
       { question, answer: NO },
     ]),
   ];
-  for (const text of given) expect(formAsAnswered(files, text), text).toEqual({ files });
+  for (const text of given) expect(withVisitorForm(files, text), text).toEqual({ files });
 });
 
 test("the answer with no form asked for opens nothing", () => {
   const files = draft();
   const given = said(SEND, "A website for a roofing firm. Visitors see our services.");
-  expect(formAsAnswered(files, given)).toEqual({ files });
+  expect(withVisitorForm(files, given)).toEqual({ files });
 });
 
 test("no record that fits, or more than one, opens nothing", () => {
   const two = draft({
     models: "  Complaint:\n    fields:\n      email: email!\n      words: text!\n",
   });
-  // Who sends it has to be picked, or signed in.
-  const picks = draft({ enquiry: "      service: Service!\n" });
+  // Who sends it has to be signed in.
   const owned = draft({
     enquiry: "      from: { type: User!, by: app, default: ME() }\n",
   });
@@ -150,11 +149,19 @@ test("no record that fits, or more than one, opens nothing", () => {
     "  pages: [home]\n",
     "  pages: [home]\n  read: [Enquiry]\n",
   );
-  for (const files of [two, picks, owned, readable]) {
+  // A booking is nothing without the time it takes.
+  const books = draft({
+    enquiry: "      service: Service!\n      starts: datetime!\n      minutes: int!\n",
+  });
+  books["smithable.yml"] = books["smithable.yml"].replace(
+    "  Enquiry:\n",
+    "  Enquiry:\n    occupies: { resource: service, starts: starts, duration: minutes }\n",
+  );
+  for (const files of [two, owned, readable, books]) {
     // Each is an app that lacks the form, so it is the record that decides.
     read(files);
     expect(unkeptPromises(files, said(SEND)).map((u) => u.what)).toContain(A_FORM);
-    expect(formAsAnswered(files, said(SEND))).toEqual({ files });
+    expect(withVisitorForm(files, said(SEND))).toEqual({ files });
   }
 });
 
@@ -171,7 +178,7 @@ test("a record that belongs to somebody is no visitor's, whichever field says wh
   for (const files of [owned("keeper", "      keeper: User\n"), owned("email")]) {
     expect(read(files).ir.models.find((m) => m.name === "Enquiry")?.ownedBy).toBeDefined();
     expect(unkeptPromises(files, said(SEND)).map((u) => u.what)).toContain(A_FORM);
-    expect(formAsAnswered(files, said(SEND))).toEqual({ files });
+    expect(withVisitorForm(files, said(SEND))).toEqual({ files });
   }
 });
 
@@ -181,7 +188,7 @@ test("where people see only their own records, what a visitor sends is the admin
     "defaultAccess: shared",
     "defaultAccess: private",
   );
-  const { files, assumption } = formAsAnswered(before, said(SEND));
+  const { files, assumption } = withVisitorForm(before, said(SEND));
   expect(assumption).toBeDefined();
   const { ir, auth, codes } = read(files);
   expect(auth.public).toMatchObject({ create: ["Enquiry"], read: [] });
@@ -194,21 +201,45 @@ test("where people see only their own records, what a visitor sends is the admin
   expect(codes).not.toContain("public-create-unseen");
 });
 
-test("a reference that may stay empty gives way to the form", () => {
-  const { files, assumption } = formAsAnswered(
-    draft({ enquiry: "      service: Service\n" }),
-    said(SEND),
-  );
-  expect(assumption).toBeDefined();
-  const { ir, auth } = read(files);
-  expect(auth.public.create).toEqual(["Enquiry"]);
-  const fields = ir.models.find((m) => m.name === "Enquiry")?.fields.map((f) => f.name);
-  expect(fields).toEqual(["name", "email", "message", "status"]);
+test("a reference stays for staff to set, and need not be there when a visitor sends", () => {
+  for (const service of ["Service", "Service!"]) {
+    const { files, assumption } = withVisitorForm(
+      draft({ enquiry: `      service: ${service}\n` }),
+      said(SEND),
+    );
+    expect(assumption).toBeDefined();
+    const { ir, auth } = read(files);
+    expect(auth.public.create).toEqual(["Enquiry"]);
+    const field = ir.models.find((m) => m.name === "Enquiry")?.fields[0];
+    expect([field?.name, field?.required]).toEqual(["service", false]);
+  }
+});
+
+test("what the draft lets visitors add gets its form, in whatever language it was asked for", () => {
+  const before = draft({ create: "  create: [Enquiry]\n" });
+  for (const text of [
+    WANTED,
+    "En webbplats för en takfirma. Besökare ser våra tjänster och skickar en förfrågan om offert.",
+    "Verkkosivusto kattoyritykselle. Kävijät näkevät palvelumme ja lähettävät tarjouspyynnön.",
+  ]) {
+    const { files, assumption } = withVisitorForm(before, text);
+    expect(read(files).auth).toEqual(read(before).auth);
+    expect(read(files).ir.pages[0]?.sections.find((s) => s.name === "contact")?.form).toBe(
+      "Enquiry",
+    );
+    expect(assumption?.chosen).toBe(
+      "The form on the home page: it adds an enquiry, which visitors cannot read. To close it: Who can, under No code.",
+    );
+  }
+  // Not after a no to what visitors may do, nor where the team sends the forms.
+  expect(withVisitorForm(before, said(NO))).toEqual({ files: before });
+  expect(withVisitorForm(before, WANTED, true)).toEqual({ files: before });
+  expect(withVisitorForm(before, said(SEND), true).assumption).toBeDefined();
 });
 
 test("a record the draft opened itself, with no form for it, gets the form and no more", () => {
   const before = draft({ create: "  create: [Enquiry]\n" });
-  const { files } = formAsAnswered(before, said(SEND));
+  const { files } = withVisitorForm(before, said(SEND));
   expect(read(files).auth).toEqual(read(before).auth);
   expect(read(files).codes).not.toContain("public-create-unreached");
 });
