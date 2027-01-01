@@ -51,7 +51,8 @@ afterAll(() => rmSync(copy, { recursive: true, force: true }));
 
 /**
  * What the built app answers to each "METHOD /path": its status, where it sends the caller, "page"
- * for one it draws, and "let in" when what the test added is in it.
+ * for one it draws, "let in" when what the test added is in it, and "refused" when the app logged
+ * that the call is not on its list.
  */
 const ask = (...calls: string[]): Record<string, string> => {
   put(
@@ -60,12 +61,16 @@ const ask = (...calls: string[]): Record<string, string> => {
 import app from "./dist/server/server.js";
 const headers = { host: "app.test", "sec-fetch-site": "same-origin", "x-tsr-serverfn": "true", accept: "text/html,*/*" };
 const answers = {};
+let warned = [];
+console.warn = (text) => { if (String(text).startsWith("Not on the list")) warned.push(text); };
 for (const call of ${JSON.stringify(calls)}) {
   const [method, path] = call.split(" ");
   const answer = await app.fetch(new Request("http://app.test" + path, { method, headers, redirect: "manual" }));
-  const text = await answer.text();
+  const text = method === "GET" && path === "/api/live" ? "" : await answer.text();
   const to = answer.headers.get("location");
-  answers[call] = [answer.status, to, text.includes("<html") && "page", text.includes("let in") && "let in"].filter(Boolean).join(" ");
+  const refused = answer.status === 404 && warned.length;
+  warned = [];
+  answers[call] = [answer.status, refused && "refused", to, text.includes("<html") && "page", text.includes("let in") && "let in"].filter(Boolean).join(" ");
 }
 writeFileSync("answers.json", JSON.stringify(answers));
 process.exit(0);
@@ -91,12 +96,20 @@ test("the app as its spec has it is built, and answers at what the spec names", 
     "GET /health": "200",
     "HEAD /health": "200",
     // What they are not listed with, and an address that is nothing.
-    "POST /orders": "404",
-    "GET /incoming/orderReceived": "404",
-    "POST /health": "404",
+    "POST /orders": "404 refused",
+    "GET /incoming/orderReceived": "404 refused",
+    "POST /health": "404 refused",
     "GET /nowhere": "404 page",
   };
   expect(ask(...Object.keys(answers))).toEqual(answers);
+  // And nothing on the list is refused, whatever else it says to a call with nothing in it.
+  const listed = JSON.parse(readFileSync(join(copy, "src/generated/app.answers.json"), "utf8"));
+  const calls: string[] = listed.entries.flatMap((e: { path: string; methods: string[] }) =>
+    e.methods.map((method) => `${method} ${e.path.replace(/\$\w*/g, "1")}`),
+  );
+  expect(calls.length).toBeGreaterThan(100);
+  const said = ask(...new Set(calls));
+  expect(Object.keys(said).filter((call) => said[call]?.startsWith("404 refused"))).toEqual([]);
 }, 300_000);
 
 test("the running app answers at nothing else, though the build let it in", () => {
@@ -140,13 +153,15 @@ export const Route = createFileRoute("/added-page")({
   expect(id).toBeDefined();
   const short = ["/added", "/ADDED", "/%61dded", "/added/", "/sv/added"];
   const answers = Object.fromEntries([
-    ...short.flatMap((path) => ["GET", "POST", "DELETE"].map((m) => [`${m} ${path}`, "404"])),
+    ...short.flatMap((path) =>
+      ["GET", "POST", "DELETE"].map((m) => [`${m} ${path}`, "404 refused"]),
+    ),
     // As an address that is nothing: the app's own page says so, at the address's plain form.
     ...["/added-page", "/Added-Page", "/%61dded-page"].map((path) => [`GET ${path}`, "404 page"]),
     ...["/added-page/", "/sv/added-page"].map((path) => [`GET ${path}`, "307 /added-page"]),
     ...[`/_serverFn/${id}`, `/%5FserverFn/${id}`, `/_serverFn/${id}/more`].map((path) => [
       `GET ${path}`,
-      "404",
+      "404 refused",
     ]),
   ]);
   expect(ask(...Object.keys(answers))).toEqual(answers);
