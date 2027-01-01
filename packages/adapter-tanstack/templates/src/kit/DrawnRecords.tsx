@@ -18,11 +18,7 @@ export function DrawnRecords({
 }: Drawn & { drawing: string; fits: Fits; draw: (card: Card) => React.ReactNode }) {
   const cards = section.cards ?? [];
   const [broken, setBroken] = useState<string>();
-  const why =
-    misfit(cards, fits) ??
-    (cards.some((card) => card.picture?.src === broken)
-      ? "A picture could not be loaded."
-      : undefined);
+  const why = misfit(cards, fits, broken);
   // No record to show: the section is not there, as an ordinary one is not.
   if (why && cards.length)
     return (

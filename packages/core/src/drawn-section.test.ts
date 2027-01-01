@@ -55,7 +55,7 @@ describe("a section's drawing", () => {
   it.each([
     [
       "visits",
-      "a picture and a price on each|each record needs a picture and a price, and Visit has none",
+      "a picture and a price on each|each record needs a picture and a price, and the section's cards have none: give Visit",
     ],
     ["all", "records shown as cards"],
     ["hero", 'A hero section has no "drawing"'],
@@ -63,6 +63,23 @@ describe("a section's drawing", () => {
     const done = applyOperation(withDrawing().files, "setSectionLook", look(section));
     expect(done.ok).toBe(false);
     if (!done.ok) expect(done.message).toMatch(new RegExp(said));
+  });
+
+  it("needs a badge that differs: one value shown is no badge, with a title or without", () => {
+    const text = pinned
+      .replace("needs: [picture, amount]", "needs: [badge]")
+      .replace("limits: {", "limits: { badge: 20,")
+      .replace("    - { slot: line", "    - { slot: badge }\n    - { slot: line");
+    const chosen = (section: string) => {
+      const badged = spec
+        .replace("place: string }", "place: string, state: new | worn }")
+        .replace("{ records: Visit }", "{ records: Find, where: { state: new } }");
+      const added = after({ spec: badged }, "addDrawing", { name: NAME, text });
+      return applyOperation(added.files, "setSectionLook", look(section));
+    };
+    expect(chosen("finds").ok).toBe(true);
+    const same = chosen("visits");
+    expect(!same.ok && same.message).toContain("shows more than one value of");
   });
 
   it("is refused under a name the project has, or does not have", () => {
@@ -94,7 +111,7 @@ describe("a section's drawing", () => {
     expect(said({ drawings: { [path]: pinned } })).toBe("");
     expect(
       said({ spec: spec.replace(" price: money,", ""), drawings: { [path]: pinned } }),
-    ).toContain("needs a price, and Find has none");
+    ).toContain("needs a price, and the section's cards have none: give Find a money field");
     const gone = after({ spec, ux, drawings: withDrawing().files.drawings ?? [] }, "removeField", {
       model: "Find",
       field: "photo",

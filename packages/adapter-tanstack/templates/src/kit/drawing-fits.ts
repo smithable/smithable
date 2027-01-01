@@ -2,7 +2,7 @@
 
 export type Words = "title" | "line" | "text" | "amount" | "badge";
 type Part = Words | "picture";
-type Card = { title: string; picture?: unknown } & Partial<Record<Words, string>>;
+type Card = { title: string; picture?: { src?: string } } & Partial<Record<Words, string>>;
 
 /** The fewest records, the parts each must have, and the most characters in each of its words. */
 export interface Fits {
@@ -14,8 +14,9 @@ export interface Fits {
 /** Characters as a person counts them: one for an emoji, or a letter and its accent. */
 const lengthOf = (text: string) => [...new Intl.Segmenter().segment(text)].length;
 
-/** Why these records cannot be drawn, for the app's maker, or nothing when they can. */
-export function misfit(cards: readonly Card[], fits: Fits): string | undefined {
+/** Why these records cannot be drawn, for the app's maker, or nothing when they can. `broken` is the
+ * address of a picture that could not be loaded. */
+export function misfit(cards: readonly Card[], fits: Fits, broken?: string): string | undefined {
   if (cards.length < fits.items)
     return `It shows ${cards.length} of at least ${fits.items} records.`;
   for (const card of cards) {
@@ -26,6 +27,7 @@ export function misfit(cards: readonly Card[], fits: Fits): string | undefined {
       if (length > most)
         return `The ${part} of "${card.title}" is ${length} characters, over the ${most} there is room for.`;
     }
+    if (broken && card.picture?.src === broken) return "A picture could not be loaded.";
   }
   return undefined;
 }

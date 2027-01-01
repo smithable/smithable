@@ -12,7 +12,7 @@ const PARTS: Record<DrawnPart, { said: string; from: string }> = {
   picture: { said: "a picture", from: "a picture field" },
   amount: { said: "a price", from: "a money field" },
   text: { said: "a text", from: "a text field" },
-  badge: { said: "a badge", from: "a choice field" },
+  badge: { said: "a badge", from: "a choice field the section shows more than one value of" },
   line: { said: "a second line", from: 'a "line" in the section\'s look' },
 };
 
@@ -27,8 +27,10 @@ export function undrawable(
     return "a drawing is for records shown as cards";
   const model = ir.models.find((m) => m.name === section.model);
   if (!model) return undefined;
-  // The cards are the ordinary section's, as its other keys have them.
-  const fields = landingCardFields(model, section.where, look, false);
+  // The cards are the ordinary section's, as its other keys have them. Under a title they have no
+  // badge that is the same on each; without one such a badge is not counted on either, so that
+  // giving the section a title never takes its drawing away.
+  const fields = landingCardFields(model, section.where, look, true);
   const has: Record<DrawnPart, unknown> = {
     title: true,
     picture: fields.picture,
@@ -39,7 +41,7 @@ export function undrawable(
   };
   const missing = drawing.needs.filter((part) => !has[part]).map((part) => PARTS[part]);
   return missing.length
-    ? `each record needs ${missing.map((p) => p.said).join(" and ")}, and ${section.model} has none: give it ${missing.map((p) => p.from).join(" and ")}`
+    ? `each record needs ${missing.map((p) => p.said).join(" and ")}, and the section's cards have none: give ${section.model} ${missing.map((p) => p.from).join(" and ")}`
     : undefined;
 }
 

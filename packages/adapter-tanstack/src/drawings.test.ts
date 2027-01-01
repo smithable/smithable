@@ -65,7 +65,7 @@ test("with the drawing taken off, or its file gone, the app is byte for byte as 
 
 test("a drawing has room for the records a viewer is shown, or says which one it has not", async () => {
   const { misfit } = (await import("../templates/src/kit/drawing-fits.ts" as string)) as {
-    misfit: (cards: object[], fits: object) => string | undefined;
+    misfit: (cards: object[], fits: object, broken?: string) => string | undefined;
   };
   const fits = { items: 3, needs: ["picture", "amount"], limits: { title: 12, amount: 8 } };
   const card = (title: string, more = {}) => ({ title, amount: "€25", picture: {}, ...more });
@@ -87,6 +87,12 @@ test("a drawing has room for the records a viewer is shown, or says which one it
   expect(misfit([...goods(3), card("Chair", { amount: "€1,234,567" })], fits)).toMatch(
     /^The amount of "Chair" is 10/,
   );
+  // A drawing that can do without a picture draws a record that has none.
+  const bare = { ...fits, needs: [] };
+  expect(misfit([...goods(3), card("Chair", { picture: undefined })], bare)).toBeUndefined();
+  const pictured = [...goods(3), card("Chair", { picture: { src: "/chair.webp" } })];
+  expect(misfit(pictured, bare, "/other.webp")).toBeUndefined();
+  expect(misfit(pictured, bare, "/chair.webp")).toBe("A picture could not be loaded.");
 });
 
 test("the drawing's files are its parts in order and its numbers, scoped to it", () => {
