@@ -26,6 +26,7 @@ import {
 } from "../data/server-names.js";
 import { importNames } from "../import-module.js";
 import { customPageSource } from "../pages/custom.js";
+import { changesOwnName } from "../people-names.js";
 import { type GenContext, type GeneratedFile, names } from "../shared.js";
 import { generated } from "./file.js";
 import { importedPath, localImports } from "./imports.js";
@@ -338,13 +339,19 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
           : handler === "appCard" ||
               handler === "makeApiKey" ||
               handler === "revokeApiKey" ||
+              // An administrator's, also where another role has the users page.
+              (handler === "rename" && page?.pattern.kind === "users") ||
               handler === "getHistory"
             ? admin
-            : handler === "listPayments" || handler === "refundPayment"
-              ? payments
-              : !route && !action && file !== "src/generated/payments.ts"
+            : handler === "saveMyName"
+              ? changesOwnName(auth)
                 ? signed
-                : access);
+                : admin
+              : handler === "listPayments" || handler === "refundPayment"
+                ? payments
+                : !route && !action && file !== "src/generated/payments.ts"
+                  ? signed
+                  : access);
       const id = sha256Hex(`function:${key}`);
       add("function", key, source, `/_serverFn/${id}`, [match[2] ? "POST" : "GET"], rule, {
         file,

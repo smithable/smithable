@@ -3,9 +3,6 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { LogOut, type LucideIcon, Menu, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
-import { Input, Label } from "#/components/ui/input";
 import { AppLink } from "./AppLink";
 import { allows, type Rule, type Viewer } from "./access";
 import { nameLetters } from "./app-name";
@@ -13,6 +10,7 @@ import { ConsentSettings } from "./Consent";
 import { useDrawnPath } from "./drawn-path";
 import { formatValue } from "./format";
 import { type AppUi, menuItemMarker, navigationMarker, textMarker } from "./model";
+import { NameDialog } from "./NameDialog";
 import { PersonTime } from "./PersonTime";
 import { SettingsButton } from "./Settings";
 import { MAIN } from "./SkipLink";
@@ -63,7 +61,10 @@ interface ShellProps {
   viewer: Viewer | null;
   /** Without it the app has no sign-in. */
   onSignOut?: () => Promise<void>;
-  /** Sets the signed-in person's own name, the one others see (an invited person has none yet). */
+  /**
+   * Sets the signed-in person's own name, the one others see (an invited person has none yet).
+   * Without it the name is only shown: in this app administrators give names.
+   */
   onRename?: (name: string) => Promise<void>;
   /** Keeps the person's own time zone and clock. */
   onTime?: (time: Person) => Promise<void>;
@@ -427,7 +428,9 @@ function Navigation({
               <YourName name={viewer.name} email={viewer.email} onRename={onRename} />
             ) : (
               <>
-                <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                {viewer.name && (
+                  <p className="font-semibold [overflow-wrap:anywhere]">{viewer.name}</p>
+                )}
                 <p className="[overflow-wrap:anywhere]">{viewer.email}</p>
               </>
             )}
@@ -475,80 +478,26 @@ function YourName({
   email: string;
   onRename: (name: string) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  // Drawn twice, in the sidebar and in the phone's menu: each its own id.
-  const inputId = useId();
-  const [value, setValue] = useState(name);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
-    if (!value.trim()) return;
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      await onRename(value.trim());
-      dialog.current?.close();
-    } catch {
-      setFailure(w.tryAgain);
-    }
-    setBusy(false);
-  }
+  const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
-        onClick={() => {
-          setValue(name);
-          dialog.current?.showModal();
-        }}
+        onClick={() => setOpen(true)}
         className="block min-h-6 max-w-full [overflow-wrap:anywhere] rounded-sm text-left font-semibold underline-offset-4 focus-visible:outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-sidebar-foreground"
       >
         {name.trim() || w.addYourName}
       </button>
       <p className="[overflow-wrap:anywhere]">{email}</p>
-      <dialog
-        ref={dialog}
-        aria-label={w.yourName}
-        className="m-auto w-[calc(100%-2.5rem)] max-w-md bg-transparent p-0 text-foreground backdrop:bg-black/50"
-      >
-        <Card className="rounded-xl p-card">
-          <form method="post" onSubmit={save} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor={inputId}>
-                {w.yourName}
-                <span aria-hidden className="text-destructive">
-                  {" "}
-                  *
-                </span>
-              </Label>
-              <Input
-                id={inputId}
-                required
-                maxLength={100}
-                value={value}
-                autoComplete="name"
-                onChange={(e) => setValue(e.target.value)}
-                disabled={busy}
-              />
-              <p className="text-sm text-muted-foreground">{w.yourNameHelp}</p>
-            </div>
-            {failure && (
-              <p role="alert" className="text-sm text-destructive">
-                {failure}
-              </p>
-            )}
-            <div className="flex gap-2">
-              <Button type="submit" disabled={busy}>
-                {busy ? w.saving : w.saveChanges}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => dialog.current?.close()}>
-                {w.cancel}
-              </Button>
-            </div>
-          </form>
-        </Card>
-      </dialog>
+      {open && (
+        <NameDialog
+          own
+          label={w.yourName}
+          name={name}
+          onSave={onRename}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

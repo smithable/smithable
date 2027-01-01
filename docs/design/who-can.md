@@ -14,8 +14,8 @@ it; A builds it (steps in §8).
   `public` is shaped like a role's block, for anyone on the internet.
 - Operations: `grant <role> <what> <names…|all|none>` sets one grant whole; `setRoles` sets the
   roles with their descriptions and which one new users get; `setDefaultAccess`; `setPublic`
-  (pages, read, create, each list whole) and `setPublicWhere`; `setSignUp` (anyone or invited)
-  and `setProviders`. `allowedDomains` has no operation yet.
+  (pages, read, create, each list whole) and `setPublicWhere`; `setSignUp` (anyone or invited),
+  `setNameChange` (people or admins) and `setProviders`. `allowedDomains` has no operation yet.
 - The validator warns, never changes: `role-opens-nothing`, `write-without-read` (both refined
   2026-10-11, #497), `public-page-closed-records`, `public-personal-data`, `open-shared-access`,
   `no-admin`, `admin-default-role`.
@@ -31,7 +31,8 @@ Builder's tabs become **What it does · Look · Who can · Changes** (Changes fr
 1. **Sign-in.** The providers as checkboxes in button order (`setProviders`); "Who may sign
    up": anyone, or only people who are invited (`setSignUp`, moved here from Details, which
    keeps a "Change it in Who can" line like the theme's); "Only these email domains" as a text
-   field (a new operation `setDomains <domain…>`, none to lift it, core). The
+   field (a new operation `setDomains <domain…>`, none to lift it, core); "Who may change a
+   person's name" (`setNameChange`, [users.md §6](users.md)). The
    `open-shared-access` warning shows under this block when it applies, and at the role anyone
    may sign up as (the default role), beside its sentence in the summary and under its column in
    the grid, as `open-sign-up-reads-all` (T3260).

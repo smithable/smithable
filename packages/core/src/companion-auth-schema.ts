@@ -65,6 +65,11 @@ export const AUTH_SCHEMA: JsonSchema = {
               description:
                 "Whether anyone with an account at a provider may sign up (true by default); false lets only invited addresses and the admins sign in.",
             },
+            changeOwnName: {
+              type: "boolean",
+              description:
+                "Whether people may change their own name, the one others see in the app (true by default); false lets only administrators change names, on the users page.",
+            },
           },
         },
       ],

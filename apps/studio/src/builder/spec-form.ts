@@ -608,6 +608,8 @@ export function operationFor(
     const list = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
     if (where === "signIn.selfSignUp" && (value === undefined || typeof value === "boolean"))
       return ["setSignUp", { who: value === false ? "invited" : "anyone" }];
+    if (where === "signIn.changeOwnName" && (value === undefined || typeof value === "boolean"))
+      return ["setNameChange", { who: value === false ? "admins" : "people" }];
     if (where === "signIn.providers" && list(value) && (value as string[]).length)
       return ["setProviders", { providers: value }];
     if (where === "signIn.allowedDomains" && (value === undefined || list(value)))

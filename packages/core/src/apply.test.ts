@@ -946,6 +946,14 @@ test("addUsersPage adds one users page to the menu; setSignUp closes and reopens
   expect(applyOperation(without, "setSignUp", { who: "invited" })).toMatchObject({ ok: false });
 });
 
+test("setNameChange leaves names to administrators, and gives people their own back", () => {
+  const locked = applyOperation(files, "setNameChange", { who: "admins" });
+  if (!locked.ok) throw new Error(locked.message);
+  expect(locked.files.auth).toMatch(/signIn:\n(?: {2}.*\n)* {2}changeOwnName: false\n/);
+  const back = applyOperation({ ...files, ...locked.files }, "setNameChange", { who: "people" });
+  expect(back.ok && back.files.auth).toBe(files.auth);
+});
+
 test("an edit the files cannot take fails the operation instead of throwing", () => {
   // "models:" with nothing under it: a label cannot be added below it.
   const content = "smithableContent: 0.1\nmodels:\n";
