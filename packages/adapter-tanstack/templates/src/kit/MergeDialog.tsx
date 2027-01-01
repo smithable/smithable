@@ -4,7 +4,8 @@
 // new) makes a new record from them instead, which they stay beside unless the person removes them.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
+import { Dialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
 import { formatValue } from "./format";
 import { mergeLabels } from "./merge-labels";
 import type { AppUi, ModelUi } from "./model";
@@ -170,17 +171,13 @@ export function MergeDialog({
     (m) => `${m.count} ${(m.count === 1 ? m.label : m.plural).toLowerCase()}`,
   );
   const labels = (keys: string[]) => keys.map((k) => tx(field(k)?.label ?? k));
-  const close = () => {
-    dialog.current?.close();
-    onClose();
-  };
   const merge = async () => {
     if (!facts) return;
     setBusy(true);
     setFailure(undefined);
     try {
       const made = await run(ids, choices, remove);
-      dialog.current?.close();
+      closeDialog(dialog.current);
       if (into === "new") rememberCombined(model, Number(made), titles, remove);
       await onDone({
         kept: { id: ids[0] as number, title: titles[0] ?? "" },
@@ -200,18 +197,17 @@ export function MergeDialog({
     setBusy(false);
   };
   return (
-    <dialog
+    <Dialog
       ref={dialog}
+      pending={busy}
       data-kit="merge-dialog"
       aria-label={tx(label)}
+      heading={<h2 className="text-lg">{tx(label)}</h2>}
       onClose={onClose}
-      className="m-auto w-full max-w-2xl bg-transparent p-0 backdrop:bg-black/50"
+      className="m-auto w-full max-w-2xl border bg-card p-0 text-card-foreground backdrop:bg-black/50"
     >
-      <Card className="space-y-4 rounded-xl p-card text-left">
-        <div className="space-y-1">
-          <h2 className="text-lg">{tx(label)}</h2>
-          {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
-        </div>
+      <div className="space-y-4 text-left">
+        {help && <p className="text-sm text-muted-foreground">{tx(help)}</p>}
         {into === "chosen" && (
           <label className="grid gap-1 text-sm">
             <span className="font-medium">{w.mergeKeeps}</span>
@@ -309,15 +305,20 @@ export function MergeDialog({
           </p>
         )}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={close}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => dialog.current?.close()}
+          >
             {w.cancel}
           </Button>
           <Button type="button" disabled={!facts || Boolean(facts.refused) || busy} onClick={merge}>
             {tx(label)}
           </Button>
         </div>
-      </Card>
-    </dialog>
+      </div>
+    </Dialog>
   );
 }
 
@@ -392,13 +393,13 @@ export function MergeButton({
         </span>
       )}
       {into && (
-        <dialog
+        <Dialog
           ref={picker}
           aria-label={w.mergeInto}
-          className="m-auto w-full max-w-md bg-transparent p-0 backdrop:bg-black/50"
+          heading={<h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>}
+          className="m-auto w-full max-w-md border bg-card p-0 text-card-foreground backdrop:bg-black/50"
         >
-          <Card className="space-y-4 rounded-xl p-card text-left">
-            <h2 className="text-lg">{w.mergeIntoWhich(dialog.ui.label)}</h2>
+          <div className="space-y-4 text-left">
             <select
               aria-label={w.mergeIntoWhich(dialog.ui.label)}
               className="h-9 w-full rounded-md border border-input bg-background px-2"
@@ -433,8 +434,8 @@ export function MergeButton({
                 {w.next}
               </Button>
             </div>
-          </Card>
-        </dialog>
+          </div>
+        </Dialog>
       )}
       {open && (
         <MergeDialog

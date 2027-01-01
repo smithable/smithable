@@ -1,0 +1,4 @@
+{
+  "limit": 53,
+  "reason": "Track the top native dialog and protect drafts from successive Escape requests."
+}

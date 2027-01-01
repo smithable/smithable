@@ -11,6 +11,8 @@ vi.mock("react", () => ({
     () => {},
   ],
   useEffect: () => {},
+  useEffectEvent: (effect: unknown) => effect,
+  useLayoutEffect: () => {},
   useId: () => "id",
   useRef: () => ({ current: null }),
 }));

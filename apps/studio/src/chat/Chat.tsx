@@ -66,9 +66,31 @@ export function ChatLauncher({
   children: ReactNode;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children">) {
   const hinted = useFirstHint(seenKey, open);
+  const [dismissed, setDismissed] = useState(false);
+  const corner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!hinted || dismissed) return;
+    const timer = setTimeout(() => {
+      if (
+        corner.current?.contains(document.activeElement) &&
+        document.activeElement?.matches('[data-chat="hint"]')
+      )
+        corner.current.querySelector<HTMLElement>('[data-chat="launcher"]')?.focus();
+      setDismissed(true);
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [hinted, dismissed]);
   return (
-    <div data-chat="corner" hidden={open}>
-      {hinted && <ChatHint text={hint} onOpen={onOpen} />}
+    <div ref={corner} data-chat="corner" hidden={open}>
+      {hinted && !dismissed && (
+        <ChatHint
+          text={hint}
+          onOpen={() => {
+            corner.current?.querySelector<HTMLElement>('[data-chat="launcher"]')?.focus();
+            setDismissed(true);
+          }}
+        />
+      )}
       <button
         type="button"
         ref={ref}
@@ -100,6 +122,7 @@ export function ChatNotice({
   text,
   label,
   close,
+  closeLabel,
   onOpenChange,
   children,
 }: {
@@ -107,6 +130,8 @@ export function ChatNotice({
   /** The overlay's name, and the accessible name of "?". */
   label: string;
   close: string;
+  /** Accessible name of the close icon, when shown in the header. */
+  closeLabel?: string;
   /** Told when the box opens, and when it closes or is unmounted open. */
   onOpenChange?: (open: boolean) => void;
   children?: ReactNode;
@@ -177,12 +202,26 @@ export function ChatNotice({
             more.current?.focus();
           }}
         >
+          {closeLabel && (
+            <header data-chat="notice-header">
+              <button
+                type="button"
+                data-chat="close"
+                aria-label={closeLabel}
+                onClick={() => overlay.current?.close()}
+              >
+                <span aria-hidden>×</span>
+              </button>
+            </header>
+          )}
           <div>
             <p>{text}</p>
             {children}
-            <button type="button" data-chat="close" onClick={() => overlay.current?.close()}>
-              {close}
-            </button>
+            {!closeLabel && (
+              <button type="button" data-chat="close" onClick={() => overlay.current?.close()}>
+                {close}
+              </button>
+            )}
           </div>
         </dialog>
       )}

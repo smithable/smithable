@@ -1,24 +1,32 @@
 // Smithable app kit: a person's own time zone and clock. In the settings window
 // (src/kit/Settings.tsx), kept with a button, since the page is then read again.
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label, NativeSelect } from "#/components/ui/input";
 import { type Person, personNow } from "./time-text";
 import { w } from "./words";
 
-export function PersonTime({ onTime }: { onTime: (time: Person) => Promise<void> }) {
-  const [before] = useState(personNow);
+export function PersonTime({
+  onTime,
+  onStatus,
+}: {
+  onTime: (time: Person) => Promise<void>;
+  onStatus?: (status: { dirty: boolean; busy: boolean }) => void;
+}) {
+  const [before, setBefore] = useState(personNow);
   const [time, setTime] = useState(before);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
   const id = useId();
   const changed = time.zone !== before.zone || time.clock !== before.clock;
+  useLayoutEffect(() => onStatus?.({ dirty: changed, busy }), [changed, busy, onStatus]);
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setFailure(undefined);
     try {
       await onTime(time);
+      setBefore(time);
     } catch {
       setFailure(w.tryAgain);
     }

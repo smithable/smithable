@@ -12,7 +12,6 @@ import {
   Pause,
   Play,
   RotateCcw,
-  X,
 } from "lucide-react";
 import {
   type MouseEvent,
@@ -27,6 +26,7 @@ import {
 import { buttonVariants } from "#/components/ui/button";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { DialogClose } from "./Dialog";
 import { pictureSet, versioned } from "./file-address";
 import { focusTarget } from "./focus";
 import type { FieldUi, ModelUi, Row } from "./model";
@@ -664,6 +664,9 @@ function View({
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     else onClose();
   };
+  const dismiss = () => {
+    if (teller.current?.touch() !== false) leave();
+  };
   // Granted only at a press, and not everywhere: the view is good without it.
   const goFull = () => {
     if (full === "off") screen.current?.requestFullscreen().catch(() => {});
@@ -768,7 +771,8 @@ function View({
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
-        if (teller.current?.touch() !== false) leave();
+        e.stopPropagation();
+        dismiss();
       }}
       // A browser may close it at Escape although the view said no. The word of it comes later, and
       // is not meant for a view that stands open again.
@@ -794,14 +798,7 @@ function View({
       >
         <header className="flex items-center justify-between gap-4 py-2 ps-4 pe-2">
           <p className="truncate text-sm text-muted-foreground">{title}</p>
-          <button
-            type="button"
-            aria-label={w.close}
-            onClick={onClose}
-            className={cn(buttonVariants({ variant: "ghost", size: "icon" }), TOUCH)}
-          >
-            <X aria-hidden />
-          </button>
+          <DialogClose name={title} onClick={dismiss} />
         </header>
 
         {/* A turn is told to a screen reader, except while the parts turn by themselves. */}
