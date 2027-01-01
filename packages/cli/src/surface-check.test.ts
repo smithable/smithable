@@ -69,6 +69,7 @@ test.each([
   ['export * from "#/kit/now";', "#/kit/now *"],
   ['import * as now from "#/kit/now";', "#/kit/now *"],
   ['import * as start from "@tanstack/react-start";', "@tanstack/react-start *"],
+  ['import { createServerFn } from "@tanstack/react-start";', "@tanstack/react-start createServerFn"],
   ['const now = await import("#/kit/now");', "#/kit/now *"],
   ['type Db = typeof import("#/db").db;', "#/db"],
   ["const m = await import(name);", "dynamic import"],
@@ -98,7 +99,6 @@ test("what is on the surface is let be, and what only looks like something else"
     lines(
       `import { useState } from "react";
 import * as React from "react";
-import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { Chart } from "chart.js/auto";
 import type { PlanInput, PlanOutput } from "#/generated/actions/plan";

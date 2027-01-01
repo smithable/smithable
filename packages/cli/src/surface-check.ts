@@ -483,7 +483,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
 }
 
 /** What a file's imports are, for a customized page's starting file. */
-export const importsOf = (file: SourceText): Import[] => read(file).taken;
+export const importsOf = (file: SourceText): (Import & { line: number })[] => read(file).taken;
 
 /** Which of the given files of src/custom/ a file takes, by an import or by import.meta.glob. */
 export function takenOf(

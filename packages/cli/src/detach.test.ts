@@ -6,7 +6,7 @@ import { kitSources } from "@smithable/adapter-tanstack";
 import { checkStyleRule, withStyleRule } from "@smithable/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { databasePath, snapshotDatabase } from "./database.js";
-import { detach, detachedText } from "./detach.js";
+import { detach, detachedText, withoutListed } from "./detach.js";
 import { git } from "./git.js";
 import { smithableEditor } from "./preview-editor.js";
 import { captureIo } from "./test-io.js";
@@ -230,4 +230,42 @@ test("detaching changes the notice key and the hosted push choice only in their 
   expect(detachedText([title, sound, choice].join("\n"))).toEqual(
     [title, 'const SOUND = "app:notice-sound";', "  const mine = offered(viewer);"].join("\n"),
   );
+});
+
+test("detach takes out the build's comparison with the list, or says how when the file was edited", () => {
+  const config = readFileSync(
+    join(import.meta.dirname, "../../adapter-tanstack/templates/vite.config.ts"),
+    "utf8",
+  );
+  expect(config).toContain("listedAnswers");
+  expect(withoutListed(config)).not.toContain("listedAnswers");
+  expect(withoutListed(config)).toContain("functionManifest(JSON.parse(");
+  const project = (text: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "smithable-detach-"));
+    dirs.push(dir);
+    writeFileSync(join(dir, "smithable.yml"), "smithable: 0.1\napp:\n  name: Shop\n");
+    writeFileSync(join(dir, "smithable.auth.yml"), "smithableAuth: 0.1\nsignIn: none\n");
+    mkdirSync(join(dir, ".smithable"));
+    writeFileSync(join(dir, ".smithable", "files.json"), '{"files":[]}');
+    mkdirSync(join(dir, "src/kit"), { recursive: true });
+    writeFileSync(join(dir, "src/kit/listed-answers.ts"), "export {};\n");
+    writeFileSync(join(dir, "vite.config.ts"), text);
+    return dir;
+  };
+  const dir = project(config);
+  const io = captureIo();
+  expect(detach(dir, io), io.stderr).toBe(0);
+  expect(readFileSync(join(dir, "vite.config.ts"), "utf8")).toBe(withoutListed(config));
+  expect(readdirSync(join(dir, "src/kit"))).toEqual([]);
+
+  const edited = config.replace(
+    "    listedAnswers(import.meta.dirname),",
+    "    listedAnswers(here),",
+  );
+  const kept = project(edited);
+  const refused = captureIo();
+  expect(detach(kept, refused)).toBe(1);
+  expect(refused.stderr).toContain("vite.config.ts was edited");
+  expect(readFileSync(join(kept, "vite.config.ts"), "utf8")).toBe(edited);
+  expect(readdirSync(kept)).toContain("smithable.yml");
 });

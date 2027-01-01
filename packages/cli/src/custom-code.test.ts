@@ -15,12 +15,13 @@ import { expect, test } from "vitest";
 import { run } from "./cli.js";
 import { type Coder, writeCode } from "./code.js";
 import { CUSTOM_CODE, customNew, customOutside, movedInList } from "./custom-code.js";
-import { generate } from "./generate.js";
+import { generate, hash } from "./generate.js";
 import { git } from "./git.js";
 import { mcpServer } from "./mcp.js";
 import { releaseReview } from "./release-review.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
+import { unlisted } from "./unlisted.js";
 import { loadSpec, validate } from "./validate.js";
 import { verify } from "./verify.js";
 
@@ -85,6 +86,11 @@ const plainScripts = (dir: string) => {
   commit(dir);
 };
 
+/** What a check says, apart from the package.json that `plainScripts` put in the place of the app's. */
+const besidesScripts = (said = "") =>
+  said.split("\n").filter((line) => line && !line.startsWith("package.json:1 is not as"));
+const review = (dir: string) => besidesScripts(releaseReview(dir).ownCode?.join("\n"));
+
 test("what was outside is written down once, and the list only gets shorter", async () => {
   const dir = await app();
   // A new app has nothing outside: every stub passes.
@@ -136,17 +142,118 @@ test("verify fails the check, validate warns, and the release review says why it
   const io = captureIo();
   verify(dir, io, { depth: "tests", json: true });
   const v = JSON.parse(io.stdout) as Verification;
-  expect(checkOf(v, "surface")).toMatchObject({ state: "failed", says: LINE });
+  expect(checkOf(v, "surface")?.state).toBe("failed");
+  expect(besidesScripts(checkOf(v, "surface")?.says)).toEqual([LINE]);
   // It blocks no other check: what those say has a reason of its own.
   expect(v.checks.some((c) => c.reason === "blocked by surface")).toBe(false);
   const warned = captureIo();
-  expect(validate(dir, warned)).toBe(0);
+  validate(dir, warned);
   expect(warned.stderr).toContain("uses #/db.");
-  expect(releaseReview(dir).ownCode).toEqual([LINE]);
+  expect(review(dir)).toEqual([LINE]);
   put(dir, PLAN, GOOD);
   commit(dir);
-  expect(releaseReview(dir).ownCode).toEqual([]);
+  expect(review(dir)).toEqual([]);
 });
+
+test("a page, a route or a function the spec does not name is refused by every check, and changes go on", async () => {
+  const dir = await app();
+  put(dir, PLAN, GOOD);
+  commit(dir);
+  const scripts = readFileSync(join(dir, "package.json"), "utf8");
+  const said = async () => {
+    const validated = captureIo();
+    const valid = validate(dir, validated);
+    const custom = captureIo();
+    const alone = await run(["custom-code", dir], custom);
+    const reviewed = releaseReview(dir).ownCode ?? [];
+    plainScripts(dir);
+    const verified = captureIo();
+    verify(dir, verified, { depth: "tests", json: true });
+    const surface = checkOf(JSON.parse(verified.stdout) as Verification, "surface");
+    put(dir, "package.json", scripts);
+    commit(dir);
+    return {
+      codes: [valid, alone],
+      surface: besidesScripts(surface?.says).filter((line) => / is not one | makes a /.test(line))
+        .length,
+      review: reviewed,
+      validated: validated.stderr,
+      custom: custom.stdout + custom.stderr,
+    };
+  };
+  const clean = await said();
+  expect(clean).toMatchObject({ codes: [0, 0], surface: 0, review: [] });
+
+  const added = `import { createFileRoute } from "@tanstack/react-router";
+export const Route = createFileRoute("/added")({
+  server: { handlers: { GET: () => new Response("added") } },
+});
+`;
+  put(dir, "src/routes/added.ts", added);
+  const own = "src/custom/sections/Added.tsx";
+  put(
+    dir,
+    own,
+    `import { createServerFn } from "@tanstack/react-start";
+export const addedNow = createServerFn().handler(async () => "added");
+export function Added() {
+  return <button type="button" onClick={() => addedNow()}>Added</button>;
+}
+`,
+  );
+  // The owner's own choice covers what a file uses, never what the app answers.
+  const listed = JSON.parse(readFileSync(join(dir, CUSTOM_CODE), "utf8"));
+  put(dir, CUSTOM_CODE, JSON.stringify({ ...listed, own: [own] }));
+  const found = await said();
+  expect(found).toMatchObject({ codes: [1, 1], surface: 2 });
+  for (const text of [found.validated, found.custom, found.review.join("\n")]) {
+    expect(text).toContain("src/routes/added.ts");
+    expect(text).toContain("custom: Name");
+    expect(text).toContain(own);
+    expect(text).toContain("makes a server function");
+    expect(text).toContain("smithable detach");
+  }
+  // Nobody is locked out: generating goes on, and leaves both files as they are.
+  const made = captureIo();
+  expect(await generate(dir, made, { tools: false, force: false }), made.stderr).toBe(0);
+  expect(readFileSync(join(dir, "src/routes/added.ts"), "utf8")).toBe(added);
+
+  rmSync(join(dir, "src/routes/added.ts"));
+  rmSync(join(dir, own));
+  put(dir, CUSTOM_CODE, JSON.stringify(listed));
+  expect(await said()).toMatchObject({ codes: [0, 0], surface: 0, review: [] });
+}, 60_000);
+
+test("a file of Smithable's that was changed is told from the spec, whatever the record says", async () => {
+  const dir = await app();
+  put(dir, PLAN, GOOD);
+  const path = "src/start.ts";
+  const text = readFileSync(join(dir, path), "utf8");
+  put(dir, path, `${text}// changed\n`);
+  const spec = () => {
+    const loaded = loadSpec(dir, quiet);
+    if (!loaded.ir || !loaded.auth) throw new Error("invalid");
+    return { ...loaded, ir: loaded.ir, auth: loaded.auth };
+  };
+  const names = (whole: boolean) => unlisted(dir, spec(), whole).map((o) => `${o.what} ${o.file}`);
+  expect(names(false)).toEqual([`changed ${path}`]);
+  expect(names(true)).toEqual([`changed ${path}`]);
+  const record = join(dir, ".smithable/files.json");
+  const saved = JSON.parse(readFileSync(record, "utf8"));
+  for (const file of saved.files)
+    if (file.path === path) file.sha256 = hash(readFileSync(join(dir, path)));
+  writeFileSync(record, JSON.stringify(saved));
+  expect(names(true)).toEqual([`changed ${path}`]);
+
+  // A spec that was edited and not generated yet accuses nobody of an edit in validate.
+  put(dir, path, text);
+  expect(await generate(dir, quiet, { tools: false, force: true })).toBe(0);
+  put(dir, "smithable.yml", SPEC.replace("number: string!", "number: string!, note: string"));
+  expect(names(false)).toEqual([]);
+  // Nor is one this version did not make compared with what this version writes.
+  put(dir, "vite.config.mts", "export default {};\n");
+  expect(names(false)).toEqual(["added vite.config.mts"]);
+}, 60_000);
 
 test("smithable custom-code is the check alone, with an exit code for a hook", async () => {
   const dir = await app();

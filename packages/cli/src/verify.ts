@@ -32,7 +32,7 @@ import {
   type Verification,
 } from "@smithable/core";
 import { findTests } from "@smithable/index";
-import { customNew, outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
+import { outsideBefore, outsideLines, ownFiles, ownText } from "./custom-code.js";
 import { countValues, databasePath } from "./database.js";
 import { git, gitUnusable, historyReady, ownRepository, uncommittedRefusal } from "./git.js";
 import { exec, execQuiet, execQuietWith, type Io, tool } from "./io.js";
@@ -40,6 +40,7 @@ import { projectRevision } from "./project-revision.js";
 import { projectIndex } from "./rules.js";
 import { childOptions, treeText } from "./secrets.js";
 import { writeTreeFile } from "./tree-files.js";
+import { refusedCode } from "./unlisted.js";
 import { loadSpec } from "./validate.js";
 import { VERSION } from "./version.js";
 import { installing } from "./vite-cache.js";
@@ -529,9 +530,10 @@ function hasTool(dir: string, name: string): boolean {
 
 /** The app's own code against the approved surface: what is new and not on it fails, and blocks nothing. */
 export function surfaceCheck(dir: string, v: Verification): void {
-  const { ir, auth, content, ux } = loadSpec(dir, quiet);
+  const loaded = loadSpec(dir, quiet);
+  const { ir, auth } = loaded;
   if (!ir || !auth) return;
-  const found = customNew(dir, { ir, auth, content, ux });
+  const found = refusedCode(dir, { ...loaded, ir, auth }, { whole: true });
   if (!found) {
     setCheck(
       v,

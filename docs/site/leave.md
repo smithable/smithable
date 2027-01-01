@@ -102,6 +102,8 @@ Detached: 178 files no longer mention Smithable, the README is rewritten, and sm
 This is now an ordinary TanStack Start + Drizzle project.
 ```
 
+It also takes out the build's comparison with the spec, so the project may have any page or address you write. Smithable's updates no longer reach it, and a detached app is not hosted on smithable.ai for now.
+
 It leaves the changes uncommitted, for you to look through and commit as one. Your own code in `src/custom/` is left as it is, and the app's checks pass as before:
 
 ```console

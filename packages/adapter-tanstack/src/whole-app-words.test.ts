@@ -139,8 +139,8 @@ const UNDECIDED: Kept[] = [
 const ON_PURPOSE: Kept[] = [
   {
     why: "diagnostics for the person building the app, printed by Vite during the build",
-    in: /^(vite\.config|src\/kit\/function-manifest)\.ts$/,
-    says: /^(Repeated server function: …|Cannot read the server function manifest\.|Built … at …|Cannot read a server function entry\.|Listed … at …|Server function differences: …|Missing server function manifest\.)$/,
+    in: /^src\/kit\/(function-manifest|listed-answers)\.ts$/,
+    says: /^(Repeated server function: …|Cannot read (the server function manifest|a server function entry|the route tree|an entry of the route tree)\.|Listed, and not in this build: …|The app's spec does not name these, .*|A page of your own is .*|from its load, .*|is an incoming entry\. .*|this an ordinary project, .*|The build was not compared with .*)$/,
   },
   {
     why: "class names of the filled button variants, after the edge they share",

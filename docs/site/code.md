@@ -117,7 +117,7 @@ Tests run against an empty database of their own (`data/test`), wiped when the r
 
 ## What your code may use
 
-Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
+Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router's links and hooks, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
 
 `smithable verify --depth tests` checks it and says the line and what to use instead:
 
@@ -132,11 +132,26 @@ Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads
 - **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line. Change it, or take the file as your own (below).
 - **Your own edits** are not in the way of your work: `smithable validate` warns, and operations go on.
 
+### What an app answers
+
+An app answers at what its spec names, and at nothing else: its pages, what they load, its actions, its API, its incoming calls and its files. `smithable validate --explain` prints the whole list. Your own code adds to it through the spec:
+
+| You want | In `smithable.yml` |
+|---|---|
+| a page of your own | a page with `custom: Name`; what it shows comes from its load file |
+| a page that is asked something, such as a day or a search | `input` on the page |
+| a button that changes something | an action with `custom: true` |
+| an address another service calls | an entry under `incoming` |
+
+A server function in your own code, a file added in `src/routes/`, `src/generated/` or `src/kit/`, or a file there changed by hand is refused. `smithable validate` and `smithable custom-code` name the file and what to do instead, publishing stops, and the app's build stops at a page, an address or a function that is not on the list. Changing the app through Smithable goes on meanwhile. Taking a file as your own (below) does not change this.
+
+When you need an address the spec cannot name, [detach the app](leave.md#if-you-leave-smithable-for-good): it is then an ordinary project, which answers at what you like.
+
 What your files used before Smithable had this check stays as it is. The first change writes it down in `.smithable/custom-code.json`, which only gets shorter.
 
 ### A file of your own
 
-You may take one file outside the list, on your own computer, when it needs the database itself:
+You may take one file outside the list, on your own computer, when it needs the database itself. It may use what the list leaves out, and it cannot make the app answer at a new address:
 
 ```console
 $ smithable own src/custom/merge.ts

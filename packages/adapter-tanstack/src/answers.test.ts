@@ -49,9 +49,12 @@ interface Entry {
   access: Allowed;
   handler?: string;
   file?: string;
+  route?: string;
 }
 
 const entries: Entry[] = JSON.parse(json).entries;
+// A variable, so that the type check does not follow it into the templates.
+const listedPath: string = "../templates/src/kit/listed-answers.ts";
 const named = (name: string) => entries.find((e) => e.name === name);
 
 test("the two copies agree on pages, file fields, incoming calls and API methods", () => {
@@ -116,19 +119,80 @@ test("a function keeps its address across page order and the resolver pairs each
   const functionName = `${entry.handler}_createServerFn_handler`;
   const id = manifest.generateFunctionId({ filename: entry.file, functionName });
   expect(`/_serverFn/${id}`).toBe(entry.path);
+  const { compareFunctions } = await import(listedPath);
   const row = `'${id}': {
     functionName: '${functionName}',
     importer: () => import("/app/${entry.file}?tss-serverfn-split")
   }`;
-  const compare = (body: string) => manifest.compare(`const manifest = {\n  ${body}\n}\n`, "/app");
-  expect(compare(row)).toEqual([]);
-  expect(compare("")).toHaveLength(1);
-  expect(compare(`${row},\n${row}`)).toHaveLength(1);
-  expect(compare(row.replace(id, "second"))).toHaveLength(2);
-  expect(compare(row.replace("finish-all.ts", "other.ts"))).toHaveLength(2);
-  expect(compare("unknown")).toEqual(["Cannot read a server function entry."]);
-  expect(manifest.compare("unknown", "/app")).toEqual([
+  const compare = (body: string) =>
+    compareFunctions([entry], `const manifest = {\n  ${body}\n}\n`, "/app");
+  const plain = `${entry.file}: ${entry.handler}`;
+  const second = plain.replace("finish-all.ts", "other.ts");
+  expect(compare(row)).toEqual({ unlisted: [], unbuilt: [] });
+  // Listed and not built: nothing answers there, so it is only said.
+  expect(compare("")).toEqual({ unlisted: [], unbuilt: [plain] });
+  expect(compare(`${row},\n${row}`)).toEqual({ unlisted: [plain], unbuilt: [] });
+  expect(compare(row.replace(id, "second"))).toEqual({ unlisted: [plain], unbuilt: [plain] });
+  expect(compare(row.replace("finish-all.ts", "other.ts"))).toEqual({
+    unlisted: [second],
+    unbuilt: [plain],
+  });
+  expect(compare("unknown").unlisted).toEqual(["Cannot read a server function entry."]);
+  expect(compareFunctions([entry], "unknown", "/app").unlisted).toEqual([
     "Cannot read the server function manifest.",
   ]);
   expect(() => functionManifest([entry, entry])).toThrow("Repeated");
+});
+
+const raw = import.meta.glob("../../../examples/*/smithable*.yml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+test("every route file of every example app is on its list", () => {
+  const specs = Object.keys(raw).filter((path) => path.endsWith("/smithable.yml"));
+  expect(specs.length).toBeGreaterThan(10);
+  for (const path of specs) {
+    const text = raw[path] as string;
+    const app = validateSpec({ path, text }).ir as SpecIR;
+    const signIn = raw[path.replace("smithable.yml", "smithable.auth.yml")];
+    const appAuth = validateAuth({ path: "a", text: signIn ?? "" }, app).auth as AuthIR;
+    const made = generateApp(app, { auth: appAuth, smithableVersion: "0.0.0" });
+    const list: Entry[] = JSON.parse(
+      made.find((f) => f.path === ".smithable/answers.json")?.content ?? "",
+    ).entries;
+    const listed = new Set(list.map((e) => e.route));
+    const routes = made.flatMap(
+      (f) =>
+        (f.path.startsWith("src/routes/") && /createFileRoute\("([^"]+)"\)/.exec(f.content)?.[1]) ||
+        [],
+    );
+    expect(routes.length, path).toBeGreaterThan(5);
+    expect(
+      routes.filter((route) => !listed.has(route)),
+      path,
+    ).toEqual([]);
+  }
+});
+
+test("the build's route tree is compared with the list by each route's own name", async () => {
+  const { compareRoutes } = await import(listedPath);
+  const compare = (source: string) => compareRoutes(entries, source);
+  const ids = [...new Set(entries.flatMap((e) => e.route ?? []))];
+  expect(ids).toContain("/tasks/");
+  const tree = (names: string[]) =>
+    `export interface FileRoutesById {\n  __root__: typeof rootRouteImport\n${names
+      .map((id) => `  '${id}': typeof SomeRoute\n`)
+      .join("")}}\n`;
+  expect(compare(tree(ids))).toEqual({ unlisted: [], unbuilt: [] });
+  expect(compare(tree([...ids, "/tasks/$id/extra"]))).toEqual({
+    unlisted: ["route /tasks/$id/extra"],
+    unbuilt: [],
+  });
+  expect(compare(tree(ids.slice(1)))).toEqual({ unlisted: [], unbuilt: [`route ${ids[0]}`] });
+  expect(compare("").unlisted).toEqual(["Cannot read the route tree."]);
+  expect(compare(tree(ids).replace("typeof SomeRoute", "Other")).unlisted).toEqual([
+    "Cannot read an entry of the route tree.",
+  ]);
 });
