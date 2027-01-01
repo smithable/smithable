@@ -50,6 +50,7 @@ Six groups, each with named modules, typed inputs and outputs, and a test. "Use 
 | **Timer steps** | `#/kit/timer-work.server`: `step`, in apps with a custom clock timer | keep a named block’s value across retries of that timer run |
 | **Who is asking** | `currentCaller` and the type `Caller` (`#/generated/use/caller.server`), `guardPage`, `pageAccess`, `app`, `language`, `now` | read |
 | **Hook points** | the types in `#/generated/hooks`, `actions/<name>`, `queries/<name>`, `incoming/<name>` and `custom` | what they are given |
+| **Starting an action** | `<action>_action` of a custom action (`#/generated/actions/<action>`), in the files of pages and sections only, not their load files | run it as the person who pressed, who may or may not; the server checks that, the input and the limit |
 | **Telling** | `tell`, `tellMail` (`#/kit/tell.server`), `sendMail` (`#/kit/mail`) | send through the app's own settings |
 | **Drawing** | `PageHeader`; `Section`, `Hero`, `TextSection`, `MediaText`, `RecordCards` and the type `LandingLink` (`#/kit/Landing`); `AiMarked` and the type `PictureKind` (`#/kit/AiMark`), which marks a picture an AI made; `SearchBox`, which waits until typing stops; `AppLink`, `SaveButton`, `contactHref`; the text functions of `format`, `time-text` and `zoned`; `#/components/ui/*` | nothing but draw |
 

@@ -140,7 +140,7 @@ An app answers at what its spec names, and at nothing else: its pages, what they
 |---|---|
 | a page of your own | a page with `custom: Name`; what it shows comes from its load file |
 | a page that is asked something, such as a day or a search | `input` on the page |
-| a button that changes something | an action with `custom: true` |
+| a button that changes something | an action with `custom: true`, which [a page of your own may start](#custom-pages-and-sections) |
 | an address another service calls | an entry under `incoming` |
 
 A server function in your own code, a file added in `src/routes/`, `src/generated/` or `src/kit/`, or a file there changed by hand is refused. `smithable validate` and `smithable custom-code` name the file and what to do instead, publishing stops, and the app's build stops at a page, an address or a function that is not on the list. The running app holds to the list too: what is not on it is not found, and while you work on the app the answer says what the spec does not name and where it belongs. Changing the app through Smithable goes on meanwhile. Taking a file as your own (below) does not change this.
@@ -282,6 +282,42 @@ The component gets the same `input`, and `setInput` to ask for something else:
 The kit's `SearchBox` waits until typing stops, as on a list. What is shown stays until the new answer is there, and the browser's Back button leaves the page, not the last search. For a section the type is `SectionInput["home.uptime"]`, and two sections of a page that name the same input share its value.
 
 Every input is optional, and a value that is not of its kind counts as not given. An old link with a choice that is gone opens the page without it, unlike a list, which then shows nothing. Show in the page when nothing is chosen, so that nobody takes the whole for a part. An address is seen in the browser's history and in logs, so an input is for choices, never for anything secret or personal.
+
+A page or a section may also start an action of yours. Name the action in the spec, with `custom: true`, and import its function, the action's name with `_action` after it:
+
+```tsx
+import { useState } from "react";
+import { Button } from "#/components/ui/button";
+import { mergeCustomers_action } from "#/generated/actions/merge-customers";
+
+export function MergeButton({ keep, drop }: { keep: number; drop: number }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function merge() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await mergeCustomers_action({ data: { keep, drop } });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Button onClick={merge} disabled={busy}>
+        {busy ? "Merging…" : "Merge"}
+      </Button>
+      {failed && <p role="alert">The customers were not merged. Try again.</p>}
+    </>
+  );
+}
+```
+
+It returns the action's output, if it has one. The server decides who may run it, checks the input and counts it against how often a person may change things, whatever the page sends, so a button shown to somebody without the right is refused and the page has to say so. Show that it is working, and say when it failed, as here. Call `refresh()` after it when the page shows what it changed. Only the files of pages and sections may start an action: a load file reads, and a hook or another action does its work through `#/generated/use/`. A standard action (one that is all in the spec) has its button on the page that lists it under `actions`.
 
 One rule says which to use: what a page shows is `load`; what changes something is an action; a query is a choice of records for a tile or a mail.
 
