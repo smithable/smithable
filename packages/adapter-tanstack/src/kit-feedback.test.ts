@@ -1666,7 +1666,9 @@ test("a choice from a search keeps its name when the next search does not includ
   const props = { value: "", options: [] };
   const box = await searchCombobox(search, props);
   box.event("onFocus");
+  expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(0);
+  expect(box.options()).toHaveLength(1);
   box.event("onKeyDown", { key: "ArrowDown", preventDefault() {} });
   box.event("onKeyDown", { key: "Enter", preventDefault() {} });
   expect(box.onChange).toHaveBeenCalledExactlyOnceWith("5000");
@@ -1674,7 +1676,9 @@ test("a choice from a search keeps its name when the next search does not includ
   expect(box.input().value).toBe("Last client");
   box.event("onFocus");
   box.event("onChange", { target: { value: "different" } });
+  expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(250);
+  expect(search).toHaveBeenLastCalledWith("different");
   expect(box.options()).toEqual([]);
   box.event("onBlur");
   expect(box.input().value).toBe("Last client");
@@ -1693,4 +1697,25 @@ test("an externally filled reference looks up its name once and ignores a late a
   await Promise.resolve();
   expect(box.input().value).toBe("Second");
   expect(resolve.mock.calls).toEqual([["1"], ["2"]]);
+});
+
+test("a reference keeps the requested name if a lookup now returns a small list", async () => {
+  const { FieldInput } = await vi.importActual<{ FieldInput: Component }>(
+    "../templates/src/kit/FieldInput.tsx",
+  );
+  const find = vi.fn().mockResolvedValue({
+    rows: [
+      { value: 1, label: "First" },
+      { value: 2, label: "Second" },
+    ],
+  });
+  const input = FieldInput({
+    field: { name: "clientId", kind: "relation" },
+    value: "2",
+    options: { clientId: { search: true, rows: [], find } },
+  });
+  const resolve = input.props.resolve as (id: string) => Promise<string>;
+  expect(await resolve("2")).toBe("Second");
+  expect(find).toHaveBeenCalledWith({ id: 2 });
+  expect(await resolve("3")).not.toBe("First");
 });

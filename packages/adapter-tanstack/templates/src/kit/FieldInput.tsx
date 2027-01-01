@@ -253,7 +253,11 @@ export function FieldInput({
         search={remote && (async (text) => (await remote.find({ text: text.slice(0, 100) })).rows)}
         resolve={
           remote &&
-          (async (id) => (await remote.find({ id: Number(id) })).rows[0]?.label ?? w.setNotShown)
+          (async (id) => {
+            // The set can shrink below the threshold while the form is open.
+            const { rows } = await remote.find({ id: Number(id) });
+            return rows.find((row) => String(row.value) === id)?.label ?? w.setNotShown;
+          })
         }
         required={field.required}
         invalid={invalid}

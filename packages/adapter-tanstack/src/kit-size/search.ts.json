@@ -1,3 +1,4 @@
 {
-  "limit": 50
+  "limit": 59,
+  "reason": "Forms share one bounded search that checks computed names, subtitles and closed lists across batches."
 }
