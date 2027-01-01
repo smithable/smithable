@@ -40,6 +40,7 @@ import template_src$2f$kit$2f$ContactOwner$2e$tsx from "./template-payloads/src/
 import template_src$2f$kit$2f$Dashboard$2e$tsx from "./template-payloads/src/kit/_Dashboard.tsx.gen.js";
 import template_src$2f$kit$2f$Dialog$2e$tsx from "./template-payloads/src/kit/_Dialog.tsx.gen.js";
 import template_src$2f$kit$2f$Document$2e$tsx from "./template-payloads/src/kit/_Document.tsx.gen.js";
+import template_src$2f$kit$2f$DrawnRecords$2e$tsx from "./template-payloads/src/kit/_DrawnRecords.tsx.gen.js";
 import template_src$2f$kit$2f$FakeCheckout$2e$tsx from "./template-payloads/src/kit/_FakeCheckout.tsx.gen.js";
 import template_src$2f$kit$2f$FieldInput$2e$tsx from "./template-payloads/src/kit/_FieldInput.tsx.gen.js";
 import template_src$2f$kit$2f$FileInput$2e$tsx from "./template-payloads/src/kit/_FileInput.tsx.gen.js";
@@ -137,6 +138,7 @@ import template_src$2f$kit$2f$date$2d$range$2e$ts from "./template-payloads/src/
 import template_src$2f$kit$2f$dev$2d$door$2e$server$2e$ts from "./template-payloads/src/kit/_dev-door.server.ts.gen.js";
 import template_src$2f$kit$2f$dialog$2d$requests$2e$ts from "./template-payloads/src/kit/_dialog-requests.ts.gen.js";
 import template_src$2f$kit$2f$dictation$2e$ts from "./template-payloads/src/kit/_dictation.ts.gen.js";
+import template_src$2f$kit$2f$drawing$2d$fits$2e$ts from "./template-payloads/src/kit/_drawing-fits.ts.gen.js";
 import template_src$2f$kit$2f$drawn$2d$path$2e$ts from "./template-payloads/src/kit/_drawn-path.ts.gen.js";
 import template_src$2f$kit$2f$faults$2e$server$2e$ts from "./template-payloads/src/kit/_faults.server.ts.gen.js";
 import template_src$2f$kit$2f$file$2d$address$2e$ts from "./template-payloads/src/kit/_file-address.ts.gen.js";
@@ -284,6 +286,7 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/Dashboard.tsx": template_src$2f$kit$2f$Dashboard$2e$tsx,
   "src/kit/Dialog.tsx": template_src$2f$kit$2f$Dialog$2e$tsx,
   "src/kit/Document.tsx": template_src$2f$kit$2f$Document$2e$tsx,
+  "src/kit/DrawnRecords.tsx": template_src$2f$kit$2f$DrawnRecords$2e$tsx,
   "src/kit/FakeCheckout.tsx": template_src$2f$kit$2f$FakeCheckout$2e$tsx,
   "src/kit/FieldInput.tsx": template_src$2f$kit$2f$FieldInput$2e$tsx,
   "src/kit/FileInput.tsx": template_src$2f$kit$2f$FileInput$2e$tsx,
@@ -381,6 +384,7 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/dev-door.server.ts": template_src$2f$kit$2f$dev$2d$door$2e$server$2e$ts,
   "src/kit/dialog-requests.ts": template_src$2f$kit$2f$dialog$2d$requests$2e$ts,
   "src/kit/dictation.ts": template_src$2f$kit$2f$dictation$2e$ts,
+  "src/kit/drawing-fits.ts": template_src$2f$kit$2f$drawing$2d$fits$2e$ts,
   "src/kit/drawn-path.ts": template_src$2f$kit$2f$drawn$2d$path$2e$ts,
   "src/kit/faults.server.ts": template_src$2f$kit$2f$faults$2e$server$2e$ts,
   "src/kit/file-address.ts": template_src$2f$kit$2f$file$2d$address$2e$ts,

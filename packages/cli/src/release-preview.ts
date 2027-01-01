@@ -46,6 +46,7 @@ export function changedPreviewPages(
     "--",
     "src/custom",
     "themes",
+    "drawings",
     "smithable.content.*.yml",
   ]);
   if (files.ok && files.out.length) return pages.map(({ id }) => id);

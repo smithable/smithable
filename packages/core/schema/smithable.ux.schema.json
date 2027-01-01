@@ -1220,6 +1220,11 @@
                         "glass-clear"
                       ],
                       "description": "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
+                    },
+                    "drawing": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                      "description": "One of the project's drawings (drawings/<name>.yml), which lays out the records and draws around them. Where it does not fit what is shown, the section is as its other keys say. Unsaid, none."
                     }
                   }
                 },

@@ -28,6 +28,7 @@ import {
   setCalendarFilters,
   setCalendarView,
 } from "./ux-operations/calendar.js";
+import { addDrawing } from "./ux-operations/drawing.js";
 import { setFilterPick, setFiltersLook, setFiltersShown } from "./ux-operations/filters.js";
 import {
   setControl,
@@ -78,6 +79,7 @@ import { addTheme, applyTheme, resetThemeOverride, setTheme } from "./ux-operati
 
 export const uxOperations: AnyOperation[] = [
   addTheme,
+  addDrawing,
   applyTheme,
   setTheme,
   resetThemeOverride,

@@ -4,6 +4,8 @@ import { type ContentIR, type Language, validateContent } from "./content.js";
 import { paymentsProviderNote, validateContext } from "./context-file.js";
 import { cutoutFindings } from "./cutout.js";
 import type { Diagnostic } from "./diagnostics.js";
+import { type DrawingIR, parseDrawing } from "./drawing.js";
+import { drawingFindings } from "./drawn-section.js";
 import type { SpecIR } from "./ir.js";
 import { KEPT_PATH, validateKept } from "./kept-rules.js";
 import { type PersonIR, validatePeople } from "./people.js";
@@ -27,6 +29,7 @@ export interface ProjectTexts {
   translations?: Record<string, string> | undefined;
   /** By name in the project (`themes/house.yml`, `samples/Order.yml`), in name order. */
   themes?: Record<string, string>;
+  drawings?: Record<string, string>;
   samples?: Record<string, string>;
 }
 
@@ -46,6 +49,8 @@ export interface ReadProject {
   content?: ContentIR;
   ux?: UxIR;
   themes: ThemeIR[];
+  /** The project's drawings that can be read; one that cannot is said, and its section is its ordinary self. */
+  drawings: DrawingIR[];
   samples?: SamplesIR;
   people?: PersonIR[];
   asks?: AskIR[];
@@ -65,6 +70,8 @@ export function readProject(
     plugins?: SpecPlugin[];
     /** The project's own themes, by a host that has them parsed and not as text. */
     themes?: readonly ThemeIR[];
+    /** And its drawings, likewise. */
+    drawings?: readonly DrawingIR[];
     /** Where the host has a file, for the findings to name; its name in the project when not said. */
     at?: (name: string) => string;
   } = {},
@@ -123,11 +130,28 @@ export function readProject(
     say(name, diagnostics);
     if (theme) themes.push(theme);
   }
+  // Its drawings, which a section's look may name. A damaged one stops nothing: the section it is
+  // for is then shown as its other keys say.
+  const drawings = [...(options.drawings ?? [])];
+  for (const [name, text] of Object.entries(texts.drawings ?? {})) {
+    const { drawing, diagnostics } = parseDrawing(fileOf(name, text));
+    say(
+      name,
+      diagnostics.map((d) => ({ ...d, severity: "warning" as const })),
+    );
+    if (drawing) drawings.push(drawing);
+  }
   let ux: UxIR | undefined;
   if (ir && texts.ux !== undefined) {
     const file = fileOf("smithable.ux.yml", texts.ux);
     const read = validateUx(file, ir, themes, auth, sectionImages(content));
-    say("smithable.ux.yml", read.diagnostics);
+    say("smithable.ux.yml", [
+      ...read.diagnostics,
+      // A host that does not give its drawings, as an editor of one file, cannot say one is missing.
+      ...(options.drawings || texts.drawings
+        ? drawingFindings(ir, read.ux, drawings, file.path)
+        : []),
+    ]);
     ux = read.ux;
   }
   // A licensed cut-out stands only in a split hero's own picture, which the two files say together.
@@ -191,6 +215,7 @@ export function readProject(
     ...(content ? { content } : {}),
     ...(ux ? { ux } : {}),
     themes,
+    drawings,
     ...(records ? { samples: records } : {}),
     ...(people ? { people } : {}),
     ...(asks ? { asks } : {}),

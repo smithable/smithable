@@ -1,9 +1,4 @@
-import {
-  calendarBlockName,
-  landingCardFields,
-  onlyChoiceValue,
-  scalarField,
-} from "@smithable/adapter-tanstack";
+import { calendarBlockName, scalarField } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type ContentIR,
@@ -13,7 +8,9 @@ import {
   emptyUx,
   fieldEnvelope,
   type LookOrigin,
+  landingCardFields,
   lookAuthorship,
+  onlyChoiceValue,
   type PageIR,
   partSections,
   resolveLook,

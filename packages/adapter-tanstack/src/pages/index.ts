@@ -89,6 +89,7 @@ export const PAGE_GENERATORS: {
         true,
         bandedPage(ux, page.id, options.themes),
         options.sectionLoads,
+        options.drawings,
       ),
     }),
   },
@@ -107,6 +108,7 @@ export const PAGE_GENERATORS: {
         false,
         bandedPage(ux, page.id, options.themes),
         options.sectionLoads,
+        options.drawings,
       ),
     }),
   },
@@ -202,6 +204,7 @@ export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string
     "parts",
     false,
     ctx.options.sectionLoads,
+    ctx.options.drawings,
   );
   return { ...files, [`${name}.tsx`]: module, "index.tsx": withParts(page, index, name, module) };
 }
