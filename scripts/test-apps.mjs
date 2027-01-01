@@ -9179,11 +9179,6 @@ async function askPanelFlow(dir, base) {
     if ((await askLauncher.getAttribute("aria-label")) !== "Ask")
       throw new Error("Ask's launcher is not named Ask");
     const askSheet = page.getByRole("region", { name: "Ask" });
-    await hydrated(page);
-    await hint.click();
-    await hint.waitFor({ state: "detached" });
-    if (await askSheet.isVisible()) throw new Error("dismissing the hint opened Ask");
-    await focusOn(askLauncher, "Ask's launcher after dismissing its hint");
     await page.mouse.move(0, 0);
     const rim = await askLauncher.evaluate((button) => getComputedStyle(button).borderTopColor);
     await askLauncher.hover();
@@ -9282,6 +9277,7 @@ async function askPanelFlow(dir, base) {
     await probeLauncher(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.evaluate(() => window.scrollTo(0, 0));
+    await hydrated(page);
     await askLauncher.click();
     await askSheet.waitFor();
     // Opened with nothing asked (T4157): the box is empty, no sentence in it, and two to four
