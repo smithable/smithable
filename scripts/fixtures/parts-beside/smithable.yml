@@ -148,3 +148,10 @@ pages:
     sections:
       picker: { custom: Picker, input: { day: date } }
       tally: { custom: Tally }
+  # Asked itself, with sections that are: one shares its day.
+  askedboth:
+    custom: Report
+    input: { day: date, search: string, status: open | closed, people: int, part: decimal, mine: bool }
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      board: { custom: Board, input: { week: int } }
