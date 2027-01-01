@@ -2732,8 +2732,28 @@ async function kioskFlow(dir, base) {
     const gone = inTable.filter((value) => !onCard.includes(value));
     if (!inTable.length || gone.length)
       throw new Error(`the line's card lacks ${gone.join(", ")} of ${inTable.join(", ")}`);
+    // Declined: staff are asked why, and told who passes it on; the customer is mailed the reason.
+    before = mails().length;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open(page, `${base}/orders`);
+    await page
+      .getByRole("row", { name: /Pia Wall/ })
+      .getByRole("button", { name: "Decline" })
+      .click();
+    const why = page.getByRole("dialog", { name: "Decline", exact: true });
+    await why.getByText("Call them if the order has no email address.").waitFor();
+    await why.getByLabel(/^Reason/).fill("The fish soup is sold out today.");
+    await why.getByRole("button", { name: "Decline", exact: true }).click();
+    await waitFor("mail to the declined customer", () =>
+      subjects(before).includes("We cannot make your order"),
+    );
+    const sorry = quotedPrintable(
+      read(mails().slice(before).find((m) => /^Subject: We cannot make your order$/im.test(read(m)))),
+    );
+    if (!sorry.includes("this time. The fish soup is sold out today."))
+      throw new Error(`the mail of a declined order said ${JSON.stringify(sorry.slice(-600))}`);
     console.log(
-      "  ✓ kiosk: a visitor orders two fish soups, kept through a reload, Back and Forward, is refused a time already past, and gets number 11 at the price of the moment; staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
+      "  ✓ kiosk: a visitor orders two fish soups, kept through a reload, Back and Forward, is refused a time already past, and gets number 11 at the price of the moment; staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; Decline asks why and mails the customer the reason; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
     );
   } catch (error) {
     console.log(
