@@ -373,6 +373,7 @@ T5914 smithable.yml.outgoing.*.list. limit|query
 T5914 smithable.yml.outgoing.*.show= none
 T5914 smithable.yml.outgoing.*.to[]= mail|push|sms
 T5914 smithable.yml.pages.*. articles|calculator|custom|dashboard|defaultFilter|description|document|export|import|intent|landing|legal|order|period|route|rules|search|sections|sortable
+T5949 smithable.yml.pages.*. input
 T5914 smithable.yml.pages.*.articles. address|author|body|date|model|picture|summary|title
 T5914 smithable.yml.pages.*.calculator. examples|fields
 T5914 smithable.yml.pages.*.calculator.examples[]. expected|input
@@ -387,6 +388,7 @@ T5914 smithable.yml.pages.*.document.lines. list|show
 T5914 smithable.yml.pages.*.document.to. ref|show
 T5914 smithable.yml.pages.*.export= false
 T5914 smithable.yml.pages.*.landing.*. button|calculator|callToAction|chart|contact|custom|faq|features|filters|footer|gallery|hero|limit|mediaText|pictures|pricing|records|search|secondButton|shortcuts|starts|testimonials|text|view|where
+T5949 smithable.yml.pages.*.landing.*. input
 T5914 smithable.yml.pages.*.landing.*.button. page|section
 T5914 smithable.yml.pages.*.landing.*.button= false
 T5914 smithable.yml.pages.*.landing.*.calculator. examples|fields
@@ -401,6 +403,7 @@ T5914 smithable.yml.pages.*.legal= privacy
 T5914 smithable.yml.pages.*.order. ask|available|from|group|hours|into|lead|price|quantity|wanted
 T5914 smithable.yml.pages.*.rules[]. id|rule
 T5914 smithable.yml.pages.*.sections.*. button|calculator|callToAction|chart|contact|custom|faq|features|filters|footer|form|gallery|hero|limit|mediaText|pictures|pricing|records|search|secondButton|shortcuts|starts|testimonials|text|view|where
+T5949 smithable.yml.pages.*.sections.*. input
 T5914 smithable.yml.pages.*.sections.*.button. page|section
 T5914 smithable.yml.pages.*.sections.*.button= false
 T5914 smithable.yml.pages.*.sections.*.calculator. examples|fields
