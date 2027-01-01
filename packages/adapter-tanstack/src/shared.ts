@@ -19,6 +19,7 @@ import {
   type SectionContent,
   type SpecIR,
   type SpecPlugin,
+  several,
   snake,
   type ThemeIR,
   type UxIR,
@@ -231,7 +232,7 @@ export function texts(content: ContentIR) {
     modelLabel: (model: ModelIR) => content.models[model.name]?.label ?? humanize(model.name),
     modelPluralLabel: (model: ModelIR) => {
       const own = content.models[model.name];
-      return own?.pluralLabel ?? (own?.label ? plural(own.label) : humanize(plural(model.name)));
+      return own?.pluralLabel ?? several(own?.label ?? humanize(model.name));
     },
     field: (model: ModelIR, field: FieldIR): FieldContent =>
       content.models[model.name]?.fields[field.name] ?? {},

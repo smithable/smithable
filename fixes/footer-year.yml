@@ -1,0 +1,9 @@
+id: footer-year
+title: A landing page could redraw when the visitor and the server were in different years.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  kit:
+    - src/kit/LandingLayout.tsx
+migration: none
