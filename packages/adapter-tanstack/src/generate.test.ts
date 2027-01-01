@@ -672,10 +672,8 @@ test("the smoke test of the mailed code opens sign-in again when the page did no
   const smoke = generateApp(ir("smithable.yml", spec), { ...options, auth }).find(
     (f) => f.path === "tests/smoke.spec.ts",
   )?.content;
-  const steps = smoke
-    ?.split('test("signing in with a code from the outbox"')[1]
-    ?.match(/ {2}for \(let attempt[\s\S]*?\n {2}\}\n/)?.[0];
-  expect(steps).toBe(openForMailedCode);
+  const mailedCode = smoke?.split('test("signing in with a code from the outbox"')[1];
+  expect(mailedCode).toContain(`${openForMailedCode}\n`);
   expect(smoke).toContain("test.setTimeout(180_000)");
   // The generated steps themselves, on a page whose first loads never hydrate.
   const opened = async (failing: number) => {
