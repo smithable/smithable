@@ -1,0 +1,36 @@
+# An original drawing for the tests: each record is a card pinned to a board.
+smithableDrawing: 0.1
+for: records
+needs: [picture, amount]
+items: [3, 24]
+limits: { title: 60, line: 60, amount: 14 }
+colors:
+  card: "#f6e7a8"
+  card-low: "#efd985"
+  rim: "#b59a3c"
+  ink: "#2b2a24"
+  pin: "#a8322d"
+  pin-light: "#e58a80"
+grid: { columns: [3, 2], gap: [40, 28], phoneGap: [28, 16] }
+item:
+  stack:
+    - { slot: picture, ratio: [4, 3] }
+    - art:
+        - { d: "M12 20 L12 34", stroke: ink, width: 1.5, opacity: 0.5 }
+        - { d: "M12 4 a8 8 0 1 0 0.1 0 Z", fill: pin }
+        - { d: "M9 8 a2 2 0 1 0 0.1 0 Z", fill: pin-light }
+      size: [24, 36]
+      into: 20
+      place: center
+    - sheet:
+        - { slot: amount, size: huge, face: heading, align: center }
+        - { slot: title, size: large, weight: bold, align: center }
+      paper: [card, card-low]
+      ink: ink
+      edge: rim
+      pad: [26, 14, 14, 14]
+      corner: cut
+      cornerSize: 12
+      shadow: soft
+      turn: [1.5, -1, 0.5]
+    - { slot: line, size: small, tone: muted, align: center }
