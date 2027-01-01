@@ -7,6 +7,7 @@ import {
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { generateApp } from "./generate.js";
+import { TEMPLATES } from "./templates.gen.js";
 
 // Files reviewed before others see them (docs/design/file-review.md): a listing's required photo
 // holds the listing; a tenant's optional contract holds only the file.
@@ -151,7 +152,8 @@ test("a reviewed picture keeps no smaller copies: only what the reviewer saw is 
 });
 
 test("a file still under review is never answered with the shared cache header", () => {
-  const at = (path: string) => files.find((f) => f.path === path)?.content ?? "";
+  // The kit's own text: an app where no field holds several files has no route for the n-th.
+  const at = (path: string) => TEMPLATES[path] ?? "";
   for (const route of [
     "src/routes/files/$model.$id.$field.ts",
     "src/routes/files/$model.$id.$field.$n.ts",

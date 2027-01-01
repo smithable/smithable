@@ -1,7 +1,34 @@
 // The order a request is asked in (ARCHITECTURE §9): the rules first, and for a question they do not
 // settle the docs' search phrases, which a model writes, and then the model that answers.
-import { type AskAround, api, type Proposal } from "../api";
+import { type AskAround, api, type Proposal, StudioRequestError, StudioSendError } from "../api";
 import { asksTheDocs, type DocsHit, docsIndex, searchDocs } from "./docs-search";
+
+/** Transport failures take the same draft-preserving path as a failed model reply. */
+export async function receiveAsk<T>(
+  request: () => Promise<T>,
+): Promise<T | Extract<Proposal, { kind: "failed" }>> {
+  try {
+    return await request();
+  } catch (error) {
+    if (error instanceof StudioRequestError || error instanceof StudioSendError)
+      return { kind: "failed", reason: "not-sent", message: error.message, id: "", usage: "" };
+    return { kind: "failed", reason: "no-answer", message: "", id: "", usage: "" };
+  }
+}
+
+/** A reply may clear only the draft it read. Pausing keeps the existing thread behavior. */
+export function clearsAskDraft(
+  kind: Proposal["kind"],
+  sent: number,
+  current: number,
+  inThread: boolean,
+): boolean {
+  return (
+    sent === current &&
+    (kind === "question" ||
+      (inThread && (kind === "answer" || kind === "none" || kind === "paused")))
+  );
+}
 
 /**
  * Smith's answer to a request. He looks in the docs for every one (studio-v3.md §2, T755): the parts

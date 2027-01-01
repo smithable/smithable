@@ -152,7 +152,7 @@ export function customTree(
 }
 
 /** The files of code in src/custom/ that are held to the surface, or `all` of them; its files of types apart. */
-function customSources(
+export function customSources(
   dir: string,
   all = false,
   root = "src/custom",

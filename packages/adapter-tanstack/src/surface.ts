@@ -230,11 +230,6 @@ export const SURFACE: readonly SurfaceEntry[] = [
   { group: LIBRARIES, module: "react" },
   {
     group: LIBRARIES,
-    module: "@tanstack/react-start",
-    names: ["createServerFn", "useServerFn"],
-  },
-  {
-    group: LIBRARIES,
     module: "@tanstack/react-router",
     names: [
       "Link",

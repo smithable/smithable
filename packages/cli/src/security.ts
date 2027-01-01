@@ -13,7 +13,7 @@ import {
 import { askReading, goBackFirst, stillAsked } from "./ask.js";
 import { appName } from "./build.js";
 import { CODE_RULES, LOOKED_FOR } from "./code-rules.js";
-import { customNew, ownSources } from "./custom-code.js";
+import { ownSources } from "./custom-code.js";
 import { generate } from "./generate.js";
 import { changeRefusal, historyReady } from "./git.js";
 import { hostedLevel, levelLine } from "./hosted-level.js";
@@ -27,6 +27,7 @@ import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
 import { childOptions, readTreeOrNone } from "./secrets.js";
 import { outsideLine } from "./surface-check.js";
+import { refusedCode } from "./unlisted.js";
 import { isDirectory, loadSpec } from "./validate.js";
 import { assetReview } from "./website-assets.js";
 
@@ -698,7 +699,8 @@ function command(dir: string, what: string, args: string[]): Result {
  * app whose list was not written down yet has nothing that can be told to be new.
  */
 function ownCode(dir: string, options?: { refusesOwn?: boolean }): Result {
-  const { ir, auth, content, ux, path } = loadSpec(dir, { out: () => {}, err: () => {} });
+  const loaded = loadSpec(dir, { out: () => {}, err: () => {} });
+  const { ir, auth, path } = loaded;
   const by = "Smithable";
   if (!ir || !auth)
     return {
@@ -709,7 +711,8 @@ function ownCode(dir: string, options?: { refusesOwn?: boolean }): Result {
       findings: ["The spec has errors."],
     };
   // The folder of the spec that was read: a path to smithable.yml itself names the same app.
-  const found = customNew(dirname(path), { ir, auth, content, ux }, options) ?? [];
+  const found =
+    refusedCode(dirname(path), { ...loaded, ir, auth }, { ...options, whole: true }) ?? [];
   return { what: "Your own code", by, ok: !found.length, findings: found.map(outsideLine) };
 }
 

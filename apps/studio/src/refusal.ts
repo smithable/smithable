@@ -23,9 +23,8 @@ export function refusalReason({ message, hint, plain }: Diagnostic): string {
   return plain?.message ?? (hint ? `${message}\n${hint}` : message);
 }
 
-/** Smith's "nothing worked" answer: that nothing was changed, and why, without the operation's and the file's name. */
+/** A failed change may carry a plain explanation. Its diagnostic is kept in the report. */
 export function plainFailure({ message, plain }: { message: string; plain?: string }): string {
-  // propose.ts: the operation's name, its refusal, then the problems.
   const reason =
     /^No model found a change that applies\. (?:[a-z]+[A-Z]\w*: )?(?:\w+ would make \S+ invalid\. )?(.*)$/s.exec(
       message,
@@ -33,6 +32,38 @@ export function plainFailure({ message, plain }: { message: string; plain?: stri
   if (reason === undefined) return message;
   return `I could not make that change, so nothing was changed. ${plain ?? reason}`.trim();
 }
+
+const NO_ANSWER = "I could not get an answer just now. Nothing changed.";
+const NOT_CHANGED = "Nothing changed.";
+const DRAFT_KEPT = "Your words are still in the box.";
+
+interface AskFailure {
+  reason?: "no-model" | "no-answer" | "not-sent" | "not-applied" | "spec-errors";
+  message: string;
+  plain?: string;
+}
+
+export function plainAskFailure(failed: AskFailure, draftKept: boolean): string {
+  const { reason, message, plain } = failed;
+  const reply =
+    reason === "no-model" || reason === "spec-errors"
+      ? message
+      : reason === "not-sent"
+        ? `${message} ${NOT_CHANGED}`
+        : reason === "not-applied"
+          ? ["I could not make that change, so nothing was changed.", plain]
+              .filter(Boolean)
+              .join(" ")
+          : NO_ANSWER;
+  if (!draftKept) return reply;
+  const kept = `${reply} ${DRAFT_KEPT}`;
+  return reply === NO_ANSWER ? `${kept} You can try again.` : kept;
+}
+
+export const isUnanswered = (reply: string) =>
+  reply.startsWith(NO_ANSWER) ||
+  reply.endsWith(NOT_CHANGED) ||
+  reply.endsWith(`${NOT_CHANGED} ${DRAFT_KEPT}`);
 
 /** Where a problem is, as formatDiagnostic writes it: the file, its line, and in which text. */
 const PLACE = String.raw`\S+:\d+:\d+(?: \([^)]*\))?\s+`;
