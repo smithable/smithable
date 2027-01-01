@@ -1,4 +1,4 @@
 {
-  "limit": 307,
-  "reason": "Forgetting and cleaning reach stored addresses and sent items; expired calls are recorded before removal."
+  "limit": 356,
+  "reason": "The count and Activity share one query matching failures to retries and acknowledgements. Marking a failure as seen preserves the original entry."
 }
