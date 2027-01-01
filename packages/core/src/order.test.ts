@@ -252,3 +252,54 @@ test("a line that has to be paid for by itself is warned about: the order is wha
   expect(paid("OrderLine", "unitPrice")[0]?.message).toContain('the order page "menu"');
   expect(paid("Order", "total")).toEqual([]);
 });
+
+test("setOrder attaches an opening model with no implicit decision and detaches without deleting", () => {
+  const change = (spec: string, opening: string) => {
+    const result = applyOperation({ spec }, "setOrder", { page: "menu", opening });
+    if (!result.ok) throw new Error(result.message);
+    return result.files.spec;
+  };
+  const enabled = change(KIOSK.replace(/ {6}(hours|lead): .*\n/g, ""), "Opening");
+  const ir = read(enabled).ir;
+  if (!ir) throw new Error(errors(enabled).join());
+  expect(pattern(enabled)).toMatchObject({
+    opening: { model: "Opening", state: "state", from: "from", until: "until", note: "note" },
+    wanted: "wanted",
+  });
+  const state = ir.models.find((m) => m.name === "Opening")?.fields[0];
+  expect(state?.required).toBe(false);
+  expect(state?.default).toBeUndefined();
+  const off = change(enabled, "none");
+  expect(pattern(off).opening).toBeUndefined();
+  expect(read(off).ir?.models).toEqual(ir.models);
+  expect(pattern(change(off, "Opening"))).toEqual(pattern(enabled));
+  expect(applyOperation({ spec: KIOSK }, "setOrder", { page: "menu", opening: "Dish" }).ok).toBe(
+    false,
+  );
+  expect(
+    applyOperation({ spec: enabled }, "removeField", { model: "Opening", field: "from" }).ok,
+  ).toBe(false);
+
+  const auth = (grants: string) =>
+    validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+roles: { staff: { pages: all } }
+defaultRole: staff
+public: { pages: [menu], ${grants} }
+`,
+      },
+      ir,
+    );
+  expect(auth("read: [Dish], create: [Order]").auth).toBeDefined();
+  for (const grants of ["read: [Dish, Opening]", "create: [Order, Opening]"])
+    expect(auth(grants).diagnostics).toContainEqual(
+      expect.objectContaining({
+        severity: "error",
+        message: expect.stringContaining("Opening controls ordering"),
+      }),
+    );
+});

@@ -24,6 +24,7 @@ const ORDER_KEYS = [
   "into",
   "ask",
   "hours",
+  "opening",
   "lead",
   "wanted",
   "group",
@@ -72,6 +73,11 @@ export const order: PagePattern<"order"> = {
         description:
           "The order's fields the customer fills, in this order (name, phone, wanted, note).",
       },
+      opening: {
+        type: "string",
+        description:
+          "The staff model for opening, closing and customer messages. It has an optional open | closed choice, required start and optional end date-times and optional text.",
+      },
       hours: {
         type: "object",
         description: `When orders are taken, in the app's time zone: a day or a range of days to a span or a list of spans, e.g. { mon-thu: "11:00-20:00", sat: ["10:00-14:00", "17:00-22:00"] }. Without hours, always.`,
@@ -98,7 +104,7 @@ export const order: PagePattern<"order"> = {
   },
   example: "order: { from: <Model>, into: <Model> }",
   parse: (ctx, value, where, parsed) => readOrder(ctx, value, where, parsed),
-  models: (p) => [p.from, p.into, p.line],
+  models: (p) => [p.from, p.into, p.line, ...(p.opening ? [p.opening.model] : [])],
   // Visitors read what they choose; the order and its lines they only write.
   reads: (p) => [p.from],
   inMenu: false,
@@ -128,7 +134,10 @@ export const order: PagePattern<"order"> = {
       [p.line, p.item],
       [p.line, p.unitPrice],
     ];
-    if (relied.some(([m, name]) => m === f.model && name === f.from))
+    if (
+      p.opening?.model === f.model ||
+      relied.some(([m, name]) => m === f.model && name === f.from)
+    )
       return f.to
         ? undefined
         : {
@@ -175,7 +184,7 @@ function readOrder(
     allowed: ORDER_KEYS,
   });
   const byKey = new Map(entries.map((e) => [e.key, e]));
-  const named = (key: "from" | "into") => {
+  const named = (key: "from" | "into" | "opening") => {
     const entry = byKey.get(key);
     if (!entry) {
       ctx.error(node, "missing-key", `${capitalize(orderWhere)} needs "${key}".`);
@@ -340,6 +349,41 @@ function readOrder(
       `Add ${unasked.length > 1 ? "them" : "it"} to "ask".`,
     );
 
+  let opening: PatternOf<"order">["opening"];
+  const source = byKey.has("opening") && named("opening");
+  if (source) {
+    const model = models.find((m) => m.name === source.name);
+    if (!model) return undefined;
+    const fields = model.fields.filter((f) => !f.formula && !f.byApp && !f.locked);
+    const state = fields.find(
+      (f) =>
+        !f.required &&
+        f.default === undefined &&
+        f.type.kind === "choice" &&
+        f.type.values.length === 2 &&
+        f.type.values.includes("open") &&
+        f.type.values.includes("closed"),
+    );
+    const times = fields.filter((f) => f.type.kind === "scalar" && f.type.name === "datetime");
+    const start = times.find((f) => f.required);
+    const end = times.find((f) => !f.required);
+    const note = fields.find(
+      (f) => !f.required && f.type.kind === "scalar" && f.type.name === "text",
+    );
+    if (model.fields.length !== 4 || !state || !start || !end || !note)
+      return refuse(
+        source.at,
+        `${model.name} for opening orders needs exactly four editable fields: an optional open | closed choice, a required start and optional end (date-times), and optional text shown to customers.`,
+      );
+    opening = {
+      model: model.name,
+      state: state.name,
+      from: start.name,
+      until: end.name,
+      note: note.name,
+    };
+  }
+
   let hours: PatternOf<"order">["hours"];
   const hoursEntry = byKey.get("hours");
   if (hoursEntry) {
@@ -398,13 +442,13 @@ function readOrder(
         `"wanted" of ${orderWhere} is a date-and-time field the customer is asked for; "${name}" is not one.`,
         times.length ? `It can be ${names(times)}.` : 'Add one to "ask".',
       );
-  } else if (hours || lead !== undefined) {
+  } else if (hours || opening || lead !== undefined) {
     if (times.length === 1) wanted = times[0]?.name;
     else if (times.length)
       ctx.warning(
         node,
         "order-wanted-unclear",
-        `The customer is asked for several times (${names(times)}), so none of them is held to the ${hours ? "hours" : "lead"} of ${orderWhere}.`,
+        `The customer is asked for several times (${names(times)}), so none of them is held to the ${hours || opening ? "hours" : "lead"} of ${orderWhere}.`,
         `Write "wanted: ${times[0]?.name}" under the order page, or "wanted: none".`,
       );
   }
@@ -436,6 +480,7 @@ function readOrder(
     from: from.name,
     into: into.name,
     ask,
+    ...(opening ? { opening } : {}),
     ...(hours ? { hours } : {}),
     ...(lead !== undefined ? { lead } : {}),
     ...(wanted ? { wanted } : {}),

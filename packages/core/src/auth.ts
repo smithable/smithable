@@ -1302,6 +1302,21 @@ function checkAgainstSpec(
   publicNodes: Partial<Record<keyof AuthIR["public"], { name: string; at: At }[]>>,
   accessAt: At,
 ): void {
+  // Only the effective status and current message may reach the customer.
+  for (const { pattern } of ir.pages) {
+    if (pattern.kind !== "order" || !pattern.opening) continue;
+    const { model } = pattern.opening;
+    if (
+      auth.signIn === "none" ||
+      auth.public.read.includes(model) ||
+      auth.public.create.includes(model)
+    )
+      ctx.error(
+        accessAt,
+        "invalid-value",
+        `${model} controls ordering. Require sign-in for its records and keep it out of public.read and public.create.`,
+      );
+  }
   // "unique: owner" is per owner, which an app without sign-in has none of.
   if (auth.signIn === "none")
     for (const model of ir.models) {

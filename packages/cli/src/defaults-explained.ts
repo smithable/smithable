@@ -191,6 +191,13 @@ export function explainPageDefaults(
       `${page.id} order: ${parts.join(", ")}`,
       keys.some((key) => origin(key) === "by rule"),
     );
+    if (p.opening) {
+      const { model, state, from: start, until, note } = p.opening;
+      say(
+        `${page.id} opening: ${model} uses ${state} for open or closed, ${start} to ${until} for the period and ${note} for the public message (by rule)`,
+        true,
+      );
+    }
     if (from) {
       const description = scalarField(from, "text", "markdown")?.name ?? "none";
       const picture = scalarField(from, "picture")?.name ?? "none";

@@ -170,6 +170,14 @@ Add a structured construct only if all of the following are true:
 
 Otherwise leave it as free text plus custom code. Review recurring `rules` periodically; the ones that keep appearing are candidates for promotion into the DSL.
 
+#### Opening for orders
+
+An order page can name a staff model in `opening`. Its timed decisions take
+precedence over optional weekly hours. A message without a decision leaves
+the hours alone. The menu and the transaction that creates an order use the
+same rule. See [Opening and closing for orders](design/order-opening.md)
+for the five questions and how overlapping decisions are resolved.
+
 #### Blank fields in formulas
 
 `ISBLANK` is a formula function. It tests a field before formula evaluation coerces an
