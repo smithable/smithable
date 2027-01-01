@@ -628,8 +628,7 @@ ${
   loaded
     ? `  loaderDeps: ({ search${opens.length ? `: { ${opens.join(", ")}, ...period }` : ""} }) => ${opens.length ? "period" : "search"},
   loader: async ({ deps }) => {
-    ${calendars.map((c) => c.range).join("\n    ")}
-    return {
+${calendars.map((c) => `    ${c.range}\n`).join("")}    return {
       ${[...(rows ? [`...(await ${rows})`] : []), ...(charts ? [charts] : []), ...calendars.map((c) => c.load)].join(",\n      ")},
     };
   },
