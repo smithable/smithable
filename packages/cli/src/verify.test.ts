@@ -593,6 +593,16 @@ test("a broken file and a failed assertion both count in the same run", () => {
   expect(result.says).toContain("1 of 2 tests failed");
 });
 
+test("the test summary names at most three failures and the result keeps them all", () => {
+  const failures = ["one", "two", "three", "four", "five"];
+  const result = testResult(1, 1, { ran: 5, failed: 5, failures });
+  expect(result.says).toBe("5 of 5 tests failed. one, two, three and 2 more.");
+  expect(result.evidence?.failures).toEqual(failures);
+  expect(testResult(1, 1, { ran: 3, failed: 3, failures: failures.slice(0, 3) }).says).toBe(
+    "3 of 3 tests failed. one, two, three.",
+  );
+});
+
 test("only a matching test run that started after the pending mark can answer", () => {
   const dir = project();
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();

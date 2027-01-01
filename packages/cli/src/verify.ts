@@ -524,7 +524,8 @@ export function testResult(available: number, named: number, run: TestRun, all =
   if (result.state === "failed" && run.failed && run.broken)
     result.says += ` ${run.failed} of ${run.ran} tests failed.`;
   if (result.state === "failed" && run.failures?.length) {
-    result.says += ` ${run.failures.join(", ")}.`;
+    const more = run.failures.length - 3;
+    result.says += ` ${run.failures.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
     result.evidence = { ...result.evidence, failures: run.failures };
   }
   return { id: "tests", kind: "unit", at: new Date().toISOString(), ...result };
