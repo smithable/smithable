@@ -1,5 +1,5 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
-import { emptyContent, emptyUx, type PageIR, type SpecIR } from "@smithable/core";
+import { emptyContent, emptyUx, type PageIR, pascal, type SpecIR } from "@smithable/core";
 import {
   attr,
   type Called,
@@ -160,13 +160,17 @@ export ${p.body("route")}`;
 
 /**
  * A page of your own (`custom: Planner`, docs/design/calculator.md §4): the route is Smithable's
- * (access, menu, texts), the component in src/custom/pages/ the project's.
+ * (access, menu, texts), the component in src/custom/pages/ the project's. With a load file beside
+ * the component, the page's one server function runs it as the viewer, after the page's own rule.
  */
 export function customRoute(
   page: PageIR & { pattern: { kind: "custom"; component: string } },
   t: Texts,
+  loads: boolean,
 ): string {
   const { component } = page.pattern;
+  const access = `pageAccess[${JSON.stringify(page.id)}]`;
+  const read = `get${pascal(page.id)}Data`;
   const write = (called: Called) => {
     const c = called(component);
     const imports = importList()
@@ -174,12 +178,44 @@ export function customRoute(
       .add("#/generated/pages", "pageAccess")
       .add("#/kit/page-guard", "guardPage")
       .add(`#/custom/pages/${component}`, importedAs(component, called));
-    return `${HEADER}${imports.render()}
+    const route = `
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
-${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}  component: () => (
+${guard(access)}${t.head(page)}`;
+    if (!loads)
+      return `${HEADER}${imports.render()}${route}  component: () => (
     <${c} page=${attr(page.id)} ${t.pageHeader(page.id, 6)} />
   ),
 });
+`;
+    imports
+      .add("@tanstack/react-start", "createServerFn")
+      .add(`#/custom/pages/${component}.load.server`, "load")
+      .add("#/kit/access", "check")
+      .add("#/kit/caller.server", "asCaller")
+      .add("#/lib/viewer.server", "currentViewer");
+    // A component that only takes data still type-checks when refresh is passed in a spread.
+    return `${HEADER}${imports.render()}
+/** What the page shows, from its own load, as the viewer may read it. */
+const ${read} = createServerFn().handler(async () => {
+  const viewer = await currentViewer();
+  check(${access}, viewer);
+  return { data: await asCaller(viewer, load) };
+});
+${route}  loader: () => ${read}(),
+  component: RouteComponent,
+});
+
+function RouteComponent() {
+  const { data } = Route.useLoaderData();
+  return (
+    <${c}
+      page=${attr(page.id)}
+      ${t.pageHeader(page.id, 6)}
+      data={data}
+      {...{ refresh: async () => (await ${read}()).data }}
+    />
+  );
+}
 `;
   };
   return withOwnNames([component], "own", write, (code) => code);
@@ -192,7 +228,10 @@ const beside = (component: string, part: string) =>
     : { from: part, as: part };
 
 /** The props Smithable passes to a custom page or section, so a renamed text fails to type-check. */
-export const CUSTOM_PROPS = `${HEADER}/** What a page of your own (src/custom/pages/) is given: its name and texts. */
+export const CUSTOM_PROPS = `${HEADER}/**
+ * What a page of your own (src/custom/pages/) is given: its name and texts. One with a load file
+ * gets \`data\` and \`refresh: () => Promise<Data>\`, where Data is Awaited<ReturnType<typeof load>>.
+ */
 export interface CustomPageProps {
   /** The page's name. */
   page: string;
@@ -220,9 +259,10 @@ export const customPageStub = (
   header = beside(component, "PageHeader"),
   props = beside(component, "CustomPageProps"),
 ) => `// Your page. Smithable created this file once and never changes it; the route around it (access,
-// menu, texts) is generated from smithable.yml. Read data inside a createServerFn with the
-// functions in #/generated/use/<model>.server, passing them await currentCaller() from
-// #/generated/use/caller.server: they apply the access rules.
+// menu, texts) is generated from smithable.yml. To show records, export
+// \`async function load(caller: Caller | null)\` from ${component}.load.server.ts beside this file,
+// reading them with the functions in #/generated/use/<model>.server, and run smithable generate:
+// the page gives this component its \`data\`. To read again, await the \`refresh()\` prop and catch errors here.
 import type { ${props.from} } from "#/generated/custom";
 import { ${header.from} } from "#/kit/AppShell";
 

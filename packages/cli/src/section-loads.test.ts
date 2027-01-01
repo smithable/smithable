@@ -45,3 +45,24 @@ pages:
   rmSync(join(dir, load));
   expect(await route()).toBe(before);
 });
+
+test("a load file beside a page of your own is used the same way", async () => {
+  const dir = tempDir("smithable-page-load-");
+  mkdirSync(join(dir, "src/custom/pages"), { recursive: true });
+  writeFileSync(
+    join(dir, "smithable.yml"),
+    "smithable: 0.1\napp: { name: Loans }\npages:\n  planner: { custom: Planner }\n",
+  );
+  writeFileSync(
+    join(dir, "smithable.auth.yml"),
+    "smithableAuth: 0.1\nsignIn: none\npublic: { pages: [planner] }\n",
+  );
+  writeFileSync(
+    join(dir, "src/custom/pages/Planner.load.server.ts"),
+    "export const load = async () => [1, 2];\n",
+  );
+  const io = captureIo();
+  expect(await generate(dir, io, { tools: false, force: false }), io.stderr).toBe(0);
+  const route = readFileSync(join(dir, "src/routes/planner/index.tsx"), "utf8");
+  expect(route).toContain('from "#/custom/pages/Planner.load.server"');
+});
