@@ -2,7 +2,7 @@
 // short line in a fixed order (applied or not; data; then a failed or inconclusive check if any,
 // else the deepest check not run, leaving the outside out unless something would fire), and the
 // checks behind it. Never a check that was not run said as passed. Outside Code mode both are said
-// in an owner's words, without the checks' names, a file's or a command (T5762).
+// in an owner's words, without commands or technical labels. A failing test names its file.
 import { type Check, type CheckId, humanize, type Verification } from "@smithable/core";
 
 export const LABEL: Record<CheckId, string> = {
@@ -76,6 +76,7 @@ const sentence = (text: string) => {
 function ownerProblem(c: Check): string {
   if (c.state !== "failed") return `It could not be told whether ${FINDS[c.id]}.`;
   if (c.id === "data") return dataSays(c.says);
+  if (c.id === "tests" && c.evidence?.failures?.length) return c.says;
   if (c.id === "tests")
     return c.evidence?.failed
       ? `${c.evidence.failed} of the app's own tests failed.`

@@ -58,7 +58,7 @@ interface Check {
   says: string;          // one plain sentence: "12 of 12 customers kept a phone"
   reason?: string;       // why not run, inconclusive or failed: "blocked by typecheck"
   at?: string;           // when it ran
-  evidence?: { ran?: number; failed?: number; log?: string; rules?: KeptResult[] };  // rules: kept, a state each
+  evidence?: { ran?: number; failed?: number; failures?: string[]; log?: string; rules?: KeptResult[] };  // rules: kept, a state each
 }
 interface Verification {
   revision: string;      // the checkpoint's commit; "" before the change and on a failure
@@ -82,7 +82,7 @@ On `ok: false` the top-level `diagnostics` stay the authority; the failed check 
 | migrate | deterministic | the migration on the development database | applied, or none needed (said) |
 | data | deterministic | non-empty values per touched column, counted before and after | equal, apart from what the change set out to remove |
 | typecheck | deterministic | the app's `tsc` | exit 0 |
-| tests | unit | `smithable test`, the tests `findTests` names for `changed` | ran > 0, failed = 0 |
+| tests | unit | the owner’s tests, plus those `findTests` names for `changed` at depth `tests` | ran > 0, failed = 0 |
 | kept | unit | the rules in `smithable.kept.yml`, tried in a disposable copy ([keep-checking.md](keep-checking.md) §4) | every confirmed example came out as confirmed, and the spec agrees |
 | browser | end-to-end | a sampleusers report for this revision (§5) | the report passed |
 | outside | deterministic | effects on mail, timers, integrations (§4) | never: not configured when nothing outside is touched, else not run, naming what would fire |
@@ -117,14 +117,22 @@ on the current revision; with uncommitted edits it verifies nothing and says why
 
 ### 3.3 Depth
 
-- `change` (the default everywhere): spec, generate, migrate, data, outside, and `kept`. Today's
-  cost, plus the counts on the columns the effects name. `kept` is the one check filled in after
-  the answer: it runs in the background once the change is committed, and says *not run* until it
-  has.
-- `tests`: adds dependency setup, typecheck and the tests for `changed`. `smithable op … --verify tests`, or
-  `smithable verify --depth tests` on the current revision.
+- `change` (the default everywhere) checks the spec, generation, migration, data and outside
+  effects. After committing an operation or undo, it runs the owner's tests in a disposable copy
+  with installed packages and an empty database. Without packages, the result is inconclusive.
+  The rules in `kept` run separately in the background.
+- `tests` adds dependency setup, type checking and the tests for `changed`. The selection always
+  includes the owner's tests, even when they name none of the changed concepts. Run
+  `smithable op … --verify tests` or `smithable verify --depth tests` on the current revision.
 - `browser`: adds a sampleusers run for the changed pages. No scenarios, or no sampleusers
   installed: the browser check is not configured.
+
+The owner's tests are the app's `src/**/*.test.ts` files outside `src/kit/` and
+`src/generated/`, plus the examples for custom actions in `src/generated/actions/`.
+An app without any of these starts no extra test process. A failure names the test and its
+file in the change result. A file that fails to load is named on its own. Every generated
+app build runs this selection before compiling, unless the publisher has already run the
+full suite successfully for that build. A failing test stops the build.
 
 The gate's plan (`scripts/gate.sh --plan`: phases from what changed, skipped ones named) is the
 model; the gate itself stays the engine's.

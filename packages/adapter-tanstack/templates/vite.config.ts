@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
@@ -28,6 +29,32 @@ const englishValidation = {
   },
 };
 
+// The app's own tests, including the examples of custom actions. The kit and the other
+// generated tests belong to the full suite. Keep this selection in step with the CLI.
+function testOwnCode() {
+  // A publisher may already have run the full suite on these very files.
+  if (process.env.SMITHABLE_TESTED_FOR_BUILD === "1") return;
+  const cwd = import.meta.dirname;
+  const files = globSync("src/**/*.test.ts", { cwd }).filter((path) => {
+    const file = path.replaceAll("\\", "/");
+    return (
+      !file.startsWith("src/kit/") &&
+      (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/"))
+    );
+  });
+  if (!files.length) return;
+  // No shell. Keep Vitest's report (including the failing file and test) in the build output.
+  execFileSync(
+    process.execPath,
+    [join(cwd, "node_modules/vitest/vitest.mjs"), "run", "--passWithNoTests=false", ...files],
+    {
+      cwd,
+      stdio: "inherit",
+      env: { ...process.env, NODE_ENV: "test", CI: "1" },
+    },
+  );
+}
+
 let functions: ReturnType<typeof functionManifest>;
 
 export default defineConfig({
@@ -48,6 +75,14 @@ export default defineConfig({
         },
       },
     }),
+    {
+      name: "own-tests",
+      apply: "build",
+      // Vite resolves the config again for client and server. This hook runs once per app.
+      async buildApp() {
+        testOwnCode();
+      },
+    },
     {
       name: "function-addresses",
       apply: "build",

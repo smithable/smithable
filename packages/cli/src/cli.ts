@@ -280,6 +280,8 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         },
       },
     );
+    const v = applied?.ok ? applied.verification : undefined;
+    const status = v?.checks.some((c) => c.id === "tests" && c.state === "failed") ? 1 : code;
     // The operation's result without the project's files, its verification on it (§3).
     if (json) {
       const {
@@ -293,14 +295,13 @@ async function commandLine(argv: string[], io: Io): Promise<number> {
         diagnostics: [],
       }) as Partial<Extract<OperationResult, { ok: true }>>;
       io.out(`${JSON.stringify(shown, null, 2)}\n`);
-      return code;
+      return status;
     }
     // Without --json, a line per check that did not pass (change-verified.md §5.1), also when
     // the change was rolled back (a refusal has said its diagnostics already).
-    const v = applied?.ok ? applied.verification : undefined;
     if (v && (v.revision || v.checks.some((c) => c.state === "failed"))) io.out(notPassedLines(v));
     if (v?.revision) for (const consequence of v.consequences) io.out(`${consequence.says}\n`);
-    return code;
+    return status;
   }
   if (command === "verify") {
     if (values.json === true) keepStdoutForProtocol();

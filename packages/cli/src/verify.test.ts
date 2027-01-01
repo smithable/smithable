@@ -13,6 +13,8 @@ import { checkOf, setCheck, unverified, type Verification } from "@smithable/cor
 import { expect, test, vi } from "vitest";
 import { run } from "./cli.js";
 import { git } from "./git.js";
+import type { Exchange, StudioContext } from "./studio-context.js";
+import { changesRoutes } from "./studio-routes-changes.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import {
@@ -22,6 +24,8 @@ import {
   keep,
   keptPath,
   readKept,
+  runDeeper,
+  testReport,
   verify,
   writeRules,
 } from "./verify.js";
@@ -477,4 +481,71 @@ test("over MCP a report is a file of the project, and a refusal quotes none of t
   expect(verify(dir, inside, { json: true, record: "..notes.json", inProject: true })).toBe(1);
   expect(inside.stderr).toContain("not a JSON report among the project's files");
   expect(inside.stderr).not.toContain("PRIVATE");
+});
+
+test("deep checks also run tests unrelated to the changed field and show their names in hosted Studio", async () => {
+  const dir = project();
+  const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
+  const v = { ...unverified(revision, { ...env, where: "hosted" as const }, "tests"), revision };
+  v.changed.fields.push("Item.name");
+  for (const folder of ["src/custom", "src/generated/actions", "node_modules/.bin"])
+    mkdirSync(join(dir, folder), { recursive: true });
+  for (const file of ["custom/price", "generated/actions/send", "added", "generated/unrelated"])
+    writeFileSync(join(dir, "src", `${file}.test.ts`), "");
+  const bin = join(dir, "node_modules/.bin/vitest");
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+    const args = process.argv;
+    if (!["src/custom/price.test.ts", "src/generated/actions/send.test.ts", "src/added.test.ts"].every(file => args.includes(file)) ||
+        args.includes("src/generated/unrelated.test.ts")) process.exit(2);
+    require("node:fs").writeFileSync(args[args.indexOf("--outputFile.json") + 1], JSON.stringify({
+      numFailedTests: 1, numPassedTests: 2,
+      testResults: [{name:"src/added.test.ts", status:"failed", assertionResults:[{title:"keeps the tax",status:"failed"}]}]
+    }));
+    process.exitCode = 1;
+  `,
+  );
+  chmodSync(bin, 0o755);
+  runDeeper(dir, v, false);
+  expect(checkOf(v, "tests").says).toContain("keeps the tax (src/added.test.ts)");
+  keep(dir, v);
+  const json = vi.fn(() => true as const);
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  try {
+    await changesRoutes(
+      { dir } as StudioContext,
+      {
+        req: { method: "POST" },
+        url: new URL("http://localhost/api/verified"),
+        body: async () => ({ ids: [revision] }),
+        json,
+      } as unknown as Exchange,
+    );
+    expect(json).toHaveBeenCalledWith({
+      [revision]: expect.objectContaining({
+        checks: expect.arrayContaining([checkOf(v, "tests")]),
+      }),
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+test("a broken file is named without its output or paths outside the app", () => {
+  const report = JSON.stringify({
+    numFailedTests: 0,
+    numPassedTests: 0,
+    numFailedTestSuites: 1,
+    testResults: [
+      { name: "src/added.test.ts", status: "failed", message: "private" },
+      { name: "../outside.test.ts", status: "failed" },
+    ],
+  });
+  expect(testReport("/app", ["src/added.test.ts"], report, 1)).toEqual({
+    ran: 0,
+    failed: 0,
+    broken: 1,
+    failures: ["src/added.test.ts"],
+  });
 });

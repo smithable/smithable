@@ -1,12 +1,11 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  globSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -424,17 +423,86 @@ export function dataCheck(
 
 /** The app's test files (the generated vitest config's include: src/**\/*.test.ts). */
 function testFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (folder: string) => {
-    if (!existsSync(folder)) return;
-    for (const name of readdirSync(folder)) {
-      const path = join(folder, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith(".test.ts")) out.push(relative(dir, path));
-    }
+  return globSync("src/**/*.test.ts", { cwd: dir })
+    .map((file) => file.split(sep).join("/"))
+    .sort();
+}
+
+/** Match the generated build: tests added by the owner and examples of custom actions. */
+export function ownTests(dir: string, files = testFiles(dir)): string[] {
+  return files.filter(
+    (file) =>
+      !file.startsWith("src/kit/") &&
+      (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/")),
+  );
+}
+
+interface TestRun {
+  ran?: number;
+  failed?: number;
+  broken?: number;
+  log?: string;
+  failures?: string[];
+}
+
+/** Keep only the test title and a known path in the project. Messages, stacks and console
+ * output can contain records or settings. Never present those as part of a change. */
+export function testReport(
+  dir: string,
+  files: string[],
+  text: string,
+  status: number | null,
+): TestRun {
+  const json = JSON.parse(text) as {
+    numPassedTests: number;
+    numFailedTests: number;
+    numFailedTestSuites?: number;
+    testResults?: {
+      name: string;
+      status: string;
+      assertionResults?: { status: string; fullName?: string; title?: string }[];
+    }[];
   };
-  walk(join(dir, "src"));
-  return out.sort();
+  const failed = json.numFailedTests;
+  const broken = failed ? 0 : (json.numFailedTestSuites ?? 0);
+  if (status !== 0 && !failed && !broken) return {};
+  const failures: string[] = [];
+  const clean = (s: string) =>
+    s
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+      .trim()
+      .slice(0, 256);
+  for (const suite of json.testResults ?? []) {
+    const file = relative(dir, resolve(dir, suite.name)).split(sep).join("/");
+    if (!files.includes(file)) continue;
+    const before = failures.length;
+    for (const a of suite.assertionResults ?? []) {
+      if (a.status !== "failed") continue;
+      failures.push(`${clean(a.fullName || a.title || "Test")} (${clean(file)})`);
+    }
+    if (suite.status === "failed" && before === failures.length) failures.push(clean(file));
+  }
+  return { ran: json.numPassedTests + failed, failed, broken, failures };
+}
+
+export function recordTests(
+  v: Verification,
+  available: number,
+  named: number,
+  run: TestRun,
+  all = false,
+) {
+  const result = testsCheck({ available, named, ...run });
+  if (result.state === "passed" && all)
+    result.says += " Nothing the change touched is named by a test, so all of them ran.";
+  if (result.state === "failed" && run.failures?.length) {
+    result.says += ` ${run.failures.join(", ")}.`;
+    result.evidence = { ...result.evidence, failures: run.failures };
+  }
+  setCheck(v, "tests", result.state, result.says, {
+    ...(result.reason ? { reason: result.reason } : {}),
+    ...(result.evidence ? { evidence: result.evidence } : {}),
+  });
 }
 
 /**
@@ -456,15 +524,21 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
   if (concepts.length && all.length) {
     const { ir, auth } = loadSpec(dir, quiet);
     const index = ir && auth ? projectIndex(dir, ir, auth) : undefined;
-    if (!index) {
+    const own = ownTests(dir, all);
+    if (!index && !own.length) {
       setCheck(v, "tests", "inconclusive", "The project's index could not be read.", {
         reason: "no index",
       });
       return;
     }
-    named = [...new Set(concepts.flatMap((c) => findTests(index, c).map((t) => t.file)))].sort();
+    if (index) {
+      const related = concepts.flatMap((c) => findTests(index, c).map((t) => t.file));
+      named = [...new Set([...related, ...own])].sort();
+    }
+    // cmd.exe must never interpret an owner's file name.
+    if (process.platform === "win32" && named.length) named = all;
   }
-  let run: { ran?: number; failed?: number; broken?: number; log?: string } = {};
+  let run: TestRun = {};
   if (all.length && named.length) {
     // Beside the kept results, not among them: one file per revision and place there.
     const folder = out ?? join(dir, "data/.smithable/test-runs");
@@ -490,30 +564,10 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
     });
     try {
       if (spawned.error) throw spawned.error;
-      const json = JSON.parse(readFileSync(file, "utf8")) as {
-        numPassedTests?: number;
-        numFailedTests?: number;
-        numFailedTestSuites?: number;
-      };
-      run = {
-        ran: (json.numPassedTests ?? Number.NaN) + (json.numFailedTests ?? Number.NaN),
-        failed: json.numFailedTests ?? Number.NaN,
-        // A file counts as failed when a test in it failed: broken only when none did.
-        broken: json.numFailedTests ? 0 : (json.numFailedTestSuites ?? 0),
-        log,
-      };
-      // Vitest exits non-zero on any failure: a report that says none is not trusted alone.
-      if (spawned.status !== 0 && !run.failed && !run.broken) run = { log };
+      run = { ...testReport(dir, all, readFileSync(file, "utf8"), spawned.status), log };
     } catch {}
   }
-  const result = testsCheck({ available: all.length, named: named.length, ...run });
-  // Nothing the change touched names a model, field, page or action: every test ran.
-  if (result.state === "passed" && !concepts.length)
-    result.says = `${result.says} Nothing the change touched is named by a test, so all of them ran.`;
-  setCheck(v, "tests", result.state, result.says, {
-    ...(result.reason ? { reason: result.reason } : {}),
-    ...(result.evidence ? { evidence: result.evidence } : {}),
-  });
+  recordTests(v, all.length, named.length, run, !concepts.length);
 }
 
 // Preparation has its own result, and verification of a committed tree must not create a lockfile.

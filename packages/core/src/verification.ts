@@ -45,6 +45,8 @@ export interface Check {
   evidence?: {
     ran?: number;
     failed?: number;
+    /** Failed test names with their project-relative files, without failure output. */
+    failures?: string[];
     log?: string;
     /** `kept`: each rule with its own state (keep-checking.md §5). */
     rules?: KeptResult[];

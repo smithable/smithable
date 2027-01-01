@@ -256,11 +256,14 @@ function linkedOut(dir: string, modules: string): string | undefined {
   );
 }
 
-/** One run in a copy of the revision, thrown away afterwards; two runs share nothing. */
-export async function runCopy(dir: string, revision: string): Promise<Ran> {
-  const since = Date.now();
+/** Run only the committed files in a disposable copy. Kept rules can decline the package
+ * copy when there is nothing to try. Neither check gets the project's data or settings. */
+export async function withTestCopy<T>(
+  dir: string,
+  revision: string,
+  run: (copy: string, prepare: () => string | undefined) => Promise<T>,
+): Promise<T> {
   let parent: string | undefined;
-  let read: Rules | undefined;
   try {
     parent = scratchDir(scratchPrefix("smithable-kept-"), true);
     const copy = join(parent, "app");
@@ -269,53 +272,22 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
     if (!clone.ok) throw new Error(clone.out);
     const checkout = git(copy, ["checkout", "-q", "--detach", revision]);
     if (!checkout.ok) throw new Error(checkout.out);
-    read = rulesIn(copy);
-    if (!read) return { read, why: "The app's files could not be read." };
-    if (!read.rules.length) return { read };
-    const packages = join(dir, "node_modules");
-    if (!existsSync(packages))
-      return { read, why: "The app's packages are not installed, so the rule could not be tried." };
-    const linked = linkedOut(dir, packages);
-    if (linked)
-      return {
-        read,
-        why: `The package ${linked} is linked from another folder, so what was committed could not be tried by itself.`,
-      };
-    // None of the app's settings and data, should files of them be committed.
-    removeTree(join(copy, "data"));
-    const files = git(copy, ["ls-files", "-z"]);
-    if (!files.ok) throw new Error(files.out);
-    for (const path of files.out.split("\0"))
-      if (basename(path).startsWith(".env")) removeTree(join(copy, path));
-    copyCoderPackages(packages, join(copy, "node_modules"));
-    const report = join(copy, "data/kept-report.json");
-    changeTree([
-      ...keptRunFiles(read.ir, read.auth, read.rules).map(({ path, content }) => ({
-        path: join(copy, path),
-        data: content,
-      })),
-      { path: report, data: "" },
-    ]);
-    const left = RULES_MOST - (Date.now() - since);
-    const code = left > 0 ? await vitest(copy, report, left) : undefined;
-    if (code !== 0)
-      return {
-        read,
-        why:
-          code === undefined
-            ? "The check took too long and was stopped."
-            : "The check could not be run on the app's code: see smithable verify --depth tests.",
-      };
-    const text = readFileSync(report, "utf8");
-    if (text === KEPT_REACHED)
-      return {
-        read,
-        why: "The app's own code tried to reach something outside the app, which this check stops.",
-      };
-    const found = foundIn(text);
-    return found ? { read, found } : { read, why: "The check's report could not be read." };
-  } catch (error) {
-    return { read, why: `The check could not be run: ${(error as Error).message}` };
+    return await run(copy, () => {
+      const packages = join(dir, "node_modules");
+      if (!existsSync(packages))
+        return "The app's packages are not installed, so the rule could not be tried.";
+      const linked = linkedOut(dir, packages);
+      if (linked)
+        return `The package ${linked} is linked from another folder, so what was committed could not be tried by itself.`;
+      // None of the app's settings and data, should files of them be committed.
+      removeTree(join(copy, "data"));
+      const files = git(copy, ["ls-files", "-z"]);
+      if (!files.ok) throw new Error(files.out);
+      for (const path of files.out.split("\0"))
+        if (basename(path).startsWith(".env")) removeTree(join(copy, path));
+      copyCoderPackages(packages, join(copy, "node_modules"));
+      return undefined;
+    });
   } finally {
     // What cannot be removed stays in the temporary folder; the result is told all the same.
     try {
@@ -325,6 +297,52 @@ export async function runCopy(dir: string, revision: string): Promise<Ran> {
         rmdirSync(parent);
       }
     } catch {}
+  }
+}
+
+/** One run in a copy of the revision, thrown away afterwards; two runs share nothing. */
+export async function runCopy(dir: string, revision: string): Promise<Ran> {
+  const since = Date.now();
+  let read: Rules | undefined;
+  try {
+    return await withTestCopy<Ran>(dir, revision, async (copy, prepare) => {
+      read = rulesIn(copy);
+      if (!read) return { read, why: "The app's files could not be read." };
+      if (!read.rules.length) return { read };
+      const why = prepare();
+      if (why) return { read, why };
+      const report = join(copy, "data/kept-report.json");
+      changeTree([
+        ...keptRunFiles(read.ir, read.auth, read.rules).map(({ path, content }) => ({
+          path: join(copy, path),
+          data: content,
+        })),
+        { path: report, data: "" },
+      ]);
+      const left = RULES_MOST - (Date.now() - since);
+      const code =
+        left > 0
+          ? await runVitest(copy, ["--config", KEPT_CONFIG], left, { [KEPT_REPORT]: report })
+          : undefined;
+      if (code !== 0)
+        return {
+          read,
+          why:
+            code === undefined
+              ? "The check took too long and was stopped."
+              : "The check could not be run on the app's code: see smithable verify --depth tests.",
+        };
+      const text = readFileSync(report, "utf8");
+      if (text === KEPT_REACHED)
+        return {
+          read,
+          why: "The app's own code tried to reach something outside the app, which this check stops.",
+        };
+      const found = foundIn(text);
+      return found ? { read, found } : { read, why: "The check's report could not be read." };
+    });
+  } catch (error) {
+    return { read, why: `The check could not be run: ${(error as Error).message}` };
   }
 }
 
@@ -358,19 +376,30 @@ const PASSED = [
 ];
 
 /** The exit code, or undefined when it was stopped for time. */
-function vitest(copy: string, report: string, most: number): Promise<number | undefined> {
-  const [command, args] = tool(copy, "vitest", ["run", "--config", KEPT_CONFIG]);
+export function runVitest(
+  copy: string,
+  options: string[],
+  most: number,
+  env: Record<string, string> = {},
+): Promise<number | undefined> {
+  // Project paths are arguments, never shell input, including on Windows.
+  const [command, args] =
+    process.platform === "win32" || existsSync(join(copy, "node_modules/vitest/vitest.mjs"))
+      ? ([
+          process.execPath,
+          [join(copy, "node_modules/vitest/vitest.mjs"), "run", ...options],
+        ] as const)
+      : tool(copy, "vitest", ["run", ...options]);
   const base = Object.fromEntries(
     PASSED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
   );
   return new Promise((done) => {
     const child = spawn(command, args, {
-      ...childOptions(base, { [KEPT_REPORT]: report, NODE_ENV: "test", CI: "1" }),
+      ...childOptions(base, { ...env, NODE_ENV: "test", CI: "1" }),
       cwd: copy,
       stdio: "ignore",
       // A group of its own, so stopping it stops the test's process too.
       detached: process.platform !== "win32",
-      shell: process.platform === "win32",
     });
     let late = false;
     const timer = setTimeout(() => {

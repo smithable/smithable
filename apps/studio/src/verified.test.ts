@@ -223,3 +223,19 @@ test("an owner's list says what each check found, and never one that was not run
     "Rules you keep failed: As the class starts, a member could cancel.",
   );
 });
+
+test("a saved change names the failed test and its file in both modes", () => {
+  const v = applied();
+  const failure = "price includes delivery (src/custom/price.test.ts)";
+  setCheck(v, "tests", "failed", `1 of 2 tests failed. ${failure}.`, {
+    evidence: { failed: 1, ran: 2, failures: [failure] },
+  });
+  for (const code of [true, false]) {
+    expect(verifiedLine(v, code)).toContain(failure);
+    expect(
+      checkLines(v, code)
+        .map((line) => line.text)
+        .join(" "),
+    ).toContain(failure);
+  }
+});
