@@ -1,0 +1,4 @@
+{
+  "limit": 197,
+  "reason": "Shared dialog dismissal, recovery from platform close requests, pending-write feedback, and discard confirmation."
+}

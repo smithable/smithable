@@ -9,6 +9,8 @@ type Component = (props: Props) => Element;
 vi.mock("react", () => ({
   useState: (initial?: unknown) => [typeof initial === "function" ? initial() : initial, () => {}],
   useRef: (current: unknown) => ({ current }),
+  useLayoutEffect: () => {},
+  useImperativeHandle: () => {},
   useId: () => "id-",
   useEffect: () => {},
 }));
