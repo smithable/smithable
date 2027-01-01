@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { databasePath, snapshotDatabase } from "./database.js";
 import { discardChanges } from "./git.js";
 import { beginOp, endOp, markWrite, recoverCutOff } from "./op-recovery.js";
@@ -40,7 +40,10 @@ beforeEach(() => {
   db.exec("create table item (name text); insert into item values ('a')");
   db.close();
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /** A change as op.ts begins one: its snapshot, then the marker, before the first write. */
 function begin(id = "20261130-150000") {
@@ -104,18 +107,35 @@ test("a recovery tried again keeps the files as first found", () => {
 });
 
 test("a Git lock in the way of a recovery is named, and once it is gone the next one is whole", () => {
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", undefined);
   const id = begin();
   writeFileSync(join(dir, "smithable.yml"), "half\n");
   const lock = join(dir, ".git", "index.lock");
   writeFileSync(lock, "");
   const said = recoverCutOff(dir) ?? "";
   expect(said).toContain(lock);
+  expect(said).toContain("When no Git program is running, delete it.");
   expect(said).not.toContain("Commit or discard");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("half\n");
   rmSync(lock);
   expect(recoverCutOff(dir)).toContain(`refs/smithable/cut-off/${id}`);
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("before\n");
   expect(run("status", "--porcelain")).toBe("");
+});
+
+test("a hosted recovery held by a Git lock offers help the person can reach", () => {
+  vi.stubEnv("SMITHABLE_HOSTED_LEVEL", "normal");
+  begin();
+  writeFileSync(join(dir, "smithable.yml"), "half\n");
+  const lock = join(dir, ".git", "index.lock");
+  writeFileSync(lock, "");
+
+  const said = recoverCutOff(dir) ?? "";
+  expect(said).toContain("Try again in a moment. If the problem continues, contact support.");
+  expect(said).not.toContain("index.lock");
+  expect(said).not.toContain("delete it");
+  expect(existsSync(lock)).toBe(true);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("half\n");
 });
 
 test("another branch at the same commit is not the cut-off change's: nothing is put back", () => {

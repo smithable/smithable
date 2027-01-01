@@ -160,8 +160,16 @@ const contactOf = (page: PageIR) =>
  * form included.
  */
 export function offeredForm(files: ProjectFiles, request: string): { model?: string } | undefined {
-  const what = /(?:^|\?\s)Add (.+?)\.?$/s.exec(request.trim())?.[1];
-  if (what === undefined || !offersForm(what)) return undefined;
+  const text = request.trim();
+  let start = "Add ".length;
+  if (!text.startsWith("Add ")) {
+    const question = text.search(/\?\sAdd /);
+    if (question < 0) return undefined;
+    start = question + "? Add ".length;
+  }
+  const offer = text.slice(start);
+  const what = offer.endsWith(".") ? offer.slice(0, -1) : offer;
+  if (!offersForm(what)) return undefined;
   if (what === A_FORM) return {};
   const { ir } = validateSpec(
     { path: "smithable.yml", text: files.spec },
