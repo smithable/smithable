@@ -12,6 +12,7 @@ const kit = (await import(path)) as {
     now: Date,
     timeZone?: string,
   ): { wall: string; at: number } | undefined;
+  nextMoment(clock: Clock, after: Date, until: Date, timeZone?: string): number | undefined;
   tooSoonAfterRecovery(previous: number, recovered: number, next: number): boolean;
 };
 const ZONE = "Europe/Mariehamn"; // EET, EEST in summer (UTC+2, +3)
@@ -113,4 +114,34 @@ test("only a next run less than half its actual gap after recovery is too soon",
   expect(kit.tooSoonAfterRecovery(previous, Date.parse("2026-12-26T17:00:00Z"), next)).toBe(true);
   expect(kit.tooSoonAfterRecovery(previous, Date.parse("2026-12-26T06:00:00Z"), next)).toBe(false);
   expect(kit.tooSoonAfterRecovery(previous, next, next)).toBe(false);
+});
+
+test("the next time due is the first after now, in the app's zone, over the days it skips and the clock changes", () => {
+  const year = 366 * 24 * 60 * 60 * 1000;
+  const next = (clock: Clock, after: string, zone = ZONE) => {
+    const at = kit.nextMoment(clock, new Date(after), new Date(Date.parse(after) + year), zone);
+    return at === undefined ? undefined : new Date(at).toISOString().slice(0, 16);
+  };
+  const daily = { every: "day", at: "08:00" };
+  expect(next(daily, "2026-10-22T04:59:59Z")).toBe("2026-10-22T05:00");
+  expect(next(daily, "2026-10-22T05:00:00Z")).toBe("2026-10-23T05:00");
+  // Over the autumn change: 08:00 is an hour later in UTC.
+  expect(next(daily, "2026-10-24T05:00:00Z")).toBe("2026-10-25T06:00");
+  expect(next({ every: "month", at: "06:00" }, "2026-10-22T05:00:00Z")).toBe("2026-11-01T04:00");
+  expect(next({ cron: "*/15 8-18 * * 1-5" }, "2026-10-23T16:00:00Z")).toBe("2026-10-26T06:00");
+  // 29 February and a date there never is.
+  expect(next({ cron: "0 0 1 1 *" }, "2026-01-01T00:00:00Z", "UTC")).toBe("2027-01-01T00:00");
+  expect(next({ cron: "0 0 31 2 *" }, "2026-10-22T05:00:00Z")).toBe(undefined);
+  // The spring change skips 03:30: due at the first minute after it. The autumn's second 03:30 is a time too.
+  const night = { every: "day", at: "03:30" };
+  expect(next(night, "2026-03-28T22:00:00Z")).toBe("2026-03-29T01:00");
+  // Every next time is the latest one when it has come.
+  for (const clock of [daily, night, { cron: "7 */5 * * *" }, { every: "sunday", at: "00:00" }])
+    for (let t = Date.parse("2026-03-26T00:00:00Z"), i = 0; i < 12; i++) {
+      const at = kit.nextMoment(clock, new Date(t), new Date(t + year), ZONE) as number;
+      expect(kit.latestMoment(clock, new Date(t), new Date(at), ZONE)?.at).toBe(at);
+      if (at - t > 60_000)
+        expect(kit.latestMoment(clock, new Date(t), new Date(at - 60_000), ZONE)).toBe(undefined);
+      t = at;
+    }
 });

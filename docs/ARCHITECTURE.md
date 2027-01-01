@@ -1020,7 +1020,8 @@ Upgrades: `smithable.lock` records the stack profile an app was generated with; 
 
 - listens on `PORT` and serves `GET /health`,
 - takes its configuration from env vars and logs to stdout/stderr,
-- keeps all irreplaceable state under `/data`: `/data/db/app.db`, `/data/uploads/`, `/data/backups/`.
+- keeps all irreplaceable state under `/data`: `/data/db/app.db`, `/data/uploads/`, `/data/backups/`,
+- says when it next has something to do by itself in `/data/next-due.json`, `{ "v": 1, "next": "2027-01-02T06:00:00.000Z" }` or `next: null`, for a host that puts an app nobody visits to sleep (`docs/design/timed-actions.md` §5). It is only a hint: a host may ignore it, and the app catches up when it starts.
 
 **Deploy and backup targets.** Deployment and backups go through two small interfaces, so self-hosted and paid options are equal peers:
 
