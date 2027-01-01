@@ -12287,6 +12287,10 @@ async function siteHeaderFlow(base) {
     const under = await lines(phone);
     if (under.length) throw new Error(`on a phone ${under.join(", ")}`);
     await page.keyboard.press("Escape");
+    await phone.getByRole("link", { name: "Guides" }).waitFor({ state: "hidden" });
+    if (!(await heads.first().evaluate((e) => e === document.activeElement)))
+      throw new Error("Escape does not return to the group's button on a phone");
+    await page.keyboard.press("Escape");
     await phone.waitFor({ state: "hidden" });
     if (!(await menuButton.evaluate((e) => e === document.activeElement)))
       throw new Error("Escape does not return to the menu button");
