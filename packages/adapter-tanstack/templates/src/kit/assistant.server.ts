@@ -290,7 +290,13 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
       });
     } catch (error) {
       const late = error instanceof Error && error.name === "TimeoutError";
-      if (!late) log.warn("The assistant's model could not be reached", { error }, "ask.model");
+      log.warn(
+        late
+          ? "The assistant's model did not answer in time"
+          : "The assistant's model could not be reached",
+        { error },
+        "ask.model",
+      );
       return done({
         source: steps.length ? "ai" : "none",
         note: late ? w.modelTimedOut(MODEL_WAIT / 1000) : w.assistantNotNow,
@@ -310,7 +316,8 @@ async function answered(question: string, parts: Parts): Promise<Answer> {
           status: response.status,
           ...(body.error?.message ? { said: body.error.message } : {}),
         },
-        "ask.model",
+        // Used up is a limit at work, not a fault.
+        response.status === 402 ? undefined : "ask.model",
       );
       const said = response.status === 402 ? w.questionsUsedUp : w.assistantNotNow;
       // 402: the host's questions are used up; the rules still answer what they read.

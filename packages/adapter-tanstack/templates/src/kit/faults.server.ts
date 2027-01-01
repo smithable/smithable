@@ -12,7 +12,7 @@ export const FAULTS = {
   request: "unforeseen",
   save: "save-failed",
   "import.record": "save-failed",
-  "import.after": "save-failed",
+  "import.after": "follow-up-failed",
   "action.tell": "not-queued",
   "outbox.send": "not-sent",
   "outbox.result": "not-recorded",
@@ -22,6 +22,7 @@ export const FAULTS = {
   "contact.activity": "not-recorded",
   "review.mail": "mail-failed",
   "sign-in.code": "mail-failed",
+  "text.send": "text-failed",
   "text.settings": "setting-wrong",
   "call.send": "call-failed",
   "incoming.call": "incoming-failed",
@@ -31,7 +32,7 @@ export const FAULTS = {
   "payment.mismatch": "payment-mismatch",
   "payment.ask": "payment-failed",
   "payment.checkout": "payment-failed",
-  "payment.after": "payment-failed",
+  "payment.after": "follow-up-failed",
   "payment.refund": "payment-failed",
   "payment.hold": "payment-failed",
   "file.store": "file-failed",
@@ -48,7 +49,6 @@ export const FAULTS = {
   "activity.prune": "upkeep-failed",
   "files.clean": "upkeep-failed",
   "live.event": "upkeep-failed",
-  "database.copy": "upkeep-failed",
 } as const;
 export type Place = keyof typeof FAULTS;
 

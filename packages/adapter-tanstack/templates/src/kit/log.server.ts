@@ -17,6 +17,7 @@ function write(
   message: string,
   values: Values = {},
   place?: Place,
+  error: unknown = values.error,
 ): void {
   const named = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [
@@ -36,18 +37,20 @@ function write(
     message,
   };
   (level === "info" ? process.stdout : process.stderr).write(`${JSON.stringify(line)}\n`);
-  markLogged(values.error);
   if (!place) return;
+  markLogged(error);
   traceFault();
-  fault(place, values.error);
+  fault(place, error);
 }
 
 export const log = {
   info: (message: string, values?: Values) => write("info", message, values),
   /** `place` only for a warning that is a fault all the same, such as a mail that is tried again. */
-  warn: (message: string, values?: Values, place?: Place) => write("warn", message, values, place),
-  error: (message: string, values?: Values, place: Place = "own-code") =>
-    write("error", message, values, place),
+  warn: (message: string, values?: Values, place?: Place, error?: unknown) =>
+    write("warn", message, values, place, error),
+  /** `error`: the error itself, where the values may not hold it; only its code is looked at. */
+  error: (message: string, values?: Values, place: Place = "own-code", error?: unknown) =>
+    write("error", message, values, place, error),
 };
 
 /**
@@ -102,12 +105,15 @@ export function markLogged(error: unknown): void {
 function withoutWords(error: Error) {
   const { code, cause } = error as { code?: unknown; cause?: { code?: unknown } };
   const said = String(code ?? cause?.code);
+  // The message ends the stack's first lines. A stack with another message than the error's is left out.
   const stack = error.stack ?? "";
+  const words = error.message ? `: ${error.message}\n` : "\n";
+  const start = stack.indexOf(words);
+  const known = start >= 0 && !stack.slice(0, start).includes("\n");
   return {
     name: /^\w{1,60}$/.test(error.name) ? error.name : undefined,
     code: /^[A-Z][A-Z0-9_]{1,40}$/.test(said) ? said : undefined,
-    at: stack
-      .slice(stack.indexOf(error.message) + error.message.length)
+    at: (known ? stack.slice(start + words.length) : "")
       .split("\n")
       .flatMap((line) => /^ {4}at (.+)$/.exec(line)?.[1] ?? []),
   };

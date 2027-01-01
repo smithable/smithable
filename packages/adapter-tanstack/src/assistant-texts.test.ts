@@ -338,6 +338,8 @@ test("a model that refuses or is not there is told in one sentence, and its numb
   }
   expect(logged.map((line) => JSON.parse(line))).toMatchObject([
     { level: "warn", message: "The assistant's model refused", status: 503 },
+    { log: "fault", kind: "ai-failed", place: "ask.model" },
     { level: "warn", error: { message: "connect ECONNREFUSED" } },
+    { log: "fault", kind: "ai-failed", place: "ask.model" },
   ]);
 });

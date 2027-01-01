@@ -280,9 +280,9 @@ function report(reason: string, failed = false) {
       if (!prior) tx.insert(auditLog).values({ at, who: "the app", action, details }).run();
     }, { behavior: "immediate" });
     reported.set(reason, day);
-  } catch {
+  } catch (error) {
     // A database fault must not change the answer or prevent a later attempt to report it.
-    log.error("Could not record an incoming call in Activity", { incoming: NAME }, "incoming.activity");
+    log.error("Could not record an incoming call in Activity", { incoming: NAME }, "incoming.activity", error);
   }
 }
 

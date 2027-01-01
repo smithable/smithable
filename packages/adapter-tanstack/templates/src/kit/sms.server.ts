@@ -175,11 +175,13 @@ async function deliver(
       redirect: "manual",
       signal: AbortSignal.timeout(10_000),
     });
-  } catch {
+  } catch (error) {
+    log.warn("A text's provider did not answer", { text: id }, "text.send", error);
     // No answer: the provider may have taken it. Never sent again by itself (Send again is a person's).
     return "unknown";
   }
   if (answer.ok) return "sent";
+  log.warn("A text could not be sent", { text: id, status: answer.status }, "text.send");
   return {
     error: w.smsRefused(answer.status),
     retry: answer.status === 429 || answer.status >= 500,

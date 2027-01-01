@@ -518,6 +518,7 @@ async function recordDelivery(
           "An outbox result is waiting for database write access",
           { error: codes ? codes(error) : error },
           "outbox.result",
+          error,
         );
       if (attempt >= RECORD_TRIES) {
         const why = `The result was not recorded: ${(codes ?? wordsOf)(error)}`;
@@ -526,6 +527,7 @@ async function recordDelivery(
             "An outbox result could not be recorded; the row stays due",
             { error: codes ? codes(error) : error },
             "outbox.result",
+            error,
           );
           return;
         }
@@ -536,6 +538,7 @@ async function recordDelivery(
             "An outbox result could not be recorded",
             { error: codes ? codes(again) : again },
             "outbox.result",
+            again,
           );
         }
         return;

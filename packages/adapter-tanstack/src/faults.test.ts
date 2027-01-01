@@ -16,7 +16,7 @@ const { FAULTS, STORAGE_FAULTS } = (await import(faultsPath)) as {
 const { log, refusal, unforeseen, watched } = (await import(logPath)) as {
   log: Record<
     "warn" | "error",
-    (message: string, values?: Record<string, unknown>, place?: string) => void
+    (message: string, values?: Record<string, unknown>, place?: string, error?: unknown) => void
   >;
   refusal(error: unknown): Error;
   unforeseen(error: unknown): boolean;
@@ -86,7 +86,7 @@ test("each error the kit and the generated code log names a place of the list, a
   for (const [file, source] of files) {
     for (const call of calls(source, "log.error(")) {
       errors++;
-      const place = /,\s*"([\w.-]+)",?\s*$/.exec(call)?.[1];
+      const place = /,\s*"([\w.-]+)",?(?:\s*\w+,?)?\s*$/.exec(call)?.[1];
       expect(Object.keys(FAULTS), `${file}: log.error(${call})`).toContain(place);
       expect(place, file).not.toBe("own-code");
     }
@@ -153,6 +153,8 @@ test("what the disk and the database say comes first, also behind another error"
   log.error("x", { error: said("SQLITE_READONLY_DBMOVED") }, "save");
   log.error("x", { error: said("SQLITE_BUSY_SNAPSHOT") }, "outbox.result");
   log.error("x", { error: said("SQLITE_CONSTRAINT") }, "save");
+  // The values hold only words of it.
+  log.error("x", { error: "its code" }, "outbox.result", said("SQLITE_FULL"));
   expect(faults().map((l) => `${l.kind} ${l.place}`)).toEqual([
     "disk-full timer.run",
     "disk-full file.store",
@@ -160,11 +162,15 @@ test("what the disk and the database say comes first, also behind another error"
     "database-unwritable save",
     "database-busy outbox.result",
     "save-failed save",
+    "disk-full outbox.result",
   ]);
 });
 
 test("a function's unforeseen error is logged once and goes on; what the app means to say is not", async () => {
   const broken = new TypeError("x is undefined");
+  // A note about it that is no fault does not hide it.
+  log.warn("Odd", { error: broken });
+  written = [];
   await expect(
     watched(() =>
       watched(async () => {
@@ -209,6 +215,12 @@ test("a failed query is logged by its code and place, without its values", async
   expect(written[0]).toMatchObject({ error: { name: "Error", code: "SQLITE_ERROR" } });
   expect(JSON.stringify(written)).not.toMatch(/Rebecca|insert/);
   expect(await watched(async () => written)).toBe(written);
+  // Its message changed since: the stack still has the old one, so nothing of the stack is kept.
+  const changed = new TypeError("no\n    at Rebecca");
+  expect(changed.stack).toContain("Rebecca");
+  changed.message = "changed";
+  await watched(() => Promise.reject(changed)).catch(() => undefined);
+  expect(JSON.stringify(written)).not.toContain("Rebecca");
 });
 
 test("an answer of 500 that nothing told of is a fault; one already told of is not another", async () => {
