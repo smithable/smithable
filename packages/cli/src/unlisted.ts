@@ -4,8 +4,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Diagnostic } from "@smithable/core";
+import { isOldAppCard } from "./card.js";
 import { customNew, customSources, customTree } from "./custom-code.js";
-import { appFiles, declaredPackages, editedByHand, readRecord } from "./generate.js";
+import { appFiles, declaredPackages, editedByHand, hash, readRecord } from "./generate.js";
 import { ROUTE_TREE } from "./git.js";
 import { runtimeDrift } from "./maintenance.js";
 import { importsOf, isCode, type Outside, type SourceText } from "./surface-check.js";
@@ -46,12 +47,12 @@ export const takesFunctions = (file: SourceText) =>
   );
 
 /**
- * Server functions in the project's own code, wherever in src/ it is, and in a plugin's files.
- * `written` are the files Smithable writes: `unlisted` holds those to what it wrote.
+ * Server functions in every file of src/ but those that are word for word as Smithable wrote them.
+ * A test is left out: it may take the framework in to stand in for it, and no build has it.
  */
-function functions(dir: string, written: ReadonlySet<string>): Outside[] {
+function functions(dir: string, asWritten: (file: SourceText) => boolean): Outside[] {
   return customSources(dir, true, "src")
-    .files.filter(({ path }) => OWN.test(path) || (!ENGINE.test(path) && !written.has(path)))
+    .files.filter((file) => OWN.test(file.path) || !asWritten(file))
     .flatMap((file) => {
       if (TEST.test(file.path)) return [];
       try {
@@ -74,11 +75,13 @@ function functions(dir: string, written: ReadonlySet<string>): Outside[] {
  */
 export function unlisted(dir: string, loaded: Loaded, whole = false): Outside[] {
   const packages = declaredPackages(dir);
+  const record = readRecord(dir).files;
+  const recorded = ({ path, text }: SourceText) =>
+    record[path] === hash(text) || isOldAppCard(path, text);
   // Nothing is generated yet, or what to generate cannot be told: there is nothing to compare.
   if (typeof packages === "string" || !existsSync(join(dir, "src/generated")))
-    return functions(dir, new Set(Object.keys(readRecord(dir).files)));
+    return functions(dir, recorded);
   const made = appFiles(dir, loaded, packages);
-  const record = readRecord(dir).files;
   const writing = new Map(made.map((f) => [f.path, f.content]));
   const compared = whole && !runtimeDrift(dir).differences.length;
   const known = new Set([...writing.keys(), ...(compared ? [] : Object.keys(record)), ROUTE_TREE]);
@@ -99,11 +102,16 @@ export function unlisted(dir: string, loaded: Loaded, whole = false): Outside[] 
         })
         .map(({ path }) => path)
     : editedByHand(dir, record, writing);
-  return [
-    ...functions(dir, known),
+  const files = [
     ...added,
     ...changed.map((file) => ({ file, line: 1, what: "changed", says: CHANGED })),
   ];
+  const makes = functions(
+    dir,
+    (file) => writing.get(file.path) === file.text || (!compared && recorded(file)),
+  );
+  // One line for a file is enough.
+  return [...makes.filter(({ file }) => !files.some((f) => f.file === file)), ...files];
 }
 
 /** That, and what the app's own code uses that it may not: undefined when neither can be told. */
