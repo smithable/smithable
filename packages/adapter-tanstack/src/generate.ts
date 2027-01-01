@@ -462,7 +462,7 @@ const personTime = createMiddleware().server(({ request, next }) =>
   const signsIn = start.content.includes('from "#/lib/auth"');
   for (const [from, to] of [
     ["/**\n * Server functions are what", middleware],
-    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    ["requestMiddleware: [trace, listed,", "requestMiddleware: [trace, listed, personTime,"],
     [
       'import { traced } from "#/kit/trace.server";',
       `import { inPersonTime } from "#/kit/person-time.server";
@@ -665,7 +665,10 @@ const language = createMiddleware().server(({ request, next }) =>
 /**
  * Server functions are what`,
     ],
-    ["requestMiddleware: [trace, ownPages]", "requestMiddleware: [trace, language, ownPages]"],
+    [
+      "requestMiddleware: [trace, listed, ownPages]",
+      "requestMiddleware: [trace, listed, language, ownPages]",
+    ],
   ]);
 }
 
