@@ -1,7 +1,7 @@
 // What a role may do to everyone's records in a first build, once the draft's records are kept
 // private (T7180). The draft wrote its grants while everybody could read; closing that left staff
 // who may change and delete records they cannot see. Never an app that is already made.
-import type { Assumption } from "@smithable/ai";
+import { type Assumption, anyoneJoins } from "@smithable/ai";
 import {
   type AuthIR,
   applyOperations,
@@ -30,10 +30,6 @@ export function publicReading(files: Files): string[] {
   const open = read(files).auth?.public;
   return open ? open.read.filter((model) => !open.readWhere[model]) : [];
 }
-
-/** Whether anyone at all may sign up. */
-const anyoneJoins = ({ signIn }: AuthIR) =>
-  signIn !== "none" && signIn.selfSignUp && !signIn.allowedDomains?.length;
 
 /** The plain actions on a kind that a role runs on everyone's by its `actions` grant alone. */
 const runs = (ir: SpecIR, { grants }: RoleIR, model: string) =>
