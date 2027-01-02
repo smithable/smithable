@@ -295,9 +295,10 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     event.preventDefault();
     if (hold || working) return;
     const { result, messages, ok, missing } = problems(storedValues(ui, inputs, app.timeZone));
-    setErrors(messages);
+    const said = ok ? messages : { ...stillRefused(inputs), ...messages };
+    setErrors(said);
     setFailure(missing && w.notYoursToFill(missing.label));
-    const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
+    const wrong = ui.fields.filter((f) => said[f.name]).map((f) => f.name);
     setSummary(wrong);
     if (ok && result.success) {
       // A row that cannot be saved says why; the form is not saved without it, and stays.
@@ -380,14 +381,24 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     return told.length ? { changes: [...changes.values()], told } : undefined;
   }
 
+  /** What the server refused, of each field whose value is still the one it refused. */
+  function stillRefused(current: typeof inputs): Record<string, string> {
+    if (!refused) return {};
+    const wrong = wrongFields(ui.fields, refused.error, ui.label, app.timeZone);
+    return Object.fromEntries(
+      Object.entries(wrong).filter(([name]) => refused.sent[name] === current[name]),
+    );
+  }
+
   /**
    * A field is checked when it is left, with the message saving would give. One left empty is not reported before saving (tabbing past
-   * a field is no mistake), unless it already was.
+   * a field is no mistake), unless it already was. What the server refused stays said while the value
+   * is the one it refused.
    */
   function check(field: FieldUi, current = inputs) {
     const values = storedValues(ui, current, app.timeZone);
     const value = values[field.name];
-    const message = problems(values).messages[field.name];
+    const message = problems(values).messages[field.name] ?? stillRefused(current)[field.name];
     if ((value === null || value === undefined || value === "") && !errors[field.name]) return;
     if (message && message !== errors[field.name]) announce(`${field.label}: ${message}`);
     setErrors(({ [field.name]: _, ...rest }) =>
@@ -469,8 +480,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       !inline && !settled && requiredNow(field, storedValues(ui, inputs, app.timeZone));
     // A control of several parts, or a slider, cannot say it is required: its label does.
     const inLabel = Boolean(field.input) || field.control === "slider";
+    const help = [field.help, !error && field.hint].filter(Boolean).join(" ");
     const described =
-      [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+      [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const input = (
       <FieldInput
         field={field}
@@ -565,9 +577,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             {field.label}
           </Label>
         )}
-        {field.help && (
+        {help && (
           <p id={`${id}-help`} data-part="help" className="text-sm text-muted-foreground">
-            {field.help}
+            {help}
           </p>
         )}
         {error && (

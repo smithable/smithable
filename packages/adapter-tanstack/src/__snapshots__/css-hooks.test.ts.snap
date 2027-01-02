@@ -279,6 +279,7 @@ exports[`every kit component's hooks, as they are 1`] = `
   ],
   "src/kit/OrderPage.tsx": [
     "data-kit="order-placed"",
+    "data-part="pickup"",
     "data-kit="order"",
     "data-part="choice"",
     "data-kit="order-total"",

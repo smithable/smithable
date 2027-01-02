@@ -124,6 +124,11 @@ and Studio use `setOrder menu --opening Opening` to attach the model, creating
 it if missing. Detaching with `--opening none` keeps the records. The kiosk and
 new order apps start with the key and no decisions, following their hours.
 
+Where the time is chosen, the form says the weekly hours and the earliest time. A
+refused time gets one sentence: too soon or closed then, and the next possible time,
+or too late for an opening by hand, and the last one.
+A planned closing is not told ahead. The receipt names the time and the address.
+
 ## The five questions in [Architecture §2.4](../ARCHITECTURE.md#24-growing-the-dsl)
 
 1. Cafés, farm shops and bakeries all need to stop or resume orders at short notice.

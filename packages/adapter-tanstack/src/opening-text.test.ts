@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 
 const kit = "../templates/src/kit";
 const { press, sign } = await import(`${kit}/opening-staff.ts`);
-const { signText, lengthText, hoursText, planText } = await import(`${kit}/opening-text.ts`);
+const { hoursText } = await import(`${kit}/hours.ts`);
+const { signText, lengthText, planText } = await import(`${kit}/opening-text.ts`);
 const zone = "Europe/Mariehamn";
 /** Friday 1 January in the app's zone, two hours ahead of UTC. */
 const at = (time: string, day = "01") => new Date(`2027-01-${day}T${time}:00+02:00`);

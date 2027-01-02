@@ -1437,7 +1437,14 @@ export const w = {
   },
   orderSoldOut: (label: string) => `Sold out: ${label}`,
   orderEarliest: (time: string) => `The earliest time is ${time}.`,
-  orderOutsideHours: "We are closed then. Choose a time when we are open.",
+  /** The weekly hours, before a time is chosen: "Open Tuesday to Saturday 07:00 to 17:00." */
+  orderHours: (hours: string) => `Open ${hours}.`,
+  /** A wanted time refused: one sentence, with the next that can be had. */
+  orderTooSoon: (time: string) => `That is too soon: the next possible time is ${time}.`,
+  /** Opened by hand for a while: an order now is for before it ends. */
+  orderTooLate: (time: string) => `That is too late: the last possible time is ${time}.`,
+  orderClosedThen: (time: string) => `We are closed then: the next possible time is ${time}.`,
+  orderOutsideHours: "We are closed then: choose a time when we are open.",
   orderGone: "Something you chose is no longer offered. Look through your order and send it again.",
   orderEmpty: "Nothing chosen yet.",
   /** Payments (payments.md §3.4, §4.2). */

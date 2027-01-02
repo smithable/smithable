@@ -63,6 +63,16 @@ test("the next opening is after now: later today, or up to a week from it", () =
   expect(next("2026-10-12T08:00:00Z", {})).toBeUndefined();
 });
 
+test("an opening in the hour the clocks skip is not offered: the next one that is open is", () => {
+  // 03:15 to 03:45 on Sundays; on 28 March 2027 Helsinki goes from 03:00 to 04:00.
+  expect(next("2027-03-27T12:00:00Z", { sun: [[195, 225]] })).toBe("2027-04-04T00:15:00.000Z");
+});
+
+test("hours the clocks open a second time are the next opening, on the night they go back", () => {
+  // Helsinki, 31 October 2027: 04:00 becomes 03:00 at 01:00 UTC, in 02:30 to 03:30 once more.
+  expect(next("2027-10-31T00:45:00Z", { sun: [[150, 210]] })).toBe("2027-10-31T01:00:00.000Z");
+});
+
 test("the earliest wanted time is the lead from now, or when the hours next open after it", () => {
   // Asked at 11:01, 20 minutes ahead: 11:25, on a five-minute step.
   expect(earliest("2026-10-12T08:01:00Z", 20)).toBe("2026-10-12T08:25:00.000Z");
@@ -84,8 +94,12 @@ test("a wanted time past, too soon or outside the hours is refused, and one with
   expect(refused("2026-10-12T08:20:00Z", now, 20)).toBe(early);
   expect(refused("2026-10-12T08:21:00Z", now, 20)).toBeUndefined();
   expect(refused("2026-10-12T11:00:00Z", now, 20)).toBeUndefined();
-  expect(refused("2026-10-12T11:01:00Z", now, 20)).toBe("outside-hours:wanted");
-  expect(refused("2026-10-13T09:00:00Z", now, 20)).toBe("outside-hours:wanted");
+  expect(refused("2026-10-12T11:01:00Z", now, 20)).toBe(
+    "outside-hours:wanted:2026-10-12T14:00:00.000Z",
+  );
+  expect(refused("2026-10-13T09:00:00Z", now, 20)).toBe(
+    "outside-hours:wanted:2026-10-19T08:00:00.000Z",
+  );
   expect(refused("2026-10-19T09:00:00Z", now, 20)).toBeUndefined();
   // Without hours the lead still holds, and any later time will do.
   expect(kit.wantedRefusal("wanted", new Date(now), undefined, new Date(now), ZONE, 20)).toBe(

@@ -1,4 +1,4 @@
 {
-  "limit": 136,
-  "reason": "Resolve timed decisions, notices, clock changes and pickup times using one server time through hydration."
+  "limit": 106,
+  "reason": "Resolve timed decisions, notices and pickup times using one server time through hydration; an opening by hand says its last time in place of the weekly hours. 106: the last time that can be had when a planned closing covers the end of an opening by hand (T7336)."
 }

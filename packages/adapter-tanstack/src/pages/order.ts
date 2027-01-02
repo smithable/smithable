@@ -27,7 +27,7 @@ import {
   scalarField,
   tableRef,
 } from "../shared.js";
-import { listOrder } from "./landing.js";
+import { listOrder, siteContact } from "./landing.js";
 
 /** The most of one thing in an order, when the lines' own field does not say. */
 const MOST = 99;
@@ -123,6 +123,11 @@ export function orderRoute(
     .add("#/kit/params", "count", "optional", "type Search")
     .add("#/kit/refusal", "BadInput")
     .add("#/lib/viewer.server", "currentViewer");
+  // Where the order is fetched: what the site says of it, or the firm's own details.
+  const address = siteContact(ir, ctx.auth, t).address ?? t.business?.address;
+  const shop = address
+    ? `\n      shop={{ name: ${said(t, t.business?.name ?? ir.app.name)}, address: ${said(t, address)} }}`
+    : "";
   let decisions = "";
   if (opening && source) {
     imports
@@ -259,7 +264,7 @@ function OrderRoute() {
       ui={{ ...${ni.ui}, fields: ${ni.ui}.fields.filter((f) => ASK.includes(f.name)) }}
       schema={sent}
       least={LEAST}
-      most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}
+      most={MOST}${p.wanted ? `\n      wanted=${JSON.stringify(p.wanted)}` : ""}${p.wanted && p.hours ? "\n      hours={HOURS}" : ""}${shop}
       place={(values, lines, once) => placeOrder({ data: { values, lines }, headers: once })}${pays ? "\n      pays" : ""}${visitors ? "\n      ownDetails={!viewer}" : ""}
     />
   );

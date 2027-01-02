@@ -1,6 +1,5 @@
 // Smithable app kit: what the staff's sign and its dialogs say of the opening for orders
 // (docs/design/order-opening.md), each time in the zone the person sees.
-import type { Hours } from "./hours";
 import type { Length, sign } from "./opening-staff";
 import { clockText, dateText, orderTime, timeBeside, whenAt } from "./time-text";
 import { w } from "./words";
@@ -54,23 +53,6 @@ export function lengthText(now: Opened, length: Length, timeZone?: string): stri
   if (now.open) return words.openAgain(midnight ? words.atMidnight : at);
   const till = midnight ? words.midnight : day === "today" ? time : at;
   return (length === "hours" && now.begins ? words.openTillHours : words.openTill)(till);
-}
-
-/** "Monday to Thursday 11:00 to 20:00, Friday and Saturday 11:00 to 22:00". */
-export function hoursText(hours: Hours): string {
-  const clock = (m: number) => clockText(Math.floor(m / 60) % 24, m % 60);
-  const spans = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) =>
-    (hours[day] ?? []).map(([a, b]) => w.opening.span(clock(a), clock(b))).join(", "),
-  );
-  return spans
-    .flatMap((text, first) => {
-      if (!text || spans[first - 1] === text) return [];
-      let last = first;
-      while (spans[last + 1] === text) last++;
-      const [from, until] = [w.weekdays[first] as string, w.weekdays[last] as string];
-      return `${last > first ? w.opening.days(from, until, last === first + 1) : from} ${text}`;
-    })
-    .join(", ");
 }
 
 /** "Monday 11 January, 15:00 to 18:00", or both days when it ends on another. */

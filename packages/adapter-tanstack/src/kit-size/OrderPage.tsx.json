@@ -1,4 +1,4 @@
 {
-  "limit": 381,
-  "reason": "Refresh the order status while a basket is open and explain when a kept order can be sent."
+  "limit": 414,
+  "reason": "Refresh the order status while a basket is open and explain when a kept order can be sent. 414: the opening hours at the field, and the time and the shop on the receipt (T7336)."
 }
