@@ -4,11 +4,13 @@
 // its own starts from one generated with the record's details as placeholders (T2367).
 import {
   type AuthIR,
+  article,
   channelsOf,
   type FieldIR,
   fillText,
   humanize,
   type ModelIR,
+  modelAccess,
   notSendable,
   type OutgoingIR,
   placeholderProblem,
@@ -16,6 +18,7 @@ import {
   type SpecIR,
   titleField,
   USER_MODEL,
+  untoldVisitors,
 } from "@smithable/core";
 import { useId, useRef, useState } from "react";
 import { parse } from "yaml";
@@ -209,6 +212,20 @@ function meaning(path: string, model?: ModelIR): string | undefined {
   return undefined;
 }
 
+/** What the window says of a mail that a visitor never gets (T7337), or undefined. */
+export function notForVisitors(
+  entry: string,
+  ir: SpecIR,
+  auth: AuthIR | undefined,
+  labels: Labels = labelsOf(undefined),
+): string | undefined {
+  const untold = untoldVisitors(ir, auth).find((x) => x.entry.name === entry);
+  if (!untold) return undefined;
+  const what = article(labels.model(untold.model.name).toLowerCase());
+  const staff = auth && modelAccess(untold.model, auth).create.roles.length > 0;
+  return `A visitor who sends ${what} does not get this mail. When a visitor sends one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.${staff ? ` It goes only for ${what} that somebody signed in adds.` : ""}`;
+}
+
 export function mailTemplates(ir?: SpecIR) {
   return ir?.outgoing.filter((entry) => channelsOf(entry)?.includes("mail")) ?? [];
 }
@@ -256,6 +273,7 @@ export function OutgoingTemplate({
   const labels = labelsOf(content);
   // Reset gives back every detail, whatever list was saved before, and the app's own subject.
   const all = o ? resetWords(o, model, labels) : { subject: "", text: "" };
+  const unsent = o && notForVisitors(entry, ir, auth, labels);
   const hint = o ? appSubject(o, model, ir, labels) : { subject: "", thread: false };
   // With no text of its own, a mail template on a record starts from the generated text: what
   // the app sends then, the details listed, in words that can be edited. One that lists nothing
@@ -478,6 +496,7 @@ export function OutgoingTemplate({
   if (!onClose)
     return (
       <section aria-label={`The words of ${entry}`} className="w-full rounded-md bg-subtle p-2">
+        {unsent && <p className="mb-2 text-xs text-warning">{unsent}</p>}
         {settings}
       </section>
     );
@@ -494,6 +513,11 @@ export function OutgoingTemplate({
       onClose={closeTemplate}
     >
       <div className="space-y-4 p-4 md:p-5">
+        {unsent && (
+          <p role="note" className="text-sm text-warning">
+            {unsent}
+          </p>
+        )}
         <div className="grid items-start gap-5 md:grid-cols-2">
           <div className="min-w-0 space-y-3">
             {/* The hint is the field's description, not part of its name ("Subject"). */}

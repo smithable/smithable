@@ -23,7 +23,7 @@ import {
   type UxIR,
 } from "@smithable/core";
 import { readCode } from "./api.js";
-import { hasSignIn } from "./auth.js";
+import { devDomain, hasSignIn } from "./auth.js";
 import { wantedCode } from "./data/helpers.js";
 import { fieldUi, liveListWith, windowedLists } from "./data.js";
 import {
@@ -747,6 +747,12 @@ ${each.join("\n")}
   const body = [...showers, ...senders, ...workers, ...list, ...afterList].join("\n");
   const replies = entries.some((o) => o.replyTo);
   const roles = mails.some(forRole);
+  // In development a role nobody has yet stands for its own development account (roleMail).
+  const standing = roles || mailsAfter;
+  const forThem = (people: string) =>
+    standing
+      ? `roleMail(${people}, entry.role, ${JSON.stringify(auth ? devDomain(auth) : "example.com")})`
+      : people;
   const listsAt = listed.some((line) => line.includes(", at: "));
   const unsured = body.includes("\n    unsure: ");
   const ones = body.includes("one(tx,");
@@ -768,6 +774,8 @@ ${each.join("\n")}
   const rest = `model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}`;
   const given = `tx, viewer, model, what, record, before${lateNotices ? ", claimRecipient" : ""}`;
   const multilingual = t.translated && (mails.length > 0 || mailsAfter);
+  // A push or a text goes to somebody who is there: no stand-in, which is for the mail alone.
+  const present = `${paged ? "told" : "to"}${standing ? ".filter((p) => !p.standIn)" : ""}`;
   const telling = `    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
     unsured
       ? `
@@ -799,7 +807,7 @@ ${each.join("\n")}
     ${
       t.translated
         ? `if (!entry.to) continue;
-    const groups = byLanguage(entry.to(tx, record));
+    const groups = byLanguage(${forThem("entry.to(tx, record)")});
 ${roles ? "    if (!groups.size && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    for (const [spoken, to] of groups)
       speaking(spoken, () => {
     const shown = SHOWN[model]?.(tx, record);
@@ -807,7 +815,7 @@ ${roles ? "    if (!groups.size && entry.role) mailedNobody(tx, viewer, { entry:
         : `const shown = SHOWN[model]?.(tx, record);
     if (!shown || !entry.to) continue;
     // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
-    const to = entry.to(tx, record);
+    const to = ${forThem("entry.to(tx, record)")};
 ${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;`
     }
     ${
@@ -825,7 +833,7 @@ ${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: e
     ${paged ? `// Each told of it on a page of theirs: the same mail but for its link.\n    for (const [link, told] of entry.pages ? byPage(tx, entry.pages, record.id as number, to) : [[rest.link, to] as const]) {\n    ` : ""}// The texts' placeholders (outgoing-templates.md §3): the record's values as its page shows them, its title and address, who made the change, and what a field was.
     const fill = (text: string, oneLine = false) =>
       fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(${paged ? "link" : "rest.link"}) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
-    const happening: Happening = { ...rest,${paged ? " link," : ""} subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}
+    const happening: Happening = { ...rest,${paged ? " link," : ""} subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${present});` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${present});` : ""}
     ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, ${paged ? "told" : "to"}, entry.when === "created");${paged ? "\n    }" : ""}${t.translated ? "\n      });" : ""}`
       : ""
   }
@@ -861,7 +869,7 @@ import { language${body.includes("translate(") ? ", tx as translate" : ""} } fro
       : ""
   }${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
 ${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}${paid ? 'import { Conflict, type Viewer } from "#/kit/access";' : 'import type { Viewer } from "#/kit/access";'}
-${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody", "roleMail"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
 type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking || body.includes("madeBy(tx") ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
@@ -1087,7 +1095,7 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   if (!fitting.length && !list.send) return;
   ${
     t.translated
-      ? `const groups = byLanguage(entry.to(tx, {}));
+      ? `const groups = byLanguage(${forThem("entry.to(tx, {})")});
   if (!groups.size && entry.role) mailedNobody(tx, null, { entry: name, model: list.model, record: null }, entry.role);
   for (const [spoken, to] of groups) speaking(spoken, () => {
   `
@@ -1109,7 +1117,7 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   ${
     t.translated
       ? ""
-      : `const to = entry.to(tx, {});
+      : `const to = ${forThem("entry.to(tx, {})")};
   if (!to.length && entry.role) mailedNobody(tx, null, { entry: name, model: list.model, record: null }, entry.role);
   `
   }queueMail(
@@ -1212,7 +1220,7 @@ export function outgoingAfter(tx: Tx, ${mailsAfter ? "viewer" : "_viewer"}: View
         ? `
     if (!entry.to || !entry.fields || !entry.role) continue;
     const about = { entry: entry.name, model: null, record: null };
-    const to = entry.to(tx, {});
+    const to = ${forThem("entry.to(tx, {})")};
     if (!to.length) {
       mailedNobody(tx, viewer, about, entry.role);
       continue;

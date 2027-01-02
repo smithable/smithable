@@ -45,8 +45,8 @@ const auth = validateAuth(
   },
   ir,
 ).auth as AuthIR;
-const generated = (content: ContentIR) =>
-  generateApp(ir, { smithableVersion: "0.0.0", auth, content }).find(
+const generated = (content: ContentIR, spec = ir) =>
+  generateApp(spec, { smithableVersion: "0.0.0", auth, content }).find(
     (file) => file.path === "src/generated/outgoing.server.ts",
   )?.content as string;
 const none = emptyContent();
@@ -61,7 +61,11 @@ const helpers = (await import(
 )) as object;
 
 /** A module's own code with what it imports given by name; a name not given does nothing. */
-function load(source: string, given: object): Record<string, (...args: never[]) => unknown> {
+function load(
+  source: string,
+  given: object,
+  dev = false,
+): Record<string, (...args: never[]) => unknown> {
   const names = [...source.matchAll(/^import (?!type )[\s\S]*?\{([\s\S]*?)\} from/gm)].flatMap(
     ([, list = ""]) =>
       list
@@ -76,6 +80,7 @@ function load(source: string, given: object): Record<string, (...args: never[]) 
     source
       .replace(/^import[\s\S]*?;\n/gm, "")
       .replace(/^export /gm, "")
+      .replace(/import\.meta\.env\.DEV/g, String(dev))
       .replace(/import\.meta\.(env\.\w+|hot)/g, "false"),
   );
   const values = given as Record<string, unknown>;
@@ -139,14 +144,15 @@ const { audit } = load(kitFile("audit.server.ts"), {
   traceDetails: () => ({ traceId: "t" }),
 });
 const outbox = load(kitFile("outgoing.server.ts"), { ...shared, audit, timerMessage });
-const appOf = (content: ContentIR) =>
-  load(generated(content), {
+const appOf = (content: ContentIR, kit = outbox, spec = ir, more: object = {}) =>
+  load(generated(content, spec), {
     ...shared,
-    ...outbox,
+    ...kit,
     formatValue: (_field: unknown, value: unknown) => String(value ?? ""),
     language: () => "en",
     translate: (label: string) => label,
     speaking: (_language: string, send: () => void) => send(),
+    ...more,
   });
 const app = appOf(none);
 // Recipients are mailed a language at a time where the app has several.
@@ -172,7 +178,7 @@ const lines = () =>
   raw
     .prepare("select who, action, model, recordId, details from auditLog")
     .all()
-    .map((r) => ({ ...r, details: JSON.parse(String(r.details)) }));
+    .map((r) => ({ ...r, action: r.action, details: JSON.parse(String(r.details)) }));
 const nobody = (outgoing: string, more: object = {}) => ({
   who: "visitor",
   action: "mail to nobody",
@@ -198,7 +204,7 @@ beforeEach(() => {
     create table auditLog (trace text, who text, role text, address text, browser text, action text,
       model text, recordId integer, title text, fields text, details text);
     create table outgoingMail (id integer primary key, messageId text, entry text, model text, recordId integer,
-      "to" text, subject text, text text, replyTo text);`);
+      "to" text, subject text, text text, replyTo text, sentAt text);`);
 });
 
 test.each(apps)(
@@ -268,4 +274,155 @@ test("tellMail to a role nobody has says that, not that it mailed", async () => 
   await tellMail(null, "admin");
   expect(mails()).toEqual([{ entry: "tellMail", to: maja.email }]);
   expect(lines().at(-1)).toMatchObject({ action: "mailed", details: { to: "admin" } });
+});
+
+/** The app in development, as the preview runs it, with or without a mail server. */
+const preview = (
+  mailConfigured: boolean,
+  content: ContentIR = none,
+  spec = ir,
+  more: object = {},
+) =>
+  appOf(
+    content,
+    load(
+      kitFile("outgoing.server.ts"),
+      { ...shared, audit, timerMessage, mailConfigured: () => mailConfigured },
+      true,
+    ),
+    spec,
+    more,
+  );
+
+test.each([
+  ["one language", none],
+  ["two languages", { ...none, ...languages } as ContentIR],
+])(
+  "%s: in the preview, before anyone has signed in, a role's mail is kept as its development account's (T7337)",
+  (_name, content) => {
+    const told = preview(false, content);
+    created(told);
+    db.transaction((tx) => {
+      told.listMail?.(...([tx, "weekly", [enquiry], "2026-12-28"] as unknown as never[]));
+      told.outgoingAfter?.(...([tx, null, "remind", {}, undefined] as unknown as never[]));
+    });
+    // The visitor's own address is still mailed nothing.
+    expect(mails()).toEqual(
+      ["asked", "weekly", "reminded"].map((entry) => ({ entry, to: "dev-admin@example.com" })),
+    );
+    // Done as it is written, so no later start of the app finds it due and sends it.
+    expect(raw.prepare("select id from outgoingMail where sentAt is null").all()).toEqual([]);
+    expect(lines().map(({ action, details }) => [action, details.outgoing])).toEqual(
+      ["asked", "weekly", "reminded"].map((entry) => ["kept in the preview", entry]),
+    );
+  },
+);
+
+test("in the preview the mail goes to whoever has the role, once somebody has", () => {
+  join();
+  created(preview(false));
+  expect(mails()).toEqual([{ entry: "asked", to: maja.email }]);
+  expect(raw.prepare("select id from outgoingMail where sentAt is null").all()).toHaveLength(1);
+});
+
+test("in development with a mail server no made-up address is mailed", () => {
+  created(preview(true));
+  expect(mails()).toEqual([]);
+  expect(lines()).toEqual([nobody("asked", { model: "Enquiry", recordId: 7 })]);
+});
+
+test.each([
+  ["one language", none],
+  ["two languages", { ...none, ...languages } as ContentIR],
+])(
+  "%s: what stands for a role in the preview gets its mail alone: no push, no text, no live notice (T7337)",
+  (_name, content) => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Enquiries }
+models: { Enquiry: { fields: { title: string! } } }
+pages: { enquiries: { crud: Enquiry } }
+outgoing:
+  asked: { when: Enquiry created, to: [mail, push, sms], recipient: admin }
+  buzzed: { when: Enquiry created, to: [push, sms], recipient: admin }
+`,
+    }).ir as SpecIR;
+    const given: [string, string, unknown[]][] = [];
+    const noticed: unknown[] = [];
+    const keep =
+      (channel: string) =>
+      (_tx: unknown, _viewer: unknown, { entry }: { entry: string }, to: { id?: string }[]) =>
+        given.push([channel, entry, to.map(({ id }) => id)]);
+    const hooks = globalThis as { appOnQueued?: unknown };
+    const before = hooks.appOnQueued;
+    hooks.appOnQueued = (queued: unknown) => noticed.push(queued);
+    try {
+      const told = preview(false, content, spec, {
+        queuePush: keep("push"),
+        queueSms: keep("sms"),
+      });
+      created(told);
+      expect(mails()).toEqual([{ entry: "asked", to: "dev-admin@example.com" }]);
+      expect(given.flatMap(([, , ids]) => ids)).toEqual([]);
+      expect(noticed).toEqual([]);
+      // An entry that is no mail has no role's line in Activity either, as in a published app.
+      expect(lines().map(({ action, details }) => [action, details.outgoing])).toEqual([
+        ["kept in the preview", "asked"],
+      ]);
+      join();
+      given.length = 0;
+      created(told);
+      expect(given).toEqual([
+        ["push", "asked", [maja.id]],
+        ["sms", "asked", [maja.id]],
+        ["push", "buzzed", [maja.id]],
+        ["sms", "buzzed", [maja.id]],
+      ]);
+      expect(noticed).toHaveLength(1);
+    } finally {
+      hooks.appOnQueued = before;
+    }
+  },
+);
+
+test("a value the mail cannot be worked out with refuses the record in the preview as it does once somebody has the role (T7337)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Enquiries }
+models:
+  Enquiry: { fields: { title: string!, lines: "Line[]", total: { type: money, formula: SUM(lines.amount) } } }
+  Line: { fields: { enquiry: Enquiry!, amount: money! } }
+pages: { enquiries: { crud: Enquiry } }
+outgoing:
+  asked: { when: Enquiry created, to: mail, recipient: admin }
+`,
+  }).ir as SpecIR;
+  const lacking = {
+    workedOut: () => {
+      throw new Error("no-value:Total");
+    },
+  };
+  const words: ContentIR = { ...none, outgoing: { asked: { text: "{title} costs {total}" } } };
+  const sent = (told: typeof app) =>
+    db.transaction(() =>
+      told.outgoing?.(
+        ...([
+          { ...db, query: { enquiries: { findFirst: () => ({ sync: () => enquiry }) } } },
+          null,
+          "Enquiry",
+          "created",
+          enquiry,
+        ] as unknown as never[]),
+      ),
+    );
+  const live = appOf(words, outbox, spec, lacking);
+  const tried = preview(false, words, spec, lacking);
+  // Published, with nobody to mail, nothing is worked out: the record stands.
+  sent(live);
+  expect(() => sent(tried)).toThrow("no-value:Total");
+  join();
+  for (const one of [live, tried]) expect(() => sent(one)).toThrow("no-value:Total");
+  expect(mails()).toEqual([]);
 });

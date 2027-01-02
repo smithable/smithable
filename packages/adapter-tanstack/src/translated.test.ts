@@ -154,6 +154,7 @@ outgoing:
     app: {},
     formatValue: (_: unknown, v: string) => v,
     shownFields: () => [],
+    roleMail: (people: unknown[]) => people,
     queueMail: (
       _: unknown,
       _viewer: unknown,

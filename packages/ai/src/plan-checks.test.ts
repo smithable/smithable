@@ -48,6 +48,21 @@ describe("planWarnings (T4661)", () => {
     expect(planWarnings(after, after, "", [])).toEqual([]);
   });
 
+  test("a mail to the address a visitor types is never sent, and the plan says so (T7337)", () => {
+    const after = { ...files, spec: notice("email") };
+    expect(planWarnings(files, after, "Confirm to the customer", [])).toEqual([
+      "A visitor who sends a message gets nothing from messageSent. When a visitor sends one, the app does not write to the address or number typed on it, so that nobody can make it write to a stranger. It goes only for a message that somebody signed in adds. To reach the customer, let it go when the staff run an action on the message instead.",
+    ]);
+    expect(planWarnings(after, after, "", [])).toEqual([]);
+    // Where only people who sign in add one, it is sent.
+    const team = { auth: auth.replace("  create: [Message]\n", "") };
+    expect(planWarnings({ ...files, ...team }, { ...after, ...team }, "", [])).toEqual([]);
+    // Without an auth file everyone is a visitor, and nobody signs in to run an action.
+    expect(planWarnings({ spec }, { spec: after.spec }, "", [])).toEqual([
+      "A visitor who sends a message gets nothing from messageSent. When a visitor sends one, the app does not write to the address or number typed on it, so that nobody can make it write to a stranger.",
+    ]);
+  });
+
   test("a mail asked for and left out is said; one set up, there before or not asked for is not", () => {
     const phone = {
       ...files,
