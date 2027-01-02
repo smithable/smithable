@@ -48,6 +48,16 @@ test("a question is told from a change by its wording", () => {
   expect(looksLikeQuestion("who can delete orders?")).toBe(true);
   expect(looksLikeQuestion("Is the schedule public")).toBe(true);
   expect(looksLikeQuestion("customers should have a phone number")).toBe(false);
+  expect(looksLikeQuestion("customers phone number")).toBe(false);
+});
+
+test("one that gives something before it asks is not only a question (T7333)", () => {
+  const both =
+    "Our phone number is 040 123 45 67 and we are on Storgatan 5. Can people also see which bread is gluten free?";
+  expect(looksLikeQuestion(both)).toBe(false);
+  expect(looksLikeQuestion("Phone: 040 123. Does it show?")).toBe(false);
+  expect(looksLikeQuestion("Hi Smith! Can visitors see orders, e.g. Anna's?")).toBe(true);
+  expect(looksLikeQuestion("Who can delete orders? And who can add them?")).toBe(true);
 });
 
 test("who can do what, from the access rules", () => {

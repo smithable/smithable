@@ -38,9 +38,20 @@ export interface Answer {
   rule: string;
 }
 
-/** Whether a request is a question about the app rather than a change to it. */
+/**
+ * Whether a request is a question about the app rather than a change to it. One that says
+ * something before it asks ("Our phone number is 040 123. Can people see the prices?") gives
+ * something to set too, so it is not only a question (T7333).
+ */
 export function looksLikeQuestion(request: string): boolean {
-  const text = request.trim().toLowerCase();
+  const sentences = request.trim().split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u);
+  // A greeting or an "OK." before the question says nothing to set.
+  const says = (s: string) => /\d/.test(s) || s.trim().split(/\s+/).length > 2;
+  return sentences.some(asks) && !sentences.some((s) => !asks(s) && says(s));
+}
+
+function asks(sentence: string): boolean {
+  const text = sentence.trim().toLowerCase();
   return (
     text.endsWith("?") ||
     /^(?:who|what|whats|which|where|when|why|how|is|are|does|do|can|could|will|would|should)\b/.test(
