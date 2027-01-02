@@ -972,7 +972,8 @@ async function createApp(
         io.err(`${header.refused}\n`);
         return 1;
       }
-      files = header.files;
+      // And a button that opens a page visitors have says what it opens (T7338).
+      files = withNamedButtons(header.files);
       if (header.dropped) draft.dropped = [...(draft.dropped ?? []), header.dropped];
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];

@@ -186,3 +186,31 @@ pages:
     "Mejla anna@example.com eller info@example.com.",
   );
 });
+
+test("only a reference keeps the name of a record already there (T7338)", async () => {
+  const people = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Rota }
+models:
+  Person:
+    fields: { name: string! }
+  Shift:
+    fields: { person: Person, contact: email }
+pages:
+  people: { crud: Person }
+  shifts: { crud: Shift }
+`,
+  }).ir;
+  if (!people) throw new Error("invalid");
+  const drafted = await draftSamples({
+    description: "A rota",
+    ir: people,
+    models: ["Shift"],
+    existing: { Person: ["anna@gmail.com"] },
+    providers: [fake({ Shift: [{ person: "anna@gmail.com", contact: "anna@gmail.com" }] })],
+  });
+  expect(drafted.samples.Shift).toEqual([
+    { person: "anna@gmail.com", contact: "anna@example.com" },
+  ]);
+});

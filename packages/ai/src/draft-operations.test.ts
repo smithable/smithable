@@ -1,7 +1,7 @@
 import { applyOperation, type ProjectFiles, validateAuth, validateSpec } from "@smithable/core";
 import { describe, expect, test } from "vitest";
 import { checkSpecFiles } from "./draft.js";
-import { openButtons } from "./draft-access.js";
+import { nameButtons, openButtons } from "./draft-access.js";
 import {
   appStages,
   BLANK,
@@ -2171,4 +2171,63 @@ describe("a grant written before what it names (T7180)", () => {
       expect.stringMatching(/^grant staff pages: There is no page named "bills"/),
     ]);
   });
+});
+
+test("a button that opens a public page or a form says so; one into the signed-in app does not", () => {
+  const spec = `smithable: 0.1
+app:
+  name: Kiln
+models:
+  Work:
+    fields:
+      title: string!
+  Letter:
+    fields:
+      note: string!
+pages:
+  works:
+    crud: Work
+  front:
+    route: /
+    landing:
+      hero:
+        button: works
+      contact:
+        form: Letter
+      callToAction:
+        button:
+          section: contact
+`;
+  const closed = `smithableAuth: 0.1
+signIn:
+  providers: [email]
+defaultAccess: shared
+roles:
+  admin:
+  member:
+defaultRole: member
+admins: [owner@kiln.example]
+public:
+  pages: [front]
+  create: [Letter]
+`;
+  const open = closed.replace("pages: [front]", "pages: [front, works]\n  read: [Work]");
+  const files = (auth: string, content = "smithableContent: 0.1\n") => ({ spec, auth, content });
+  const named = nameButtons(files(open), []);
+  expect(named.content).toContain("button: Works");
+  expect(named.content).toContain("button: Contact us");
+  // Behind sign-in the page's title would promise what the visitor does not get.
+  expect(nameButtons(files(closed), []).content).not.toContain("button: Works");
+  // A form's own title is its button's words; words the draft wrote stay.
+  const titled = `smithableContent: 0.1
+pages:
+  front:
+    hero:
+      button: See them
+    contact:
+      title: Ask for a quote
+`;
+  const kept = nameButtons(files(open, titled), []).content;
+  expect(kept).toContain("button: See them");
+  expect(kept).toContain("button: Ask for a quote");
 });
