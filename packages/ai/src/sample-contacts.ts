@@ -8,8 +8,10 @@ import type { ModelIR } from "@smithable/core";
 
 // Only the domain makes an address real, so that alone is read and rewritten: an @ and the labels
 // after it, the last starting with two letters ("2 pcs @2.50" is a price). Whatever stands before
-// the @, quoted or accented, stays as written.
-const DOMAIN = /@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)/gu;
+// the @, quoted or accented, stays as written. Not a domain: what follows an @ right after a slash
+// (a profile's link), and what another @ follows, with or without a closing quote (a quoted name).
+const DOMAIN =
+  /(?<!\/)@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{N}]|"?@)/gu;
 const RESERVED = /^(?:[\p{L}\p{M}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
 
 /** The n-th domain that is nobody's: the three reserved ones, then names under the first. */

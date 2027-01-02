@@ -253,3 +253,36 @@ pages:
     { note: "anna@example.com and anna@example.org, 2 pcs @2.50" },
   ]);
 });
+
+test("a profile's link and a quoted name holding a domain stay (T7338)", async () => {
+  const notes = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Notes }
+models:
+  Note:
+    fields: { note: text! }
+pages:
+  notes: { crud: Note }
+`,
+  }).ir;
+  if (!notes) throw new Error("invalid");
+  const drafted = await draftSamples({
+    description: "Notes",
+    ir: notes,
+    providers: [
+      fake({
+        Note: [
+          { note: "https://www.tiktok.com/@anna.smith" },
+          { note: '"sales@mail.firm.se"@other.fi' },
+          { note: 'Write to "anna@mail.firm.se".' },
+        ],
+      }),
+    ],
+  });
+  expect(drafted.samples.Note).toEqual([
+    { note: "https://www.tiktok.com/@anna.smith" },
+    { note: '"sales@mail.firm.se"@example.com' },
+    { note: 'Write to "anna@example.org".' },
+  ]);
+});
