@@ -130,6 +130,21 @@ test("a run with a repair is replayed in its order, through the same boundary, w
   expect(asked).toEqual([]);
 });
 
+test("a draft is replayed only for the drafting model that made it (T7316)", async () => {
+  const dir = tempDir("website-answers-app-");
+  const draft = { system: "draft", user: "A barber's shop.", schema: {}, draft: true };
+  const by = (model: string, retry: boolean) =>
+    websitePrivateProviders(
+      [{ ...provider(['{"note":"drafted"}']), model: "small", drafting: { model } }],
+      personalMap,
+      false,
+      open(dir, retry),
+    )[0];
+  await by("large", false)?.complete(draft);
+  await expect(by("large", true)?.complete(draft)).resolves.toMatchObject({ cached: true });
+  await expect(by("other", true)?.complete(draft)).rejects.toThrow(SavedAnswerMiss);
+});
+
 test("an answer that may not be kept leaves the retry a miss, and no request is on disk", async () => {
   const dir = tempDir("website-answers-app-");
   const saving = open(dir, false);

@@ -267,8 +267,15 @@ export function FeedbackDialog({
           placeholder={
             of ? "Your own words, if you like" : "What works, what does not, what you wish it did"
           }
+          aria-describedby={info?.hosted ? "feedback-leave-out" : undefined}
           className="block w-full resize-y rounded-md border border-line-strong bg-panel px-2 py-1.5 text-sm"
         />
+        {info?.hosted && (
+          <p id="feedback-leave-out" className="text-xs text-muted">
+            Please leave out names, other people's details, health, beliefs, crimes, children and
+            passwords.
+          </p>
+        )}
         <p className="text-xs text-muted">You may add, each only if you tick it:</p>
         {part("asked", "What I asked Smith", info?.asked)}
         {part("plan", "Smith's plan, which repeats what I asked in other words", info?.plan)}

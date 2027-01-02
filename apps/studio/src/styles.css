@@ -278,6 +278,13 @@ body:has(
     height: 55dvh;
     border-radius: 16px 16px 0 0;
   }
+
+  /* The question about pictures: nothing in the preview changes with it, so none of it shows. */
+  .first-look-whole {
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
 }
 
 @media (min-width: 1024px) {

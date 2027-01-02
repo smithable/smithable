@@ -5,7 +5,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Completion, CompletionRequest, Provider } from "@smithable/ai";
+import { askedAs, type Completion, type CompletionRequest, type Provider } from "@smithable/ai";
 import type { SitePersonalMap } from "./site-personal.js";
 import {
   SAVED_ANSWERS_LIFE_MS as LIFE_MS,
@@ -249,7 +249,7 @@ export function savedAnswers(options: {
         provider.name,
         provider.tier,
         provider.location,
-        provider.model,
+        askedAs(provider, request).model,
         provider.stronger,
       ],
       request: {

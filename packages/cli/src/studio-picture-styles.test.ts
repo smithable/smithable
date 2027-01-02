@@ -49,6 +49,7 @@ function fixture() {
     entries,
     styles: ["lifelike", "pastel", "ink-wash"].map((id) => ({
       id,
+      kind: id === "lifelike" ? "ai-realistic" : "ai-drawn",
       generated: true,
       words: { en: { name: id, line: `${id} pictures` }, sv: { name: `sv-${id}`, line: "Bilder" } },
     })),
@@ -62,7 +63,10 @@ test("cards show three matching app subjects, exclude incomplete sets and use li
     const before = readFileSync(join(f.images, "pictures.json"), "utf8");
     const cards = pictureStyleCards(f.dir, f.version, "sv");
     expect(cards.current).toBe("lifelike");
-    expect(cards.styles.map((s) => s.id)).toEqual(["lifelike", "pastel"]);
+    expect(cards.styles.map((s) => [s.id, s.kind])).toEqual([
+      ["lifelike", "ai-realistic"],
+      ["pastel", "ai-drawn"],
+    ]);
     expect(cards.styles[1]?.name).toBe("sv-pastel");
     expect(cards.styles[1]?.previews.map((p) => p.alt)).toEqual(["cafe", "bicycle", "lamp"]);
     expect(cards.styles[1]?.total).toBe(3);

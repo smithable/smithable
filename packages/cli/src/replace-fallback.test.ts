@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { create, describedStarter } from "./new.js";
-import { pausedText } from "./paused.js";
+import { keptDraftText, pausedText } from "./paused.js";
 import { DESCRIBED, draftFailure, replaceProject } from "./replace.js";
 import { tempDir } from "./test-dir.js";
 
@@ -96,6 +96,29 @@ test("a building pause makes the closest starter and says why while it is made",
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The starter");
   expect(readFileSync(join(dir, DESCRIBED), "utf8")).toBe(description);
   expect(readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8")).toContain(message);
+});
+
+test("an app kept from its first draft at a pause comes in as it is, and Studio says it was not corrected (T7319)", async () => {
+  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+  const dir = tempDir("smithable-kept-draft-");
+  mkdirSync(join(dir, "node_modules"));
+  vi.mocked(create).mockReset();
+  vi.mocked(create).mockImplementation(async (beside, _io, _starter, options = {}) => {
+    options.onPaused?.(paused, true);
+    mkdirSync(join(beside, "src", "db"), { recursive: true });
+    writeFileSync(join(beside, "src", "db", "index.ts"), "");
+    writeFileSync(join(beside, "smithable.yml"), "The described app");
+    return 0;
+  });
+  const io = { out: () => {}, err: () => {} };
+  expect(await replaceProject(dir, io, { describe: description })).toBe(0);
+  expect(create).toHaveBeenCalledOnce();
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toBe("The described app");
+  expect(readFileSync(join(dir, "data", ".smithable", "notice.txt"), "utf8")).toBe(
+    `${keptDraftText(paused)}\n`,
+  );
+  // The words were used: they do not go back into Smith's box.
+  expect(existsSync(join(dir, DESCRIBED))).toBe(false);
 });
 
 test("a paused durable website build reports the pause without making a starter", async () => {

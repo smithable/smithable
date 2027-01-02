@@ -40,7 +40,7 @@ import {
   withTimeZone,
 } from "./new.js";
 import { publicExports } from "./new-access.js";
-import { pausedText } from "./paused.js";
+import { keptDraftText, pausedText } from "./paused.js";
 import { ProjectWrites } from "./project-writes.js";
 import { ownFolder, projectUser, readTree, treeText } from "./secrets.js";
 import { scratchPrefix } from "./stale-work.js";
@@ -428,12 +428,15 @@ export async function replaceProject(
     fresh();
     progress("drafting");
     let paused = pausedBeforeDraft;
+    /** The app came from a draft kept when the AI ran out while it was being corrected. */
+    let uncorrected: Paused | undefined;
     if (pausedBeforeDraft) said = `${pausedText(pausedBeforeDraft, { firstBuild: true })}\n`;
     const drafted = () =>
       create(beside, kept, to.starter, {
         onModelProgress: watchModel,
-        onPaused: (pause) => {
-          paused = pause;
+        onPaused: (pause, draftKept) => {
+          if (draftKept) uncorrected = pause;
+          else paused = pause;
         },
         ...options,
         policyDir: dir,
@@ -484,6 +487,13 @@ export async function replaceProject(
     if (made !== 0 && (control || stopping?.())) {
       io.err(said);
       return made;
+    }
+    if (made === 0 && uncorrected) {
+      mkdirSync(join(beside, "data", ".smithable"), { recursive: true });
+      writeFileSync(
+        join(beside, "data", ".smithable", "notice.txt"),
+        `${keptDraftText(uncorrected)}\n`,
+      );
     }
     if (made !== 0) {
       const stopped = stage;

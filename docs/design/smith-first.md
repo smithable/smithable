@@ -118,7 +118,7 @@ Johan tried Studio with Smith first and found it a bit too chaotic: Smith talkin
 
 - While the first new app builds, Smith welcomes the person and offers speech, text or a call. A fast build waits at the same welcome until Continue. Build questions and failure actions take precedence, so the person can answer or retry without losing their place. Continue before the build finishes opens the usual construction screen.
 - The welcome starts quietly. Choosing speech plays a short sample, and changing its voice or speed replaces that sample. Choosing a call displays the disclosure. Only Start call can ask for microphone access, through the Studio speech policy. Continue defaults to text and records the browser’s choice once. A reload never resumes a call.
-- After Continue and a ready app, Choose a look opens when eligible. Then Smith presents the app without repeating his greeting, and the guide follows. The existing project and returning-user flow keeps its presentation, look and guide order. The welcome does not mark the separate guide or folded hints as seen.
+- After Continue and a ready app, Choose a look opens when eligible. Then Smith presents the app without repeating his greeting, and the guide follows. A later new app in the same browser has the same order: look, presentation, guide (T7173). The welcome does not mark the separate guide or folded hints as seen.
 
 ### 12.1 The overlay
 

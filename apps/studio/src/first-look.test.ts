@@ -1,7 +1,7 @@
 import { areaChoices, type UxIR } from "@smithable/core";
 import { describe, expect, test, vi } from "vitest";
 import {
-  areaSuggestions,
+  areaThemes,
   draftAfterApply,
   draftIsEmpty,
   draftSteps,
@@ -333,7 +333,7 @@ describe("a look tried on in Look's preview (T4161)", () => {
   });
 });
 
-describe("the looks suggested for the app's area", () => {
+describe("the themes that suit the app's area", () => {
   const theme = (more: Partial<UxIR["theme"]> = {}): UxIR["theme"] => ({
     preset: "modern",
     density: "comfortable",
@@ -342,23 +342,14 @@ describe("the looks suggested for the app's area", () => {
   });
   const offered = ["nordic", "craft", "navy", "editorial"];
   test("none without an area; with one, areaChoices' order, the same first look as smithable new", () => {
-    expect(areaSuggestions(theme(), offered)).toEqual([]);
-    expect(areaSuggestions(theme({ area: "trades" }), offered)).toEqual([
-      { preset: "nordic", font: "Instrument Sans" },
-      { preset: "craft", font: "Instrument Sans" },
-    ]);
+    expect(areaThemes(theme(), offered)).toEqual([]);
+    expect(areaThemes(theme({ area: "trades" }), offered)).toEqual(["nordic", "craft"]);
     for (const seed of [undefined, 0, 1, 6])
-      expect(areaSuggestions(theme({ area: "trades" }), offered, seed)[0]).toEqual(
-        areaChoices("trades", seed)[0],
+      expect(areaThemes(theme({ area: "trades" }), offered, seed)[0]).toBe(
+        areaChoices("trades", seed)[0].preset,
       );
   });
-  test("a body face the app sets itself is kept, and a theme not offered is left out", () => {
-    expect(areaSuggestions(theme({ area: "trades", font: "Inter" }), offered)).toEqual([
-      { preset: "nordic" },
-      { preset: "craft" },
-    ]);
-    expect(areaSuggestions(theme({ area: "trades" }), ["craft"])).toEqual([
-      { preset: "craft", font: "Instrument Sans" },
-    ]);
+  test("a theme not offered is left out", () => {
+    expect(areaThemes(theme({ area: "trades" }), ["craft"])).toEqual(["craft"]);
   });
 });

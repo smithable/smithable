@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { type Assumption, PausedError, type Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
-import { pausedText } from "./paused.js";
+import { keptDraftText, pausedText } from "./paused.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 
@@ -159,6 +159,49 @@ test("a first build says that a mail the description asks for is not set up, and
     }),
   ]);
   expect(await build(other, draft([mail("admin")]))).toEqual([]);
+});
+
+test("a first build paused while its draft is corrected goes on with that draft, and says so (T7319)", async () => {
+  const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
+  const answer = (value: object) => ({
+    text: JSON.stringify(value),
+    model: "fixture",
+    inputTokens: 1,
+    outputTokens: 1,
+  });
+  const operations = [
+    { op: "setApp", args: { name: "Equipment" } },
+    { op: "addModel", args: { model: "Machine", fields: { title: "string!" } } },
+    { op: "addPage", args: { page: "machines", model: "Machine" } },
+    // Refused: there is no such model.
+    { op: "addPage", args: { page: "parts", model: "Part" } },
+  ];
+  calls.complete
+    .mockReset()
+    .mockResolvedValueOnce(answer({ starter: "booking", questions: [] }))
+    .mockResolvedValueOnce(answer({ operations }))
+    .mockRejectedValue(new PausedError(paused));
+  const io = captureIo();
+  const onPaused = vi.fn();
+  let drafted = "";
+  await expect(
+    create(tempDir("smithable-kept-draft-"), io, "booking", {
+      describe: "An internal system for tracking equipment maintenance and unusual parts",
+      unattended: true,
+      installed: true,
+      sampleData: false,
+      onPaused,
+      onDraft: (files) => {
+        drafted = files["smithable.yml"] ?? "";
+        // The rest of the build needs installed packages and is not this test's.
+        throw new Error("drafted");
+      },
+    }),
+  ).rejects.toThrow("drafted");
+  expect(calls.complete).toHaveBeenCalledTimes(3);
+  expect(drafted).toContain("Machine");
+  expect(onPaused).toHaveBeenCalledExactlyOnceWith(paused, true);
+  expect(io.stdout).toContain(keptDraftText(paused));
 });
 
 test.each([false, true])(
