@@ -261,7 +261,7 @@ const hooks = globalThis as {
  * Answers how many it queued.
  */
 export function queueMail(
-  tx: Writer,
+  tx: Writer & Parameters<typeof audit>[0],
   viewer: Viewer | null,
   happening: Happening,
   to: Recipient[],
