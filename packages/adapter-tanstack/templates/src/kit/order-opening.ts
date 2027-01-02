@@ -72,7 +72,7 @@ export function ordering(
         open: taking,
         opens: taking ? null : until,
         until,
-        byHand: !!limit || latest.some((r) => r.state && !r.until && r.from <= now) || undefined,
+        byHand: !!decision || undefined,
         note: decision?.note?.trim() || active(now, true)?.note?.trim() || null,
         ...(wanted
           ? {

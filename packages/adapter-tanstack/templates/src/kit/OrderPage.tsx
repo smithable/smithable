@@ -45,7 +45,7 @@ export interface Menu {
   /** The server time used for "today" and "tomorrow", also during hydration. */
   asOf?: string;
   note?: string | null;
-  /** Staff open and close by hand now: the weekly hours change nothing. */
+  /** A decision of the staff holds now, for a time or without an end, and not the weekly hours. */
   byHand?: boolean;
   /** The earliest time an order may be wanted for (an ISO time), when the page holds one to it. */
   earliest?: string | null;

@@ -830,12 +830,17 @@ test("a field's hint goes while the field is wrong, its help stays", async () =>
 test("what the server refused stays said at its field until the value is another", async () => {
   const { ModelForm } = (await kitFile("ModelForm")) as { ModelForm: Component };
   const field = { name: "name", label: "Name", kind: "string", hint: "Ann, say." };
+  const other = { name: "phone", label: "Phone", kind: "string" };
   const onSubmit = vi.fn().mockRejectedValue(new Error("outside-hours:name"));
+  let issues: object[] | undefined;
   const draw = () =>
     render(ModelForm, {
       ...formProps,
-      ui: { ...recordUi, fields: [field] },
-      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      ui: { ...recordUi, fields: [field, other] },
+      schema: {
+        safeParse: (data: unknown) =>
+          issues ? { success: false, error: { issues } } : { success: true, data },
+      },
       onSubmit,
     });
   const said = () =>
@@ -857,12 +862,20 @@ test("what the server refused stays said at its field until the value is another
     (input.props.onChange as (v: string) => void)(value);
   };
   vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
-  await (form().props.onSubmit as (e: unknown) => unknown)({ preventDefault: vi.fn() });
+  const send = () =>
+    (form().props.onSubmit as (e: unknown) => unknown)({ preventDefault: vi.fn() });
+  await send();
   const refused = [undefined, "We are closed then: choose a time when we are open."];
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(said()).toEqual(refused);
   leave();
   expect(said()).toEqual(refused);
+  // Sent again with something else wrong: not asked of the server, and still said.
+  issues = [{ path: ["phone"], message: "Too long" }];
+  await send();
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(said()).toEqual(refused);
+  issues = undefined;
   type("Another");
   leave();
   expect(said()).toEqual(["Ann, say.", undefined]);
