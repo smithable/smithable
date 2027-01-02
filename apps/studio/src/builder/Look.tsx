@@ -6,6 +6,7 @@ import {
   humanize,
   LANGUAGE_DATA,
   LANGUAGES,
+  orderOf,
   pageModel,
   storesPictures,
   titleField,
@@ -162,6 +163,8 @@ export function PageLayout({
             const fields =
               model?.fields.filter((f) => !(f.type.kind === "relation" && f.type.many)) ?? [];
             const title = model && titleField(model);
+            // What was ordered is a column of the orders' list, in short.
+            const lines = model && orderOf(ir, model.name)?.lines;
             const look = ux.pages[page.id];
             return (
               <div key={page.id} className="space-y-2 border-b border-line pb-3 last:border-0">
@@ -182,7 +185,7 @@ export function PageLayout({
                   <>
                     <Columns
                       page={page.id}
-                      fields={fields.map((f) => f.name)}
+                      fields={[...fields.map((f) => f.name), ...(lines ? [lines] : [])]}
                       columns={look?.columns}
                       below={look?.below ?? {}}
                       run={run}
@@ -192,7 +195,7 @@ export function PageLayout({
                       fields={fields.filter((f) => f.name !== title).map((f) => f.name)}
                       defaults={[
                         ...new Set(
-                          (look?.columns ?? defaultColumns(model)).flatMap((name) => [
+                          (look?.columns ?? defaultColumns(model, lines)).flatMap((name) => [
                             name,
                             look?.below?.[name] ?? name,
                           ]),

@@ -21,7 +21,7 @@ outgoing:
   - an `email` field of the record, or one a reference away (`customer.email`);
   - a field that refers to a user;
   - a list field of the record, followed by the owner or an email field of each record in it: `bookings.owner` mails everyone who booked the class, each person once.
-- **The mail** has the subject and text from `smithable.content.yml`, then the record's fields as its page shows them, then a link to the record. The person who made the change is not mailed about their own change, except when they made the record: the owner of a new booking gets its mail as a confirmation.
+- **The mail** has the subject and text from `smithable.content.yml`, then the record's fields as its page shows them, then a link to the record. A mail about an order says what was ordered too, in short: "2 × Sourdough, 1 × Buns, 1 × Rye and 4 more". The person who made the change is not mailed about their own change, except when they made the record: the owner of a new booking gets its mail as a confirmation.
 
 ### The mail's words
 
@@ -39,13 +39,13 @@ outgoing:
 - **`{startsAt}`** is a field of the record, as its page shows it; **`{session}`** a reference's record by its title, and **`{session.startsAt}`** a field of that record, one reference away at most.
 - **`{title}`** is the record's title, **`{link}`** its page's address, on a page the one who gets the mail may open, **`{by}`** the name of the person who made the change, and, on `<Model> changed` only, **`{before.startsAt}`** what a field was.
 - An empty value is an empty text. There are no conditions or formats: the value is written as the record page shows it.
-- The texts are checked with the rest of the app: a placeholder that is not a field, holds files or something sensitive, lists records, or names what the recipient may not read is refused, with the reason.
+- The texts are checked with the rest of the app: a placeholder that is not a field, holds files or something sensitive, lists records other than an order's lines, or names what the recipient may not read is refused, with the reason.
 
 In Studio, the **Content** panel edits these texts, offers the placeholders the entry may use (grouped by reference), shows a mail made from a sample record, and says what is wrong with a placeholder as you type.
 
 What the mail lists under its text is yours too, on the entry in `smithable.yml`:
 
-- **`show: [number, wanted, total]`** lists those fields, in that order (and a call's record carries only them); `show: none` sends the text alone.
+- **`show: [number, wanted, total]`** lists those fields, in that order (and a call's record carries only them); `show: none` sends the text alone. An order's lines may be named too (`lines`), in a mail; no other list may.
 - **`previous: true`**, on `<Model> changed`, adds what the changed fields were: the line reads "Status: ready (was accepted)", and a call's body gets `before` with those fields.
 
 From the command line: `smithable op addOutgoing bookingMade "Booking created" --to mail --recipient owner`.

@@ -9,6 +9,7 @@ import {
   type FieldIR,
   fillText,
   humanize,
+  linesMailed,
   type ModelIR,
   modelAccess,
   notSendable,
@@ -32,9 +33,14 @@ import { sampleRecordsOf } from "./sample-records";
 /** A field a placeholder or a mail's list can name, as core's validator has it. */
 const sendable = (f: FieldIR) => !f.formula && !notSendable(f);
 
+/** An order's list of lines, which its mail says in short: by rule, whatever the entry lists. */
+const linesIn = (entry: OutgoingIR, ir: SpecIR, auth?: AuthIR) =>
+  linesMailed({ ...entry, show: undefined }, ir, auth);
+
 /** The placeholders an entry on `model` may use, as the validator's list has them. */
-function placeholders(model: ModelIR, changed: boolean): string[] {
+function placeholders(model: ModelIR, changed: boolean, lines?: string): string[] {
   const fields = model.fields.filter(sendable).map((f) => f.name);
+  if (lines) fields.push(lines);
   return [...fields, "title", "link", "by", ...(changed ? fields.map((f) => `before.${f}`) : [])];
 }
 
@@ -95,10 +101,11 @@ export function defaultWords(
   entry: OutgoingIR,
   model: ModelIR | undefined,
   labels: Labels = labelsOf(undefined),
+  lines?: string,
 ): Record<"subject" | "text", string> {
   // A list mail and a custom action's have no record: no placeholder.
   if (!model || entry.list) return { subject: "", text: "" };
-  const fields = model.fields.filter(sendable).map((f) => f.name);
+  const fields = [...model.fields.filter(sendable).map((f) => f.name), ...(lines ? [lines] : [])];
   const listed =
     Array.isArray(entry.show) && !entry.show.includes("default")
       ? entry.show.filter((n) => fields.includes(n))
@@ -169,8 +176,12 @@ export function saveSteps({
 }
 
 /** The words Reset puts back: every detail of the record, whatever list was saved before. */
-export const resetWords = (entry: OutgoingIR, model: ModelIR | undefined, labels?: Labels) =>
-  defaultWords({ ...entry, show: undefined }, model, labels);
+export const resetWords = (
+  entry: OutgoingIR,
+  model: ModelIR | undefined,
+  labels?: Labels,
+  lines?: string,
+) => defaultWords({ ...entry, show: undefined }, model, labels, lines);
 
 /** Whether Reset would change the words in the editor. */
 export const resetChanges = (
@@ -188,12 +199,13 @@ export function startWords(
   entry: OutgoingIR,
   model: ModelIR | undefined,
   labels?: Labels,
+  lines?: string,
 ): Partial<Record<"subject" | "text", string>> {
   if (!model || entry.list) return own;
   return {
     ...own,
     ...(!own.text && entry.show !== "none"
-      ? { text: defaultWords(entry, model, labels).text }
+      ? { text: defaultWords(entry, model, labels, lines).text }
       : {}),
   };
 }
@@ -261,8 +273,14 @@ export function OutgoingTemplate({
   const model = ir.models.find((m) => m.name === on);
   const changed = o && "event" in o.when && o.when.event === "changed";
   const list = o?.list;
-  const offered = list ? ["count", "date"] : model ? placeholders(model, Boolean(changed)) : [];
-  const fields = model?.fields.filter(sendable) ?? [];
+  const order = o && linesIn(o, ir, auth);
+  const lines = order?.lines;
+  const offered = list
+    ? ["count", "date"]
+    : model
+      ? placeholders(model, Boolean(changed), lines)
+      : [];
+  const fields = model?.fields.filter((f) => sendable(f) || f.name === lines) ?? [];
   const listed = o?.show === "none" ? [] : (o?.show ?? fields.map((f) => f.name));
   let own: Partial<Record<"subject" | "text", string>> = {};
   let content: (ContentLabels & { outgoing?: Record<string, typeof own> }) | undefined;
@@ -272,14 +290,14 @@ export function OutgoingTemplate({
   own = content?.outgoing?.[entry] ?? {};
   const labels = labelsOf(content);
   // Reset gives back every detail, whatever list was saved before, and the app's own subject.
-  const all = o ? resetWords(o, model, labels) : { subject: "", text: "" };
+  const all = o ? resetWords(o, model, labels, lines) : { subject: "", text: "" };
   const unsent = o && notForVisitors(entry, ir, auth, labels);
   const hint = o ? appSubject(o, model, ir, labels) : { subject: "", thread: false };
   // With no text of its own, a mail template on a record starts from the generated text: what
   // the app sends then, the details listed, in words that can be edited. One that lists nothing
   // keeps the text alone.
   const startsGenerated = !own.text && !list && Boolean(model) && o?.show !== "none";
-  const saved = o ? startWords(own, o, model, labels) : own;
+  const saved = o ? startWords(own, o, model, labels, lines) : own;
   const [draft, setDraft] = useState<
     Partial<Record<"subject" | "text", { text: string; base: string | undefined }>>
   >({});
@@ -401,6 +419,18 @@ export function OutgoingTemplate({
       return before === undefined ? undefined : `${before} (before)`;
     }
     const v = sample[first];
+    // What was ordered, as the mail writes it: from the sample lines of this order.
+    if (model && order && first === lines) {
+      const title = sample[titleField(model)];
+      const said = sampleRecordsOf(samples, order.line)
+        .filter((line) => Object.values(line).includes(title))
+        .map(
+          (line) => `${order.quantity ? `${line[order.quantity] ?? 1} × ` : ""}${line[order.item]}`,
+        );
+      return said.length
+        ? `${said.slice(0, 3).join(", ")}${said.length > 3 ? ` and ${said.length - 3} more` : ""}`
+        : undefined;
+    }
     if (second === undefined) return shown(v);
     const type = model?.fields.find((x) => x.name === first)?.type;
     const target =

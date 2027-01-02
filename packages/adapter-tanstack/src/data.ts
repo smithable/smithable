@@ -79,6 +79,7 @@ import {
   placeKeys,
   timeAway,
 } from "./occupies.js";
+import { LINES_COLUMN, lineText, listedOrder, orderRef } from "./order-lines.js";
 import { OUTGOING_IMPORT, toldAbout } from "./outgoing.js";
 import { documentReads } from "./pages/document.js";
 import { acceptsTextOrder, sortedAfterRead } from "./pages/reading.js";
@@ -1093,6 +1094,7 @@ export function dataModule(
   if (orderPage && orderPage.from !== model.name) others.add(modelNamed(ir, orderPage.from));
   // A line passes its own checks (its rules, references and capacity) as any new one does.
   if (orderPage && orderPage.line !== model.name) others.add(modelNamed(ir, orderPage.line));
+  const listed = listedOrder(ir, ux, model);
   const getWith = [
     ...withReferences(model),
     ...lists(model).map((f) => {
@@ -1463,6 +1465,10 @@ export function dataModule(
   const numbers = [model, ...(orderPage ? [modelNamed(ir, orderPage.line)] : [])];
   drizzle.push(...sequenceDrizzle(numbers, auth));
   if (threadTarget?.trash) drizzle.push("isNull");
+  if (listed) {
+    drizzle.push("inArray");
+    if (there(modelNamed(ir, listed.line), "t").length) drizzle.push("isNull");
+  }
   if (reads) drizzle.push("count", "gt", "inArray", "isNotNull", "isNull", "ne", "or");
   // A condition that wants no takes an empty yes/no too (wantedSql).
   const wanted = [
@@ -1531,7 +1537,7 @@ export function dataModule(
   const read = documentReads(ir).has(model.name);
   const groupPaid =
     trashing && together && group.some((e) => paidFor(ir, modelNamed(ir, e.model)).listed);
-  return `${HEADER}${importsFunction({ moments: momentImports([defaults, ...formulaDefaults].join("\n")), closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, groupPaid, clearing: Boolean(cleared || clearedForGood), byName: hasListPage && listsByName(model, ir, ux) })}
+  return `${HEADER}${importsFunction({ listed, moments: momentImports([defaults, ...formulaDefaults].join("\n")), closes, model, n, signedIn, ir, t, sending, paged, drizzle, lined, referenced, composedRefs, mails, filteredBy, titleColumn, searched, nameSearch, pictures, singles, pictureLists, docSingles, docLists, capacity, payEntry, sends, trashing, occ, unmerge, others, labelledKinds, formulas, formulaDefaults, counted, sided: Boolean(sided), needed, together, groupPaid, clearing: Boolean(cleared || clearedForGood), byName: hasListPage && listsByName(model, ir, ux) })}
 /** A transaction, as the write checks and the group's functions are called inside one. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 ${formulaDefaults.length ? formulaDefaultsFunction({ formulaDefaults }) : ""}${usedBy}${pointers.length ? missingReferenceFunction({ ir, pointers, label }) : ""}${roots.length ? rootInTrashFunction({ roots, t }) : ""}${unmerge}${occ ? occupiesHelpers(model, ir, occ, comesBack(ir, model), n.access) : ""}
@@ -1555,7 +1561,7 @@ const PEOPLE = { ${people.map((f) => `${dataKey(f)}: ${label(f)}`).join(", ")} }
     : ""
 }export const ${self} = {${veils.length ? "\n  veiled," : ""}${people.length ? peopleCheck(model, n) : ""}${ownedAuto ? "\n  shownTo," : ""}${ownerField && signedIn ? "\n  ownerFor," : ""}${addressOwned(model) && signedIn ? "\n  chooses,\n  ownerLike," : ""}${shownRefsFunction({ model, n, ir, t, refs, composedRefs, lined, signedIn })}${pictures.length ? usesFunction({ stillShown }) : ""}${writeChecksFunction({ closes, keeps, model, t, n, ir, uploadFields, refs, occ, capacity, formulaDefaults, loadComputed, locks, defaults, needs, namesComputed, ruled, signedIn, holds, closedCheck, capacityCheck, deadlineOf, sided, inList })}
 ${readFunctions({ model, n, signedIn, access, held })}${ownFunctions({ model, n, signedIn, ir, t, owner, ownerLabel })}
-${namesPeople(model, ir) ? addressedFunctions({ model, n, ir, t }) : ""}${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
+${namesPeople(model, ir) ? addressedFunctions({ model, n, ir, t }) : ""}${model.review ? reviewNotesFunction({ model, n, signedIn, owner }) : ""}${canReadFunctions({ model, n, ir })}${reads && threadTarget && threadRef ? threadFunctions({ model, t, n, reads, threadTarget, threadRef }) : ""}${favorites ? savedFunctions({ n, favorites }) : ""}${listFunction({ n, args: listArguments(model, ir), ownedAuto, listWith, asListed })}${looks(ir) ? previewFunctions({ model, n, ownedAuto, veils }) : ""}${single ? firstFunctions({ n, read, ownedAuto, listWith, asListed }) : ""}${articleDates.length ? articleFunctions({ model, n, ir, articleDates, hasOwner: signedIn, ownedAuto, listWith, asListed }) : ""}${candidatesFunction({ n, ownedAuto, listWith, asListed })}${listed ? linesInShortFunction(model, listed, n, ir, t) : ""}${hasListPage ? pageFunction({ model, n, ir, ux, ownedAuto, listWith, asListed, t }) : ""}${paged ? apiFunctions({ model, n, signedIn, ir, t, ownedAuto, listWith, asListed, titleColumn, formulas, stored, isPaged, wordCode }) : ""}
 ${
   referenced || filteredBy
     ? `  /** How many records the viewer may choose from, without listing them. */
@@ -2972,11 +2978,41 @@ interface PageBlock {
   asListed: (given: string, lead: string, tail?: string) => string;
 }
 
+/** withLines: a list's orders with what was ordered in short (orders.md §3). */
+function linesInShortFunction(
+  model: ModelIR,
+  order: PatternOf<"order">,
+  n: ReturnType<typeof names>,
+  ir: SpecIR,
+  t: Texts,
+): string {
+  const line = modelNamed(ir, order.line);
+  const from = modelNamed(ir, order.from);
+  const nl = names(line, t);
+  const back = dataKey(orderRef(line, order));
+  const live = there(line, nl.table);
+  return `
+  /** The ${inert(n.pluralLabel.toLowerCase())} with what was ordered in short, as far as the viewer may read the lines and what they name. */
+  withLines<R extends { id: number }>(viewer: Viewer | null, rows: R[]): (R & { ${LINES_COLUMN}: string })[] {
+    const lines = ${nl.data}.shownRefs(viewer, rows.length ? db.query.${nl.tableKey}.findMany({
+      where: and(inArray(${nl.table}.${back}, rows.map((row) => row.id)), ${[...live, `${nl.data}.readable(viewer)`].join(", ")}),
+      with: { ${order.item}: ${nameColumns(ir, from)} },
+      orderBy: (t, { asc }) => asc(t.id),
+    }).sync() : []);
+    const of = new Map<number, typeof lines>();
+    for (const line of lines) of.set(line.${back}, [...(of.get(line.${back}) ?? []), line]);
+    return rows.map((row) => ({ ...row, ${LINES_COLUMN}: inShort(of.get(row.id) ?? [], (line) => ${lineText(line, order, "line", `titleOf(line.${order.item}?.${shownTitleKey(ir, from.name)} ?? "—")`)}) }));
+  },
+`;
+}
+
 /** page: a list page's page of records, how many fit and the totals row. */
 function pageFunction(c: PageBlock): string {
   const { model, n, ir, ux, ownedAuto, listWith, asListed } = c;
   const self = n.data;
   const byName = listsByName(model, ir, ux);
+  const lines = (rows: string) =>
+    listedOrder(ir, ux, model) ? `${self}.withLines(viewer, ${rows})` : rows;
   // The numbers its list pages total (docs/design/intents.md §5), each page's own or any of them.
   const totals = [
     ...new Set(
@@ -3003,7 +3039,7 @@ function pageFunction(c: PageBlock): string {
     const at = Math.min(Math.max(1, Math.trunc(page)), Math.max(1, Math.ceil(total / size)));${
       byName
         ? `
-    if (order && "by" in order) return { rows: (await ${self}.sorted(viewer, where, order)).slice((at - 1) * size, at * size), total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} };`
+    if (order && "by" in order) return { rows: ${lines(`(await ${self}.sorted(viewer, where, order)).slice((at - 1) * size, at * size)`)}, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} };`
         : ""
     }
     const ${ownedAuto ? "found" : "rows"} = ${self}.shownRefs(viewer, await db.query.${n.tableKey}.findMany({
@@ -3012,7 +3048,7 @@ function pageFunction(c: PageBlock): string {
       limit: size,
       offset: (at - 1) * size,
     }));${ownedAuto ? "\n    const rows = found.map((row) => shownTo(viewer, row));" : ""}
-    ${asListed("rows", "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
+    ${asListed(lines("rows"), "return { rows: ", `, total, page: at, size${totals.length ? ", totals: { count: total, sums }" : ""} }`)}
   },
 ${byName ? sortedFunction(c) : ""}${readsList(model, ir, ux) ? aroundFunction(c, byName) : ""}`;
 }
@@ -4394,6 +4430,8 @@ function insertFunction(c: InsertBlock): { insert: string; filledIn: string[] } 
 
 /** What the data module's imports read of the model: what the rest of the module uses. */
 interface ImportsBlock extends DataBlock {
+  /** The order whose lines its list shows in short. */
+  listed: PatternOf<"order"> | undefined;
   /** The imports its fields' default times need. */
   moments: string;
   groupPaid: boolean;
@@ -4553,7 +4591,7 @@ ${SCHEMA_IMPORT}
 import { AccessDenied, addressOf, addressOwner, allows, check, Conflict, type ModelAccess, personOf, readScope, type Viewer } from "#/kit/access";
 import { audit, changedFields } from "#/kit/audit.server";
 import { refusal } from "#/kit/log.server";
-${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.date) ? 'import { dateOrder, dateValue } from "#/kit/date-order";\n' : ""}${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${[
+${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === model.name && p.pattern.date) ? 'import { dateOrder, dateValue } from "#/kit/date-order";\n' : ""}${traceImports(model, ir)}${((composedName(model) || lined) && referenced) || byName ? 'import { sortRows } from "#/kit/model";\n' : ""}${c.listed ? 'import { inShort } from "#/kit/in-short";\n' : ""}${[
   ...new Set([
     ...(composedName(model) || lined ? [model] : []),
     // A referenced record is named by its own model's shownRefs; its name function is called
@@ -4572,7 +4610,7 @@ ${ir.pages.some((p) => p.pattern.kind === "articles" && p.pattern.model === mode
   )
   .join(
     "",
-  )}${longTitle(model) ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${searchImports.length ? `import { ${searchImports.join(", ")} } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
+  )}${longTitle(model) || c.listed ? 'import { titleOf } from "#/kit/format";\n' : ""}${mails ? `${OUTGOING_IMPORT}\n` : ""}${searchImports.length ? `import { ${searchImports.join(", ")} } from "#/kit/search";\n` : ""}import { ${["BadInput", ...(c.clearing ? ["type Cleared", "clearing"] : []), ...(people.length ? ["personKept"] : []), ...(mustGive(model).length ? ["valueGiven"] : [])].join(", ")} } from "#/kit/refusal";
 ${people.length ? 'import { ownCode } from "#/kit/caller.server";\n' : ""}${fitting ? 'import { fits } from "#/kit/model";\n' : ""}${paged ? 'import { aggregate, type Filterable, finite, nearest, sortOf, whereOf, wordsOf } from "#/kit/where";\n' : ""}import { w } from "#/kit/words";
 ${pictures.length ? `import { ${[...(singles.length || pictureLists.length ? ["deletePicture", "dropCopies"] : []), ...(docSingles.length || docLists.length ? ["deleteFile"] : [])].join(", ")} } from "#/kit/uploads";\n` : ""}${model.fields.some(isUpload) ? 'import { acceptFiles, cleanUploads, keepsUpload } from "#/kit/receipts.server";\n' : ""}${model.review && signedIn ? 'import { tellReviewers } from "#/kit/review-mail.server";\n' : ""}${capacity?.closes || capacity?.cancelUntil || occ ? 'import { now } from "#/kit/now";\n' : ""}${payEntry ? `import { ${workedAmount(model.fields.find((f) => f.name === payEntry.amount) as FieldIR) ? "amountToPay, " : ""}askPayment } from "#/kit/payments.server";` + '\nimport { describePayment } from "./payments.text.server";\n' : ""}${sends ? `import { ${trashing ? "endLinks, " : ""}removeCopies } from "#/kit/view.server";\n` : ""}${userFields(model).length ? 'import { userChoices, withAddresses } from "./user-choices.server";\n' : ""}import { afterChange, afterDelete } from "./hooks";
 ${occ ? occupiesImports(c.moments !== "") : c.moments}${closes ? `import { ${closes.closed}, ${closes.granted} } from "./${kebab(model.name)}.closes";\n` : ""}${unmerge ? unmergeImports(ir, model, t, sending) : ""}${[

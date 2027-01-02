@@ -14,7 +14,7 @@ import { incomingSection } from "./sections/incoming.js";
 import { modelsSection } from "./sections/models.js";
 import { OWN_COLUMNS, ownFieldProblem } from "./sections/names.js";
 import { navigationSection, siteNavigationSection } from "./sections/navigation.js";
-import { outgoingSection } from "./sections/outgoing.js";
+import { checkLines, outgoingSection } from "./sections/outgoing.js";
 import { pagesSection } from "./sections/pages.js";
 import { paymentModels, paymentsSection } from "./sections/payments.js";
 import { queriesSection } from "./sections/queries.js";
@@ -153,6 +153,7 @@ export function validateSpec(file: SpecFile, options: ValidateOptions = {}): Val
   }
   unfilled(ctx, parsed);
   triggersReachable(ctx, parsed);
+  checkLines(ctx, parsed);
   withPayments(ctx, parsed);
   checkActionNames(ctx, parsed);
   ctx.checkReferences(options.roles ? [] : ["role"]);

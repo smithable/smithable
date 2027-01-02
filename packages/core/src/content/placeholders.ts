@@ -13,6 +13,7 @@ import {
   titleField,
   USER_MODEL,
 } from "../ir.js";
+import { linesMailed, readsLines } from "../order-lines.js";
 import { notSendable, workedOutFrom, workedOutRefused } from "../sections/outgoing.js";
 import { didYouMean } from "../suggest.js";
 import { placeholdersOf } from "../template.js";
@@ -203,7 +204,10 @@ export function placeholderProblem(
   const [first = "", second] = parts;
   // A worked-out field of the record itself, worked out when the mail is written (record-documents.md §3).
   const worked = workedOutRefused(Boolean(channelsOf(entry)), entry.when);
+  // An order's lines, in short, in its mail (order-lines.ts): as if the entry listed what it may.
+  const order = linesMailed({ ...entry, show: undefined }, ir);
   const offered = () => [
+    ...(order ? [order.lines] : []),
     ...model.fields
       .filter(
         (f) =>
@@ -284,7 +288,13 @@ export function placeholderProblem(
       return bad(`"{before}" needs a field: "{before.status}" says what the status was.`);
     const f = model.fields.find((x) => x.name === first);
     if (!f) return unknown(model, first);
-    return cannot(model.name, f);
+    if (order?.lines !== first) return cannot(model.name, f);
+    const role = entry.recipient?.kind === "role" ? entry.recipient.role : undefined;
+    return !auth || !role || readsLines(order, role, ir, auth)
+      ? undefined
+      : bad(
+          `"{${first}}" would tell ${role} what was ordered, and ${role} may not read ${order.line} and ${order.from} both.`,
+        );
   }
   if (first === "before") {
     if (!changed)

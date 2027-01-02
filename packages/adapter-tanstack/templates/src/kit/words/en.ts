@@ -919,6 +919,7 @@ export const w = {
   thisWeek: "This week",
   thisMonth: "This month",
   nothingListed: "Nothing to list.",
+  andMore: (first: string, more: number) => `${first} and ${more} more`,
   listedSome: (shown: number, total: number) => `The first ${shown} of ${total}.`,
   lastMonth: "Last month",
   thisYear: "This year",

@@ -147,6 +147,7 @@ export function readShow(
   key: string,
   worked: string | undefined,
   models: readonly ModelIR[],
+  lines?: (name: string) => boolean,
 ): { show: string[] } | { problem: string; plain?: string } {
   if (!names.length)
     return {
@@ -169,6 +170,7 @@ export function readShow(
         ),
       };
     }
+    if (f.type.kind === "relation" && f.type.many && lines?.(name)) continue;
     const why =
       (f.formula ? (worked ?? workedOutFrom(f, model, models)) : undefined) ?? notSendable(f);
     if (why) return { problem: `${model.name}.${name} ${why}, so it cannot be shown.` };
@@ -178,7 +180,8 @@ export function readShow(
 
 /**
  * `show` and `previous` as the spec or an operation gives them (outgoing-templates.md §2): the
- * fields in order or "none", and whether a change says what the fields were.
+ * fields in order or "none", and whether a change says what the fields were. `lines` says of a list
+ * that it is an order's lines, which a mail shows in short (order-lines.ts).
  */
 export function readBody(
   body: { show?: string[] | "none"; previous?: boolean },
@@ -186,6 +189,7 @@ export function readBody(
   model: ModelIR,
   told = false,
   models: readonly ModelIR[] = [model],
+  lines?: (name: string) => boolean,
 ): { show?: string[] | "none"; previous?: boolean } | { problem: string; plain?: string } {
   const out: { show?: string[] | "none"; previous?: boolean } = {};
   if (body.show !== undefined) {
@@ -200,6 +204,7 @@ export function readBody(
         "show",
         workedOutRefused(told, when),
         models,
+        told && !("event" in when && when.event === "deleted") ? lines : undefined,
       );
       if ("problem" in r) return r;
       out.show = r.show;

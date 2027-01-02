@@ -37,6 +37,7 @@ import {
   type StandardActionIR,
   USER_MODEL,
 } from "./ir.js";
+import { linesMailed, readsLines } from "./order-lines.js";
 import { missingName } from "./plain.js";
 import { rejectUnsafeText } from "./text-safety.js";
 
@@ -1615,6 +1616,15 @@ function checkAgainstSpec(
           "recipient-cannot-read",
           `"${o.name}" ${channels.includes("mail") ? "mails" : "tells"} every ${r.role} about ${model.name} records, which ${r.role} may not read: the ${channels.includes("mail") ? "mail" : "message"} would tell them what the record holds.`,
           `Let ${r.role} read ${model.name} (read: [${model.name}] under roles.${r.role} in smithable.auth.yml), or ${channels.includes("mail") ? "mail" : "tell"} another role.`,
+        );
+      // An order's lines are other records: named for a role that may not read them, a mistake too.
+      const order = Array.isArray(o.show) ? linesMailed(o, ir) : undefined;
+      if (order && !readsLines(order, r.role, ir, auth))
+        ctx.error(
+          accessAt,
+          "recipient-cannot-read",
+          `"${o.name}" lists ${model.name}.${order.lines} for every ${r.role}, who may not read ${order.line} and ${order.from} both: the mail would tell them what was ordered.`,
+          `Let ${r.role} read both (under roles.${r.role} in smithable.auth.yml), or take "${order.lines}" out of the entry's "show".`,
         );
     }
   }

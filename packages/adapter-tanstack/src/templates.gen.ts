@@ -155,6 +155,7 @@ import template_src$2f$kit$2f$grounded$2e$ts from "./template-payloads/src/kit/_
 import template_src$2f$kit$2f$hours$2e$ts from "./template-payloads/src/kit/_hours.ts.gen.js";
 import template_src$2f$kit$2f$import$2e$server$2e$ts from "./template-payloads/src/kit/_import.server.ts.gen.js";
 import template_src$2f$kit$2f$import$2e$ts from "./template-payloads/src/kit/_import.ts.gen.js";
+import template_src$2f$kit$2f$in$2d$short$2e$ts from "./template-payloads/src/kit/_in-short.ts.gen.js";
 import template_src$2f$kit$2f$language$2e$server$2e$ts from "./template-payloads/src/kit/_language.server.ts.gen.js";
 import template_src$2f$kit$2f$language$2e$ts from "./template-payloads/src/kit/_language.ts.gen.js";
 import template_src$2f$kit$2f$limit$2e$ts from "./template-payloads/src/kit/_limit.ts.gen.js";
@@ -407,6 +408,7 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/hours.ts": template_src$2f$kit$2f$hours$2e$ts,
   "src/kit/import.server.ts": template_src$2f$kit$2f$import$2e$server$2e$ts,
   "src/kit/import.ts": template_src$2f$kit$2f$import$2e$ts,
+  "src/kit/in-short.ts": template_src$2f$kit$2f$in$2d$short$2e$ts,
   "src/kit/language.server.ts": template_src$2f$kit$2f$language$2e$server$2e$ts,
   "src/kit/language.ts": template_src$2f$kit$2f$language$2e$ts,
   "src/kit/limit.ts": template_src$2f$kit$2f$limit$2e$ts,

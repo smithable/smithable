@@ -6,7 +6,6 @@ import {
   humanize,
   kebab,
   type ModelIR,
-  type NumberFormat,
   PHONE,
   PICTURES_MAX,
   type SpecIR,
@@ -16,7 +15,7 @@ import {
 } from "@smithable/core";
 import { momentCode, momentText, readsMoment } from "../moments.js";
 import { occupying } from "../occupies.js";
-import { code, dataKey, literal, shownTitleKey, type Texts } from "../shared.js";
+import { code, dataKey, literal, numberFormatOf, shownTitleKey, type Texts } from "../shared.js";
 import { timesName } from "./server-names.js";
 
 /** A field written as Markdown. */
@@ -33,7 +32,7 @@ export function fieldUi(model: ModelIR, field: FieldIR, t: Texts, ir: SpecIR, ux
   const isUser = field.type.kind === "relation" && field.type.model === USER_MODEL;
   const kind = isUser ? "user" : field.type.kind === "scalar" ? field.type.name : field.type.kind;
   const own = t.field(model, field);
-  const numberFormat: NumberFormat | undefined = field.numberFormat;
+  const numberFormat = numberFormatOf(field);
   return {
     name: dataKey(field),
     label: own.label ?? humanize(field.name),

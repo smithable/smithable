@@ -882,6 +882,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         used: ({ ir }) => ir.models.some((m) => m.fields.some((f) => f.sequence)),
       },
       {
+        // What was ordered, in short, in an order's mail and list (orders.md §3).
+        files: ["src/kit/in-short.ts"],
+        used: ({ ir }) => ir.pages.some((p) => p.pattern.kind === "order"),
+      },
+      {
         // Outgoing mail (integrations.md §4.1b): the outbox and its sender.
         files: [
           "src/kit/outgoing.ts",

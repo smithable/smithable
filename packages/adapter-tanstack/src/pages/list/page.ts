@@ -5,12 +5,14 @@ import {
   type CustomActionIR,
   cardCover,
   cardText,
+  defaultColumns,
   formForVisitors,
   humanize,
   importOffer,
   kebab,
   type ModelIR,
   modelCardText,
+  orderOf,
   orderOnly,
   type PageIR,
   pageIcon,
@@ -25,6 +27,7 @@ import { hasSignIn } from "../../auth.js";
 import { clearsOf, savedToggle, trashNames } from "../../data.js";
 import { importNames } from "../../import-module.js";
 import { closing } from "../../occupies.js";
+import { LINES_COLUMN } from "../../order-lines.js";
 import {
   addressOwned,
   attr,
@@ -163,7 +166,16 @@ export function listParts(
   const hiding = fixed.more !== "false" && controls.some((c) => "hidden" in c);
   // A data page shows each model as it is: the presentation belongs to the model's own page.
   const presentation = within ? undefined : ux.pages[page.id];
-  const columns = presentation?.columns?.map((name) => keyOf(model, name));
+  // What was ordered is a column of the orders' list (order-lines.ts), which the model's own fields have not.
+  const ordered = within || owned ? undefined : orderOf(ir, model.name);
+  const named = presentation?.columns ?? (ordered && defaultColumns(model, ordered.lines));
+  const columns = named?.map((name) =>
+    name === ordered?.lines ? LINES_COLUMN : keyOf(model, name),
+  );
+  const linesField = columns?.includes(LINES_COLUMN)
+    ? model.fields.find((f) => f.name === ordered?.lines)
+    : undefined;
+  const tableUi = linesField ? "listUi" : n.ui;
   const key = (name: string) => keyOf(model, name);
   const phone = presentation?.phone;
   const phoneProps = phone && {
@@ -409,7 +421,14 @@ export function listParts(
           load={async (id) => (await ${loading}({ data: { ${readArgs}around: true, at: id } })).reading}${name !== "id" && name !== read.text ? `\n          name=${attr(name)}` : ""}${readingProps(read, (read.picture || read.sound) && model.name, "canCreate", 10)}
         />`
         : "";
-    return `function ${component}() {
+    return `${
+      linesField
+        ? `/** The list's fields: the model's, and what was ordered in short. */
+const listUi = { ...${n.ui}, fields: [...${n.ui}.fields, { name: ${JSON.stringify(LINES_COLUMN)}, label: ${said(t, t.field(model, linesField).label ?? humanize(linesField.name))}, kind: "string" as const, required: false, computed: true, get: (row: { ${LINES_COLUMN}?: string }) => row.${LINES_COLUMN} }] };
+
+`
+        : ""
+    }function ${component}() {
   const { ${scrolling ? "rows: first" : "rows"}, canCreate${within ? ", more" : scrolling ? ", total, size" : ", total, page: at, size"}${totalled ? ", totals" : ""}${filtering?.options.length ? ", options" : ""}${favorites ? ", saved" : ""}${threadField ? ", threads" : ""} } = ${api}.useLoaderData();${filtering ? `\n  const { q, sort, ${favorites === "all" ? "view, " : ""}page: _page, ${read ? "_read, " : ""}...values } = ${api}.useSearch();${period ? `\n  const byPeriod = periodSort(${literal(periods)}, values${filtering.defaults ? `, ${literal(filtering.defaults)}` : ""});` : ""}` : searchable ? `\n  const { q } = ${api}.useSearch();` : ""}
 ${actions.length || offered.length || importRoles || selecting || filtering?.mine || filtering?.unread || hiding || favorites || trash ? `  const { viewer } = ${api}.useRouteContext();\n` : ""}  const navigate = useNavigate(${within ? "" : `{ from: ${JSON.stringify(path)} }`});${favorites || selecting || trash ? "\n  const router = useRouter();" : ""}${
       scrolling
@@ -596,7 +615,7 @@ ${merges.length ? "          extra={\n            <>\n" : ""}${merges
 ${
   page.export === false
     ? ""
-    : `          onExport={() => download(csvName(${JSON.stringify(page.id)}, app.timeZone), csvOf(${n.ui}, chosen, app.timeZone))}
+    : `          onExport={() => download(csvName(${JSON.stringify(page.id)}, app.timeZone), csvOf(${tableUi}, chosen, app.timeZone))}
 `
 }        />
       )}
@@ -615,7 +634,7 @@ ${
 `
     : ""
 }      <ModelTable
-        ui={${n.ui}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
+        ui={${tableUi}}${totalled ? `\n        totals={totals && { count: totals.count, sums: Object.fromEntries(Object.entries(totals.sums).filter(([key]) => ${literal(own)}.includes(key))) }}` : ""}${within ? "" : `\n        page=${attr(page.id)}\n        ${scrolling ? "more={{ total, load: loadMore }}" : `paging={{ page: at, size, total, to: (next) => navigate({ to: ${JSON.stringify(page.route)}, search: (prev) => ({ ...prev, page: next > 1 ? next : undefined${read ? ", _read: undefined" : ""} }) }) }}`}`}${columns ? `\n        columns={${literal(columns)}}` : ""}${below.length ? `\n        below={${literal(Object.fromEntries(below))}}` : ""}
         app={app}${phoneProps ? `\n        phone={${literal(phoneProps)}}` : ""}${
           within || capped || owned || page.export === false || cards
             ? ""

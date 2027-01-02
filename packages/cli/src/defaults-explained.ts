@@ -11,6 +11,7 @@ import {
   landingCardFields,
   lookAuthorship,
   onlyChoiceValue,
+  orderOf,
   type PageIR,
   partSections,
   resolveLook,
@@ -205,7 +206,7 @@ export function explainPageDefaults(
     }
   }
   if (p.kind === "crud" && model) {
-    const columns = look?.columns ?? defaultColumns(model);
+    const columns = look?.columns ?? defaultColumns(model, orderOf(ir, model.name)?.lines);
     say(
       `${page.id} list columns: ${columns.join(", ") || "none"} (${look?.columns ? "columns in smithable.ux.yml" : "by rule"})`,
       !look?.columns,

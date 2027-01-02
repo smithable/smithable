@@ -159,3 +159,21 @@ test("the subject hint for a custom action's mail is the action's label, else it
   });
   expect(appSubject(custom, undefined, ir).subject).toBe("Send summary");
 });
+
+test("an order's template starts with what was ordered, and Reset gives it back (T7337)", () => {
+  const order = {
+    name: "Order",
+    fields: [
+      { name: "guest", type: { kind: "scalar", name: "string" } },
+      { name: "lines", type: { kind: "relation", model: "OrderLine", many: true } },
+    ],
+  } as unknown as ModelIR;
+  const placed = entry({ when: { model: "Order", event: "created" } });
+  expect(startWords({}, placed, order, undefined, "lines").text).toBe(
+    "Guest: {guest}\nLines: {lines}",
+  );
+  expect(
+    resetWords(entry({ ...placed, show: ["guest"] }), order, undefined, "lines").text,
+  ).toContain("{lines}");
+  expect(defaultWords(placed, order).text).toBe("Guest: {guest}");
+});

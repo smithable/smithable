@@ -308,6 +308,7 @@ export {
 } from "./naming.js";
 export type { AnyOperation, ArgRef, Effect, OperationArgs } from "./operation.js";
 export { convertsField, forModels, OperationError, refusedArgs } from "./operation.js";
+export { linesMailed, orderOf } from "./order-lines.js";
 export { linkedSections, pageModel, pageModels, partSections, patternInfo } from "./patterns.js";
 export { PEOPLE_MAX, PEOPLE_PATH, type PersonIR, validatePeople } from "./people.js";
 export { type PersonalField, publicPersonal } from "./personal.js";

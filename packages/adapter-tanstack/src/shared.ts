@@ -11,6 +11,7 @@ import {
   humanize,
   kebab,
   type ModelIR,
+  type NumberFormat,
   type PageIR,
   type PersonIR,
   pageAccess,
@@ -386,6 +387,10 @@ export const there = (model: ModelIR, table: string): string[] => [
   ...(model.trash ? [`isNull(${table}.deletedAt)`] : []),
   ...(model.heldByPayment ? [`isNull(${table}.payHeldAt)`] : []),
 ];
+
+/** How a field's number is written: as it says, and a number counting up plain, since it names its record. */
+export const numberFormatOf = (field: FieldIR): NumberFormat | undefined =>
+  field.numberFormat ?? (field.sequence ? "plain" : undefined);
 
 /** Several conditions as one, as code. */
 export const allOf = (conditions: string[]): string =>

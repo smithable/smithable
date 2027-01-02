@@ -11,6 +11,7 @@ import {
   draftProjectByOperations,
   dropClosedShortcuts,
   footerLast,
+  orderedSaid,
   openLinked,
   repaired,
   repairFieldShorthand,
@@ -2171,4 +2172,52 @@ describe("a grant written before what it names (T7180)", () => {
       expect.stringMatching(/^grant staff pages: There is no page named "bills"/),
     ]);
   });
+});
+
+test("an order's mail to a role says what was ordered, though the draft left it out (T7337)", () => {
+  const spec = (show: string, recipient = "admin") => `smithable: 0.1
+app: { name: Bakery }
+models:
+  Product:
+    fields: { name: string!, price: money! }
+  Order:
+    fields:
+      number: { type: int!, sequence: true }
+      name: string!
+      phone: phone!
+      email: email
+      wanted: datetime!
+      lines: OrderLine[]
+      total: { type: money, formula: SUM(lines.amount) }
+  OrderLine:
+    fields:
+      order: Order!
+      product: Product!
+      quantity: int! = 1
+      unitPrice: money!
+      amount: { type: money, formula: quantity * unitPrice }
+pages:
+  menu: { route: /, order: { from: Product, into: Order, ask: [name, phone, email, wanted] } }
+  orders: { crud: Order }
+outgoing:
+  placed: { when: Order created, to: mail, recipient: ${recipient}, show: ${show} }
+`;
+  const shown = (show: string, recipient?: string) => {
+    const done: { op: string; args: Record<string, unknown> }[] = [];
+    const files = { spec: spec(show, recipient) };
+    const next = orderedSaid(files, done);
+    return { same: next === files, done };
+  };
+  expect(shown("[number, name, total]")).toEqual({
+    same: false,
+    done: [
+      {
+        op: "setOutgoingBody",
+        args: { outgoing: "placed", show: ["number", "name", "lines", "total"] },
+      },
+    ],
+  });
+  // What names them, lists nothing or goes to the customer is as the draft has it.
+  for (const [show, to] of [["[name, lines]"], ["none"], ["[name]", "email"]] as const)
+    expect(shown(show, to)).toEqual({ same: true, done: [] });
 });

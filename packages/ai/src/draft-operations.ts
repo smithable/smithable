@@ -12,6 +12,7 @@ import {
   findOperation,
   forModels,
   type Language,
+  linesMailed,
   operationsFor,
   type ProjectFiles,
   pageAccess,
@@ -510,12 +511,42 @@ function movedStages(files: ProjectFiles, done: Step[]): ProjectFiles {
   return next;
 }
 
+/**
+ * An order's mail to a role says what was ordered (T7337): a draft that names the mail's fields, and
+ * not the lines, gets them too, before what is worked out of them.
+ */
+export function orderedSaid(files: ProjectFiles, done: Step[]): ProjectFiles {
+  const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
+  let next = files;
+  for (const entry of ir?.outgoing ?? []) {
+    if (!ir || !Array.isArray(entry.show) || entry.recipient?.kind !== "role") continue;
+    const order = linesMailed({ ...entry, show: undefined }, ir);
+    if (!order || entry.show.includes(order.lines)) continue;
+    const fields = ir.models.find((m) => m.name === order.into)?.fields;
+    const at = entry.show.findIndex((name) => fields?.find((f) => f.name === name)?.formula);
+    const show = entry.show.toSpliced(at < 0 ? entry.show.length : at, 0, order.lines);
+    const step: Step = { op: "setOutgoingBody", args: { outgoing: entry.name, show } };
+    // Refused where the role may not read the lines: the mail stays as the draft has it.
+    const result = applyOperation(next, step.op, step.args);
+    if (!result.ok) continue;
+    next = result.files;
+    done.push(step);
+  }
+  return next;
+}
+
 /** The mends every draft gets, in order, each adding the operations it applied to `done`. */
 const mended = (files: ProjectFiles, done: Step[]) =>
-  movedStages(
-    appStages(
-      footerLast(
-        dropForbidden(dropClosedShortcuts(openLinked(closeShared(files, done), done), done), done),
+  orderedSaid(
+    movedStages(
+      appStages(
+        footerLast(
+          dropForbidden(
+            dropClosedShortcuts(openLinked(closeShared(files, done), done), done),
+            done,
+          ),
+          done,
+        ),
         done,
       ),
       done,

@@ -1,10 +1,12 @@
 // What an outgoing entry sends of its record, field by field (../outgoing.ts): one answer for
 // `validate --explain`, the app card and a change's consequences.
+import type { AuthIR } from "../../auth.js";
 import type { ContentIR } from "../../content.js";
 import type { FieldIR, ModelIR, OutgoingIR, SpecIR } from "../../ir.js";
 import { channelsOf, titleField, USER_MODEL } from "../../ir.js";
 import { humanize, listed } from "../../naming.js";
 import type { Effect } from "../../operation.js";
+import { linesMailed } from "../../order-lines.js";
 import { placeholdersOf } from "../../template.js";
 import { notSendable } from "./body.js";
 import { tellsText, whomText } from "./text.js";
@@ -29,7 +31,11 @@ export const carriedBeside = (o: OutgoingIR): ("id" | "createdAt" | "updatedAt")
   channelsOf(o) || "custom" in o.when ? [] : o.show ? ["id"] : ["id", "createdAt", "updatedAt"];
 
 /** Undefined for a custom action's entry: it has no record, and sends the input and output. */
-export function carriedBy(o: OutgoingIR, models: readonly ModelIR[]): Carried | undefined {
+export function carriedBy(
+  o: OutgoingIR,
+  { models, pages }: Pick<SpecIR, "models" | "pages">,
+  auth?: AuthIR,
+): Carried | undefined {
   if ("custom" in o.when) return undefined;
   if (o.list) return { model: o.list.model, fields: o.list.columns, by: "columns" };
   const model = o.when.model;
@@ -37,7 +43,12 @@ export function carriedBy(o: OutgoingIR, models: readonly ModelIR[]): Carried | 
   if (channels && !channels.includes("mail")) return { model, fields: [], by: "subject" };
   if (o.show) return { model, fields: o.show === "none" ? [] : o.show, by: "show" };
   const of = models.find((m) => m.name === model);
-  return { model, fields: of ? sendable(of).map((f) => f.name) : [], by: "rule" };
+  const order = linesMailed(o, { models, pages }, auth);
+  return {
+    model,
+    fields: of ? [...sendable(of).map((f) => f.name), ...(order ? [order.lines] : [])] : [],
+    by: "rule",
+  };
 }
 
 const SETTLED: Record<Carried["by"], string> = {
@@ -48,9 +59,9 @@ const SETTLED: Record<Carried["by"], string> = {
 };
 
 /** One line per entry for `validate --explain`: whom it tells and which fields go. */
-export function carriesExplained(ir: SpecIR): string[] {
+export function carriesExplained(ir: SpecIR, auth?: AuthIR): string[] {
   return ir.outgoing.map((o) => {
-    const c = carriedBy(o, ir.models);
+    const c = carriedBy(o, ir, auth);
     const beside = carriedBeside(o);
     const fields = [...(beside.length ? ["its id"] : []), ...(c?.fields ?? [])].join(", ");
     const times = beside.includes("createdAt") ? ", and when it was created and updated" : "";
@@ -173,7 +184,7 @@ export function carriesChanged(
     ].join(".");
   };
   const carried = (ir: SpecIR, o: OutgoingIR, words?: ContentIR["outgoing"][string]) => {
-    const c = carriedBy(o, ir.models);
+    const c = carriedBy(o, ir);
     const of = c && modelOf(ir, c.model);
     if (!c || !of || !words || o.list || !channelsOf(o)?.includes("mail")) return c;
     return { ...c, fields: [...new Set([...c.fields, ...pulled(ir, of, words)])] };

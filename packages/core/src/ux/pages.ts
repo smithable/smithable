@@ -22,6 +22,7 @@ import {
 } from "../ir.js";
 import { CARDS_LOOKS } from "../look-plugins.js";
 import { capitalize } from "../naming.js";
+import { orderOf } from "../order-lines.js";
 import { pageModel } from "../patterns.js";
 import { missingIn, missingName } from "../plain.js";
 import { didYouMean } from "../suggest.js";
@@ -72,7 +73,14 @@ interface PageRead extends PagesContext {
   fields: FieldIR[];
   where: string;
   result: PageUx;
-  names: (node: ParsedNode | null, what: string, allowComputed: boolean) => string[];
+  names: (
+    node: ParsedNode | null,
+    what: string,
+    allowComputed: boolean,
+    also?: FieldIR,
+  ) => string[];
+  /** The list of an order's lines, which its list page may have as a column. */
+  lines: FieldIR | undefined;
   pageField: ParsedNode | null;
   /** Where `cover` and `open` were said: both are for cards, checked once the view is read. */
   cardOnly: { key: "cover" | "open"; node: ParsedNode }[];
@@ -674,7 +682,7 @@ function readTable(read: PageRead, part: Entry): void {
       const listed = readListReading(ctx, option.value, model, where);
       if (listed) result.listRead = listed;
     } else if (option.key === "columns")
-      result.columns = names(option.value, `the columns of ${where}`, true);
+      result.columns = names(option.value, `the columns of ${where}`, true, read.lines);
     else if (option.key === "totals") {
       const totals: string[] = [];
       for (const { name, at } of readNameList(ctx, option.value, `the totals of ${where}`)) {
@@ -942,9 +950,13 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
     );
     const where = `page "${page.key}"`;
     const result: PageUx = {};
-    const names = (node: ParsedNode | null, what: string, allowComputed: boolean) =>
+    // An order's lines are a column of its list, in short (order-lines.ts), and no other list is.
+    const listed =
+      model && spec.pattern.kind === "crud" ? orderOf(ir, model.name)?.lines : undefined;
+    const lines = model?.fields.find((f) => f.name === listed);
+    const names = (node: ParsedNode | null, what: string, allowComputed: boolean, also?: FieldIR) =>
       readNameList(ctx, node, what).flatMap(({ name, at }) => {
-        const field = fields.find((f) => f.name === name);
+        const field = also?.name === name ? also : fields.find((f) => f.name === name);
         if (!field) {
           ctx.error(
             at,
@@ -980,6 +992,7 @@ export function readPages(context: PagesContext, node: ParsedNode | null): void 
       where,
       result,
       names,
+      lines,
       pageField: null,
       cardOnly: [],
       headerNode: null,

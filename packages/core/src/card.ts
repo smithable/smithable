@@ -479,7 +479,7 @@ export function appCard(input: CardInput): CardFacts {
   } | null;
   const analytics = Object.keys(ctx?.analytics ?? {})[0];
   const sent = (o: SpecIR["outgoing"][number]): CardSent => {
-    const carried = carriedBy(o, ir.models);
+    const carried = carriedBy(o, ir, auth);
     const beside = carriedBeside(o);
     return {
       name: o.name,

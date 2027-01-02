@@ -7,6 +7,7 @@ import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { Channel, ModelIR, OutgoingListIR, SpecIR } from "../../ir.js";
 import { channelsOf } from "../../ir.js";
 import { type Operation, OperationError } from "../../operation.js";
+import { orderOf } from "../../order-lines.js";
 import { noSuch, taken } from "../../plain.js";
 import { FIELD_NAME_PATTERN, nameRule } from "../names.js";
 import { readBody, readFields } from "./body.js";
@@ -236,7 +237,14 @@ export const addOutgoing: Operation<
     const body =
       "custom" in read.when
         ? {}
-        : readBody({ show, previous }, read.when, model, "channels" in t, ir.models);
+        : readBody(
+            { show, previous },
+            read.when,
+            model,
+            "channels" in t,
+            ir.models,
+            orderLines(ir, model, "channels" in t ? t.channels : undefined),
+          );
     if ("problem" in body) throw new OperationError(body.problem, body);
     if ("channels" in t) {
       if (!recipient) throw new OperationError(missingRecipient(t.channels));
@@ -253,6 +261,12 @@ export const addOutgoing: Operation<
     return [];
   },
 };
+
+/** Whether a list of the model is an order's lines, which its mail may show in short. */
+const orderLines = (ir: SpecIR, model: ModelIR, channels: readonly Channel[] | undefined) =>
+  channels?.includes("mail")
+    ? (name: string) => orderOf(ir, model.name)?.lines === name
+    : undefined;
 
 const TARGET_RECIPIENT = `A target has its own address: "recipient" is for mail, push and sms.`;
 
@@ -508,7 +522,14 @@ export const setOutgoingBody: Operation<{
       if (show.length === 1 && show[0] === "default") {
         if (spec.has([...at, "show"])) spec.remove([...at, "show"]);
       } else {
-        const r = readBody({ show }, o.when, model, Boolean(channelsOf(o)), ir.models);
+        const r = readBody(
+          { show },
+          o.when,
+          model,
+          Boolean(channelsOf(o)),
+          ir.models,
+          orderLines(ir, model, channelsOf(o)),
+        );
         if ("problem" in r) throw new OperationError(r.problem, r);
         spec.put([...at, "show"], r.show ?? "none");
       }

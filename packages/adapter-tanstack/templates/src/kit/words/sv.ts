@@ -878,6 +878,7 @@ export const w = {
   thisWeek: "Denna vecka",
   thisMonth: "Denna månad",
   nothingListed: "Inget att lista.",
+  andMore: (first: string, more: number) => `${first} och ${more} till`,
   listedSome: (shown: number, total: number) => `De första ${shown} av ${total}.`,
   lastMonth: "Förra månaden",
   thisYear: "I år",

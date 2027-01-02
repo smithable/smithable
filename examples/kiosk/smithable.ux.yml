@@ -20,7 +20,7 @@ pages:
       hero: { layout: split, image: right }
   orders:
     table:
-      columns: [number, name, status, wanted, total]
+      columns: [number, name, lines, status, wanted, total]
       sort: wanted                       # the kitchen works to pickup time
   dishes:
     table: { view: cards, text: description }             # dishes are pictures and prices, not rows

@@ -15,10 +15,12 @@ import {
   readString,
 } from "../context.js";
 import "../ir.js";
-import type { Channel, ModelIR, OutgoingIR, RecipientIR, TimerIR } from "../ir.js";
+import type { Channel, ModelIR, OutgoingIR, RecipientIR, SpecIR, TimerIR } from "../ir.js";
+import { channelsOf } from "../ir.js";
 import "../naming.js";
 import "../operation.js";
 import type { AnyOperation } from "../operation.js";
+import { orderOf } from "../order-lines.js";
 import type { SpecSection } from "../section.js";
 import "../sensitive.js";
 import "../suggest.js";
@@ -310,7 +312,8 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           if (!isSeq(showEntry.value)) continue;
           show = names;
         }
-        const b = readBody({ show }, read.when, model, "channels" in t, models);
+        // The pages are read later: whether a list is an order's lines is checked then (checkLines).
+        const b = readBody({ show }, read.when, model, "channels" in t, models, () => true);
         if ("problem" in b) {
           ctx.error(
             showEntry.value,
@@ -322,6 +325,7 @@ export const outgoingSection: SpecSection<"outgoing"> = {
           continue;
         }
         entry.show = b.show;
+        ctx.mark(`show:${key}`, showEntry.value);
       }
       const previousEntry = byKey.get("previous");
       if (previousEntry) {
@@ -564,5 +568,26 @@ function idleClockTimers(ctx: ParseContext, timers: TimerIR[], out: OutgoingIR[]
       `Timer "${t.name}" does nothing: it is on a clock with no records, runs no action, and no outgoing entry names it.`,
       `Give it "run" (an action), "on" (records whose event it raises), or an outgoing entry with "list" that names it (a list mail).`,
     );
+  }
+}
+
+/** A list in a mail's `show` is an order's lines and nothing else, known once the pages are read. */
+export function checkLines(ctx: ParseContext, parsed: Partial<SpecIR>): void {
+  for (const o of parsed.outgoing ?? []) {
+    if (!Array.isArray(o.show) || !("model" in o.when)) continue;
+    const on = o.when.model;
+    const model = parsed.models?.find((m) => m.name === on);
+    for (const name of o.show) {
+      const type = model?.fields.find((f) => f.name === name)?.type;
+      if (type?.kind !== "relation" || !type.many) continue;
+      const order = orderOf(parsed, on);
+      if (order?.lines === name && channelsOf(o)?.includes("mail")) continue;
+      ctx.error(
+        ctx.at(`show:${o.name}`),
+        "invalid-outgoing",
+        `The outgoing entry "${o.name}": ${on}.${name} lists other records, so it cannot be shown.`,
+        "Only the lines of an order can, in its mail: those an order page fills.",
+      );
+    }
   }
 }

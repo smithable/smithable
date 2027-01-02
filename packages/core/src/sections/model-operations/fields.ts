@@ -16,6 +16,7 @@ import {
 } from "../../ir.js";
 import { article } from "../../naming.js";
 import { type Editors, type Operation, OperationError, refTo } from "../../operation.js";
+import { orderOf } from "../../order-lines.js";
 import { pageModel } from "../../patterns.js";
 import { plainMissingIn, plainNoChoice, taken, takenIn } from "../../plain.js";
 import { convertValue } from "../../values.js";
@@ -224,10 +225,10 @@ export const addField: Operation<{
     else {
       const parsed = parseFieldShorthand(type);
       const before = model(ir, m);
-      const added = parsed.ok
-        ? defaultColumns({ ...before, fields: [...before.fields, { name: f, ...parsed.value }] })
-        : [];
-      if (!added.includes(f)) ux.put(path, [...defaultColumns(before), f], { prune: 0 });
+      const lines = orderOf(ir, m)?.lines;
+      const fields = [...before.fields, ...(parsed.ok ? [{ name: f, ...parsed.value }] : [])];
+      const added = parsed.ok ? defaultColumns({ ...before, fields }, lines) : [];
+      if (!added.includes(f)) ux.put(path, [...defaultColumns(before, lines), f], { prune: 0 });
     }
     return [];
   },

@@ -2720,6 +2720,13 @@ async function kioskFlow(dir, base) {
       .waitFor({ timeout: 5000 * P });
     write(dir, "update dishes set price = 1450 where name = 'Fish soup'");
     await waitFor("mail to staff", () => subjects(before).includes("New order 11"));
+    // What was ordered stands in the mail, in short.
+    const told = mails()
+      .slice(before)
+      .map((m) => quotedPrintable(readFileSync(join(outbox, m), "latin1")))
+      .find((m) => m.includes("New order 11"));
+    if (!told?.includes("2 × Fish soup"))
+      throw new Error(`the mail to staff does not say what was ordered: ${told}`);
     // And the text to staff's confirmed number: the title line and the link, written to the file
     // outbox (no SMS settings).
     await waitFor("a text to staff", () =>
@@ -2759,6 +2766,11 @@ async function kioskFlow(dir, base) {
     await page.setViewportSize({ width: 1280, height: 900 });
     await signInAs(page, base, "admin");
     await open(page, `${base}/orders`);
+    // The list says what was ordered, in short.
+    await page
+      .getByRole("row", { name: /Pia Wall/ })
+      .getByText("2 × Fish soup")
+      .waitFor({ timeout: 15000 * P });
     await page
       .getByRole("row", { name: /Pia Wall/ })
       .getByRole("button", { name: "Accept" })

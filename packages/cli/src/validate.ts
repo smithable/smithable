@@ -792,7 +792,7 @@ function specExplanation(
     );
   }
   // What each mail and call carries (outgoing-templates.md §2).
-  for (const line of carriesExplained(ir)) say(line, line.includes("(by rule:"));
+  for (const line of carriesExplained(ir, auth)) say(line, line.includes("(by rule:"));
   // A contact block's kept copy: its reference to the record, filled by the server (marketplace.md §2.4).
   for (const page of ir.pages) {
     const c = page.contact;

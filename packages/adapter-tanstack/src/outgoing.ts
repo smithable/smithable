@@ -11,8 +11,11 @@ import {
   humanize,
   type IncomingValueIR,
   kebab,
+  linesMailed,
   type ModelIR,
   type OutgoingIR,
+  orderOf,
+  type PatternOf,
   placeholdersOf,
   type RecipientIR,
   type SpecIR,
@@ -35,11 +38,13 @@ import {
   mayLack,
 } from "./formulas.js";
 import { nameColumns, nameFunction } from "./names.js";
+import { lineText, orderRef } from "./order-lines.js";
 import { documentReaderName } from "./pages/document.js";
 import {
   allOf,
   code,
   composedName,
+  dataKey,
   firstOpen,
   groupsLateNotices,
   HEADER,
@@ -422,6 +427,7 @@ export function outgoingModule(
       label: word(ui.label),
       kind: ui.kind,
       required: false,
+      ...(ui.numberFormat !== undefined ? { numberFormat: ui.numberFormat } : {}),
       ...(ui.choices
         ? { choices: ui.choices.map(({ value, label }) => ({ value, label: word(label) })) }
         : {}),
@@ -656,12 +662,26 @@ ${sendable(model)
     ];
     return modelNamed(ir, o.when.model).fields.filter((f) => f.formula && named.includes(f.name));
   };
+  // An order's lines in short, by rule or named: worked out with them (core's order-lines.ts).
+  const linesOf = (o: RecordOutgoing): PatternOf<"order"> | undefined => {
+    const order = orderOf(ir, o.when.model);
+    const words = content?.outgoing?.[o.name];
+    const named = placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`);
+    return (
+      linesMailed(o, ir, auth) ??
+      (order && told(o) && named.includes(order.lines) ? order : undefined)
+    );
+  };
   const workedBy = new Map<ModelIR, Set<FieldIR>>();
-  for (const o of entries)
-    for (const f of workedOf(o)) {
-      const model = modelNamed(ir, o.when.model);
-      workedBy.set(model, (workedBy.get(model) ?? new Set()).add(f));
-    }
+  const ordered = new Map<ModelIR, PatternOf<"order">>();
+  for (const o of entries) {
+    const model = modelNamed(ir, o.when.model);
+    for (const f of workedOf(o)) workedBy.set(model, (workedBy.get(model) ?? new Set()).add(f));
+    const order = linesOf(o);
+    if (!order) continue;
+    ordered.set(model, order);
+    if (!workedBy.has(model)) workedBy.set(model, new Set());
+  }
   // Each model's worked-out values a mail may name: the record read again in the transaction,
   // after the change's writes, with the lists its formulas read (a trashed line not counted).
   const workers = [...workedBy].map(([model, fields]) => {
@@ -671,8 +691,23 @@ ${sendable(model)
       const ui = fieldUi(model, f, t, ir, ux);
       return `      ${JSON.stringify(f.name)}: [${JSON.stringify(f.name)}, ${literal(word(ui.label))}, () => row && ${formulasName(model)}.${f.name}(row), (v) => formatValue(${uiLiteral(ui)}, v, app)],`;
     });
-    return `  ${JSON.stringify(model.name)}: (tx, id, named, said) => {
-    const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync();
+    const order = ordered.get(model);
+    if (order) {
+      const line = modelNamed(ir, order.line);
+      const nl = names(line, t);
+      const list = model.fields.find((f) => f.name === order.lines) as FieldIR;
+      const item = line.fields.find((f) => f.name === order.item) as FieldIR;
+      const on = [`eq(t.${dataKey(orderRef(line, order))}, id)`, ...there(line, "t")];
+      each.push(
+        `      ${JSON.stringify(list.name)}: [${JSON.stringify(list.name)}, ${literal(word(fieldUi(model, list, t, ir, ux).label))}, () => inShort(tx.query.${nl.tableKey}.findMany({ where: (t, { ${[...(on.length > 1 ? ["and"] : []), "eq", ...(on.length > 1 ? ["isNull"] : [])].join(", ")} }) => ${allOf(on)}, orderBy: (t, { asc }) => asc(t.id) }).sync(), (r) => ${lineText(line, order, "r", formatted(item, fieldUi(line, item, t, ir, ux), "r"))}), String],`,
+      );
+    }
+    return `  ${JSON.stringify(model.name)}: (tx, id, named, said) => {${
+      fields.size
+        ? `
+    const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync();`
+        : ""
+    }
     const all: Record<string, Worked> = {
 ${each.join("\n")}
     };
@@ -681,10 +716,14 @@ ${each.join("\n")}
   });
   const list = entries.map((o) => {
     const model = modelNamed(ir, o.when.model);
-    const worked = workedOf(o).map((f) => f.name);
+    const lines = linesOf(o)?.lines;
+    const worked = [...workedOf(o).map((f) => f.name), ...(lines ? [lines] : [])];
+    // Listed by rule: as if `show` named every field the mail has, and the lines after them.
+    const show = lines && !o.show ? [...sendable(model).map((f) => f.name), lines] : o.show;
     const words = content?.outgoing?.[o.name];
     const inWords = placeholdersOf(`${words?.subject ?? ""} ${words?.text ?? ""}`);
-    const said = worked.filter((name) => inWords.includes(name));
+    // An order with no lines yet has none to name, which refuses nothing.
+    const said = worked.filter((name) => name !== lines && inWords.includes(name));
     const when =
       "event" in o.when
         ? o.when.event
@@ -705,7 +744,7 @@ ${each.join("\n")}
     return `  {
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
-    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    ${message(o.name, "subject", words.subject)}` : ""}${words?.text ? `\n    ${message(o.name, "text", words.text)}` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
+    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    ${message(o.name, "subject", words.subject)}` : ""}${words?.text ? `\n    ${message(o.name, "text", words.text)}` : ""}${show ? `\n    show: ${JSON.stringify(show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
     ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${!o.list && pagesOf(o) ? `\n    pages: ${JSON.stringify(pagesOf(o))},` : ""}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
@@ -866,7 +905,7 @@ import { language${body.includes("translate(") ? ", tx as translate" : ""} } fro
       : ""
   }${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
 ${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}${paid ? 'import { Conflict, type Viewer } from "#/kit/access";' : 'import type { Viewer } from "#/kit/access";'}
-${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody", "roleMail"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
+${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}${ordered.size ? 'import { inShort } from "#/kit/in-short";\n' : ""}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody", "roleMail"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
 type Tx = Pick<typeof db, "select" | "insert"${composedUsed.size || workers.length || linking || body.includes("madeBy(tx") ? ' | "query"' : ""}>;
 type Row = Record<string, unknown>;
