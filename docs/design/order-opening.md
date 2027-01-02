@@ -156,10 +156,12 @@ take its place.
 2. **One last step checks the finished draft**, in every way of drafting, whoever made
    the connection. It reads the structure and the access rules, never words, and sets a
    page's `opening` to none unless both hold:
-   - *The model is the one `setOrder` makes.* It has those four fields and no other, as
-     `setOrder` writes them, and no page, field or action of the draft uses it. A log
-     that somebody is to write in has a page or more fields, whatever it is called, so
-     its notes never reach customers by a draft.
+   - *`setOrder` made the model, for this.* The draft's own list of steps shows it: the
+     model was not there before the `setOrder` that names it, and no other step has made,
+     renamed or changed it. And nothing else uses it: no page, field or action of the
+     draft. So the notes of a log, whatever it is called, never reach customers by a draft.
+     A draft written as whole files has no steps to show. It keeps the connection only
+     where the starter it began from had the same one, with the model unchanged.
    - *Only staff hold the key.* Nobody who signs up by themselves may create, write or
      delete its records. This is the effective right of the default role, as the app
      enforces it (`modelAccess`): “all”, a named grant, or a record of their own. Sign-up
@@ -181,11 +183,20 @@ shop. It lets the choice be empty, so that a message can stand alone. In an app 
 **What the person is told.** Each page that step 2 disconnected gets one sentence, first
 among the draft's choices, with the page and the reason:
 
-- “Closed days do not stop orders on the page Order yet: anyone who signs up may add
-  openings, and so open or close the shop.” It names the rights that are held: add, change
-  or delete. The offer beside it: let only staff do that, then connect them.
-- “Closed days do not stop orders on the page Order yet: customers would read the notes of
-  Opening, which the app also uses for something else.” The offer: connect it all the same.
+- *Not only staff hold the key.* “Closed days do not stop orders on the page Order yet:
+  anyone who signs up may add openings, and so open or close the shop.” It names the
+  rights that are held: add, change or delete. The offer: let only staff do that, then
+  connect them.
+- *The model is not `setOrder`'s own.* “Closed days do not stop orders on the page Order
+  yet: customers would read the notes of Opening, which the app may also use for something
+  else.” The offer: connect it all the same.
+- *Both.* One sentence with both reasons, the rights first. The only offer is the first
+  one, and it says that customers will read the notes. “Connect it all the same” is never
+  offered while anyone who signs up holds the key.
+
+Connecting later says both things again, whoever asks for it and by whatever way. The
+answer to `setOrder --opening` on a model that is there names what customers will read,
+and, while the rights are open, that anyone who signs up can open or close the shop.
 
 A page that stays connected gets none. The draft's own choices may say that closed days
 stop orders, which is then untrue. They are not searched for words. Where step 2
@@ -203,7 +214,8 @@ Left out on purpose:
 Done when these hold: the six saved drafts of shops that close stay connected and
 unchanged by step 2; a draft with open sign-up is not connected and says so, for each of
 the three rights, whoever connected it and in every way of drafting; a log of incidents
-with the four fields and a page is not connected in a draft, named `Opening` or not and
-whatever the description says; a draft cannot add the model to `public.create` before or
+with the four fields is not connected in a draft, with a page or without, named `Opening`
+or not and whatever the description says; where both checks fail, both reasons are said
+and only the safe offer is made; a draft cannot add the model to `public.create` before or
 after connecting; and in one new draft of a shop that closes, run as an app, an order for
 the closed day is refused.
