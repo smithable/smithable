@@ -1,7 +1,13 @@
-import { applyOperations, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import {
+  applyOperation,
+  applyOperations,
+  type SpecIR,
+  validateAuth,
+  validateSpec,
+} from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { expect, test } from "vitest";
-import { checkSpecFiles, type SpecFiles, toProject } from "./draft.js";
+import { checkSpecFiles, draftProject, type SpecFiles, toProject } from "./draft.js";
 import { closesSomeDays } from "./draft-openings.js";
 import { draftProjectByOperations } from "./draft-operations.js";
 import { proposeChange } from "./propose.js";
@@ -53,6 +59,28 @@ async function drafted(operations: object[], description = BAKERY, assumptions: 
     },
   };
   const draft = await draftProjectByOperations({ description, providers: [provider] });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  return draft;
+}
+/** The same app, with `steps` applied, drafted as whole files (draftProject). */
+async function written(files: SpecFiles, ...steps: ReturnType<typeof op>[]) {
+  const made: SpecFiles = { ...files };
+  for (const { op: name, args } of steps) {
+    const result = applyOperation(toProject(made), name, args);
+    if (!result.ok) throw new Error("not applied");
+    if (result.files.spec) made["smithable.yml"] = result.files.spec;
+    if (result.files.auth) made["smithable.auth.yml"] = result.files.auth;
+  }
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 0, output: 0 },
+    async complete() {
+      return { text: JSON.stringify(made), model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const draft = await draftProject({ description: BAKERY, starter: files, providers: [provider] });
   if (draft.kind !== "draft") throw new Error(draft.message);
   return draft;
 }
@@ -132,27 +160,66 @@ test("a shop that closes and keeps a log of the same shape does not get the log 
   expect(read(both.files).opening).toEqual({ model: "Opening", ...parts });
 });
 
-test("where anyone may sign up and add openings, closed days are not connected, and the person is told", async () => {
+test("where anyone who signs up could close the shop, no draft is connected, and the person is told", async () => {
   const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
   const told = [
     {
+      part: "pages",
       question: "Do the shop's closed days stop orders?",
       chosen: "Not yet, since anyone who signs up could then close the shop.",
+      options: ["Let only staff add closed days, and let those stop orders"],
     },
   ];
-  for (const model of [days, undefined]) {
-    const open = [...bakery(model, ["Product"]), op("setSignUp", { who: "anyone" })];
-    const made = await drafted(open);
+  const anyone = op("setSignUp", { who: "anyone" });
+  const itself = op("setOrder", { page: "order", opening: "Opening" });
+  const notes = (files: SpecFiles) =>
+    validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).diagnostics.map(
+      (d) => d.code,
+    );
+  // Connected by rule to the draft's model or to a new one, or by the model itself, whether sign-up
+  // was opened before or after.
+  for (const steps of [
+    [...bakery(days, ["Product"]), anyone],
+    [...bakery(undefined, ["Product"]), anyone],
+    [...bakery(days, ["Product"]), anyone, itself],
+    [...bakery(undefined, ["Product"]), itself, anyone],
+  ]) {
+    const made = await drafted(steps);
     expect(read(made.files).opening).toBeUndefined();
-    expect(made.assumptions).toMatchObject(told);
-    // Nothing of closed days was asked for: nothing is said of them.
-    const plain = await drafted(open, "A bakery where people order bread.");
-    expect(plain.assumptions).toBeUndefined();
+    expect(made.assumptions).toEqual(told);
+    // The way out is there: the offer to connect them.
+    expect(notes(made.files)).toContain("opening-unconnected");
+    // Its steps made again give the same draft.
+    expect(made.operations?.at(-1)).toEqual(op("setOrder", { page: "order", opening: "none" }));
+    // Written as files in place of steps.
+    const whole = await written(made.files, itself);
+    expect(read(whole.files).opening).toBeUndefined();
+    expect(whole.assumptions).toEqual(told);
   }
-  // Only staff sign in: connected, and nothing to tell.
-  const staff = await drafted(bakery(days, ["Product"]));
-  expect(read(staff.files).opening).toEqual({ model: "Opening", ...parts });
-  expect(staff.assumptions).toBeUndefined();
+  // The model's own choice that closed days stop orders is not said beside it.
+  const chosen = { part: "pages", question: "How do closed days work?", options: [] };
+  const claims = await drafted([...bakery(days, ["Product"]), anyone, itself], BAKERY, [
+    { ...chosen, chosen: "No orders on closed days." },
+  ]);
+  expect(claims.assumptions).toEqual(told);
+  // Nothing of closed days was asked for or made: nothing is said of them.
+  const plain = await drafted([...bakery(undefined, ["Product"]), anyone], "A bakery's orders.");
+  expect(plain.assumptions).toBeUndefined();
+  // Only staff sign in, or only staff may add them: connected, and nothing to tell.
+  const named = ["Product", "Order", "OrderLine"];
+  const staffOnly = op("grant", { role: "member", what: "create", names: named });
+  for (const steps of [
+    bakery(days, ["Product"]),
+    [...bakery(days, ["Product"]), itself],
+    [...bakery(days, ["Product"]), anyone, staffOnly],
+  ]) {
+    const staff = await drafted(steps);
+    expect(read(staff.files).opening).toEqual({ model: "Opening", ...parts });
+    expect(staff.assumptions).toBeUndefined();
+    const whole = await written(staff.files);
+    expect(read(whole.files).opening).toEqual({ model: "Opening", ...parts });
+    expect(whole.assumptions).toBeUndefined();
+  }
 });
 
 test("closed days visitors could add in the draft are closed to them before they count", async () => {

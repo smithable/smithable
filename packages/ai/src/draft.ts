@@ -22,7 +22,7 @@ import {
 } from "@smithable/core";
 import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
-import { connectOpenings } from "./draft-openings.js";
+import { connectOpenings, finishOpenings } from "./draft-openings.js";
 import {
   BUSINESS_SUBJECT_GUIDANCE,
   BUSINESS_SUBJECT_LANGUAGE,
@@ -408,10 +408,13 @@ export async function draftProject(options: {
       }
       if (errors.length === 0) {
         kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
-        const project = connectOpenings(
-          offerTransitions(toProject(kept), []),
+        const { files: project, assumptions } = finishOpenings(
+          connectOpenings(
+            offerTransitions(toProject(kept), []),
+            [],
+            options.fromWebsite ? "" : asked(options.description),
+          ),
           [],
-          options.fromWebsite ? "" : asked(options.description),
         );
         kept["smithable.yml"] = project.spec;
         if (project.auth !== undefined) kept["smithable.auth.yml"] = project.auth;
@@ -419,6 +422,7 @@ export async function draftProject(options: {
           kind: "draft",
           files: kept,
           usage,
+          ...(assumptions.length ? { assumptions } : {}),
           ...(businessSubject ? { businessSubject } : {}),
         };
       }

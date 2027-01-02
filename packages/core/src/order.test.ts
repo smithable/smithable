@@ -373,10 +373,14 @@ test("records visitors may add never open or close the shop, and everyone who si
     return validateAuth(
       { path: "smithable.auth.yml", text: done.files.auth },
       ir,
-    ).diagnostics.filter((d) => d.message.startsWith("Anyone who signs up may add Opening")).length;
+    ).diagnostics.filter((d) => d.code === "opening-open-access").length;
   };
   const staff = draftedAuth.replace("{ pages: all }", "{ pages: all, create: all }");
   expect(warned(staff)).toBe(1);
   expect(warned(staff.replace("[email] }", "[email], allowedDomains: [shop.example] }"))).toBe(0);
   expect(warned(draftedAuth)).toBe(0);
+  // Changing or deleting the staff's records opens and closes the shop too.
+  for (const may of ["write: all", "write: [Opening]", "delete: [Opening]"])
+    expect(warned(draftedAuth.replace("{ pages: all }", `{ pages: all, ${may} }`))).toBe(1);
+  expect(warned(draftedAuth.replace("{ pages: all }", "{ pages: all, write: [Order] }"))).toBe(0);
 });

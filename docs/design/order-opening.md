@@ -129,8 +129,8 @@ some days beside its weekly hours, a first draft is connected by rule, with no m
 asked: to its model `Opening` when that has this shape, or to a new one. A model of
 this shape under another name is left to the person, since it may be a log of
 something else and its texts are shown to customers. Records visitors may add are never connected in an app that runs, and
-`validate` warns when everyone who signs up may add them: a draft like that is not
-connected by rule either, and says so. A model of closed days that no order page names stops no
+`validate` warns when everyone who signs up may add, change or delete them: a draft like that
+is finished without the connection, whoever made it, and says so. A model of closed days that no order page names stops no
 order, so `validate` notes it and Smith is told never to say that it does.
 
 Where the time is chosen, the form says the weekly hours and the earliest time. A

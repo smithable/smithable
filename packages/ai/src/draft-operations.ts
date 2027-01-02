@@ -43,7 +43,7 @@ import {
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
 import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
-import { connectOpenings, keptClosings } from "./draft-openings.js";
+import { connectOpenings, finishOpenings } from "./draft-openings.js";
 import {
   ADD,
   answerSchema,
@@ -906,9 +906,14 @@ export async function draftProjectByOperations(options: {
     let round = 0;
     let assumptions: Assumption[] = unfinished?.assumptions ?? [];
     /** A site's own words are no request; what the draft said it went with is what the person reads. */
-    const words = () =>
-      imported ? "" : [asked(options.description), ...assumptions.map((a) => a.chosen)].join("\n");
-    const mend = (from: ProjectFiles) => connectOpenings(mended(from, done), done, words());
+    const mend = (from: ProjectFiles) =>
+      connectOpenings(
+        mended(from, done),
+        done,
+        imported
+          ? ""
+          : [asked(options.description), ...assumptions.map((a) => a.chosen)].join("\n"),
+      );
     let businessSubject = unfinished?.businessSubject;
     let refused: Refusal[] = [];
     // Whether a call was made again after a passing failure: once for each model.
@@ -965,12 +970,15 @@ export async function draftProjectByOperations(options: {
       for (const { refusal, at } of lost)
         if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
           dropped.push(droppedText(refusal));
-      const chosen = applyAll(
-        offerTransitions(selected, steps),
+      const { files: chosen, assumptions: kept } = finishOpenings(
+        applyAll(
+          offerTransitions(selected, steps),
+          steps,
+          others.map((other) => ({ op: "addLanguage", args: { language: other } })),
+        ).files,
         steps,
-        others.map((other) => ({ op: "addLanguage", args: { language: other } })),
-      ).files;
-      const kept = keptClosings(chosen, assumptions, words());
+        assumptions,
+      );
       return {
         kind: "draft",
         files: toFiles(chosen),
