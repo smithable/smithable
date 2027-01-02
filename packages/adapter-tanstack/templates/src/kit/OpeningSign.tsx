@@ -1,5 +1,5 @@
-// Smithable app kit: the staff's sign above their orders (docs/design/order-opening.md): whether
-// customers can order now, until when and by what, and its two sides to press.
+// Smithable app kit: staff see above orders if customers can order, and open or close there. It says
+// until when and by what, and its two sides are pressed (docs/design/order-opening.md).
 import { CircleCheck, CircleMinus } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";

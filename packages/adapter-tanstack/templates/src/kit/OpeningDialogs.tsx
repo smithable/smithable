@@ -1,5 +1,5 @@
-// Smithable app kit: what a press on the opening sign asks (docs/design/order-opening.md): for how
-// long and what customers read, and under Customize the message, the hours or by hand, closings ahead.
+// Smithable app kit: the opening sign's dialogs. A press asks for how long and what customers read;
+// Customize has the message, the hours or by hand, and closings ahead (docs/design/order-opening.md).
 import { Plus } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
@@ -126,7 +126,7 @@ function Choices<V extends string>({
   return (
     <fieldset>
       <legend className="mb-1.5 text-sm font-semibold">{legend}</legend>
-      <div className="divide-y rounded-md border">
+      <div className="divide-y divide-divider rounded-md border">
         {options.map((o) => (
           <label
             key={o.value}
@@ -352,7 +352,7 @@ function Plans({
     <fieldset>
       <legend className="mb-1.5 text-sm font-semibold">{words.plans}</legend>
       {now.plans.length > 0 && (
-        <ul className="mb-2 divide-y rounded-md border">
+        <ul className="mb-2 divide-y divide-divider rounded-md border">
           {now.plans.map((plan) => {
             const when = planText(plan, app.timeZone);
             return (
