@@ -57,6 +57,10 @@ describe("planWarnings (T4661)", () => {
     // Where only people who sign in add one, it is sent.
     const team = { auth: auth.replace("  create: [Message]\n", "") };
     expect(planWarnings({ ...files, ...team }, { ...after, ...team }, "", [])).toEqual([]);
+    // Without an auth file everyone is a visitor, and nobody signs in to run an action.
+    expect(planWarnings({ spec }, { spec: after.spec }, "", [])).toEqual([
+      "A visitor who sends a message gets nothing from messageSent: the app writes to no address or number that a visitor types, so that nobody can make it write to a stranger.",
+    ]);
   });
 
   test("a mail asked for and left out is said; one set up, there before or not asked for is not", () => {

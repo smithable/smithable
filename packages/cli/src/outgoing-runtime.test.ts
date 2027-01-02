@@ -534,6 +534,25 @@ test("a mail that goes twice has one Message-ID, an entry's and a contact form's
   expect(new Set(ids()).size).toBe(2);
 });
 
+test("a mail kept for nobody in the preview is never sent, also once the app has a mail server (T7337)", async () => {
+  const { rows, sendMail, load } = fixture();
+  const kit = load();
+  const happening = { entry: "made", model: "Request", record: 1, subject: "Made", fields: [] };
+  const standIn = { id: "dev-admin", email: "dev-admin@example.com", standIn: true };
+  kit.queueMail(kit.db, null, happening, [standIn, { id: "u1", email: "ada@example.com" }], true);
+  for (const [i, row] of rows.mail.entries()) row.id = i + 1;
+  expect(rows.mail).toHaveLength(2);
+  // The fixture's app has a mail server; started again, and asked to send it again, it stays.
+  for (const started of [kit, load()]) {
+    await started.sendDue();
+    started.sendAgain({ id: "u2", role: "admin" }, { mail: 1 });
+    await started.sendDue();
+  }
+  expect(sendMail.mock.calls.map(([mail]) => (mail as { to: string }).to)).toEqual([
+    "ada@example.com",
+  ]);
+});
+
 // The lines of the server itself that hear the signal (templates/server.mjs).
 const serverSource = readFileSync(
   new URL("../../adapter-tanstack/templates/server.mjs", import.meta.url),

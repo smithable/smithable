@@ -1,17 +1,19 @@
 // No promise of a mail that is never sent (T7337): a draft said "the customer gets a confirmation if
-// they give an email", and the app mails no address a visitor types. The mail that would be silent is
-// taken out of a draft, a choice that promises it is not asked for a yes, and what is so is said instead.
+// they give an email", and the app mails no address a visitor types. A choice that promises it is not
+// asked for a yes, and what is so is said instead.
 //
 // A limit to know: the promise is found by a rule over words, in English and Swedish, and may miss one.
 import {
-  applyOperation,
+  channelsOf,
+  humanize,
+  type ModelIR,
+  modelAccess,
   type ProjectFiles,
   untoldVisitors,
   validateAuth,
   validateSpec,
 } from "@smithable/core";
 import type { Assumption } from "./draft.js";
-import type { Step } from "./draft-access.js";
 
 const OUTSIDER =
   "(?:customers?|visitors?|clients?|guests?|buyers?|senders?|whoever|kund(?:en|er|erna)?|besökare(?:n|na)?|gäst(?:en|er|erna)?)";
@@ -33,12 +35,18 @@ const NO = /(?<!\p{L})(?:no|not|never|without|nobody|inga|ingen|inget|inte|aldri
 const LATER =
   /(?<!\p{L})(?:when|once|after|until|if|när|om|efter)\s+(?:[\p{L}'’-]+\s+){0,5}?(?:ready|declin|refus|reject|cancel|accept|approv|ship|deliver|collect|answer|repl|chang|remind|confirmed|klar|avb|nek|godkän|skicka|svar|ändra)/iu;
 
+/** A confirmation where they are, which the app gives: "a confirmation on screen". */
+const SHOWN =
+  /(?<!\p{L})(?:(?:on|in)\s+(?:the\s+|their\s+)?(?:screen|page|site|app|browser)|på\s+(?:skärmen|sidan|sajten)|i\s+appen)(?!\p{L})/iu;
+const POSTED = /(?:mail|mejl|e-post)/iu;
+
 /** Whether a text says that whoever sends something without signing in gets a mail about it. */
 export function promisesVisitorMail(text: string): boolean {
   return text.split(/[.!?;\n](?:\s|$)/u).some((sentence) =>
     PROMISES.some((pattern) => {
       const found = pattern.exec(sentence);
       if (!found) return false;
+      if (SHOWN.test(sentence) && !POSTED.test(found[0])) return false;
       const clause = sentence.slice(0, found.index).split(",").at(-1) ?? "";
       return !NO.test(clause + found[0]) && !LATER.test(sentence);
     }),
@@ -54,39 +62,51 @@ const readOf = (files: ProjectFiles) => {
   return { ir, auth };
 };
 
-/** What is so, asked in place of the promise. */
-const SAID: Assumption = {
-  part: "visitors",
-  question: "Does a visitor get a mail about what they send in?",
-  chosen:
-    "No. The app mails no address that a visitor types, so nobody can make it write to a stranger. The page tells them that it came in.",
-  options: [],
-};
+/**
+ * Whether a choice's promise is one the app breaks. Where a mail does go to who makes another kind
+ * of record, signed in, the promise may be that one's: it is broken only if it names what visitors send.
+ */
+function broken(text: string, open: ModelIR[], kept: ModelIR[]): boolean {
+  if (!promisesVisitorMail(text)) return false;
+  const named = (models: ModelIR[]) =>
+    models.some((m) => new RegExp(`(?<!\\p{L})${humanize(m.name)}`, "iu").test(text));
+  return !kept.length || (named(open) && !named(kept));
+}
 
 /**
- * A draft without the mails its visitors would never get, and its choices without the promise of
- * one. The operations that took them out are added to `done`.
+ * A draft's choices without the promise of a mail its visitors would never get, and with what is so
+ * said instead. The mail itself stays: it goes for what somebody signed in adds, an order taken by
+ * phone, and Studio's mail window says that a visitor gets none.
  */
-export function withoutVisitorMail(
-  files: ProjectFiles,
-  done: Step[],
-  assumptions: Assumption[],
-): { files: ProjectFiles; assumptions: Assumption[] } {
+export function withoutVisitorMail(files: ProjectFiles, assumptions: Assumption[]): Assumption[] {
   const { ir, auth } = readOf(files);
-  if (!ir || !auth?.public.create.length) return { files, assumptions };
-  let next = files;
-  let silent = false;
-  for (const { entry } of untoldVisitors(ir, auth)) {
-    const step: Step = { op: "removeOutgoing", args: { outgoing: entry.name } };
-    const result = applyOperation(next, step.op, step.args);
-    if (!result.ok) continue;
-    next = { ...next, ...result.files };
-    done.push(step);
-    silent = true;
-  }
-  const kept = assumptions
-    .filter((a) => !promisesVisitorMail(a.chosen))
-    .map((a) => ({ ...a, options: a.options.filter((o) => !promisesVisitorMail(o)) }));
-  const say = silent || kept.length < assumptions.length;
-  return { files: next, assumptions: say ? [...kept, SAID] : kept };
+  // An auth file that does not hold says nothing of who visits.
+  if (!ir || (files.auth !== undefined && !auth)) return assumptions;
+  const open = ir.models.filter((m) => !auth || modelAccess(m, auth).create.public);
+  if (!open.length) return assumptions;
+  const untold = untoldVisitors(ir, auth);
+  const kept = ir.models.filter(
+    (m) =>
+      !open.includes(m) &&
+      ir.outgoing.some(
+        (o) =>
+          "event" in o.when &&
+          o.when.event === "created" &&
+          o.when.model === m.name &&
+          channelsOf(o)?.includes("mail") &&
+          o.recipient?.kind !== "role",
+      ),
+  );
+  const honest = assumptions
+    .filter((a) => !broken(a.chosen, open, kept))
+    .map((a) => ({ ...a, options: a.options.filter((o) => !broken(o, open, kept)) }));
+  if (!untold.length && honest.length === assumptions.length) return honest;
+  const staff = untold.some(({ model }) => auth && modelAccess(model, auth).create.roles.length);
+  const said: Assumption = {
+    part: "visitors",
+    question: "Does a visitor get a mail about what they send in?",
+    chosen: `No. The app mails no address that a visitor types, so nobody can make it write to a stranger. The page tells them that it came in.${staff ? " The mail goes only for what somebody signed in adds." : ""}`,
+    options: [],
+  };
+  return [...honest, said];
 }

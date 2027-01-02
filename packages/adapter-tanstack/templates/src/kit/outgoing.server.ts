@@ -45,6 +45,8 @@ export interface Recipient {
   language?: string | null;
   /** A number on the record, for a text (notifications.md §5); a user's own is looked up. */
   phone?: string | null;
+  /** Nobody's address (roleMail): its mail is kept in the Outbox and never sent, later either. */
+  standIn?: true;
 }
 
 /** What happened to which record, and how the mail shows it. */
@@ -310,6 +312,8 @@ export function queueMail(
           /* reply-to */
           ...(happening.replyTo ? { replyTo: happening.replyTo } : {}),
           /* end-reply-to */
+          // Done at once: whatever mail server the app is started with later, it is never due.
+          ...(person.standIn ? { sentAt: new Date() } : {}),
         })
         .run() as { lastInsertRowid?: number | bigint } | undefined;
       if (queued?.lastInsertRowid !== undefined)
@@ -319,6 +323,13 @@ export function queueMail(
           happening,
         );
       thread?.keep(id);
+      if (person.standIn)
+        audit(tx, null, {
+          action: "kept in the preview",
+          model: happening.model ?? undefined,
+          record: happening.record ?? undefined,
+          details: { outgoing: happening.entry, email },
+        });
     });
     if (fresh) {
       onNew?.();
@@ -331,7 +342,7 @@ export function queueMail(
 /**
  * Whom a role's mail goes to. In development, while nobody has the role, the account its sign-in
  * button would make: a form tried before anyone has signed in then leaves the mail in the Outbox.
- * Never where mail leaves the machine, nor in a release.
+ * Never where mail leaves the machine, nor in a release; and the mail itself is never sent (standIn).
  */
 export function roleMail(
   people: Recipient[],
@@ -340,7 +351,7 @@ export function roleMail(
 ): (Recipient & { role?: string | null })[] {
   if (people.length || !role || !import.meta.env.DEV || mailConfigured()) return people;
   const name = `dev-${role}`.toLowerCase();
-  return [{ id: name, email: `${name}@${domain}`, role }];
+  return [{ id: name, email: `${name}@${domain}`, role, standIn: true }];
 }
 
 /**

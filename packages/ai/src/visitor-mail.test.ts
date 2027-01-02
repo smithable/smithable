@@ -31,6 +31,8 @@ test.each([
   "Customers leave their email and phone",
   "Anyone may order without an account",
   "Kunden får ett mejl när beställningen är klar",
+  "Customers get a confirmation on screen",
+  "Kunden får en bekräftelse på sidan",
 ])("no such promise: %s", (text) => {
   expect(promisesVisitorMail(text)).toBe(false);
 });
@@ -94,28 +96,44 @@ async function drafted(operations: object[], assumptions: object[]) {
   return draft;
 }
 
-test("a draft keeps no mail its visitors would never get, and promises none (T7337)", async () => {
+test("a draft promises no mail its visitors would never get, and keeps the one the staff's orders send (T7337)", async () => {
   const draft = await drafted(bakery(), [who, opens]);
   const spec = draft.files["smithable.yml"] ?? "";
-  expect(spec).not.toContain("orderReceived");
-  // The owner's own mail stays, and the one the staff's step sends.
-  expect(spec).toContain("orderPlaced:");
-  expect(spec).toContain("orderReady:");
-  expect(draft.operations).toContainEqual({
-    op: "removeOutgoing",
-    args: { outgoing: "orderReceived" },
-  });
+  for (const entry of ["orderPlaced:", "orderReceived:", "orderReady:"])
+    expect(spec).toContain(entry);
   // What is so stands in the promise's place, and no other answer offers it.
   expect(draft.assumptions?.map((a) => a.question)).toEqual([
     opens.question,
     "Does a visitor get a mail about what they send in?",
   ]);
   expect(draft.assumptions?.[0]?.options).toEqual(["Yes"]);
-  expect(draft.assumptions?.[1]?.chosen).toMatch(/^No\./);
+  expect(draft.assumptions?.[1]?.chosen).toMatch(
+    /^No\..* only for what somebody signed in adds\.$/,
+  );
 });
 
-test("where only people who sign in add one, the mail and the choice stay", async () => {
+test("where only people who sign in add one, the choice stays", async () => {
   const draft = await drafted(bakery(false), [who]);
   expect(draft.files["smithable.yml"]).toContain("orderReceived:");
   expect(draft.assumptions).toEqual([who]);
+});
+
+test("beside a form open to visitors, a promise about what people add signed in stays", async () => {
+  const mixed = [
+    ...bakery(false),
+    { op: "addModel", args: { model: "Enquiry", fields: { name: "string!", email: "email!" } } },
+    { op: "addPage", args: { page: "enquiries", model: "Enquiry" } },
+    { op: "addSection", args: { page: "home", section: "contact", form: "Enquiry" } },
+    { op: "setPublic", args: { pages: ["home"], create: ["Enquiry"] } },
+  ];
+  const order = { ...who, chosen: "Customers receive an email with their order", options: [] };
+  const screen = { ...opens, chosen: "Customers get a confirmation on screen", options: [] };
+  const enquiry = { ...who, chosen: "The customer gets a confirmation of their enquiry by email" };
+  expect((await drafted(mixed, [order, screen])).assumptions).toEqual([order, screen]);
+  // The one about the enquiry is never kept: it goes, and what is so is said.
+  const draft = await drafted(mixed, [order, enquiry]);
+  expect(draft.assumptions?.map((a) => a.chosen)).toEqual([
+    order.chosen,
+    expect.stringMatching(/^No\..*came in\.$/),
+  ]);
 });

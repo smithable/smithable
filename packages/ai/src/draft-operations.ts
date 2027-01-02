@@ -961,10 +961,10 @@ export async function draftProjectByOperations(options: {
       for (const { refusal, at } of lost)
         if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
           dropped.push(droppedText(refusal));
-      // No mail its visitors would never get, and no choice that promises one (T7337).
-      const honest = withoutVisitorMail(selected, steps, assumptions);
+      // No choice that promises a visitor a mail the app never sends (T7337).
+      const honest = withoutVisitorMail(selected, assumptions);
       const chosen = applyAll(
-        offerTransitions(honest.files, steps),
+        offerTransitions(selected, steps),
         steps,
         others.map((other) => ({ op: "addLanguage", args: { language: other } })),
       ).files;
@@ -974,7 +974,7 @@ export async function draftProjectByOperations(options: {
         usage,
         operations: steps,
         ...(dropped.length ? { dropped } : {}),
-        ...(honest.assumptions.length ? { assumptions: honest.assumptions } : {}),
+        ...(honest.length ? { assumptions: honest } : {}),
         ...(businessSubject ? { businessSubject } : {}),
       };
     };

@@ -177,7 +177,7 @@ const lines = () =>
   raw
     .prepare("select who, action, model, recordId, details from auditLog")
     .all()
-    .map((r) => ({ ...r, details: JSON.parse(String(r.details)) }));
+    .map((r) => ({ ...r, action: r.action, details: JSON.parse(String(r.details)) }));
 const nobody = (outgoing: string, more: object = {}) => ({
   who: "visitor",
   action: "mail to nobody",
@@ -203,7 +203,7 @@ beforeEach(() => {
     create table auditLog (trace text, who text, role text, address text, browser text, action text,
       model text, recordId integer, title text, fields text, details text);
     create table outgoingMail (id integer primary key, messageId text, entry text, model text, recordId integer,
-      "to" text, subject text, text text, replyTo text);`);
+      "to" text, subject text, text text, replyTo text, sentAt text);`);
 });
 
 test.each(apps)(
@@ -302,7 +302,11 @@ test.each([
     expect(mails()).toEqual(
       ["asked", "weekly", "reminded"].map((entry) => ({ entry, to: "dev-admin@example.com" })),
     );
-    expect(lines()).toEqual([]);
+    // Done as it is written, so no later start of the app finds it due and sends it.
+    expect(raw.prepare("select id from outgoingMail where sentAt is null").all()).toEqual([]);
+    expect(lines().map(({ action, details }) => [action, details.outgoing])).toEqual(
+      ["asked", "weekly", "reminded"].map((entry) => ["kept in the preview", entry]),
+    );
   },
 );
 
@@ -310,6 +314,7 @@ test("in the preview the mail goes to whoever has the role, once somebody has", 
   join();
   created(preview(false));
   expect(mails()).toEqual([{ entry: "asked", to: maja.email }]);
+  expect(raw.prepare("select id from outgoingMail where sentAt is null").all()).toHaveLength(1);
 });
 
 test("in development with a mail server no made-up address is mailed", () => {
