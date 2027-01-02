@@ -6,7 +6,9 @@
 // (NANPA, "555 line numbers"). Elsewhere a number stays as written.
 import type { ModelIR } from "@smithable/core";
 
-const ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// Before the @, everything a mailbox's name may hold unquoted (RFC 5322 atext): it is kept as
+// written, so what is matched beyond the name does no harm, and what is missed would go through.
+const ADDRESS = /[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const RESERVED = /@(?:[\p{L}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
 
 type Row = Record<string, string | number | boolean>;

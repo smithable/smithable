@@ -222,3 +222,26 @@ pages:
     { person: "anna@gmail.com", vendor: "anna@example.com", contact: "anna@example.com" },
   ]);
 });
+
+test("a mailbox name of any allowed characters is caught (T7338)", async () => {
+  const notes = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Notes }
+models:
+  Note:
+    fields: { note: text! }
+pages:
+  notes: { crud: Note }
+`,
+  }).ir;
+  if (!notes) throw new Error("invalid");
+  const drafted = await draftSamples({
+    description: "Notes",
+    ir: notes,
+    providers: [fake({ Note: [{ note: "Write to sales!@company.com or o'hara@firm.se." }] })],
+  });
+  expect(drafted.samples.Note).toEqual([
+    { note: "Write to sales!@example.com or o'hara@example.com." },
+  ]);
+});
