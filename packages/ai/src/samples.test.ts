@@ -183,106 +183,43 @@ pages:
     ["aino@a.example.com", "+358 40 123 45 67"],
   ]);
   expect(drafted.samples.Enquiry?.[0]?.message).toBe(
-    "Mejla anna@example.com eller info@b.example.com.",
+    "Mejla anna@gmail.com eller info@firma.co.uk.",
   );
 });
 
-test("only a reference keeps the name of a record already there (T7338)", async () => {
+test("an email field's address moves to nobody's domain, other texts stay (T7338)", async () => {
   const people = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
 app: { name: Rota }
 models:
   Person:
-    fields: { name: string! }
-  Vendor:
-    fields: { name: string! }
-  Shift:
-    fields: { person: Person, vendor: Vendor, contact: email }
+    fields: { name: string!, email: email!, note: text }
 pages:
   people: { crud: Person }
-  shifts: { crud: Shift }
 `,
   }).ir;
   if (!people) throw new Error("invalid");
+  const note = "Follow @anna.smith, 2 pcs @2.50";
   const drafted = await draftSamples({
     description: "A rota",
     ir: people,
-    models: ["Vendor", "Shift"],
-    existing: { Person: ["anna@gmail.com"] },
     providers: [
       fake({
-        Vendor: [{ name: "anna@gmail.com" }],
-        Shift: [{ person: "anna@gmail.com", vendor: "anna@gmail.com", contact: "anna@gmail.com" }],
-      }),
-    ],
-  });
-  expect(drafted.samples.Vendor).toEqual([{ name: "anna@example.com" }]);
-  expect(drafted.samples.Shift).toEqual([
-    { person: "anna@gmail.com", vendor: "anna@example.com", contact: "anna@example.com" },
-  ]);
-});
-
-test("only the domain is rewritten, whatever stands before the @ (T7338)", async () => {
-  const notes = validateSpec({
-    path: "smithable.yml",
-    text: `smithable: 0.1
-app: { name: Notes }
-models:
-  Note:
-    fields: { note: text! }
-pages:
-  notes: { crud: Note }
-`,
-  }).ir;
-  if (!notes) throw new Error("invalid");
-  const drafted = await draftSamples({
-    description: "Notes",
-    ir: notes,
-    providers: [
-      fake({
-        Note: [
-          { note: 'Write to jose\u0301@firm.se or "sales team"@firm.se.' },
-          { note: "anna@firm.se and anna@other.fi, 2 pcs @2.50" },
+        Person: [
+          { name: "Jose", email: "jose\u0301@firm.se", note },
+          { name: "Sales", email: '"sales@mail.firm.se team"@other.fi' },
+          { name: "Anna", email: "anna@example.com" },
+          { name: "Anna B", email: "anna@third.se" },
         ],
       }),
     ],
   });
-  expect(drafted.samples.Note).toEqual([
-    { note: 'Write to jose\u0301@example.com or "sales team"@example.com.' },
-    { note: "anna@example.com and anna@example.org, 2 pcs @2.50" },
+  expect(drafted.samples.Person?.map((r) => r.email)).toEqual([
+    "jose\u0301@example.org",
+    '"sales@mail.firm.se team"@example.net',
+    "anna@example.com",
+    "anna@a.example.com",
   ]);
-});
-
-test("a profile's link and a quoted name holding a domain stay (T7338)", async () => {
-  const notes = validateSpec({
-    path: "smithable.yml",
-    text: `smithable: 0.1
-app: { name: Notes }
-models:
-  Note:
-    fields: { note: text! }
-pages:
-  notes: { crud: Note }
-`,
-  }).ir;
-  if (!notes) throw new Error("invalid");
-  const drafted = await draftSamples({
-    description: "Notes",
-    ir: notes,
-    providers: [
-      fake({
-        Note: [
-          { note: "https://www.tiktok.com/@anna.smith" },
-          { note: '"sales@mail.firm.se team"@other.fi' },
-          { note: 'Write to "anna@mail.firm.se".' },
-        ],
-      }),
-    ],
-  });
-  expect(drafted.samples.Note).toEqual([
-    { note: "https://www.tiktok.com/@anna.smith" },
-    { note: '"sales@mail.firm.se team"@example.com' },
-    { note: 'Write to "anna@example.org".' },
-  ]);
+  expect(drafted.samples.Person?.[0]?.note).toBe(note);
 });

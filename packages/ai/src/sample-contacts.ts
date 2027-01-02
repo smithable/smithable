@@ -1,19 +1,16 @@
-// Sample people must not be real ones. Whatever the model writes, every address in a sample
-// record is at example.com, .org or .net (RFC 2606), and a telephone number is from a range its
+// Sample people must not be real ones. Whatever the model writes, the address in an email field of
+// a sample record is at example.com, .org or .net (RFC 2606), and a phone field's number is from a range its
 // country's numbering authority keeps for fiction, where there is one:
 // Sweden 070-174 06 05 to 06 99 (PTS, "Telefonnummer till böcker och filmer"), the United
 // Kingdom 01632 960000 to 960999 (Ofcom, "Numbers for drama"), North America 555-0100 to 0199
-// (NANPA, "555 line numbers"). Elsewhere a number stays as written.
+// (NANPA, "555 line numbers"). Elsewhere a number stays as written. Free text is not searched: the
+// drafting model is told to write no address or number there.
 import type { ModelIR } from "@smithable/core";
 
-// Only the domain makes an address real, so that alone is read and rewritten: an @ and the labels
-// after it, the last starting with two letters ("2 pcs @2.50" is a price). Whatever stands before
-// the @, quoted or accented, stays as written. Not a domain: what follows an @ right after a slash
-// (a profile's link), and what another @ follows. A quoted name before an @ is passed over whole (the
-// first group), so a domain inside it stays too.
-const DOMAIN =
-  /((?<![\p{L}\p{N}])"(?:[^"\\\r\n]|\\.)*"(?=@))|(?<!\/)@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{N}]|@)/gu;
-const RESERVED = /^(?:[\p{L}\p{M}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
+// One whole address: the name before the @ stays, only the domain makes it real.
+const ADDRESS = /^((?:"(?:[^"\\]|\\.)*"|[^\s@"<>,;:]+)@)([^\s@"<>,;:]+\.[^\s@"<>,;:]+)$/u;
+const RESERVED = /^(?:[^.]+\.)*example\.(?:com|net|org)$/iu;
+const WRITTEN = /@((?:[\p{L}\p{M}\p{N}-]+\.)*example\.(?:com|net|org))/giu;
 
 /** The n-th domain that is nobody's: the three reserved ones, then names under the first. */
 function nobodys(n: number): string {
@@ -46,31 +43,27 @@ function fictional(number: string, n: number, currency: string | undefined): str
 
 /**
  * A function that makes one model's drafted rows safe. One for a whole drafting, so a value
- * written twice (a record and the reference to it) becomes the same both times. Each domain gets
- * one of its own, passing over those `written` (the model's whole answer) already uses, so two
- * addresses never become one. `kept` are the names of the records there already, by model: a
- * reference to that model repeats one.
+ * written twice becomes the same both times. Each domain gets one of its own, passing over those
+ * `written` (the model's whole answer) already uses, so two addresses never become one. No record
+ * is named by an address or a number (`namedBy` takes neither), so no reference follows one.
  */
-export function safeContacts(
-  currency: string | undefined,
-  kept: Readonly<Record<string, readonly (string | number)[]>>,
-  written: unknown,
-) {
+export function safeContacts(currency: string | undefined, written: unknown) {
   const fold = (domain: string) => domain.normalize("NFC").toLowerCase();
   const domains = new Map<string, string>();
-  const used = new Set<string>();
-  for (const [, , domain = ""] of JSON.stringify(written ?? null).matchAll(DOMAIN))
-    if (RESERVED.test(domain)) used.add(fold(domain));
+  const used = new Set(
+    Array.from(JSON.stringify(written ?? null).matchAll(WRITTEN), ([, d = ""]) => fold(d)),
+  );
   let next = 0;
-  const address = (found: string, quoted: string | undefined, domain: string) => {
-    if (quoted !== undefined || RESERVED.test(domain)) return found;
+  const address = (value: string) => {
+    const [, name, domain = ""] = ADDRESS.exec(value.trim()) ?? [];
+    if (name === undefined || RESERVED.test(domain)) return value;
     let made = domains.get(fold(domain));
     if (made === undefined) {
       do made = nobodys(next++);
       while (used.has(made));
       domains.set(fold(domain), made);
     }
-    return `@${made}`;
+    return `${name}${made}`;
   };
   const numbers = new Map<string, string>();
   const phone = (written: string) => {
@@ -82,24 +75,19 @@ export function safeContacts(
     return made;
   };
   return (model: ModelIR, rows: Row[]): Row[] => {
-    const links = new Map(
-      model.fields.flatMap((f) =>
-        f.type.kind === "relation"
-          ? [[f.name, new Set(kept[f.type.model]?.map(String))] as const]
-          : [],
-      ),
-    );
-    const phones = new Set(
-      model.fields
-        .filter((f) => f.type.kind === "scalar" && f.type.name === "phone")
-        .map((f) => f.name),
+    const safe = new Map(
+      model.fields.flatMap((f) => {
+        const type = f.type.kind === "scalar" ? f.type.name : undefined;
+        const make = type === "email" ? address : type === "phone" ? phone : undefined;
+        return make ? [[f.name, make] as const] : [];
+      }),
     );
     return rows.map((row) =>
       Object.fromEntries(
-        Object.entries(row).map(([key, value]) => {
-          if (typeof value !== "string" || links.get(key)?.has(value)) return [key, value];
-          return [key, phones.has(key) ? phone(value) : value.replace(DOMAIN, address)];
-        }),
+        Object.entries(row).map(([key, value]) => [
+          key,
+          typeof value === "string" ? (safe.get(key)?.(value) ?? value) : value,
+        ]),
       ),
     );
   };
