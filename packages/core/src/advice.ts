@@ -213,14 +213,13 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
   }
   // A record of a closed day that no order page goes by: orders for that day come in all the same.
   const { pages, models } = unconnectedOpenings(ir);
-  const unconnected = pages[0];
-  for (const model of unconnected ? models : []) {
-    ctx.note(
-      ctx.at(`page:${unconnected?.id}`),
-      "opening-unconnected",
-      `The order page ${unconnected?.id} does not go by ${model.name}: if that says when the shop is open or closed, an order for a closed day is taken all the same.`,
-      { op: "setOrder", args: { page: unconnected?.id, opening: model.name } },
-      `If it does, write "opening: ${model.name}" under the order page. Customers then read the text of the record that holds.`,
-    );
-  }
+  for (const page of pages)
+    for (const { name } of models)
+      ctx.note(
+        ctx.at(`page:${page.id}`),
+        "opening-unconnected",
+        `The order page ${page.id} does not go by ${name}: if that says when the shop is open or closed, an order for a closed day is taken all the same.`,
+        { op: "setOrder", args: { page: page.id, opening: name } },
+        `If it does, and only staff may add, change and delete its records, connect it (smithable op setOrder ${page.id} --opening ${name}), which also fits the model and closes its records to visitors. Customers then read the text of the record that holds.`,
+      );
 }

@@ -325,6 +325,22 @@ test("an order page that no closing stops is noted, with the operation that conn
   ]);
   expect(notes(KIOSK)).toEqual([]);
   expect(notes(DRAFTED.replace("from: datetime!", "from: string!"))).toEqual([]);
+  // The operation it recommends can be made where writing the key by hand could not.
+  const [note] = notes(DRAFTED);
+  expect(note?.hint).toContain("smithable op setOrder menu --opening Opening");
+  const files = { spec: DRAFTED, auth: draftedAuth };
+  const made = applyOperation(files, "setOrder", { page: "menu", opening: "Opening" });
+  expect(made.ok && notes(made.files.spec ?? "")).toEqual([]);
+  // Every order page that goes by nothing is named.
+  const second = applyOperation(files, "addOrderPage", {
+    page: "late",
+    from: "Dish",
+    into: "Order",
+  });
+  if (!second.ok) throw new Error(second.message);
+  expect(notes(second.files.spec ?? "").map((d) => d.fix?.args.page)).toEqual(
+    expect.arrayContaining(["menu", "late"]),
+  );
 });
 
 test("setOrder --opening fits the model that is there and takes it from visitors", () => {
