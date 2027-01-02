@@ -1,8 +1,10 @@
 import {
   type Assumption,
   closestStarter,
+  mailFor,
   noticeMissing,
   openButtons,
+  ownerMailOffer,
   ownWords,
   readDescription,
   readSharing,
@@ -692,11 +694,24 @@ export function noNoticeAssumption(
   const missing = ir && noticeMissing(description, ir);
   if (!missing && !dropped.some((left) => left.startsWith("addOutgoing "))) return undefined;
   const what = missing?.mail ? "mail" : "notice";
+  // Where the words say who and when, one press sets it up (T7307), and nobody has to say it again.
+  const label = ownerMailOffer(
+    {
+      spec: files["smithable.yml"] ?? "",
+      auth: files["smithable.auth.yml"],
+      content: files["smithable.content.yml"],
+    },
+    description,
+  );
   return {
     part: "app",
     question: `Your description asks for a ${what}. Is it set up?`,
-    chosen: `No, that ${what} is not set up yet. You can ask me for it after this: say who gets it and when.`,
-    options: [],
+    chosen: `No, that ${what} is not set up yet. ${
+      label
+        ? `One press sets it up: the app's administrators get a mail for each new ${label.toLowerCase()}.`
+        : "You can ask me for it after this: say who gets it and when."
+    }`,
+    options: label ? [mailFor(label)] : [],
     pinned: true,
   };
 }

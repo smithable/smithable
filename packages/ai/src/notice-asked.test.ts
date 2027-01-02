@@ -30,6 +30,7 @@ describe("noticeAsked (T4773)", () => {
     "Mail me each new message",
     "I want to be notified by e-mail about new orders",
     "When a customer books a class we get a mail",
+    "When a customer sends an enquiry we get an email",
     "Vi ser förfrågningarna och får ett mejl för varje",
     "Mejla oss när någon bokar",
     "Notify me by SMS and email when a customer changes their phone number",

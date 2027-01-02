@@ -56,6 +56,7 @@ import {
   planOf,
   type Work,
 } from "./honest-plan.js";
+import { offeredMail } from "./owner-mail.js";
 import { placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
@@ -420,9 +421,19 @@ export function proposeByRule(
       generator: "visitor form",
     };
   const form = offered && visitorForm(files, { ...offered, opens: true });
+  // So is the offer of a mail for each new record of a kind (T7307).
+  const mail = ir && !offered ? offeredMail(files, bare) : undefined;
+  if (mail?.there)
+    return {
+      kind: "answer",
+      text: `That mail is set up already: the app's administrators get one for each new ${mail.label.toLowerCase()}.`,
+      concepts: [],
+      usage: [],
+      generator: "owner mail",
+    };
   // So is a yes to who sees everyone's records, asked once the app was made (T3290).
-  const reading = ir && !offered ? offeredReading(files, bare) : undefined;
-  const pressed = Boolean(offered || reading);
+  const reading = ir && !offered && !mail ? offeredReading(files, bare) : undefined;
+  const pressed = Boolean(offered || mail || reading);
   // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
   // operations get the same dry run and host check; when they do not apply, a model reads it.
   // Tier 0 for small talk: a greeting or thanks is answered like a chat, by rule (A 151).
@@ -440,12 +451,14 @@ export function proposeByRule(
     };
   const phrased = form
     ? { operations: form.operations, rule: "visitor form" }
-    : reading
-      ? { operations: reading, rule: "role reading" }
-      : ir && !offered && phraseTier(files, ir, bare);
+    : mail?.operations
+      ? { operations: mail.operations, rule: "owner mail" }
+      : reading
+        ? { operations: reading, rule: "role reading" }
+        : ir && !offered && !mail && phraseTier(files, ir, bare);
   // The rules read it and it cannot be done as asked (the field is there already, no field has
   // that name): the reason, not a model that would meet the same.
-  const why = phrased || !ir || offered ? undefined : refusalTier(files, ir, bare);
+  const why = phrased || !ir || offered || mail ? undefined : refusalTier(files, ir, bare);
   if (why) return { kind: "none", reason: why.refusal, usage: [] };
   if (phrased) {
     const { checked, ask, beyond } = settled(

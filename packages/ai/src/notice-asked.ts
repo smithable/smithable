@@ -53,9 +53,12 @@ const THEIRS = new RegExp(
   `${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska))*\\s+$`,
   "iu",
 );
-/** Someone else sends the mail: "customers can send us an email when …", "tenants can write …". */
+/**
+ * Someone else sends the mail: "customers can send us an email when …", "tenants can write …"; not
+ * where we come in between: "when a customer sends an enquiry we get an email".
+ */
 const THEY_SEND = new RegExp(
-  `(?:${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska|att))*|(?<!(?:app|site|website|system|it)\\s+)(?<!\\p{L})(?:can|may|could|kan))\\s+(?:send|sends|write|writes|skickar?|skriver?|skriva)(?:\\s+[\\p{L}'’-]+){0,3}\\s+$`,
+  `(?:${THEY.source}(?:\\s+(?:can|may|could|will|should|to|kan|ska|att))*|(?<!(?:app|site|website|system|it)\\s+)(?<!\\p{L})(?:can|may|could|kan))\\s+(?:send|sends|write|writes|skickar?|skriver?|skriva)(?:\\s+(?!(?:we|i|vi|jag)(?!\\p{L}))[\\p{L}'’-]+){0,3}\\s+$`,
   "iu",
 );
 /** The mail is what sets something off, not what is asked for: "when we get an email, make a …". */
@@ -71,9 +74,9 @@ interface Asked {
   mail: boolean;
 }
 
-/** The notice a text asks for, or undefined when it asks for none. */
-export function noticeAsked(text: string): Asked | undefined {
-  const asked: Asked[] = [];
+/** Each notice a text asks for, with the sentence that does and where in it the words begin. */
+export function noticesAsked(text: string): { asked: Asked; sentence: string; at: number }[] {
+  const all: ReturnType<typeof noticesAsked> = [];
   // One mark, not a run of them: a run would be tried again from each mark in it ("!!!!…").
   for (const sentence of text.split(/[.!?;\n](?:\s|$)/u)) {
     const byMail = BY_MAIL.test(sentence);
@@ -92,9 +95,15 @@ export function noticeAsked(text: string): Asked | undefined {
         // "We see the enquiries and get an e-mail": ours, with nobody else named in between.
         const we = [...before.matchAll(WE)].at(-1);
         const ours = we !== undefined && !THEY.test(before.slice(we.index));
-        asked.push({ mine: mine || ours, mail });
+        all.push({ asked: { mine: mine || ours, mail }, sentence, at: found.index });
       }
   }
+  return all;
+}
+
+/** The notice a text asks for, or undefined when it asks for none. */
+export function noticeAsked(text: string): Asked | undefined {
+  const asked = noticesAsked(text).map((n) => n.asked);
   return asked.find((a) => a.mine) ?? asked[0];
 }
 
