@@ -109,6 +109,7 @@ export function lostAccess(
  * Whether all that is lost is visitors' sight of the records an order page is opened and closed by
  * from now on, which must be closed to them: telling the model to keep it would undo the plan. A
  * role that read them only as every visitor did loses it with them; a right of its own is no part.
+ * Where a role is called visitors, a line does not say which of the two lost it.
  */
 export function lostByOpening(before: ProjectFiles, after: ProjectFiles, lines: string[]): boolean {
   const was = parsed(before);
@@ -116,6 +117,7 @@ export function lostByOpening(before: ProjectFiles, after: ProjectFiles, lines: 
     (ir?.pages ?? []).flatMap(({ pattern }) =>
       pattern.kind === "order" && pattern.opening ? [pattern.opening.model] : [],
     );
+  if (was.auth?.roles.some((r) => r.name === "visitors")) return false;
   const had = named(was.ir);
   const closed = named(parsed(after).ir).flatMap((name) => {
     const model = was.ir?.models.find((m) => m.name === name);

@@ -160,6 +160,16 @@ test("only visitors' sight of the records a shop is now closed by is a loss the 
     ["visitors can no longer read Order records"],
   ])
     expect(lostByOpening(before, after, lines)).toBe(false);
+  // A role by that name may have lost a right of its own.
+  const role = applyOperations(before, [
+    {
+      op: "setRoles",
+      args: { roles: { staff: "", guest: "", visitors: "" }, defaultRole: "guest" },
+    },
+    { op: "grant", args: { role: "visitors", what: "read", names: ["Opening"] } },
+  ]);
+  if (!role.ok) throw new Error(role.message);
+  expect(lostByOpening(role.files, after, [visitors])).toBe(false);
   // Connected before the plan: nothing in it needs the loss.
   expect(lostByOpening(after, after, [visitors])).toBe(false);
 });
