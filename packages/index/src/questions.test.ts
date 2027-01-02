@@ -68,9 +68,9 @@ test("one that gives something before it asks is not only a question (T7333)", (
   ])
     expect(looksLikeQuestion(both), both).toBe(false);
   for (const long of [`our ${"0".repeat(200_000)}`, `hi${" ".repeat(200_000)}a b c d`]) {
-    const from = performance.now();
+    const from = Date.now();
     looksLikeQuestion(long);
-    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(Date.now() - from).toBeLessThan(1_000);
   }
 });
 
