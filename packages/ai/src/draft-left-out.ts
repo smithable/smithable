@@ -78,52 +78,84 @@ function textOf({ step, message }: Refusal): string {
   return `${[step.op, String(what)].filter(Boolean).join(" ")}: ${message}`;
 }
 
+/** A part that takes something away or leaves it off, as setOrder says it. */
+const isOff = (value: unknown) => value === "none" || value === 0;
+
+/** The refused pages that came after all: each as itself, or as one other page, its new name. */
+function renamed(refused: LeftOut[], steps: Step[]): Map<unknown, unknown> {
+  const names = new Set(refused.map((l) => l.refusal.step.args.page));
+  const became = new Map<unknown, unknown>();
+  const adds = (from: Step[]) => from.filter((s) => s.op === "addOrderPage");
+  for (const one of refused) {
+    const { page, from, into } = one.refusal.step.args;
+    if (adds(after(one, steps)).some((s) => s.args.page === page)) became.set(page, page);
+    if (became.has(page)) continue;
+    // In a later answer: two pages of one answer are two pages.
+    const made = adds(steps.slice(one.at)).find(
+      ({ args }) =>
+        args.from === from &&
+        args.into === into &&
+        !names.has(args.page) &&
+        ![...became.values()].includes(args.page),
+    );
+    if (made) became.set(page, made.args.page);
+  }
+  return became;
+}
+
 /** What is said of the order pages: a page that never came, or the parts one is without. */
 function orderTexts(left: LeftOut[], steps: Step[]): string[] {
   const of = (op: string) => left.filter((l) => l.refusal.step.op === op);
-  const refused = new Set(of("addOrderPage").map((l) => l.refusal.step.args.page));
+  const became = renamed(of("addOrderPage"), steps);
   const pages = new Map<unknown, string>();
-  /** The page that a refused one became: itself, or one of the same records under a new name. */
-  const became = new Map<unknown, unknown>();
-  for (const one of of("addOrderPage")) {
-    const { page, from } = one.refusal.step.args;
-    const later = after(one, steps).filter((s) => s.op === "addOrderPage");
-    const made =
-      later.find((s) => s.args.page === page) ??
-      later.find((s) => s.args.from === from && !refused.has(s.args.page));
-    if (made) became.set(page, made.args.page);
-    else
+  for (const { refusal } of of("addOrderPage")) {
+    const { page } = refusal.step.args;
+    if (!became.has(page))
       pages.set(
         page,
-        `The order page ${page}, so customers cannot order there yet: ${reason(one.refusal)} Ask Smith to add it, with what it needs.`,
+        `The order page ${page}, so customers cannot order there yet: ${reason(refusal)} Ask Smith to add it, with what it needs.`,
       );
   }
-  const parts = new Map<unknown, { missing: Set<string>; why: string }>();
+  /** The last that was asked of each part of a page, and refused. */
+  const wishes = new Map<unknown, Map<string, LeftOut>>();
   for (const one of of("setOrder")) {
     const { page: asked, ...sets } = one.refusal.step.args;
     // Said with the page itself.
     if (pages.has(asked)) continue;
     const page = became.get(asked) ?? asked;
-    const since = after(one, steps);
-    const later = since.filter((s) => s.op === "setOrder" && s.args.page === page);
-    const missing = Object.keys(sets).filter(
-      (part) => sets[part] !== "none" && !later.some((s) => part in s.args),
-    );
-    if (missing.length)
-      parts.set(page, {
-        missing: new Set([...(parts.get(page)?.missing ?? []), ...missing]),
-        // Refused with its page, which came since: that reason is no longer true.
-        why: since.some((s) => s.op === "addOrderPage" && s.args.page === page)
-          ? ""
-          : `: ${reason(one.refusal)}`,
-      });
+    const parts = wishes.get(page) ?? new Map<string, LeftOut>();
+    for (const part of Object.keys(sets)) parts.set(part, one);
+    wishes.set(page, parts);
   }
   return [
     ...pages.values(),
-    ...[...parts].map(
-      ([page, { missing, why }]) =>
-        `The ${[...missing].map((part) => PARTS[part] ?? part).join(", ")} of the order page ${page}${why || "."} Ask Smith to set this.`,
-    ),
+    ...[...wishes].flatMap(([page, parts]) => {
+      const sets = (from: Step[], part: string) =>
+        from.filter((s) => s.op === "setOrder" && s.args.page === page && part in s.args);
+      const added = (from: Step[]) =>
+        from.some((s) => s.op === "addOrderPage" && s.args.page === page);
+      const lacking = [...parts].filter(([part, one]) => {
+        if (sets(after(one, steps), part).length) return false;
+        const value = one.refusal.step.args[part];
+        const now = sets(steps, part).at(-1)?.args[part];
+        if (now !== undefined) return JSON.stringify(now) !== JSON.stringify(value);
+        // Never set: hours, closed days and a lead are not there, the rest is found by itself.
+        const absent = ["hours", "opening", "lead"].includes(part) || !added(steps);
+        return value !== "" && !(isOff(value) && absent);
+      });
+      const said = (off: boolean) => {
+        const these = lacking.filter(([part, one]) => isOff(one.refusal.step.args[part]) === off);
+        const last = these.at(-1)?.[1];
+        if (!last) return [];
+        const names = these.map(([part]) => PARTS[part] ?? part).join(", ");
+        // Refused with its page, which came since: that reason is no longer true.
+        const why = added(after(last, steps)) ? "." : `: ${reason(last.refusal)}`;
+        return off
+          ? `The order page ${page} still has this, which was to go: ${names}${why.replace(/^: /, ". ")} Ask Smith to change this.`
+          : `The ${names} of the order page ${page}${why} Ask Smith to set this.`;
+      };
+      return [said(false), said(true)].flat();
+    }),
   ];
 }
 

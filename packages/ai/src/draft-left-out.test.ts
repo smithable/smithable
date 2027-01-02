@@ -134,6 +134,44 @@ test("a reason that still holds is said, and a part that was to be none is not m
   ]);
 });
 
+test("one page that came stands in for one that was refused, and only for the same orders", async () => {
+  const mend = op("addField", { model: "OrderLine", field: "unitPrice", type: unitPrice });
+  const missing = (name: string) =>
+    expect.stringMatching(new RegExp(`^The order page ${name}, so customers`));
+  const two = await drafted(
+    [...shop(unpriced), page(), page("menu")],
+    [mend, page("checkout"), hours("checkout")],
+  );
+  expect(two.orders).toEqual([{ id: "checkout", hours: true }]);
+  expect(two.dropped).toEqual([missing("menu")]);
+  // The same products into other orders.
+  const into = op("addOrderPage", { page: "stall", from: "Product", into: "Reservation" });
+  const other = await drafted([...shop(line), into], [page("checkout")]);
+  expect(other.orders).toEqual([{ id: "checkout", hours: false }]);
+  expect(other.dropped).toEqual([missing("stall")]);
+});
+
+test("what was to go and is still there is said, and what the page has already is not", async () => {
+  const closed = op("setOrder", { ...hours().args, opening: "Opening", lead: 60 });
+  const set = (args: Record<string, unknown>) =>
+    op("setOrder", { page: "order", group: "shelf", ...args });
+  const dropped = async (...steps: Steps) =>
+    (await drafted([...shop(line), page(), ...steps])).dropped;
+  const groups = expect.stringMatching(/^The groups of the order page order: .*shelf/);
+  expect(await dropped(closed, set({ opening: "none", lead: 0 }))).toEqual([
+    groups,
+    expect.stringMatching(
+      /^The order page order still has this, which was to go: closed days, earliest time\. .*shelf.* Ask Smith to change this\.$/,
+    ),
+  ]);
+  // Never there, or there as it was asked for.
+  expect(await dropped(set({ opening: "none", lead: 0, hours: "none" }))).toEqual([groups]);
+  expect(await dropped(closed, set({ ...closed.args, group: "shelf" }))).toEqual([groups]);
+  // Taken away by a later step.
+  const gone = op("setOrder", { page: "order", opening: "none" });
+  expect(await dropped(closed, set({ opening: "none" }), gone)).toEqual([groups]);
+});
+
 test("an argument that makes no sense is named like any other", async () => {
   const texts = (value: unknown) => op("setTexts", { texts: value });
   const made = await drafted([...shop(line), page(), texts(null), texts("none")]);
