@@ -167,7 +167,7 @@ pages:
     expect(app.files["smithable.auth.yml"]).not.toContain("actions: none");
     expect(app.grants("member")).toEqual({ pages: "all", create: "all" });
     expect(app.sharing?.chosen).toMatch(
-      / So member may change and delete only their own Loan records\. You can give it back under Who can\.$/,
+      / So member may change and delete only their own Loan records\.$/,
     );
     // The answer that opens them names what comes back: what the draft had granted, no more.
     expect(app.sharing?.options).toEqual([
@@ -226,27 +226,6 @@ test("per role, as the person answered, the grants stay as they were told", () =
     "staff may change every Boat record but reads only their own",
   );
   expect(app.grants("staff")).toMatchObject({ write: ["Boat"], delete: ["Boat"] });
-});
-
-test("a button for records a role does not see is taken from it, and told (T7335)", () => {
-  const spec = team
-    .replace("name: string!", "name: string!, stage: new | done")
-    .replace("pages:", "actions:\n  finish: { on: Boat, set: { stage: done } }\npages:");
-  const rules = (staff: string) =>
-    auth(
-      `  staff: { ${staff} }\n  member: { pages: [boats], create: [Boat] }`,
-      "defaultRole: member\nadmins: [owner@example.com]\n",
-      INVITED,
-    );
-  const app = build(spec, rules("pages: all, actions: [finish]"));
-  expect(app.grants("staff")).toEqual({ pages: "all" });
-  expect(app.auth.roles.some((r) => r.actionsNone)).toBe(false);
-  expect(app.said).toContain(
-    "What may staff not do yet? staff may not run finish for everyone, since they do not see those records. You can give it back under Who can.",
-  );
-  // Seen, it stays.
-  const sees = build(spec, rules("pages: all, read: [Boat], actions: [finish]"));
-  expect(sees.grants("staff")).toMatchObject({ actions: ["finish"] });
 });
 
 test("an app whose roles see what they change keeps its files, byte for byte", () => {

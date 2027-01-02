@@ -578,7 +578,7 @@ function opensPages(name: string, auth: AuthIR): boolean {
  * role may read, and it can have none of these (T7335). One that may add the other chooses among
  * its own, and where a field says whose they are it may be given some: neither is here.
  */
-export function shutReferences(
+function shutReferences(
   model: ModelIR,
   ir: SpecIR,
   auth: AuthIR,

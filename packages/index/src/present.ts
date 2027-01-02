@@ -7,18 +7,16 @@ import {
   article,
   type ContentIR,
   emptyContent,
-  type FieldIR,
   humanize,
   listed,
   lowerLabel,
-  type ModelIR,
   pageAccess,
   pageModel,
   plural,
   publicSitePages,
   type SpecIR,
 } from "@smithable/core";
-import { grantWords, pagesNamed, pageTitle, roleWord, wordsFor } from "./summary.js";
+import { grantWords, pagesNamed, pageTitle, wordsFor } from "./summary.js";
 
 /** One part of the presentation, in Smith's words. */
 export interface Part {
@@ -258,41 +256,12 @@ export function brief(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConte
   return [
     {
       part: "app",
-      text: [app.text, who, ...choosers(ir, auth, content)].filter(Boolean).join(" "),
+      text: who ? `${app.text} ${who}` : app.text,
       concepts: [...new Set(full.flatMap((p) => p.concepts))],
       expression: "happy",
       covers: full.map((p) => p.part),
     },
   ];
-}
-
-/**
- * A role that sees everyone's records of a kind only to choose one, for a record it adds: said, with
- * every record it may choose one for, since a first build may give it that unasked (T7335).
- */
-function choosers(ir: SpecIR, auth: AuthIR | undefined, content: ContentIR): string[] {
-  const label = (m: ModelIR) => lowerLabel(content.models[m.name]?.label ?? humanize(m.name));
-  return (auth?.roles ?? []).flatMap(({ name, grants }) => {
-    if (name === "admin" || grants === "all" || !Array.isArray(grants.read)) return [];
-    const has = (names: string[] | "all" | undefined, kind: string) =>
-      names === "all" || !!names?.includes(kind);
-    const people = roleWord(humanize(name).toLowerCase());
-    return ir.models.flatMap((kind) => {
-      const points = (f: FieldIR) =>
-        !f.byApp && f.type.kind === "relation" && !f.type.many && f.type.model === kind.name;
-      const added = ir.models.filter((m) => has(grants.create, m.name) && m.fields.some(points));
-      return has(grants.read, kind.name) &&
-        added.some((m) => m.fields.some((f) => f.required && points(f))) &&
-        ![grants.create, grants.write, grants.delete].some((names) => has(names, kind.name))
-        ? [
-            `${people.charAt(0).toUpperCase()}${people.slice(1)} see every ${label(kind)}, to choose one for ${listed(
-              added.map((m) => article(label(m))),
-              "or",
-            )}.`,
-          ]
-        : [];
-    });
-  });
 }
 
 /** Who uses the app, in one sentence: the role names as they are (no plurals to get wrong). */

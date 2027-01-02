@@ -100,7 +100,6 @@ export {
   visitorsQuestion,
   visitorsReading,
 } from "./read-description.js";
-export { offeredChoosing, settledChoosing } from "./role-choosing.js";
 export { anyoneJoins, readingQuestions } from "./role-reading.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";

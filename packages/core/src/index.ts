@@ -41,7 +41,6 @@ export {
   PROVIDERS,
   reservedDomain,
   rolesWithoutPages,
-  shutReferences,
   unreachedCreates,
   validateAuth,
   visitorsReadAll,
