@@ -24,24 +24,19 @@ export function lookSeed(search: string): number | undefined {
   return given !== null && /^\d{1,9}$/.test(given) ? Number(given) : undefined;
 }
 
-/** Whether Keep writes a theme: another preset, or a suggested look's face, was chosen. */
-export const themeChosen = (selected: string, saved: string, font?: string): boolean =>
-  selected !== saved || font !== undefined;
-
 /**
- * The looks the picker suggests first for the app's area (theme.area), in areaChoices' order:
- * the order `smithable new --area` takes its first from, so the same area and seed give the same
- * first look. Only those of the themes offered; a body face the app sets itself is kept.
+ * The themes the picker shows first for the app's area (theme.area), in areaChoices' order: the
+ * order `smithable new --area` takes its first from, so the same area and seed give the same first
+ * theme. Only those offered, each once.
  */
-export function areaSuggestions(
+export function areaThemes(
   theme: UxIR["theme"] | undefined,
   offered: readonly string[],
   seed?: number,
-): LookDraft[] {
+): string[] {
   if (!theme?.area) return [];
-  return areaChoices(theme.area, seed)
-    .filter((choice) => offered.includes(choice.preset))
-    .map(({ preset, font }) => ({ preset, ...(font && !theme.font ? { font } : {}) }));
+  const names = areaChoices(theme.area, seed).map((choice) => choice.preset);
+  return [...new Set(names)].filter((name) => offered.includes(name));
 }
 
 export const draftIsEmpty = (draft: LookDraft): boolean =>

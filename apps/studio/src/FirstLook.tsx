@@ -6,7 +6,7 @@ import { KIND_WORDS } from "./badge-words";
 import { SMITHS } from "./builder/chat-style";
 import { SmithFace } from "./builder/SmithFace";
 import type { Spec } from "./engine";
-import { areaSuggestions, type LookChange, themeChosen, triedThemeCss } from "./first-look";
+import { areaThemes, type LookChange, triedThemeCss } from "./first-look";
 import { PictureKindCards } from "./PictureKindCards";
 import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
@@ -30,7 +30,7 @@ export function FirstLook({
   project: Project;
   spec: Spec;
   preset: string;
-  /** The order of the area's suggested looks, from Studio's caller (lookSeed); without it, the usual first. */
+  /** The order of the area's themes, from Studio's caller (lookSeed); without it, the usual first. */
   seed?: number;
   /** smithable.ux.yml's aiBadge: unsaid is by each picture's kind. */
   aiBadge: boolean | undefined;
@@ -45,14 +45,7 @@ export function FirstLook({
   // The theme as the picker opened: what Keep compares the choice with.
   const [preset] = useState(opening);
   const [selected, setSelected] = useState(preset);
-  // The body face of a suggested look tried on (areaSuggestions); a theme card has none.
-  const [selectedFont, setSelectedFont] = useState<string>();
   const area = spec.ux?.theme.area;
-  const suggested = areaSuggestions(
-    spec.ux?.theme,
-    project.themes.map((t) => t.name),
-    seed,
-  );
   // What writes a theme's CSS is loaded beside the picker, without the rest of the adapter.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack/themes"));
   const [pictures, setPictures] = useState<PictureStyles>();
@@ -93,7 +86,8 @@ export function FirstLook({
   const asked = havePictures && choices.photographs === "missing";
   const [all, setAll] = useState(false);
   const [answered, setAnswered] = useState(false);
-  const best = choices.themes ?? [...new Set(suggested.flatMap((look) => look.preset ?? []))];
+  const offered = project.themes.map((t) => t.name);
+  const best = choices.themes ?? areaThemes(spec.ux?.theme, offered, seed);
   const subject = choices.subject ?? (area && humanize(area).toLowerCase());
   const current = pictures?.styles.find((s) => s.id === pictures.current);
   const [closing, setClosing] = useState(false);
@@ -111,19 +105,15 @@ export function FirstLook({
   const tried = useRef(0);
   const triedCss = useRef<string>(undefined);
   const open = useRef(true);
-  const choose = async (theme: string, font?: string) => {
+  const choose = async (theme: string) => {
     setSelected(theme);
-    setSelectedFont(font);
     setError(undefined);
     const turn = ++tried.current;
     try {
       const loaded = await adapter;
       // A click whose CSS comes after Keep began or the picker closed is dropped.
       if (!open.current || turn !== tried.current) return;
-      triedCss.current = triedThemeCss(loaded, spec, project, {
-        preset: theme,
-        ...(font ? { font } : {}),
-      });
+      triedCss.current = triedThemeCss(loaded, spec, project, { preset: theme });
       tryThemeInPreview(triedCss.current);
     } catch (reason) {
       if (turn === tried.current) setError((reason as Error).message);
@@ -175,8 +165,8 @@ export function FirstLook({
         }
         return result;
       });
-    if (themeChosen(selected, preset, selectedFont))
-      steps.push((revision) => api.chooseTheme(selected, revision, lookProject, selectedFont));
+    if (selected !== preset)
+      steps.push((revision) => api.chooseTheme(selected, revision, lookProject));
     // The page on screen keeps the tried theme until the new one replaces it; a page that loads
     // meanwhile is the new one, with the real theme, and must not get the tried one again.
     tried.current++;
@@ -248,7 +238,7 @@ export function FirstLook({
         ) : (
           <p className={cx(SMITHS, "mt-2 max-w-full")}>
             {pictureStep
-              ? `I have no real photographs that suit ${choices.subject ?? "your app"} yet. What may I use instead?`
+              ? `I have no real photographs that suit ${choices.subject ?? "your app"} yet. What may I use instead?${choices.made === "after" ? " I make the pictures in the background, and they are ready within a few minutes." : ""}`
               : choices.themes?.length
                 ? `Hi, I’m Smith. I chose a look for ${choices.subject ?? "your app"}. Try the others in the preview.`
                 : "Hi, I’m Smith. Let’s give your app a look."}
@@ -260,7 +250,7 @@ export function FirstLook({
           <fieldset disabled={closing}>
             <ThemeCards
               themes={project.themes}
-              preset={selectedFont ? "" : selected}
+              preset={selected}
               inUse={preset}
               best={best}
               {...(subject ? { subject } : {})}

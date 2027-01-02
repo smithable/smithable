@@ -1015,11 +1015,11 @@ export function App() {
   const [presentedProject, setPresented] = useState<string>();
   const presented = presentedProject === projectKey;
   // Smith's walk through the preview after Show me the app (T3184): the stop he is at, until it
-  // ends or the person acts; the look picker and the guide wait for it.
+  // ends or the person acts; the guide waits for it.
   const [walkAt, setWalkAt] = useState<number>();
   const walking = walkAt !== undefined;
   const walkWanted = useRef(false);
-  // The walk ran: the guide opens Behavior as it starts, after the look picker if that comes.
+  // The walk ran: the guide opens Behavior as it starts.
   const walked = useRef(false);
   const initialLook = Boolean(
     project &&
@@ -1027,7 +1027,6 @@ export function App() {
       !overlaid &&
       !walking &&
       !welcome.pending &&
-      (welcome.lookFirst || presented || !firstVisit) &&
       project.lookProject &&
       project.revision &&
       spec.ux &&
@@ -1403,7 +1402,7 @@ export function App() {
       welcome.pending ||
       initialLook ||
       pickingLook ||
-      (welcome.lookFirst &&
+      (welcome.introduced &&
         firstVisit &&
         !guided &&
         welcomeInputPaused({ overlaid, walking, presented, guideStarted })),
@@ -1538,7 +1537,7 @@ export function App() {
     if (
       !firstVisit ||
       welcome.pending ||
-      (welcome.lookFirst && initialLook) ||
+      initialLook ||
       pickingLook ||
       decided.current === projectKey ||
       !spec.ir
@@ -1549,15 +1548,7 @@ export function App() {
       return setPresented(projectKey);
     setLayer("overlay");
     show.start();
-  }, [
-    firstVisit,
-    welcome.pending,
-    welcome.lookFirst,
-    initialLook,
-    spec.ir,
-    pickingLook,
-    projectKey,
-  ]);
+  }, [firstVisit, welcome.pending, initialLook, spec.ir, pickingLook, projectKey]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the preview is up, the overlay is closed and Smith's walk is over
   useEffect(() => {
     if (
@@ -1888,7 +1879,7 @@ export function App() {
         asked={asked}
         onAsked={offered.taken}
         onTyped={offered.pass}
-        introduced={welcome.lookFirst}
+        introduced={welcome.introduced}
         sharedDraft={sharedDraft}
         draftKey={draftKey}
         draftFrom={draftFrom}
@@ -2086,7 +2077,7 @@ export function App() {
   const lookRight = !narrow && !floating && slotOf("smith") === 0;
   const hintsPaused = Boolean(
     welcome.pending ||
-      (welcome.lookFirst && ((!guided && firstVisit) || overlaid || pickingLook || guiding)),
+      (welcome.introduced && ((!guided && firstVisit) || overlaid || pickingLook || guiding)),
   );
   const shownHint = hintsPaused ? undefined : hint.active;
   const hintAt = (at: Hint | readonly Hint[]) => (

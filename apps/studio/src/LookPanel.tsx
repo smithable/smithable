@@ -15,7 +15,7 @@ import {
   ShowBadgesHere,
   startingKind,
 } from "./AiBadge";
-import { api, type PictureStyles, type Project } from "./api";
+import { api, type LookChoices, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import { openMenuPage as openMenuPageOf } from "./builder/menu-page";
 import {
@@ -236,6 +236,18 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject, session]);
+  // The themes that suit the app, as the first look had them; none locally.
+  const [choices, setChoices] = useState<LookChoices>({});
+  useEffect(() => {
+    let active = true;
+    api.lookChoices(lookProject).then(
+      (result) => active && setChoices(result),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [lookProject]);
   // The hosted service's licensed styles that can dress every slot; none locally.
   const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
   const slots = pictures?.slots;
@@ -859,6 +871,8 @@ export function LookPanel({
               themes={project.themes}
               preset={draft.preset ?? preset}
               inUse={preset}
+              {...(choices.themes ? { best: choices.themes } : {})}
+              {...(choices.subject ? { subject: choices.subject } : {})}
               onChoose={choose}
             />
           </ThemeList>

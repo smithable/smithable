@@ -1,7 +1,7 @@
 // Smith's walk through the preview after "Show me the app" (T3184), in the Studio walk, on the
 // CRM example as a new app: scripts/test-studio.mjs, or scripts/first-look-browser.mjs alone.
 import assert from "node:assert/strict";
-import { asNewApp } from "./first-look-checks.mjs";
+import { asNewApp, pastPicker } from "./first-look-checks.mjs";
 
 const PREVIEW = 'iframe[title="App preview"]';
 
@@ -10,6 +10,7 @@ async function startWalk(browser, base, P) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await asNewApp(page);
   await page.goto(base);
+  await pastPicker(page, { timeout: 30000 * P });
   const overlay = page.getByRole("dialog", { name: /^Smith presents / });
   await overlay.locator('[data-part="app"]').waitFor({ timeout: 30000 * P });
   await overlay
@@ -33,13 +34,9 @@ async function previewOn(page, path, P) {
   throw new Error(`the preview has loaded ${at}, not ${path}`);
 }
 
-/** The walk is over: the look picker first, then the guide, which starts in Behavior. */
+/** The walk is over: then the guide, which starts in Behavior. */
 async function guideInBehavior(page, P) {
   await page.locator("[data-walk-card]").waitFor({ state: "detached", timeout: 5000 * P });
-  await page
-    .getByRole("dialog", { name: "Choose a look", exact: true })
-    .getByRole("button", { name: "Cancel", exact: true })
-    .click({ timeout: 20000 * P });
   await page
     .locator("[data-guide-card]")
     .first()
@@ -91,7 +88,7 @@ export async function checkSmithWalk(browser, base, { P = 1, failed } = {}) {
     assert.equal(
       await page.getByRole("dialog", { name: "Choose a look", exact: true }).count(),
       0,
-      "the look picker opened during the walk",
+      "the look picker came back during the walk",
     );
     assert.equal(
       await page.locator("[data-guide-card]").count(),
@@ -145,6 +142,7 @@ async function checkWayOn(browser, base, P, failed) {
       held ? route.fulfill({ status: 500, body: "" }) : route.continue(),
     );
     await page.goto(base);
+    await pastPicker(page, { timeout: 30000 * P });
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });
     // Four loads, eight seconds each.
     await overlay

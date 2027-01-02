@@ -24,7 +24,7 @@ import { Client } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/d
 import { StreamableHTTPClientTransport } from "../packages/cli/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js";
 import { failedStep, failureNotes, shownAlerts } from "./failure-notes.mjs";
 import { startFakeModel } from "./fake-model.mjs";
-import { asNewApp, checkFirstLook } from "./first-look-checks.mjs";
+import { asNewApp, checkFirstLook, pastPicker } from "./first-look-checks.mjs";
 import { listening } from "./gate-ports.mjs";
 import { heldRoute } from "./held-route.mjs";
 import { saveNotFoundTrace } from "./not-found-trace.mjs";
@@ -1228,6 +1228,8 @@ try {
         await fresh.addInitScript(() => localStorage.setItem("smithable:smith", "floating"));
         await asNewApp(fresh);
         await fresh.goto(base);
+        // The look picker comes first (T7173).
+        await pastPicker(fresh, { timeout: 30000 * P });
         // A new project: Smith presents it on the overlay, Studio behind it (smith-first.md
         // §12.1), very shortly, in one part (T2347); Skip closes it into his floating panel, then
         // the guide.
@@ -1247,11 +1249,6 @@ try {
           throw new Error("Studio behind the overlay is not inert");
         await overlay.getByRole("button", { name: "Skip", exact: true }).click();
         await overlay.waitFor({ state: "detached" });
-        // The look picker comes after Smith's overlay (T2465), the guide after it.
-        await fresh
-          .getByRole("dialog", { name: "Choose a look", exact: true })
-          .getByRole("button", { name: "Cancel", exact: true })
-          .click();
         await fresh
           .getByRole("complementary", { name: "Smith" })
           .locator('[data-part="app"]')

@@ -59,8 +59,8 @@ export function voiceWelcome({
   return {
     pending,
     visible: pending && !actionable,
-    // For the project introduced on this screen, the look comes before its presentation.
-    lookFirst: enabled && completed === key,
+    // The project introduced on this screen: Smith does not greet again.
+    introduced: enabled && completed === key,
   };
 }
 

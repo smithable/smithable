@@ -99,6 +99,12 @@ export function PictureKindCards({
                   {shown
                     ? (aiBadge !== undefined && badgeLine(aiBadge, kind)) || LINES[kind]
                     : `For this app: ${BADGE_WORDS.notYet}.`}
+                  {shown && shown.kept > 0 && (
+                    <span className="block">
+                      {shown.kept} of your own{" "}
+                      {shown.kept === 1 ? "picture stays" : "pictures stay"}.
+                    </span>
+                  )}
                 </span>
               </span>
             </button>

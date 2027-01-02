@@ -465,6 +465,8 @@ export interface LookChoices {
   subject?: string;
   /** Real photographs fit every place, or Studio asks which kind may stand in. */
   photographs?: "fit" | "missing";
+  /** The pictures of the chosen kind are made after Keep, in the background: the question says so. */
+  made?: "after";
   /** One subject in each AI kind, shown beside the question. */
   examples?: { kind: PictureKind; src: string; alt: string }[];
 }
@@ -827,12 +829,12 @@ export const api = {
     return quiet ? change(result) : changing(result);
   },
   // The first-look picker coordinates its own preview wait.
-  /** A theme, and with a suggested look its body face: one setTheme, one step to undo. */
-  chooseTheme: (preset: string, revision: string, lookProject: string, font?: string) =>
+  /** A theme: one setTheme, one step to undo. */
+  chooseTheme: (preset: string, revision: string, lookProject: string) =>
     change(
       sendChange("/api/op", {
         name: "setTheme",
-        args: { preset, ...(font ? { font } : {}) },
+        args: { preset },
         expectedRevision: revision,
         lookProject,
       }),

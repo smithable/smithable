@@ -1,4 +1,5 @@
 // Read-only cards for the app's own library subjects. Applying still uses setPictureStyle.
+import type { PictureKind } from "@smithable/core";
 import {
   currentHashes,
   type LibraryVersion,
@@ -16,6 +17,8 @@ export interface PictureStyleCard {
   id: string;
   name: string;
   line: string;
+  /** The library's own word for what the style is. */
+  kind?: PictureKind;
   kept: number;
   total: number;
   generated: number;
@@ -85,6 +88,7 @@ export function pictureStyleCards(
       id: style.id,
       name: words?.name ?? style.id,
       line: words?.line ?? "",
+      ...(style.kind ? { kind: style.kind } : {}),
       kept: plan.kept.length,
       total: entries.length,
       generated:
