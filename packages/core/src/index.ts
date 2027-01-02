@@ -475,6 +475,7 @@ export {
   verificationBefore,
 } from "./verification.js";
 export { visitorChoiceReads } from "./visitor-choices.js";
+export { untoldVisitors } from "./visitor-mail.js";
 export {
   type ClosedRecords,
   closedRecords,

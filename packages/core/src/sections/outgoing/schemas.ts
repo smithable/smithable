@@ -11,7 +11,7 @@ export const toArgSchema = {
 export const recipientArgSchema = {
   type: "string",
   description:
-    'For mail, push and sms: "owner", a role (admin), a field that refers to User (assignee), an email field of the record (email, for mail) or a phone field (phone, for sms), one reference away (customer.email), or a list field and then the owner or an address of each of its records (bookings.owner). For a list mail: a role that reads every record of the model.',
+    'For mail, push and sms: "owner", a role (admin), a field that refers to User (assignee), an email field of the record (email, for mail) or a phone field (phone, for sms), one reference away (customer.email), or a list field and then the owner or an address of each of its records (bookings.owner). An address or number that a visitor types is not sent to when the visitor adds the record. For a list mail: a role that reads every record of the model.',
 };
 
 export const named = refTo(

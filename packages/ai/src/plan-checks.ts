@@ -8,11 +8,13 @@
 // what was already so before the plan is not this plan's doing.
 import {
   type AuthIR,
+  article,
   humanize,
   type ModelIR,
   modelAccess,
   type ProjectFiles,
   type SpecIR,
+  untoldVisitors,
   validateAuth,
   validateSpec,
 } from "@smithable/core";
@@ -43,6 +45,7 @@ export function planWarnings(
       ownerlessNotices(now.ir, now.auth),
       was.ir ? ownerlessNotices(was.ir, was.auth) : [],
     ),
+    ...brought(untoldNotices(now.ir, now.auth), was.ir ? untoldNotices(was.ir, was.auth) : []),
     ...brought(unfillable(now.ir), was.ir ? unfillable(was.ir) : []),
     ...titleForHeading(request, operations),
     ...noticeLeftOut(was.ir, now.ir, request),
@@ -72,6 +75,15 @@ function ownerlessNotices(ir: SpecIR, auth: AuthIR | undefined): string[] {
     return [
       `The mail ${entry.name} goes to the ${what}'s owner, but a ${what} a visitor sends has no owner, so no mail goes out for those. Send it to a role, like the administrators, or to an address instead.`,
     ];
+  });
+}
+
+/** A message to an address or number on a record visitors make: the app sends none to what they type (T7337). */
+function untoldNotices(ir: SpecIR, auth: AuthIR | undefined): string[] {
+  if (!auth) return [];
+  return untoldVisitors(ir, auth).map(({ entry, model }) => {
+    const what = humanize(model.name).toLowerCase();
+    return `A visitor who sends ${article(what)} gets nothing from ${entry.name}: the app writes to no address or number that a visitor types, so that nobody can make it write to a stranger. It goes only for ${article(what)} that somebody signed in adds. To reach the customer, let it go when the staff run an action on the ${what} instead.`;
   });
 }
 

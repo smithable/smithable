@@ -1,0 +1,34 @@
+// Mail no visitor gets (docs/design/integrations.md §4.1b): the app never mails or texts an address
+// or a number a visitor types, as a form would otherwise send anyone's words anywhere. An entry about
+// a new record that goes to one is right for what a signed-in person adds, and silent for a visitor:
+// the draft, a plan and Studio's mail window ask here, so none of them promises it.
+import { modelAccess } from "./access.js";
+import type { AuthIR } from "./auth.js";
+import { channelsOf, type ModelIR, type OutgoingIR, type SpecIR } from "./ir.js";
+
+/** Whether the entry goes to an address or a number that is no user's own. */
+function toWritten(o: OutgoingIR, model: ModelIR): boolean {
+  const to = o.recipient;
+  if (!channelsOf(o) || !to) return false;
+  if (to.kind === "owner") return model.ownerKind === "address";
+  const at = to.kind === "list" ? to.each : to;
+  return at.kind === "field" && at.via !== "user";
+}
+
+/**
+ * The entries that tell a visitor nothing of a record they add, with the record's model. One held
+ * for its payment is told of when that came, by the app and not the visitor: it goes.
+ */
+export function untoldVisitors(
+  ir: SpecIR,
+  auth: AuthIR | undefined,
+): { entry: OutgoingIR; model: ModelIR }[] {
+  return ir.outgoing.flatMap((entry) => {
+    if (!("event" in entry.when) || entry.when.event !== "created") return [];
+    const on = entry.when.model;
+    const model = ir.models.find((m) => m.name === on);
+    if (!model || model.heldByPayment || !toWritten(entry, model)) return [];
+    // Without an auth file nobody signs in: whoever adds a record is a visitor.
+    return !auth || modelAccess(model, auth).create.public ? [{ entry, model }] : [];
+  });
+}

@@ -329,6 +329,21 @@ export function queueMail(
 }
 
 /**
+ * Whom a role's mail goes to. In development, while nobody has the role, the account its sign-in
+ * button would make: a form tried before anyone has signed in then leaves the mail in the Outbox.
+ * Never where mail leaves the machine, nor in a release.
+ */
+export function roleMail(
+  people: Recipient[],
+  role: string | undefined,
+  domain: string,
+): (Recipient & { role?: string | null })[] {
+  if (people.length || !role || !import.meta.env.DEV || mailConfigured()) return people;
+  const name = `dev-${role}`.toLowerCase();
+  return [{ id: name, email: `${name}@${domain}`, role }];
+}
+
+/**
  * Says in Activity, in the change's transaction, that a mail for a role had nobody to go to: no
  * user has the role yet, as before the first sign-in. It is not sent later, and to nobody else.
  */
