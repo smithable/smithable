@@ -7,8 +7,6 @@ import type { Step } from "./draft-access.js";
 export interface Refusal {
   step: Step;
   message: string;
-  /** How many steps were applied before closed days were refused (connectsOther): later ones may rename the model. */
-  at?: number;
 }
 
 export const isNotice = (step: Step) => step.op === "addOutgoing";

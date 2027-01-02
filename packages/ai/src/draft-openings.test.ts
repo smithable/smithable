@@ -129,8 +129,9 @@ const told = (why: string, option: string) => [
     options: [option],
   },
 ];
-const LOG =
-  "customers would read the notes of Opening, which the app may also use for something else";
+const READS = "where customers read the note of the one that holds";
+const LOG = "nobody has said that openings are the shop's closed days";
+const CONNECT = `Connect openings to the page Order, ${READS}`;
 
 test("the model is told how closed days stop orders, and what it connects is kept", async () => {
   const made = await drafted([...bakery(undefined, ["Product"]), connect]);
@@ -147,8 +148,8 @@ test("nothing is connected by code, whatever the description says", async () => 
   for (const model of [undefined, fields]) {
     const made = await drafted(bakery(model, ["Product"]));
     expect(read(made.files).opening).toBeUndefined();
-    expect(made.assumptions).toBeUndefined();
     // A person is offered it where there is a model that could be the one.
+    expect(made.assumptions).toEqual(model && told(LOG, CONNECT));
     expect(notes(made.files).includes("opening-unconnected")).toBe(model !== undefined);
   }
 });
@@ -171,8 +172,8 @@ test.each([
       expect(read(made.files).opening).toBeUndefined();
       expect(made.assumptions).toEqual(
         told(
-          `anyone who signs up may ${said} openings, and so open or close the shop`,
-          `Let only staff ${said} openings, then connect them to the page Order`,
+          `anyone who signs up may ${said} openings, and could then open or close the shop`,
+          `Let only staff ${said} openings, then connect them to the page Order, ${READS}`,
         ),
       );
       expect(notes(made.files)).toContain("opening-unconnected");
@@ -198,24 +199,30 @@ test.each([
     [connect, op("renameField", { model: "Opening", from: "note", to: "incident" })],
   ],
   ["renamed to it", [incident, op("renameModel", { from: "Incident", to: "Opening" }), connect]],
-  [
-    "put in the place of the one setOrder made",
-    [
-      connect,
-      op("setOrder", { page: "order", opening: "none" }),
-      op("renameModel", { from: "Opening", to: "Old" }),
-      incident,
-      op("renameModel", { from: "Incident", to: "Opening" }),
-      op("setOrder", { page: "order", opening: "Opening", lead: 30 }),
-    ],
-  ],
 ])("a log is not connected in a draft: %s", async (_, steps) => {
   const made = await drafted([...bakery(undefined, ["Product"]), ...steps]);
   // Every step but the refused connection was one that could be made.
   const given = steps.filter((s) => s.op !== "setOrder");
   expect(made.operations).toEqual(expect.arrayContaining(given));
   expect(read(made.files).opening).toBeUndefined();
-  expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  expect(made.assumptions).toEqual(told(LOG, CONNECT));
+});
+
+test("a log put in the place of the model setOrder made is not connected", async () => {
+  const steps = [
+    connect,
+    op("setOrder", { page: "order", opening: "none" }),
+    op("renameModel", { from: "Opening", to: "Old" }),
+    incident,
+    op("renameModel", { from: "Incident", to: "Opening" }),
+    op("setOrder", { page: "order", opening: "Opening", lead: 30 }),
+  ];
+  const made = await drafted([...bakery(undefined, ["Product"]), ...steps]);
+  expect(made.operations).toEqual(expect.arrayContaining(steps.filter((s) => s.op !== "setOrder")));
+  expect(read(made.files).opening).toBeUndefined();
+  // Both are there, and which is which is the person's to say.
+  expect(made.assumptions?.[0]?.chosen).toContain("closed days: olds or openings.");
+  expect(made.assumptions?.[0]?.options).toHaveLength(2);
 });
 
 test("a log of any other name is not connected in a draft either", async () => {
@@ -225,7 +232,7 @@ test("a log of any other name is not connected in a draft either", async () => {
     op("setOrder", { page: "order", opening: "Incident", lead: 30 }),
   ]);
   expect(read(made.files).opening).toBeUndefined();
-  expect(made.assumptions?.[0]?.chosen).toContain("would read the notes of Incident");
+  expect(made.assumptions?.[0]?.chosen).toContain("nobody has said that incidents are");
   // The rest of the step is made.
   expect(made.operations?.at(-1)).toEqual(op("setOrder", { page: "order", lead: 30 }));
 });
@@ -235,50 +242,81 @@ test("a log that is not connected stays as it was: its choice, and who reads it"
   const shop = bakery(fields, ["Product", "Opening"]);
   const without = await drafted(shop);
   const made = await drafted([...shop, connect]);
-  expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  expect(made.assumptions).toEqual(told(LOG, CONNECT));
   expect(made.files).toEqual(without.files);
   expect(read(made.files).visitors).toEqual(["Product", "Opening"]);
 });
 
-test("the person is told of refused closed days, whatever the log is called in the end", async () => {
+test("the person is told by what stands in the finished draft, whatever was asked on the way", async () => {
   const shop = [...bakery(undefined, ["Product"]), log, connect];
   const renamed = op("renameModel", { from: "Opening", to: "Incident" });
   const made = await drafted([...shop, renamed]);
-  expect(made.operations).toContainEqual(renamed);
-  expect(made.assumptions?.[0]?.chosen).toContain("would read the notes of Incident");
+  expect(made.assumptions?.[0]?.chosen).toContain("nobody has said that incidents are");
   // Connected, taken off and connected again in the same words.
   const off = op("setOrder", { page: "order", opening: "none" });
   const again = await drafted([...bakery(undefined, ["Product"]), connect, off, connect]);
   expect(read(again.files).opening).toBeUndefined();
-  expect(again.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  expect(again.assumptions).toEqual(told(LOG, CONNECT));
+  // Refused for its hours: there is no model, so nothing to choose.
+  const wrong = op("setOrder", { page: "order", opening: "Opening", hours: "whenever" });
+  const none = await drafted([...bakery(undefined, ["Product"]), wrong]);
+  expect(none.operations).not.toContainEqual(wrong);
+  expect(none.assumptions).toBeUndefined();
 });
 
-test("closed days refused for another reason are no log that customers would read", async () => {
-  const wrong = op("setOrder", { page: "order", opening: "Opening", hours: "whenever" });
-  const made = await drafted([...bakery(undefined, ["Product"]), wrong]);
-  expect(made.operations).not.toContainEqual(wrong);
-  expect(read(made.files).models).not.toContain("Opening");
-  expect(made.assumptions).toBeUndefined();
+test("two order pages and two logs: each page is told of, and the person says which log", async () => {
+  const made = await drafted([
+    ...bakery(undefined, ["Product"]),
+    op("addOrderPage", { page: "menu", from: "Product", into: "Order", ask: ["name", "wanted"] }),
+    log,
+    incident,
+    op("setPublic", { pages: ["order", "menu"], create: ["Order", "Opening"] }),
+    connect,
+    op("setOrder", { page: "menu", opening: "Incident" }),
+  ]);
+  expect(made.files["smithable.yml"]).not.toContain("opening:");
+  expect(made.operations).toContainEqual(incident);
+  const page = (name: string) => ({
+    part: "pages",
+    question: "Do closed days stop orders?",
+    chosen: `Closed days do not stop orders on the page ${name} yet: visitors may add openings, and could then open or close the shop, and nobody has said which are the shop's closed days: openings or incidents.`,
+    options: [
+      `Let only staff add openings, look through those already there, then connect them to the page ${name}, ${READS}`,
+      `Connect incidents to the page ${name}, ${READS}`,
+    ],
+  });
+  expect(made.assumptions).toHaveLength(2);
+  expect(made.assumptions).toEqual(expect.arrayContaining([page("Order"), page("Menu")]));
+  // One page with its own, and a log beside it: the other page is told of the log.
+  const one = await drafted([
+    ...bakery(undefined, ["Product"]),
+    op("addOrderPage", { page: "menu", from: "Product", into: "Order", ask: ["name", "wanted"] }),
+    connect,
+    incident,
+  ]);
+  expect(read(one.files).opening?.model).toBe("Opening");
+  expect(one.assumptions?.map((a) => a.chosen)).toEqual([
+    "Closed days do not stop orders on the page Menu yet: nobody has said that incidents are the shop's closed days.",
+  ]);
 });
 
 test("a log that visitors may add to is never offered as it is", async () => {
   const shop = bakery(undefined, ["Product"]);
   const visitors = op("setPublic", { create: ["Order", "Opening"] });
-  const reads = ", where customers read the note of the one that holds";
-  const so = "openings, and so open or close the shop";
+  const so = "openings, and could then open or close the shop";
   const made = await drafted([...shop, log, visitors, connect]);
   expect(made.operations).toContainEqual(visitors);
   expect(made.assumptions).toEqual(
     told(
-      `visitors may add ${so}, and ${LOG}`,
-      `Let only staff add openings, look through those already there, then connect them to the page Order${reads}`,
+      `visitors may add ${so}`,
+      `Let only staff add openings, look through those already there, then connect them to the page Order, ${READS}`,
     ),
   );
   const both = await drafted([...shop, log, visitors, connect, ...member("write"), anyone]);
   expect(both.assumptions).toEqual(
     told(
-      `visitors may add ${so}, and anyone who signs up may change ${so}, and ${LOG}`,
-      `Let only staff add and change openings, look through those already there, then connect them to the page Order${reads}`,
+      `visitors may add ${so}, and anyone who signs up may change ${so}`,
+      `Let only staff add and change openings, look through those already there, then connect them to the page Order, ${READS}`,
     ),
   );
 });
@@ -291,7 +329,7 @@ test("refused closed days go back to the model, and one that setOrder makes inst
   expect(made.assumptions).toBeUndefined();
 });
 
-test("a log that anyone who signs up may write: both reasons, and the safe offer alone", async () => {
+test("a log that anyone who signs up may write: the safe offer alone", async () => {
   const made = await drafted([
     ...bakery(fields, ["Product"]),
     connect,
@@ -301,8 +339,8 @@ test("a log that anyone who signs up may write: both reasons, and the safe offer
   expect(read(made.files).opening).toBeUndefined();
   expect(made.assumptions).toEqual(
     told(
-      `anyone who signs up may add openings, and so open or close the shop, and ${LOG}`,
-      "Let only staff add openings, then connect them to the page Order, where customers read the note of the one that holds",
+      "anyone who signs up may add openings, and could then open or close the shop",
+      `Let only staff add openings, then connect them to the page Order, ${READS}`,
     ),
   );
 });
@@ -346,7 +384,7 @@ test("a draft written as whole files keeps only the connection its starter had",
   // The model wrote it: there is no step to show whose it is.
   const made = await written(without, connect);
   expect(read(made.files).opening).toBeUndefined();
-  expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  expect(made.assumptions).toEqual(told(LOG, CONNECT));
   // The starter's own, used as a log too, or by a page that did not go by it.
   for (const steps of [
     [page],

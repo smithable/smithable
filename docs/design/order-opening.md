@@ -174,7 +174,7 @@ take its place.
 3. **A person decides the rest.** `validate` notes an order page with no `opening` beside
    a model that has the shape for one, and offers `setOrder`. The note says that
    customers will read the text of the record that holds. This is also the way back after
-   step 2, and all that ever happens to a log of incidents.
+   step 2. That note and the sentence below are all that ever happens to a log of incidents.
 
 Visitors never hold the key. `validate` refuses an `opening` whose model is in
 `public.read` or `public.create`, or an app without sign-in, as an error: a draft cannot
@@ -184,32 +184,36 @@ it while it is in `public.create`, since records visitors made would open and cl
 shop. It lets the choice be empty, so that a message can stand alone. In an app that runs,
 `validate` warns where step 2's second test fails, and changes nothing.
 
-**What the person is told.** Each page that step 2 disconnected, or that was refused a
-model and goes by none in the end, gets one sentence, by the name the model has then, first
-among the draft's choices, with the page and the reason:
+**What the person is told** is read from the finished draft, not from how it was made.
+For each order page that goes by nothing, while a model with the shape of openings stands
+in the draft that no order page goes by, one sentence comes first among the draft's
+choices. It is the same pair that `validate` notes, found by the same function. It gives
+the page, the model and why they are not connected:
 
 - *Not only staff hold the key.* “Closed days do not stop orders on the page Order yet:
-  anyone who signs up may add openings, and so open or close the shop.” It names the
-  rights that are held: add, change or delete. The offer: let only staff do that, then
-  connect them.
-- *The model is not `setOrder`'s own.* “Closed days do not stop orders on the page Order
-  yet: customers would read the notes of Opening, which the app may also use for something
-  else.” The offer: connect it all the same.
-- *Visitors may add to a log.* Their right is named first, as “visitors may add openings,
-  and so open or close the shop”, and the offer says to look through the records already
-  there before they are connected.
-- *Both.* One sentence with both reasons, the rights first. The only offer is the first
-  one, and it says that customers will read the notes. “Connect it all the same” is never
-  offered while anyone who signs up holds the key.
+  anyone who signs up may add openings, and could then open or close the shop.” It names
+  the rights that are held: add, change or delete. Where visitors may add to the model,
+  they are named first. The offer: let only staff do that, look through what visitors may
+  have added, then connect them.
+- *Nobody has said what the model is.* “Closed days do not stop orders on the page Order
+  yet: nobody has said that openings are the shop's closed days.” The offer: connect them.
+- *Several such models.* The sentence names them all, with the rights held on each, and
+  there is one offer for each. The person chooses; nothing is guessed.
+
+Every offer says that customers will read the note of the one that holds. A plain “connect”
+is never offered for a model that anyone but staff may write in.
+
+This tells of every such model, asked for or not, in every way of drafting. A model of
+another shape that a `setOrder` named is not found this way.
 
 Connecting later says both things again, whoever asks for it and by whatever way. The
 answer to `setOrder --opening` on a model that is there names what customers will read,
 and, while the rights are open, that anyone who signs up can open or close the shop.
 
 A page that stays connected gets none. The draft's own choices may say that closed days
-stop orders, which is then untrue. They are not searched for words. Where step 2
-disconnected a page, the draft's choices about pages are left out, and its sentence stands
-in their place: a choice too few is a smaller fault than a wrong promise.
+stop orders, which is then untrue. They are not searched for words. Where a page is told
+of, the draft's choices about pages are left out, and the sentence stands in their place: a
+choice too few is a smaller fault than a wrong promise.
 
 Left out on purpose:
 
@@ -223,7 +227,8 @@ Done when these hold: the six saved drafts of shops that close stay connected an
 unchanged by step 2; a draft with open sign-up is not connected and says so, for each of
 the three rights, whoever connected it and in every way of drafting; a log of incidents
 with the four fields is not connected in a draft, with a page or without, named `Opening`
-or not and whatever the description says; where both checks fail, both reasons are said
-and only the safe offer is made; a draft cannot add the model to `public.create` before or
+or not and whatever the description says; where others than staff may write in it, only the
+safe offer is made; with two order pages and two logs, each page is told of and both logs
+are named; a draft cannot add the model to `public.create` before or
 after connecting; and in one new draft of a shop that closes, run as an app, an order for
 the closed day is refused.

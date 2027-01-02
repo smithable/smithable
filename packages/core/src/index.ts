@@ -308,7 +308,7 @@ export {
   snake,
   words,
 } from "./naming.js";
-export { OPENING_FIELDS } from "./opening-model.js";
+export { OPENING_FIELDS, unconnectedOpenings } from "./opening-model.js";
 export type { AnyOperation, ArgRef, Effect, OperationArgs } from "./operation.js";
 export { convertsField, forModels, OperationError, refusedArgs } from "./operation.js";
 export { linkedSections, pageModel, pageModels, partSections, patternInfo } from "./patterns.js";

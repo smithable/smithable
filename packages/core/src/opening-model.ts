@@ -1,6 +1,6 @@
 // The staff's model of openings and closings (docs/design/order-opening.md), read by its fields'
 // kinds and never their names: what an order page's `opening` takes, and what comes close to it.
-import type { FieldIR, ModelIR } from "./ir.js";
+import type { FieldIR, ModelIR, PageIR, SpecIR } from "./ir.js";
 
 /** The fields of the model `setOrder --opening` makes, as it writes them. */
 export const OPENING_FIELDS = {
@@ -54,5 +54,20 @@ export function openingModel(
     parts: { state: state.name, from: from.name, until: until.name, note: note.name },
     fits: rest && empty,
     state: rest && !empty,
+  };
+}
+
+/**
+ * The order pages that go by nothing, and the models that could say when the shop is closed but
+ * that no order page goes by: orders for the days in them come in all the same.
+ */
+export function unconnectedOpenings(ir: SpecIR): { pages: PageIR[]; models: ModelIR[] } {
+  const used = ir.pages.map((p) => p.pattern.kind === "order" && p.pattern.opening?.model);
+  return {
+    pages: ir.pages.filter((p) => p.pattern.kind === "order" && !p.pattern.opening),
+    models: ir.models.filter((model) => {
+      const read = openingModel(model);
+      return (read?.fits || read?.state) && !used.includes(model.name);
+    }),
   };
 }
