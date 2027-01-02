@@ -68,6 +68,11 @@ test("an opening in the hour the clocks skip is not offered: the next one that i
   expect(next("2027-03-27T12:00:00Z", { sun: [[195, 225]] })).toBe("2027-04-04T00:15:00.000Z");
 });
 
+test("hours the clocks open a second time are the next opening, on the night they go back", () => {
+  // Helsinki, 31 October 2027: 04:00 becomes 03:00 at 01:00 UTC, in 02:30 to 03:30 once more.
+  expect(next("2027-10-31T00:45:00Z", { sun: [[150, 210]] })).toBe("2027-10-31T01:00:00.000Z");
+});
+
 test("the earliest wanted time is the lead from now, or when the hours next open after it", () => {
   // Asked at 11:01, 20 minutes ahead: 11:25, on a five-minute step.
   expect(earliest("2026-10-12T08:01:00Z", 20)).toBe("2026-10-12T08:25:00.000Z");

@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 
 const path: string = "../templates/src/kit/order-opening.ts";
-const { ordering, hoursChange } = await import(path);
+const { ordering } = await import(path);
+const hoursPath: string = "../templates/src/kit/hours.ts";
+const { hoursChange } = await import(hoursPath);
 const at = (time: string) => new Date(`2027-01-01T${time}:00Z`);
 const hours = { fri: [[660, 1200]], mon: [[660, 1200]] };
 const row = (

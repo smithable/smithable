@@ -1,7 +1,7 @@
 // Smithable app kit: the staff's side of opening and closing for orders (docs/design/order-opening.md):
 // what the sign shows, and which records a press on it writes. The rule itself is in order-opening.ts.
-import { type Hours, openAt } from "./hours";
-import { hoursChange, type Opening, ordering } from "./order-opening";
+import { type Hours, hoursChange, openAt } from "./hours";
+import { type Opening, ordering } from "./order-opening";
 import { dayAfter, instantOf, wallTime } from "./zoned";
 
 /** For how long a press holds: until the hours change, midnight, this time tomorrow, the next press. */

@@ -1,7 +1,6 @@
 // Smithable app kit: staff decisions take precedence over weekly hours. A message on
 // its own never opens or closes the shop. Only the current message goes to the menu.
-import { type Hours, openAt, wantedOpen } from "./hours";
-import { dayAfter, instantOf, wallTime } from "./zoned";
+import { type Hours, hoursChange, openAt, wantedOpen } from "./hours";
 
 /** A staff record: a decision to open or close, or without a state a message alone. */
 export interface Opening {
@@ -10,47 +9,6 @@ export interface Opening {
   from: Date;
   until: Date | null;
   note: string | null;
-}
-
-/** Find an actual change, skipping adjoining spans and checking both sides of a clock change. */
-export function hoursChange(hours: Hours, now: Date, zone?: string): Date | undefined {
-  const today = wallTime(now, zone).slice(0, 10);
-  const open = openAt(hours, now, zone);
-  // An entire span may be skipped on the day clocks go forward. Try the following week too.
-  for (let d = 0; d <= 14; d++) {
-    const date = dayAfter(today, d);
-    const day = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][
-      new Date(date).getUTCDay()
-    ] as string;
-    const spans = hours[day];
-    if (!spans?.length) continue;
-    const start = +instantOf(`${date}T00:00`, zone);
-    const end = +instantOf(`${dayAfter(date, 1)}T00:00`, zone);
-    const candidates = spans.flat().map((minute) => start + minute * 60_000);
-    if (end - start !== 86_400_000) {
-      // A boundary in a repeated hour happens twice. A jump across one may itself change state.
-      candidates.push(...spans.flat().map((minute) => end - (1440 - minute) * 60_000));
-      let low = 0;
-      let high = (end - start) / 60_000;
-      while (high - low > 1) {
-        const mid = Math.floor((high + low) / 2);
-        const wall = wallTime(new Date(start + mid * 60_000), zone);
-        if (Date.parse(`${wall}Z`) === Date.parse(date) + mid * 60_000) low = mid;
-        else high = mid;
-      }
-      candidates.push(start + high * 60_000);
-    }
-    for (const time of candidates.sort((a, b) => a - b)) {
-      if (
-        time > +now &&
-        time >= start &&
-        time <= end &&
-        openAt(hours, new Date(time), zone) !== open
-      )
-        return new Date(time);
-    }
-  }
-  return undefined;
 }
 
 export function ordering(
