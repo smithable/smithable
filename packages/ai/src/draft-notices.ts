@@ -7,6 +7,10 @@ import type { Step } from "./draft-access.js";
 export interface Refusal {
   step: Step;
   message: string;
+  /** What is wrong alone, without what the model is told to write instead. */
+  why?: string;
+  /** How many steps were applied before it. */
+  at?: number;
 }
 
 export const isNotice = (step: Step) => step.op === "addOutgoing";

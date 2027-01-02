@@ -21,6 +21,10 @@ import {
 import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
 
+const CLOSED_DAYS = "Do closed days stop orders?";
+/** Whether the person is told here that closed days stop no orders. */
+export const isClosedDays = ({ question }: Assumption) => question === CLOSED_DAYS;
+
 /** How a draft came to be: its applied steps, or the starter its files were written from. */
 type Made = { steps: Step[] } | { starter: ProjectFiles };
 
@@ -139,7 +143,7 @@ export function finishOpenings(
     else if (!why.length) why.push(`nobody has said that ${all[0]} are the shop's closed days`);
     return {
       part: "pages",
-      question: "Do closed days stop orders?",
+      question: CLOSED_DAYS,
       chosen: `Closed days do not stop orders on the page ${name} yet: ${why.join(", and ")}.`,
       options: offers.map((one) => one.option),
     };
