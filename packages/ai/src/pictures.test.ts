@@ -762,9 +762,27 @@ test("each record's own words choose its picture among the trade's; else none (T
   expect(plain.models.Product).toEqual([]);
 });
 
-test("where no record names a picture, only something with a price takes the trade's", () => {
-  const records = [["Beard Trim", "", ""]];
-  const priced = stallApp("A hair salon.", "price: money, ", records);
-  expect(priced.records?.Product?.map((e) => e?.id)).toEqual(["haircut"]);
-  expect(stallApp("A hair salon.", "", records).records?.Product).toEqual([undefined]);
+test("a record that names no picture gets none, not one of the trade's by its place", () => {
+  const picked = stallApp("A hair salon.", "price: money, ", [["Beard Trim", "", ""]]);
+  expect(picked.records?.Product).toEqual([undefined]);
+});
+
+test("a mark is the trade's, not what a sentence about oneself names (T7338)", () => {
+  const marks = [
+    entry("logo-drop", "logo", ["logo", "water", "plumbing"]),
+    entry("logo-laptop", "logo", ["logo", "computer", "laptop"]),
+  ];
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Lindqvist, description: A plumbing firm's website. }
+models: { Enquiry: { fields: { name: string! } } }
+pages: { enquiries: { crud: Enquiry } }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  for (let n = 0; n < 4; n++) {
+    const description = `We are plumbers ${n} and I am not good with computers.`;
+    expect(pickPictures(marks, { description, ir }).logo?.id).toBe("logo-drop");
+  }
 });

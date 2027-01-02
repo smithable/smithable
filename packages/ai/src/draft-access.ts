@@ -194,7 +194,7 @@ export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
 /**
  * A public page's button with no words of its own says "Get started", also when it opens an order
  * page or a form. Where the button names a page visitors open, or a part of one, it is given the
- * words for that: the page's title, a form's "Contact us", another part's own title. A button that
+ * words for that: the page's title, a part's own title, else for a form "Contact us". A button that
  * names nothing leads into the app and keeps "Get started". Decided by what is opened, never by a
  * name; written to the draft's texts, so no built app changes.
  */
@@ -218,11 +218,10 @@ export function nameButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
       const own = content?.pages[to.id];
       const part = partSections(to).find((s) => s.name === section.buttonSection);
       const partTitle = part && own?.sections?.[part.name]?.title;
+      const form = part?.kind === "contact" && part.form;
       const text = !section.buttonSection
         ? (own?.title ?? humanize(to.id))
-        : part?.kind === "contact" && part.form
-          ? LANGUAGE_DATA[content?.language ?? "en"].contactUs
-          : partTitle;
+        : (partTitle ?? (form ? LANGUAGE_DATA[content?.language ?? "en"].contactUs : undefined));
       if (text) texts[`pages.${page.id}.${section.name}.button`] = text;
     }
   }

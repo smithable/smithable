@@ -520,18 +520,27 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
         : heroCandidates.filter((entry) => subjectFit(entry, primaryWords) > 0),
     heroWords,
   );
-  const marks = fitting(
+  // A mark is the trade's: the draft's label first, then what the app says it is, and only then
+  // every word typed ("I am not good with computers" gave a plumber a laptop).
+  const markCandidates = () =>
     index.filter(
       (e) => (e.kind === "logo" || e.uses?.includes("logo")) && !e.tags.includes("monogram"),
-    ),
-    wordSet,
-  );
+    );
+  const ofTrade = [
+    businessRanking,
+    { said: businessWords(withoutAppName(appDescription, name)), spec: new Set<string>() },
+  ]
+    .map((ranking) => ({ ranking, found: fitting(markCandidates(), ranking) }))
+    .find(({ found }) => found.good.length);
+  const marks = ofTrade?.found ?? fitting(markCandidates(), wordSet);
+  const markWords = ofTrade?.ranking ?? wordSet;
   const appSamples = byDescription
     ? describedSamples
     : samples.filter((entry) => subjectFit(entry, named) > 0);
   return {
     heroes,
     marks,
+    markWords,
     wordSet,
     descriptionWords,
     heroWords,
@@ -560,6 +569,7 @@ export function pickPictures(
   const {
     heroes,
     marks,
+    markWords,
     wordSet,
     descriptionWords,
     heroWords,
@@ -626,16 +636,13 @@ export function pickPictures(
       // The model's own pictures first, then the trade's: only these are looked through.
       const candidates = [...new Set([...turned, ...fallback])].filter((e) => e.id !== hero?.id);
       const own = byRecord(candidates, rows);
-      // Where no record names a picture, the model's own subject still holds for all of them (a
-      // Room's rooms), and the trade's for things with a price (a salon's treatments); not for
-      // others (no loaf for a person). Where some do, one that names none takes the model's
-      // own, else none.
+      // One that names none takes a picture of the model's own subject (a Room's rooms), else
+      // none: the trade alone gives a haircut to "Beard Trim" by its place.
       const named = own.some(Boolean);
-      const priced = model.fields.some((f) => f.type.kind === "scalar" && f.type.name === "money");
       let next = 0;
       records[model.name] = own.map((picture) => {
         if (picture) return picture;
-        if (!ownSamples.length && (named || !priced)) return undefined;
+        if (!ownSamples.length) return undefined;
         const spare = named ? turned.filter((e) => !own.includes(e)) : turned;
         const list = spare.length ? spare : turned;
         return list[next++ % list.length];
@@ -649,7 +656,7 @@ export function pickPictures(
     }
   }
   if (hero) why[hero.id] = matched(hero, heroWords);
-  if (logo) why[logo.id] = matched(logo, wordSet);
+  if (logo) why[logo.id] = matched(logo, markWords);
   return {
     ...(hero ? { hero } : {}),
     ...(logo ? { logo } : {}),
