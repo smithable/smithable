@@ -381,13 +381,13 @@ admins: [owner@example.com]
     if (!ir || !auth) throw Error("the app is not valid");
     return brief(ir, auth)[0]?.text;
   };
-  const told = "Workers see every house, to choose one.";
+  const told = "Workers see every house, to choose one for an issue.";
   expect(said("pages: [issues], read: [House], create: [Issue]")).toContain(told);
   expect(said("pages: [issues], read: [House], write: [House], create: [Issue]")).not.toContain(
     told,
   );
   expect(said("pages: [issues], read: [House]")).not.toContain(told);
   expect(said("pages: [issues], read: [House, Trade], create: [Issue]")).toContain(
-    "Workers see every house and every trade, to choose from.",
+    "Workers see every house, to choose one for an issue. Workers see every trade, to choose one for an issue.",
   );
 });

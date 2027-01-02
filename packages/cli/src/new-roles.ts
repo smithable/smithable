@@ -6,6 +6,7 @@ import {
   type AuthIR,
   applyOperations,
   GRANT_KEYS,
+  listed,
   modelAccess,
   type ProjectFiles,
   type RoleIR,
@@ -24,6 +25,9 @@ const read = (files: Files) => {
   const text = files["smithable.auth.yml"] ?? "";
   return { ir, auth: ir && validateAuth({ path: "smithable.auth.yml", text }, ir).auth };
 };
+
+/** Said wherever a role lost something the draft had given it. */
+const GIVEN_BACK = "You can give it back under Who can.";
 
 /** The kinds of record a draft lets visitors read, all of each. */
 export function publicReading(files: Files): string[] {
@@ -60,7 +64,7 @@ const unread = (ir: SpecIR, auth: AuthIR, role: string, partly: boolean): string
     .map((model) => model.name);
 
 /**
- * What the default role loses of the kinds it cannot see: changing, deleting, and their actions.
+ * What a role loses of the kinds it cannot see: changing, deleting, and their actions.
  * `first`: steps that go before every other. No action left is the key left out, which the grant
  * of nothing would write as `actions: none`, their own records' buttons included: so the role is
  * emptied and given the rest again.
@@ -107,7 +111,8 @@ function without(
 
 /**
  * Whoever may change or delete everyone's records of a kind sees them, in a first build:
- * - a role someone is given (staff beside members) is granted the reading;
+ * - a role someone is given (staff beside members) is granted the reading; a button alone is no
+ *   reason to open them, so that is taken from it, and told;
  * - the default role is everyone who signs in: it gets back only the kinds the draft had let
  *   visitors read (`shown`), and of the others it changes and deletes only its own;
  * - and where anyone may sign up as a role that still changes everyone's, people join by
@@ -161,6 +166,21 @@ export function settledRoles(
       );
       const blind = unread(ir, auth, role.name, true).filter((kind) => granted.includes(kind));
       if (answered === undefined) sees(role, blind);
+      // What it still holds on records it does not see does nothing, and would begin to work with a
+      // yes to seeing them (T7335).
+      const still = unread(ir, auth, role.name, true).filter(
+        (kind) => may.includes(kind) && !(answered === undefined && granted.includes(kind)),
+      );
+      const gone = without(ir, role, still);
+      if (!gone.back.length) continue;
+      steps.unshift(...gone.first);
+      steps.push(...gone.steps);
+      assumptions.push({
+        part: "roles",
+        question: `What may ${role.name} not do yet?`,
+        chosen: `${role.name} may not ${listed(gone.back, "or")} for everyone, since they do not see those records. ${GIVEN_BACK}`,
+        options: [],
+      });
       continue;
     }
     const blind = unread(ir, auth, role.name, false).filter((kind) => may.includes(kind));
@@ -177,14 +197,14 @@ export function settledRoles(
     if (asked)
       asked = {
         ...asked,
-        chosen: `${asked.chosen} So ${only}.`,
+        chosen: `${asked.chosen} So ${only}. ${GIVEN_BACK}`,
         options: asked.options.map((o) => (o === SHARED_ANSWER ? `${o}, ${back}` : o)),
       };
     else
       assumptions.push({
         part: "roles",
         question: `May ${role.name} change everyone's ${taken.join(", ")} records?`,
-        chosen: `No, since they do not see them: ${only}.`,
+        chosen: `No, since they do not see them: ${only}. ${GIVEN_BACK}`,
         options: [`${role.name} may see everyone's ${taken.join(", ")} records, ${back}`],
       });
   }
