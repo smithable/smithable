@@ -121,6 +121,9 @@ export const ESSENTIAL = new Set([
   "addField",
   "addPage",
   "addLandingPage",
+  // The only page customers order on, and its hours and closed days (T7364).
+  "addOrderPage",
+  "setOrder",
   "setRoles",
   "setPublic",
   "setSignUp",
