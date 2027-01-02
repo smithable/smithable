@@ -139,7 +139,7 @@ export function inZone(
   const guessed = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir
     ?.app.timezone;
   const words =
-    /(?<![\w/])(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|(?:UTC|GMT)(?![+\u2212-]\d))(?![\w/])/g;
+    /(?<![\w/])(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|(?:UTC|GMT)(?!\s*[+\u2212\u2013-]\s*\d))(?![\w/])/g;
   return assumptions.map((a) => ({
     ...a,
     chosen: a.chosen.replace(words, (said) =>
