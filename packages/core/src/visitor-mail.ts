@@ -13,9 +13,12 @@ import { channelsOf, type ModelIR, type OutgoingIR, type SpecIR } from "./ir.js"
 function toWritten(o: OutgoingIR, model: ModelIR): boolean {
   const to = o.recipient;
   if (!channelsOf(o) || !to) return false;
-  if (to.kind === "owner") return model.ownerKind === "address";
-  if (to.kind !== "field" || to.via === "user" || to.path.length > 1) return false;
-  return !model.fields.find((f) => f.name === to.path[0])?.byApp;
+  const direct =
+    to.kind === "owner"
+      ? model.ownerKind === "address"
+      : to.kind === "field" && to.via !== "user" && to.path.length === 1;
+  const name = to.kind === "field" ? to.path[0] : model.ownedBy;
+  return direct && !model.fields.find((f) => f.name === name)?.byApp;
 }
 
 /**
