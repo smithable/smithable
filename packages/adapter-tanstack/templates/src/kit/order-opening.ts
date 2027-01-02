@@ -133,3 +133,110 @@ export function ordering(
     },
   };
 }
+
+/** For how long a press on the sign holds: until the hours change, midnight, this time tomorrow, or the next press. */
+export type Length = "hours" | "today" | "day" | "always";
+
+/** What staff ask for on the sign and in its dialogs. */
+export type Press =
+  | { to: "open" | "closed"; length: Length; note?: string }
+  | { to: "hours" }
+  | { to: "message"; note: string }
+  | { to: "plan"; from: Date; until: Date; note?: string }
+  | { to: "unplan"; id: number };
+
+/** What a press writes: the records it ends, or whose text it changes, and the one it adds. */
+export interface Pressed {
+  change: { id: number; until?: Date; note?: string | null }[];
+  add?: Omit<Opening, "id">;
+}
+
+const running = (r: Opening, now: Date) => r.from <= now && (!r.until || r.until > now);
+/** The decisions that hold now, the one that wins first. */
+const holding = (rows: Opening[], now: Date) =>
+  rows
+    .filter((r) => r.state !== null && running(r, now))
+    .sort((a, b) => +b.from - +a.from || b.id - a.id);
+/** A decision without an end: staff open and close by hand, and the weekly hours change nothing. */
+const byHand = (rows: Opening[], now: Date) => holding(rows, now).some((r) => !r.until);
+
+/** When each length ends. "hours" only where weekly hours will change, and only while they decide. */
+function lengths(rows: Opening[], hours: Hours | undefined, now: Date, zone?: string) {
+  const wall = wallTime(now, zone);
+  const tomorrow = dayAfter(wall.slice(0, 10), 1);
+  return {
+    hours: hours && !byHand(rows, now) ? hoursChange(hours, now, zone) : undefined,
+    today: instantOf(`${tomorrow}T00:00`, zone),
+    day: instantOf(`${tomorrow}T${wall.slice(11)}`, zone),
+  };
+}
+
+/**
+ * What a press writes. A timed decision ends the timed ones before it and lies over one without an
+ * end, which holds again after it; one without an end ends them all. What lies ahead stays.
+ */
+export function press(
+  rows: Opening[],
+  hours: Hours | undefined,
+  now: Date,
+  asked: Press,
+  zone?: string,
+): Pressed | undefined {
+  const note = ("note" in asked && asked.note?.trim()) || null;
+  const decisions = holding(rows, now);
+  const end = (some: Opening[]) => some.map((r) => ({ id: r.id, until: now }));
+  if (asked.to === "hours") return { change: end(decisions) };
+  if (asked.to === "unplan") {
+    // Ended as it would begin: it never holds, and its history stays.
+    const plan = rows.find((r) => r.id === asked.id && r.state !== null && r.from > now);
+    return plan && { change: [{ id: plan.id, until: plan.from }] };
+  }
+  if (asked.to === "plan")
+    return asked.from > now && asked.until > asked.from
+      ? { change: [], add: { state: "closed", from: asked.from, until: asked.until, note } }
+      : undefined;
+  if (asked.to === "message") {
+    // Customers read the winning decision's own text first, so that is the one to change.
+    const winner = decisions[0];
+    if (winner?.note?.trim()) return { change: [{ id: winner.id, note }] };
+    const change = end(rows.filter((r) => r.state === null && running(r, now)));
+    return note ? { change, add: { state: null, from: now, until: null, note } } : { change };
+  }
+  const until = asked.length === "always" ? null : lengths(rows, hours, now, zone)[asked.length];
+  if (until === undefined) return undefined;
+  return {
+    change: end(until ? decisions.filter((r) => r.until) : decisions),
+    add: { state: asked.to, from: now, until, note },
+  };
+}
+
+/** What the sign shows staff: the state, until when, and what decides it. */
+export function sign(rows: Opening[], hours: Hours | undefined, now: Date, zone?: string) {
+  const { open, until, note, asOf } = ordering(rows, hours, now, zone).menu(false);
+  const winner = holding(rows, now)[0];
+  const ends = lengths(rows, hours, now, zone);
+  return {
+    asOf,
+    open,
+    until,
+    note,
+    /** The decision that holds now; without one, the weekly hours or nothing decides. */
+    decision: winner ? { id: winner.id, from: winner.from.toISOString() } : null,
+    hours: !!hours,
+    hand: byHand(rows, now),
+    lengths: {
+      hours: ends.hours?.toISOString() ?? null,
+      today: ends.today.toISOString(),
+      day: ends.day.toISOString(),
+    },
+    plans: rows
+      .filter((r) => r.state === "closed" && r.from > now && (!r.until || r.until > r.from))
+      .sort((a, b) => +a.from - +b.from || a.id - b.id)
+      .map((r) => ({
+        id: r.id,
+        from: r.from.toISOString(),
+        until: r.until?.toISOString() ?? null,
+        note: r.note,
+      })),
+  };
+}
