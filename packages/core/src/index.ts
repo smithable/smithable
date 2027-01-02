@@ -306,7 +306,6 @@ export {
   snake,
   words,
 } from "./naming.js";
-export { openingModel } from "./opening-model.js";
 export type { AnyOperation, ArgRef, Effect, OperationArgs } from "./operation.js";
 export { convertsField, forModels, OperationError, refusedArgs } from "./operation.js";
 export { linkedSections, pageModel, pageModels, partSections, patternInfo } from "./patterns.js";

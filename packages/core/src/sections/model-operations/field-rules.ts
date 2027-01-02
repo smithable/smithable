@@ -197,7 +197,7 @@ export const setFieldRules: Operation<{
 };
 
 /** A field in its long form, from the shorthand when it has none yet; written back short when it can be. */
-export function withLong(
+function withLong(
   spec: YamlEditor,
   path: ReturnType<typeof fieldPath>,
   change: (long: Record<string, YamlValue>) => void,

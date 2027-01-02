@@ -7,7 +7,6 @@ import type { ParseContext } from "./context.js";
 import { type Expr, fieldsUsed } from "./formula.js";
 import type { Condition, FieldIR, ModelIR, SpecIR } from "./ir.js";
 import { article, listed, plural, uncapitalize } from "./naming.js";
-import { openingModel } from "./opening-model.js";
 import { pageModel } from "./patterns.js";
 
 /** The one reference of `from` to `to`, if there is exactly one and no list back. */
@@ -209,21 +208,6 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
       `${page.id} lists ${plural(uncapitalize(model.name))} with ${choices.join(" and ")}, but offers no filter.`,
       { op: "setFilters", args: { page: page.id, fields: choices } },
       `Add "filters: [${choices.join(", ")}]" to the page: each becomes a row of chips over the list.`,
-    );
-  }
-  // A record of a closed day that no order page goes by: orders for that day come in all the same.
-  const orders = ir.pages.flatMap((p) => (p.pattern.kind === "order" ? [p.pattern] : []));
-  const unconnected = ir.pages.find((p) => p.pattern.kind === "order" && !p.pattern.opening);
-  for (const model of unconnected ? ir.models : []) {
-    const read = openingModel(model);
-    if (!(read?.fits || read?.state) || orders.some((o) => o.opening?.model === model.name))
-      continue;
-    ctx.note(
-      ctx.at(`page:${unconnected?.id}`),
-      "opening-unconnected",
-      `The order page ${unconnected?.id} does not go by ${model.name}: if that says when the shop is open or closed, an order for a closed day is taken all the same.`,
-      { op: "setOrder", args: { page: unconnected?.id, opening: model.name } },
-      `If it does, write "opening: ${model.name}" under the order page. Customers then read the text of the record that holds.`,
     );
   }
 }

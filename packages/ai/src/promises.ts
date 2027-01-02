@@ -53,7 +53,7 @@ const READ = 8000;
  * The answers folded into a description (describedWith): a question answered yes is its words.
  * `answersOnly` leaves the description itself out.
  */
-export function asked(description: string, answersOnly = false): string {
+function asked(description: string, answersOnly = false): string {
   if (description.startsWith(PAGE_START)) return "";
   const [own = "", answers = ""] = description.split("\n\nAnswers:\n");
   const said = answers

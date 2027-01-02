@@ -38,7 +38,7 @@ import {
   asked as askedOf,
   standing,
 } from "./access-answer.js";
-import { lossProblem, lossQuestion, lostAccess, lostByOpening } from "./access-loss.js";
+import { lossProblem, lossQuestion, lostAccess } from "./access-loss.js";
 import { answerOf, operationsOf } from "./answer-operations.js";
 import { checkAudience } from "./audience.js";
 import { stageActions } from "./draft-operations.js";
@@ -163,7 +163,6 @@ With anything in "leaves", also give "work": custom code that would do it, one {
 Do only what is asked: add no fields, required flags (!), searches, pages or menus the request does not mention. A new field is optional (no "!") unless the request says it must always be filled in; "should have" is not "must".
 An instruction stays an instruction even when politely phrased as a question: "Can you add…", "I want…", Swedish "Kan du lägga till…", "Jag vill…", Finnish "Voitko lisätä…", "Haluan…". Propose it, rather than explaining how or asking whether to do it. Read follow-ups ("make it required", "no, by priority") with the conversation's previous target. Never invent a missing target or grant access to a role merely mentioned as the records being listed.
 If the app already does what is asked, answer {"kind":"none","reason":"Already done: …"}. Never change or remove an existing field, page, menu entry or rule unless the request asks for exactly that; a changed menu lists every page that stays in it.
-Orders on an order page stop for a closed day only by the model its "opening" names. When it names none, no record or page of closed days stops an order: never say that one does, and for a request to close a day or to stop orders propose setOrder with opening (the model there is for it, else Opening, which it makes). Staff then close, open and plan closed days at the sign above the orders. Asked how to close a day when it names none, answer that nothing in the app does yet and that they can ask you to let staff close days for orders.
 A record belongs to whoever created it. When the request says it belongs to, is handled by or is the responsibility of a person named in the record, that is setOwner with the record's User field (add the field first when there is none); access for "owner" then means that person.
 Use the exact names of models, fields and pages from the app. New names are camelCase (fields) or PascalCase (models).
 Field types (shorthand): string, text, email, phone, url, int, decimal, money, bool, date, datetime; choices as "a | b | c"; a reference to another model as "Customer"; a list of related records as "Order[]". For a year, use int and setNumberFormat with format "plain" so 2026 reads without grouping. Use setNumberFormat for display changes to existing int and decimal fields: format "percent" shows 25 as 25 %, decimals: 2 gives two decimal places, and format "default" restores the app format. The stored number stays the same. Append ! for required, add "unique", and "= value" for a default: "email! unique", "int = 60".`;
@@ -924,8 +923,7 @@ export async function proposeChange(options: {
         checked.ok && !refused && !shut
           ? lostAccess(files, checked.files, answers, checked.operations)
           : [];
-      const needed = checked.ok && lostByOpening(files, checked.files, lost);
-      if (lost.length && (lossTold || needed || attempt === REPAIRS)) {
+      if (lost.length && (lossTold || attempt === REPAIRS)) {
         // The plan without the steps that take access away, for "No, keep it" (T4661).
         const keep = checked.ok
           ? keptPlan(files, checked.operations, {

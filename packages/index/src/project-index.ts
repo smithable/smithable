@@ -2,7 +2,6 @@ import {
   conceptsWithRules,
   type FieldIR,
   formatFormula,
-  hoursText,
   kebab,
   type PageIR,
   type PatternKind,
@@ -459,7 +458,7 @@ const PAGE_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } = {
   calendar: (p) =>
     `calendar of ${p.model} placed by ${p.starts}${p.ends ? ` to ${p.ends}` : p.duration ? ` for ${p.duration} minutes` : ""}`,
   order: (p) =>
-    `order page: visitors choose ${p.from} (price ${p.price}) and send one ${p.into} numbered by ${p.number}, its ${p.lines} of ${p.line}; asks ${p.ask.join(", ") || "nothing"}; ${p.hours ? `open ${hoursText(p.hours)}` : "no hours"}${p.lead ? `, ${p.lead} minutes ahead` : ""}; ${p.opening ? `staff close and open it, and plan closed days, by ${p.opening.model}` : "opening: none, so no record of a closed day stops an order"}`,
+    `order page: visitors choose ${p.from} (price ${p.price}) and send one ${p.into} numbered by ${p.number}, its ${p.lines} of ${p.line}; asks ${p.ask.join(", ") || "nothing"}`,
   articles: (p) =>
     `articles of ${p.model}: ${p.title} and ${p.body}${p.picture ? `, ${p.picture}` : ""}${p.date ? `, by ${p.date}` : ""}${p.address ? `, at ${p.address}` : ""}`,
   data: (p) =>

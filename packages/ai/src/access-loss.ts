@@ -104,20 +104,6 @@ export function lostAccess(
   return said && lossYes(said) === lossYes(lines) ? [] : lines;
 }
 
-/**
- * Whether all that is lost is visitors' sight of the records an order page is opened and closed by
- * from now on, which must be closed to them: telling the model to keep it would undo the plan.
- */
-export function lostByOpening(before: ProjectFiles, after: ProjectFiles, lines: string[]): boolean {
-  const named = (files: ProjectFiles) =>
-    (parsed(files).ir?.pages ?? []).flatMap(({ pattern }) =>
-      pattern.kind === "order" && pattern.opening ? [pattern.opening.model] : [],
-    );
-  const had = named(before);
-  const now = named(after).filter((model) => !had.includes(model));
-  return lines.length > 0 && lines.every((l) => now.some((model) => l.includes(` ${model} `)));
-}
-
 /** The question a loss is put as, when the model keeps proposing it. */
 export function lossQuestion(lines: string[]): AccessQuestion {
   return {

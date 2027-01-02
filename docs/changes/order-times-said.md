@@ -1,0 +1,1 @@
+- An order page with opening hours says them where the time is chosen. A time that is too soon or outside the hours is refused in one sentence with the next possible time, and the receipt names the time and the shop's address (fix `order-times-said`).

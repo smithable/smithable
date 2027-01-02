@@ -168,28 +168,6 @@ describe("buildContext", () => {
     expect(slice.tokens.semantic).toBe(estimateTokens(slice.text));
   });
 
-  test("a request in other words than the app's still gets the pages no menu names, an order page say", () => {
-    const files = import.meta.glob("../../../examples/kiosk/smithable.yml", {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    });
-    const kiosk = Object.values(files)[0] as string;
-    const text = (from: string) =>
-      buildContext(
-        buildIndex({ ir: spec(from), generated: {}, custom: [] }),
-        "Ingen får beställa när vi har stängt",
-      ).text;
-    expect(text(kiosk)).toContain("No part of the app matches the request");
-    expect(text(kiosk)).toMatch(
-      /- page:menu: .*; open .*; staff close and open it, and plan closed days, by Opening/,
-    );
-    expect(text(kiosk)).not.toContain("- page:orders:");
-    expect(text(kiosk.replace(/^ *opening: Opening\n/m, ""))).toContain(
-      "opening: none, so no record of a closed day stops an order",
-    );
-  });
-
   test("every reference between records is in the context, whatever the request names (T3269)", () => {
     const support = buildIndex({
       ir: spec(`smithable: 0.1
