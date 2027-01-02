@@ -228,7 +228,7 @@ for (const [setUp, providers] of [
 // Read as private, though it is not (T4980): our Yes wins, and what it opens is said before the
 // build. Every other answer, and none, keeps it closed.
 const INWARD = "A business app for our staff only";
-const OPENED = /Anyone may read the .*Employee.* records, as you answered/;
+const OPENED = /Anyone may see the .*employees.*, as you answered/;
 const inward = ["none", "our Yes", "our No", "our question, limited", "paired, our Yes"];
 test.each(inward.flatMap((answer) => [[], [{ name: "fixture" }]].map((p) => [answer, p] as const)))(
   "a description that reads as private, answer: %s, model: %j",
@@ -265,9 +265,9 @@ test("our Yes to a description that reads as private still shows nothing visitor
     asked("Yes, they can look")("Our site. It is private."),
   );
   expect(reads(files)).toEqual(["Service"]);
-  expect(assumption?.question).toContain("the Enquiry records");
+  expect(assumption?.question).toContain("the enquiries");
   expect(assumption?.chosen).toMatch(NOTICE);
-  expect(assumption?.chosen).toContain("Anyone may read the Service records, as you answered");
+  expect(assumption?.chosen).toContain("Anyone may see the services, as you answered");
 });
 
 // An edited starter description, by every way in (T4980): asked our question, still that starter
@@ -353,10 +353,10 @@ test.each([
       if (open)
         expect(said).toEqual([
           expect.stringMatching(
-            /^building true: Anyone may read the .* records, as you answered, though your description reads as private/,
+            /^building true: Anyone may see the .*, as you answered, though your description reads as private/,
           ),
         ]);
-      else expect(said.join()).not.toContain("Anyone may read");
+      else expect(said.join()).not.toContain("Anyone may see");
     }
     expect(model.draft).not.toHaveBeenCalled();
   },
@@ -490,9 +490,7 @@ test.each([
     expect(spec).toMatch(/contact: \{ form: Enquiry \}/);
     // Said with a yes too: the enquiries it does not show.
     expect(told).toMatch(NOTICE);
-    expect(told).toMatch(
-      open ? /Who may read the Enquiry records/ : /the Service, Enquiry records/,
-    );
+    expect(told).toMatch(open ? /Who may see the enquiries/ : /the services and enquiries/);
   },
 );
 
@@ -528,7 +526,7 @@ public:
   // An order's lines go with it; a project that may name one is the owner's own.
   expect(reads(kept.files)).toEqual(["Dish", "Project"]);
   expect(kept.files["smithable.auth.yml"]).toMatch(/create: \[Order, Review\]/);
-  expect(kept.assumption?.question).toContain("the Order, OrderLine, Review records");
+  expect(kept.assumption?.question).toContain("the orders, order lines and reviews");
   // What stays readable keeps the records it is limited to.
   const limited = {
     ...files,

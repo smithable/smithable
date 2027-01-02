@@ -49,7 +49,7 @@ test("when even closing everything is refused, the records stay public and it is
   const kept = keptPrivate(marketplace, nobody);
   expect(publicOf(kept.files).read).toEqual(["Item"]);
   expect(kept.assumption?.chosen).toMatch(
-    /^Anyone can read the Item records without signing in: they could not be closed/,
+    /^Anyone can see the items without signing in: they could not be closed/,
   );
   expect(kept.assumption?.options).toEqual(["Keep them private"]);
 });

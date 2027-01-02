@@ -49,7 +49,7 @@ test("neighbours who sign up see their own records, not each other's (fb-04)", (
   );
   expect(access(kept.files)).toBe("private");
   expect(kept.assumption?.chosen).toBe(
-    "Each person sees their own records, and what a role's grants open to it.",
+    "Each person sees only their own, and what their role lets them see.",
   );
 });
 
@@ -114,7 +114,7 @@ test("a staff log that does not say whether it is shared stays private, and the 
   );
   expect(access(kept.files)).toBe("private");
   expect(kept.assumption?.question).toBe(
-    "Should everyone who signs in see all the Item records, or each person only their own?",
+    "Should everyone who signs in see all the items, or each person only their own?",
   );
   expect(kept.assumption?.chosen).toBe("Each person sees only their own, until you choose.");
   expect(kept.assumption?.options).toEqual(["Everyone who signs in sees all of these"]);
@@ -352,7 +352,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   const kept = keptOwn(shared(support), both, support, "roles");
   expect(access(kept.files)).toBe("private");
   expect(kept.assumption?.chosen).toBe(
-    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent may change every record but reads only their own: grant read where they should see all.",
+    "Per role, as you answered: each person sees only their own, and what their role lets them see; agent may change everything but sees only their own: let them see these too where they should (Who can, under No code).",
   );
   // The per-role answer is not offered again: picked again, its tag would hide the list.
   expect(kept.assumption?.options).toEqual([
@@ -380,7 +380,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     keptOwn({ ...support, "smithable.auth.yml": granted.files.auth }, both, support, "roles")
       .assumption?.chosen,
   ).toBe(
-    "Per role, as you answered: each person sees their own records, and what a role's grants open to it; agent reads everyone's records.",
+    "Per role, as you answered: each person sees only their own, and what their role lets them see; agent sees everyone's entries.",
   );
   // What visitors read is said too.
   const visible = applyOperations(
@@ -391,7 +391,7 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
   expect(
     keptOwn({ ...support, "smithable.auth.yml": visible.files.auth }, both, support, "roles")
       .assumption?.chosen,
-  ).toContain("visitors read every SupportCase record without signing in");
+  ).toContain("visitors see all support cases without signing in");
   // The agent changes every record and reads every SupportCase as anyone does: only the rest is
   // said to be read as their own.
   const agent = keptOwn(
@@ -400,9 +400,9 @@ test("a description that says both is offered 'it depends on the role' (T3269)",
     support,
     "roles",
   ).assumption?.chosen;
-  expect(agent).not.toContain("may change every record");
-  expect(agent).toMatch(/agent may change every (?!SupportCase)\w+/);
-  expect(agent).not.toMatch(/may change every[^;:]*SupportCase/);
+  expect(agent).not.toContain("may change everything");
+  expect(agent).toMatch(/agent may change all (?!support cases)\w+/);
+  expect(agent).not.toMatch(/may change all[^;:]*support cases/);
   // An app with no sign-in cannot keep a per-role answer: nothing is built.
   const product = STARTERS.product as Record<string, string>;
   expect(keptOwn(product, both, product, "roles").refused).toMatch(

@@ -42,7 +42,7 @@ test("with visitors reading every record, the per-role assumption is printed who
   const out = told.join("");
   const assumed = out.slice(out.indexOf("\nAssumed:\n"), out.indexOf("\nCreated "));
   expect(assumed).toMatch(
-    /Per role, as you answered: each person sees their own records, and what a role's grants open to it; visitors read every \w+ record without signing in[;.]/,
+    /Per role, as you answered: each person sees only their own, and what their role lets them see; visitors see all [\w ]+ without signing in[;.]/,
   );
   // Written as it was said: the app is made private, the public read kept and named.
   expect(readFileSync(join(dir, "smithable.auth.yml"), "utf8")).toMatch(/defaultAccess: private/);

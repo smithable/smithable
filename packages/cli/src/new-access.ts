@@ -36,6 +36,7 @@ import {
   withBusiness,
 } from "@smithable/core";
 import { noSignIn } from "@smithable/index";
+import { called } from "./called.js";
 import { OFFERED_STARTERS, STARTERS } from "./starters.gen.js";
 
 /** What a starter lets anyone use without signing in: the kinds of record and the pages. */
@@ -178,8 +179,11 @@ export function keptOwn(
           refused: `Each role's access, as you answered, needs sign-in and access rules, and this draft has ${auth?.signIn === "none" ? "no sign-in" : "no valid access rules"}, so nothing was built. Say in the description how people sign in, and run it again.`,
         }
       : { files };
-  const kinds = ir.models.map((m) => m.name).join(", ");
-  const question = `Should everyone who signs in see all the ${kinds} records, or each person only their own?`;
+  const kinds = called(
+    files,
+    ir.models.map((m) => m.name),
+  );
+  const question = `Should everyone who signs in see all the ${kinds}, or each person only their own?`;
   const shared = SHARED_ANSWER;
   const own = OWN_ANSWER;
   // Who sees whose records (T2505). Words never make them shared: a staff log may be each
@@ -297,7 +301,7 @@ export function keptOwn(
     assumption: {
       part: "signedIn",
       question,
-      chosen: "Each person sees their own records, and what a role's grants open to it.",
+      chosen: "Each person sees only their own, and what their role lets them see.",
       options: [shared],
     },
   };
@@ -323,13 +327,11 @@ function perRole(
     if (role.name === "admin") return [];
     const read = role.grants === "all" ? "all" : role.grants.read;
     if (!read || (read !== "all" && !read.length)) return [];
-    return [
-      `${role.name} reads everyone's ${read === "all" ? "records" : `${read.join(", ")} records`}`,
-    ];
+    return [`${role.name} sees everyone's ${read === "all" ? "entries" : called(files, read)}`];
   });
   // What visitors read without signing in: said as well, since it is no role's grant.
   if (auth.public.read.length)
-    readers.push(`visitors read every ${auth.public.read.join(", ")} record without signing in`);
+    readers.push(`visitors see all ${called(files, auth.public.read)} without signing in`);
   const models = modelsOf.map((m) => m.name);
   const blind = auth.roles.flatMap((role) => {
     if (role.grants === "all" || role.grants.read === "all" || !role.grants.write) return [];
@@ -344,8 +346,8 @@ function perRole(
     const missing = write === "all" && unread.length === models.length ? "all" : unread;
     return [
       missing === "all"
-        ? `${role.name} may change every record but reads only their own`
-        : `${role.name} may change every ${missing.join(", ")} record but reads only their own`,
+        ? `${role.name} may change everything but sees only their own`
+        : `${role.name} may change all ${called(files, missing)} but sees only their own`,
     ];
   });
   const closed =
@@ -369,7 +371,7 @@ function perRole(
     assumption: {
       part: "signedIn",
       question,
-      chosen: `Per role, as you answered: each person sees their own records, and what a role's grants open to it${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: grant read where they should see all` : ""}.`,
+      chosen: `Per role, as you answered: each person sees only their own, and what their role lets them see${readers.length ? `; ${readers.join("; ")}` : ""}${blind.length ? `; ${blind.join("; ")}: let them see these too where they should (Who can, under No code)` : ""}.`,
       // The answer already given is no other answer to pick: picked again, it would hide the list.
       options: [SHARED_ANSWER, OWN_ANSWER],
       // Who reads everyone's records is seen first and stays (T3269).
@@ -405,7 +407,7 @@ export function keptPrivate(
   const reading = visitorsReading(given);
   const opened =
     left.length && reading !== "read"
-      ? `Anyone may read the ${left.join(", ")} records, as you answered${reading ? ", though your description reads as private" : ""}. To close them: Who can, under No code.`
+      ? `Anyone may see the ${called(files, left)}, as you answered${reading ? ", though your description reads as private" : ""}. To close them: Who can, under No code.`
       : undefined;
   if (!read.length)
     return {
@@ -414,14 +416,16 @@ export function keptPrivate(
         ? {
             assumption: {
               part: "visitors",
-              question: `Who may read the ${left.join(", ")} records without signing in?`,
+              question: `Who may see the ${called(files, left)} without signing in?`,
               chosen: opened,
               options: ["Keep them private"],
             },
           }
         : {}),
     };
-  const kinds = read.join(", ");
+  const kinds = called(files, read);
+  // An option is sent back as the next instruction: it keeps the models' own names.
+  const models = read.join(", ");
   const { pages, steps, untouched } = closedParts(
     ir,
     auth.public.pages,
@@ -451,8 +455,8 @@ export function keptPrivate(
       files,
       assumption: {
         part: "visitors",
-        question: `Who may read the ${kinds} records without signing in?`,
-        chosen: `Anyone can read the ${kinds} records without signing in: they could not be closed (${result.message}).`,
+        question: `Who may see the ${kinds} without signing in?`,
+        chosen: `Anyone can see the ${kinds} without signing in: they could not be closed (${result.message}).`,
         options: ["Keep them private"],
       },
     };
@@ -468,9 +472,9 @@ export function keptPrivate(
     },
     assumption: {
       part: "visitors",
-      question: `Who may read the ${kinds} records without signing in?`,
+      question: `Who may see the ${kinds} without signing in?`,
       chosen: `Nobody: kept private until you choose to show them. To open them: Who can, under No code.${opened ? ` ${opened}` : ""}`,
-      options: [`Visitors may read the ${kinds} records`],
+      options: [`Visitors may read the ${models} records`],
     },
   };
 }

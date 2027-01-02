@@ -146,7 +146,7 @@ test("a first build is as private as its description, in both draft modes", asyn
       // Our own question's yes keeps what the draft made, and says what that opens at most.
       const open = keptPrivate(drafted, chosen(description));
       expect(readable(open.files)).toEqual(readable(drafted));
-      expect(open.assumption?.chosen ?? "").toMatch(/^$|^Anyone may read .*, as you answered/);
+      expect(open.assumption?.chosen ?? "").toMatch(/^$|^Anyone may see .*, as you answered/);
     }
   }
 });
