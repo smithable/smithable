@@ -98,15 +98,15 @@ function offer(model: string, page: string, auth: AuthIR | undefined) {
     ),
   );
   const first = visitors ? " look through those already there," : "";
-  const reads = "where customers read the note of the one that holds";
+  const shown = "their notes are then shown to every customer";
   return {
     why: [
       ...(visitors ? [`visitors may add ${then}`] : []),
       ...(rights.size ? [`anyone who signs up may ${rightsText([...rights])} ${then}`] : []),
     ],
     option: held
-      ? `Let only staff ${held} ${records},${first} then connect them to the page ${page}, ${reads}`
-      : `Connect ${records} to the page ${page}, ${reads}`,
+      ? `Let only staff ${held} ${records},${first} then connect them to the page ${page}: ${shown}`
+      : `Connect ${records} to the page ${page}: ${shown}`,
   };
 }
 

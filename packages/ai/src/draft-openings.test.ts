@@ -129,9 +129,9 @@ const told = (why: string, option: string) => [
     options: [option],
   },
 ];
-const READS = "where customers read the note of the one that holds";
+const SHOWN = "their notes are then shown to every customer";
 const LOG = "nobody has said that openings are the shop's closed days";
-const CONNECT = `Connect openings to the page Order, ${READS}`;
+const CONNECT = `Connect openings to the page Order: ${SHOWN}`;
 
 test("the model is told how closed days stop orders, and what it connects is kept", async () => {
   const made = await drafted([...bakery(undefined, ["Product"]), connect]);
@@ -173,7 +173,7 @@ test.each([
       expect(made.assumptions).toEqual(
         told(
           `anyone who signs up may ${said} openings, and could then open or close the shop`,
-          `Let only staff ${said} openings, then connect them to the page Order, ${READS}`,
+          `Let only staff ${said} openings, then connect them to the page Order: ${SHOWN}`,
         ),
       );
       expect(notes(made.files)).toContain("opening-unconnected");
@@ -281,8 +281,8 @@ test("two order pages and two logs: each page is told of, and the person says wh
     question: "Do closed days stop orders?",
     chosen: `Closed days do not stop orders on the page ${name} yet: visitors may add openings, and could then open or close the shop, and nobody has said which are the shop's closed days: openings or incidents.`,
     options: [
-      `Let only staff add openings, look through those already there, then connect them to the page ${name}, ${READS}`,
-      `Connect incidents to the page ${name}, ${READS}`,
+      `Let only staff add openings, look through those already there, then connect them to the page ${name}: ${SHOWN}`,
+      `Connect incidents to the page ${name}: ${SHOWN}`,
     ],
   });
   expect(made.assumptions).toHaveLength(2);
@@ -309,14 +309,14 @@ test("a log that visitors may add to is never offered as it is", async () => {
   expect(made.assumptions).toEqual(
     told(
       `visitors may add ${so}`,
-      `Let only staff add openings, look through those already there, then connect them to the page Order, ${READS}`,
+      `Let only staff add openings, look through those already there, then connect them to the page Order: ${SHOWN}`,
     ),
   );
   const both = await drafted([...shop, log, visitors, connect, ...member("write"), anyone]);
   expect(both.assumptions).toEqual(
     told(
       `visitors may add ${so}, and anyone who signs up may change ${so}`,
-      `Let only staff add and change openings, look through those already there, then connect them to the page Order, ${READS}`,
+      `Let only staff add and change openings, look through those already there, then connect them to the page Order: ${SHOWN}`,
     ),
   );
 });
@@ -340,7 +340,7 @@ test("a log that anyone who signs up may write: the safe offer alone", async () 
   expect(made.assumptions).toEqual(
     told(
       "anyone who signs up may add openings, and could then open or close the shop",
-      `Let only staff add openings, then connect them to the page Order, ${READS}`,
+      `Let only staff add openings, then connect them to the page Order: ${SHOWN}`,
     ),
   );
 });

@@ -200,8 +200,9 @@ the page, the model and why they are not connected:
 - *Several such models.* The sentence names them all, with the rights held on each, and
   there is one offer for each. The person chooses; nothing is guessed.
 
-Every offer says that customers will read the note of the one that holds. A plain “connect”
-is never offered for a model that anyone but staff may write in.
+A log of that shape may be private. So every offer says plainly what connecting does: “Connect
+incidents to the page Order: their notes are then shown to every customer.” It is never offered
+without “let only staff …” first for a model that anyone but staff may write in.
 
 This tells of every such model, asked for or not, in every way of drafting. A model of
 another shape that a `setOrder` named is not found this way.
