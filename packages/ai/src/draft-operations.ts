@@ -44,7 +44,7 @@ import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
 import { isFollowed, type LeftOut, leftOut, regrants } from "./draft-left-out.js";
 import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
-import { connectsOther, finishOpenings, isClosedDays } from "./draft-openings.js";
+import { connectsOther, finishOpenings, toldOpenings } from "./draft-openings.js";
 import {
   ADD,
   answerSchema,
@@ -956,6 +956,8 @@ export async function draftProjectByOperations(options: {
       const failure = options.fullWebsiteImport && websiteDraftProblem(selected);
       if (failure) return { kind: "failed", message: failure, usage };
       const steps = [...(best ? done.slice(0, best.count) : done)];
+      // A round after the kept draft is not in it; the steps below are no round's.
+      const left = lost.filter(({ at }) => at <= steps.length);
       const { files: chosen, assumptions: kept } = finishOpenings(
         applyAll(
           offerTransitions(selected, steps),
@@ -967,7 +969,7 @@ export async function draftProjectByOperations(options: {
       );
       const dropped = [
         ...(best?.unsent ?? unsentNames()),
-        ...leftOut(lost, steps, kept.some(isClosedDays)),
+        ...leftOut(left, steps, toldOpenings(chosen)),
       ];
       return {
         kind: "draft",

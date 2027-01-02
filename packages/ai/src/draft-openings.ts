@@ -21,10 +21,6 @@ import {
 import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
 
-const CLOSED_DAYS = "Do closed days stop orders?";
-/** Whether the person is told here that closed days stop no orders. */
-export const isClosedDays = ({ question }: Assumption) => question === CLOSED_DAYS;
-
 /** How a draft came to be: its applied steps, or the starter its files were written from. */
 type Made = { steps: Step[] } | { starter: ProjectFiles };
 
@@ -101,6 +97,13 @@ function offer(model: string, page: string, auth: AuthIR | undefined) {
   };
 }
 
+/** Whether finishOpenings tells of this page and model: that the one does not go by the other. */
+export function toldOpenings(finished: ProjectFiles): (page: unknown, model: unknown) => boolean {
+  const ir = irOf(finished);
+  const { pages, models } = ir ? unconnectedOpenings(ir) : { pages: [], models: [] };
+  return (page, model) => pages.some((p) => p.id === page) && models.some((m) => m.name === model);
+}
+
 /**
  * The last step of every draft, however it was made and whoever made the connection: an order page
  * goes by no model that is not setOrder's own, or that everyone who signs up may write in. Then the
@@ -143,7 +146,7 @@ export function finishOpenings(
     else if (!why.length) why.push(`nobody has said that ${all[0]} are the shop's closed days`);
     return {
       part: "pages",
-      question: CLOSED_DAYS,
+      question: "Do closed days stop orders?",
       chosen: `Closed days do not stop orders on the page ${name} yet: ${why.join(", and ")}.`,
       options: offers.map((one) => one.option),
     };

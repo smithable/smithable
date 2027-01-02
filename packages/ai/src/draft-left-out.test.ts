@@ -49,7 +49,8 @@ async function drafted(...answers: Steps[]) {
   const orders = validateSpec(spec).ir?.pages.flatMap((p) =>
     p.pattern.kind === "order" ? [{ id: p.id, hours: !!p.pattern.hours }] : [],
   );
-  return { orders, dropped: draft.dropped, assumptions: draft.assumptions, asked };
+  const { dropped, assumptions } = draft;
+  return { orders, dropped, assumptions, asked, spec: spec.text };
 }
 
 const NO_PRICE = "OrderLine needs one money field for the price when ordered (it has none).";
@@ -240,4 +241,21 @@ test("closed days that the draft tells of in its own sentence are not named agai
   expect(named.dropped).toEqual([
     "The closed days of the order page order: Closure is there already, and customers would read its notes. Ask Smith to set this.",
   ]);
+  // Nor where the sentence is about another model.
+  const both = await drafted([...shop(line), page(), log, other, closed("Closure")]);
+  expect(both.assumptions?.[0]?.chosen).toMatch(/openings/);
+  expect(both.dropped).toEqual(named.dropped);
+});
+
+test("what a round after the kept draft was refused is not named, whatever is added at the end", async () => {
+  const opens = op("setPublic", { pages: ["order"], read: ["Product"], create: ["OrderLine"] });
+  const opening = op("setOrder", { page: "order", opening: "Opening" });
+  const more = op("addField", { model: "Product", field: "about", type: "text" });
+  const wrong = op("setOrder", { page: "order", group: "shelf" });
+  const made = await drafted([...shop(line), page(), opening, opens], [more, wrong]);
+  // The second answer made it no better; the closed days are taken off the page at the end.
+  expect(made.asked.length).toBeGreaterThan(1);
+  expect(made.spec).not.toContain("about:");
+  expect(made.assumptions?.[0]?.chosen).toMatch(/^Closed days do not stop orders/);
+  expect(made.dropped).toBeUndefined();
 });
