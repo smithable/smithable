@@ -128,11 +128,23 @@ export function withTimeZone(
 /**
  * What the draft says it chose, with the time zone the app gets: a zone the person's browser or
  * `--timezone` gave stands over the model's guess (withTimeZone), in the words as in the spec.
+ * The guess is the zone the draft's spec has, and only that is replaced; where it set none, any
+ * zone the words name is.
  */
-export function inZone(assumptions: Assumption[], zone: string): Assumption[] {
-  const named =
-    /\b(?:Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Za-z_]+(?:[/-][A-Za-z_]+)*/g;
-  return assumptions.map((a) => ({ ...a, chosen: a.chosen.replace(named, zone) }));
+export function inZone(
+  assumptions: Assumption[],
+  zone: string,
+  files: Record<string, string>,
+): Assumption[] {
+  const guessed = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir
+    ?.app.timezone;
+  const words = /(?<![\w/])(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|UTC|GMT)(?![\w/])/g;
+  return assumptions.map((a) => ({
+    ...a,
+    chosen: a.chosen.replace(words, (said) =>
+      (guessed ? said === guessed : knownZone(said)) ? zone : said,
+    ),
+  }));
 }
 
 /**

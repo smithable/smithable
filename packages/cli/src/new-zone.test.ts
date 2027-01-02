@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Assumption, Provider } from "@smithable/ai";
 import { expect, test, vi } from "vitest";
 import { create } from "./new.js";
+import { inZone } from "./new-files.js";
 import { tempDir } from "./test-dir.js";
 
 const calls = vi.hoisted(() => ({ complete: vi.fn() }));
@@ -69,4 +70,18 @@ test("what the draft says it chose names the zone the app gets (T7339)", async (
   expect(asked.map((a) => a.chosen).join(" | "), told.join("")).toContain("SEK, Europe/Helsinki");
   expect(JSON.stringify(asked)).not.toContain("Stockholm");
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain("Europe/Helsinki");
+});
+
+test("only the app's guessed zone is replaced; with none guessed, any zone said (T7339)", () => {
+  const said = (chosen: string, timezone?: string) =>
+    inZone([{ part: "app", question: "?", chosen, options: [] }], "Europe/Helsinki", {
+      "smithable.yml": `smithable: 0.1\napp: { name: A${timezone ? `, timezone: ${timezone}` : ""} }\nmodels:\n  Bread:\n    fields: { name: string! }\npages:\n  breads: { crud: Bread }\n`,
+    })[0]?.chosen;
+  expect(said("SEK, UTC.", "UTC")).toBe("SEK, Europe/Helsinki.");
+  expect(said("Europe/Stockholm; the miller keeps Asia/Tokyo", "Europe/Stockholm")).toBe(
+    "Europe/Helsinki; the miller keeps Asia/Tokyo",
+  );
+  expect(said("Etc/UTC, Antarctica/Troll and in/out")).toBe(
+    "Europe/Helsinki, Europe/Helsinki and in/out",
+  );
 });

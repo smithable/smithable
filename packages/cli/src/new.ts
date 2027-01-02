@@ -1062,7 +1062,7 @@ async function createApp(
         }),
       ];
     if (options.timezone && draft.assumptions)
-      draft.assumptions = inZone(draft.assumptions, options.timezone);
+      draft.assumptions = inZone(draft.assumptions, options.timezone, files);
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
