@@ -818,8 +818,10 @@ test("a field's hint goes while the field is wrong, its help stays", async () =>
       schema: { safeParse: () => ({ success: false, error: { issues } }) },
     });
   const help = () =>
-    childrenMatching(draw(), (e) => e.props.id === "f-name-help")[0]?.props.children;
+    childrenMatching(draw(), (e) => e.props["data-part"] === "help")[0]?.props.children;
   expect(help()).toBe("As on the sign. Ann, say.");
+  // No element to put the focus on.
+  vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
   const [form] = childrenMatching(draw(), (e) => e.type === "form") as [Element];
   await (form.props.onSubmit as (e: unknown) => unknown)({ preventDefault: vi.fn() });
   expect(help()).toBe("As on the sign.");

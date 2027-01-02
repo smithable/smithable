@@ -182,7 +182,7 @@ describe("buildContext", () => {
       ).text;
     expect(text(kiosk)).toContain("No part of the app matches the request");
     expect(text(kiosk)).toMatch(
-      /- page:order: .*; open .*; staff close and open it, and plan closed days, by Opening/,
+      /- page:menu: .*; open .*; staff close and open it, and plan closed days, by Opening/,
     );
     expect(text(kiosk)).not.toContain("- page:orders:");
     expect(text(kiosk.replace(/^ *opening: Opening\n/m, ""))).toContain(
