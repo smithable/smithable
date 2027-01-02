@@ -153,6 +153,8 @@ and a public form do not give, which is why it is a page kind and not content on
    The mail about an order and the staff's list say what was ordered too, in short ("2 × Fish soup,
    1 × Bread and 4 more"), since the page says which list holds an order's lines. Any other list
    stays out of mails and columns: nothing says what its records are to the one they are on.
+   Where two order pages make the same kind of order with lists of their own, the first page's list
+   is the one shown.
    The number is written without separators, as it is said.
 5. **Writes limited like a public form**, the same as today's contact forms: by address, with
    the kit's words when refused. An order with no lines, more than fifty lines, or a quantity
