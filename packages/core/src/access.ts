@@ -410,3 +410,26 @@ export function listReaderProblem(
     hint: `Let ${role} read every ${model.name} (read: [${model.name}] under roles.${role} in smithable.auth.yml), or mail another role.`,
   };
 }
+
+/** What writing may be: adding, changing and deleting a record. */
+export type WriteRight = "create" | "write" | "delete";
+
+/**
+ * What everyone who signs up by themselves may do to all of a model's records. Nothing where
+ * nobody can: no sign-in, invited people only, or only people of the named domains. To change or
+ * delete a record of their own takes a right to add one, which is said.
+ */
+export function signUpRights(model: string, auth: AuthIR): WriteRight[] {
+  if (auth.signIn === "none" || !auth.signIn.selfSignUp || auth.signIn.allowedDomains) return [];
+  return (["create", "write", "delete"] as const).filter((right) =>
+    granted(auth, right, model).includes(auth.defaultRole),
+  );
+}
+
+const RIGHTS = { create: "add", write: "change", delete: "delete" };
+/** "add", "add and change", "add, change and delete". */
+export const rightsText = (rights: readonly WriteRight[]): string =>
+  rights
+    .map((right) => RIGHTS[right])
+    .join(", ")
+    .replace(/, (\w+)$/, " and $1");

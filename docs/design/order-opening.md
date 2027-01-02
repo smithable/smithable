@@ -164,7 +164,8 @@ take its place.
      where the starter it began from had the same one, with the model unchanged.
    - *Only staff hold the key.* Nobody who signs up by themselves may create, write or
      delete its records. This is the effective right of the default role, as the app
-     enforces it (`modelAccess`): “all”, a named grant, or a record of their own. Sign-up
+     enforces it: “all” or a named grant. (Changing a record of one's own takes the right
+     to add one, which is counted.) Sign-up
      is open when `selfSignUp` holds and no `allowedDomains` are written. An empty list
      lets nobody new in, in the app as here.
 3. **A person decides the rest.** `validate` notes an order page with no `opening` beside

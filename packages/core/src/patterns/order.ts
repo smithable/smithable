@@ -13,6 +13,7 @@ import {
 import { readHours } from "../hours.js";
 import type { FieldIR, ModelIR, PatternOf, SpecIR } from "../ir.js";
 import { capitalize } from "../naming.js";
+import { openingModel } from "../opening-model.js";
 import type { PagePattern } from "../patterns.js";
 import { missingIn } from "../plain.js";
 import { orderOperations } from "../sections/page-operations.js";
@@ -354,34 +355,13 @@ function readOrder(
   if (source) {
     const model = models.find((m) => m.name === source.name);
     if (!model) return undefined;
-    const fields = model.fields.filter((f) => !f.formula && !f.byApp && !f.locked);
-    const state = fields.find(
-      (f) =>
-        !f.required &&
-        f.default === undefined &&
-        f.type.kind === "choice" &&
-        f.type.values.length === 2 &&
-        f.type.values.includes("open") &&
-        f.type.values.includes("closed"),
-    );
-    const times = fields.filter((f) => f.type.kind === "scalar" && f.type.name === "datetime");
-    const start = times.find((f) => f.required);
-    const end = times.find((f) => !f.required);
-    const note = fields.find(
-      (f) => !f.required && f.type.kind === "scalar" && f.type.name === "text",
-    );
-    if (model.fields.length !== 4 || !state || !start || !end || !note)
+    const read = openingModel(model);
+    if (!read?.fits)
       return refuse(
         source.at,
         `${model.name} for opening orders needs exactly four editable fields: an optional open | closed choice, a required start and optional end (date-times), and optional text shown to customers.`,
       );
-    opening = {
-      model: model.name,
-      state: state.name,
-      from: start.name,
-      until: end.name,
-      note: note.name,
-    };
+    opening = { model: model.name, ...read.parts };
   }
 
   let hours: PatternOf<"order">["hours"];
