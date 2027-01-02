@@ -135,9 +135,10 @@ function orderTexts(left: LeftOut[], steps: Step[]): string[] {
       const added = (from: Step[]) =>
         from.some((s) => s.op === "addOrderPage" && s.args.page === page);
       const lacking = [...parts].filter(([part, one]) => {
-        if (sets(after(one, steps), part).length) return false;
         const value = one.refusal.step.args[part];
         const now = sets(steps, part).at(-1)?.args[part];
+        // Set since to something else is mended, but not where one is there and the other is gone.
+        if (sets(after(one, steps), part).length && isOff(now) === isOff(value)) return false;
         if (now !== undefined) return JSON.stringify(now) !== JSON.stringify(value);
         // Never set: hours, closed days and a lead are not there, the rest is found by itself.
         const absent = ["hours", "opening", "lead"].includes(part) || !added(steps);

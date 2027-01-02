@@ -172,6 +172,34 @@ test("what was to go and is still there is said, and what the page has already i
   expect(await dropped(closed, set({ opening: "none" }), gone)).toEqual([groups]);
 });
 
+// A lead of an order page: set before, refused, set after, and what is said of it.
+test.each([
+  [undefined, 60, undefined, "lacks"],
+  [undefined, 60, 60, undefined],
+  [undefined, 60, 30, undefined],
+  [60, 60, undefined, undefined],
+  [30, 60, undefined, "lacks"],
+  [30, 60, 60, undefined],
+  [30, 60, 0, "lacks"],
+  [undefined, 0, undefined, undefined],
+  [undefined, 0, 30, "keeps"],
+  [30, 0, undefined, "keeps"],
+  [30, 0, 45, "keeps"],
+  [30, 0, 0, undefined],
+])("a lead of %s, then %s refused, then %s: %s", async (before, refused, later, said) => {
+  const lead = (value: number | undefined, more = {}) =>
+    value === undefined ? [] : [op("setOrder", { page: "order", lead: value, ...more })];
+  const first = [...shop(line), page(), ...lead(before), ...lead(refused, { group: "shelf" })];
+  // In the same answer, and in the next.
+  for (const answers of [[[...first, ...lead(later)]], [first, lead(later)]]) {
+    const { dropped = [] } = await drafted(...answers);
+    const of = dropped.filter((text) => text.includes("earliest time"));
+    expect(of.map((text) => (text.includes("which was to go") ? "keeps" : "lacks"))).toEqual(
+      said ? [said] : [],
+    );
+  }
+});
+
 test("an argument that makes no sense is named like any other", async () => {
   const texts = (value: unknown) => op("setTexts", { texts: value });
   const made = await drafted([...shop(line), page(), texts(null), texts("none")]);
