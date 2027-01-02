@@ -39,11 +39,11 @@ const opens: Assumption = {
   chosen: "No, anyone may order",
   options: ["Yes"],
 };
-async function drafted(operations: object[]) {
+async function drafted(operations: object[], assumptions = [opens]) {
   const provider = {
     name: "fake",
     complete: async () => ({
-      text: JSON.stringify({ operations, assumptions: [opens] }),
+      text: JSON.stringify({ operations, assumptions }),
       model: "fake",
       inputTokens: 1,
       outputTokens: 1,
@@ -57,21 +57,49 @@ async function drafted(operations: object[]) {
   return draft;
 }
 
-test("a draft says first of a mail its visitors never get that they do not, and keeps it for the staff's own (T7337)", async () => {
+const line = {
+  part: "visitors",
+  question: "E-mail in this app, whatever else is said here",
+  chosen:
+    "A visitor who sends an order does not get the mail “Order received”. It goes only for an order that somebody signed in adds. When a visitor sends something, the app does not write to the address typed on it, so that nobody can make it write to a stranger.",
+  options: [],
+};
+
+test("a draft says last of a mail its visitors never get that they do not, and keeps it for the staff's own (T7337)", async () => {
   const draft = await drafted(bakery());
   for (const entry of ["orderPlaced:", "orderReceived:", "orderReady:"])
     expect(draft.files["smithable.yml"]).toContain(entry);
   // Of the three mails only the one to the address a visitor typed, when they typed it.
-  expect(draft.assumptions).toEqual([
-    {
-      part: "visitors",
-      question: "Does a visitor who sends an order get the mail “Order received”?",
-      chosen:
-        "No. When a visitor sends one, the app does not write to the address typed on it, so that nobody can make it write to a stranger. The mail goes only for an order that somebody signed in adds.",
-      options: [],
-    },
-    opens,
-  ]);
+  expect(draft.assumptions).toEqual([opens, line]);
+});
+
+test("where the model promises the mail all the same, the app's own line comes after it and says that it holds", async () => {
+  const promise: Assumption = {
+    part: "visitors",
+    question: "Does the customer hear from us?",
+    chosen: "Yes, they get a confirmation by e-mail",
+    options: ["No"],
+  };
+  const draft = await drafted(bakery(), [promise, opens]);
+  expect(draft.assumptions).toEqual([promise, opens, line]);
+});
+
+test("two such mails are told of in one line", () => {
+  const spec = `smithable: 0.1
+app: { name: A }
+models:
+  Order: { fields: { name: string!, email: email } }
+  Enquiry: { fields: { name: string!, email: email } }
+pages: { orders: { crud: Order }, enquiries: { crud: Enquiry } }
+outgoing:
+  orderReceived: { when: Order created, to: mail, recipient: email }
+  thanks: { when: Enquiry created, to: mail, recipient: email }
+`;
+  const [said, ...more] = visitorsUntold({ spec }, []);
+  expect(more).toEqual([]);
+  expect(said?.chosen).toMatch(
+    /^A visitor who sends an order does not get the mail “Order received”\. A visitor who sends an enquiry does not get the mail “Thanks”\. When a visitor/,
+  );
 });
 
 test("where only people who sign in add one, the draft's choices are its own", async () => {
