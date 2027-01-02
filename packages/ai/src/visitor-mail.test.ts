@@ -89,12 +89,12 @@ test("where the model promises the mail all the same, the app's own line comes a
   expect(draft.assumptions).toEqual([promise, opens, line]);
 });
 
-test("the guidance turns a mail that was asked for to a moment it is sent at, and asks for none of its own", async () => {
+test("the model is told to promise no mail in a choice, and nothing more of which mails to set up", async () => {
   await drafted(bakery());
-  const said = asked.slice(asked.indexOf("When a visitor adds a record"));
-  expect(said).toMatch(
-    /^When a visitor adds a record, the app does not mail the address typed on it:[^.]* where the description asks that they are told, [^.]*\. Add no mail that the description does not ask for\./,
+  expect(asked).toContain(
+    "Never say in an assumption that somebody gets a mail: the app itself says who gets none.",
   );
+  expect(asked).not.toContain("the address typed on it");
 });
 
 test("two such mails are told of in one line", () => {
