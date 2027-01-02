@@ -45,8 +45,8 @@ const auth = validateAuth(
   },
   ir,
 ).auth as AuthIR;
-const generated = (content: ContentIR) =>
-  generateApp(ir, { smithableVersion: "0.0.0", auth, content }).find(
+const generated = (content: ContentIR, spec = ir) =>
+  generateApp(spec, { smithableVersion: "0.0.0", auth, content }).find(
     (file) => file.path === "src/generated/outgoing.server.ts",
   )?.content as string;
 const none = emptyContent();
@@ -144,14 +144,15 @@ const { audit } = load(kitFile("audit.server.ts"), {
   traceDetails: () => ({ traceId: "t" }),
 });
 const outbox = load(kitFile("outgoing.server.ts"), { ...shared, audit, timerMessage });
-const appOf = (content: ContentIR, kit = outbox) =>
-  load(generated(content), {
+const appOf = (content: ContentIR, kit = outbox, spec = ir, more: object = {}) =>
+  load(generated(content, spec), {
     ...shared,
     ...kit,
     formatValue: (_field: unknown, value: unknown) => String(value ?? ""),
     language: () => "en",
     translate: (label: string) => label,
     speaking: (_language: string, send: () => void) => send(),
+    ...more,
   });
 const app = appOf(none);
 // Recipients are mailed a language at a time where the app has several.
@@ -276,7 +277,12 @@ test("tellMail to a role nobody has says that, not that it mailed", async () => 
 });
 
 /** The app in development, as the preview runs it, with or without a mail server. */
-const preview = (mailConfigured: boolean, content: ContentIR = none) =>
+const preview = (
+  mailConfigured: boolean,
+  content: ContentIR = none,
+  spec = ir,
+  more: object = {},
+) =>
   appOf(
     content,
     load(
@@ -284,6 +290,8 @@ const preview = (mailConfigured: boolean, content: ContentIR = none) =>
       { ...shared, audit, timerMessage, mailConfigured: () => mailConfigured },
       true,
     ),
+    spec,
+    more,
   );
 
 test.each([
@@ -322,3 +330,58 @@ test("in development with a mail server no made-up address is mailed", () => {
   expect(mails()).toEqual([]);
   expect(lines()).toEqual([nobody("asked", { model: "Enquiry", recordId: 7 })]);
 });
+
+test.each([
+  ["one language", none],
+  ["two languages", { ...none, ...languages } as ContentIR],
+])(
+  "%s: what stands for a role in the preview gets its mail alone: no push, no text, no live notice (T7337)",
+  (_name, content) => {
+    const spec = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Enquiries }
+models: { Enquiry: { fields: { title: string! } } }
+pages: { enquiries: { crud: Enquiry } }
+outgoing:
+  asked: { when: Enquiry created, to: [mail, push, sms], recipient: admin }
+  buzzed: { when: Enquiry created, to: [push, sms], recipient: admin }
+`,
+    }).ir as SpecIR;
+    const given: [string, string, unknown[]][] = [];
+    const noticed: unknown[] = [];
+    const keep =
+      (channel: string) =>
+      (_tx: unknown, _viewer: unknown, { entry }: { entry: string }, to: { id?: string }[]) =>
+        given.push([channel, entry, to.map(({ id }) => id)]);
+    const hooks = globalThis as { appOnQueued?: unknown };
+    const before = hooks.appOnQueued;
+    hooks.appOnQueued = (queued: unknown) => noticed.push(queued);
+    try {
+      const told = preview(false, content, spec, {
+        queuePush: keep("push"),
+        queueSms: keep("sms"),
+      });
+      created(told);
+      expect(mails()).toEqual([{ entry: "asked", to: "dev-admin@example.com" }]);
+      expect(given.flatMap(([, , ids]) => ids)).toEqual([]);
+      expect(noticed).toEqual([]);
+      // An entry that is no mail has no role's line in Activity either, as in a published app.
+      expect(lines().map(({ action, details }) => [action, details.outgoing])).toEqual([
+        ["kept in the preview", "asked"],
+      ]);
+      join();
+      given.length = 0;
+      created(told);
+      expect(given).toEqual([
+        ["push", "asked", [maja.id]],
+        ["sms", "asked", [maja.id]],
+        ["push", "buzzed", [maja.id]],
+        ["sms", "buzzed", [maja.id]],
+      ]);
+      expect(noticed).toHaveLength(1);
+    } finally {
+      hooks.appOnQueued = before;
+    }
+  },
+);

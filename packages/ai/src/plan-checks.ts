@@ -86,7 +86,7 @@ function untoldNotices({ ir, auth }: ReturnType<typeof parsed>, files: ProjectFi
   return untoldVisitors(ir, auth).map(({ entry, model }) => {
     const what = humanize(model.name).toLowerCase();
     const staff = auth && modelAccess(model, auth).create.roles.length > 0;
-    return `A visitor who sends ${article(what)} gets nothing from ${entry.name}: the app writes to no address or number that a visitor types, so that nobody can make it write to a stranger.${staff ? ` It goes only for ${article(what)} that somebody signed in adds.` : ""}${signedIn ? ` To reach the customer, let it go when the staff run an action on the ${what} instead.` : ""}`;
+    return `A visitor who sends ${article(what)} gets nothing from ${entry.name}. When a visitor sends one, the app does not write to the address or number typed on it, so that nobody can make it write to a stranger.${staff ? ` It goes only for ${article(what)} that somebody signed in adds.` : ""}${signedIn ? ` To reach the customer, let it go when the staff run an action on the ${what} instead.` : ""}`;
   });
 }
 

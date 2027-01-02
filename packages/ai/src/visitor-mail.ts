@@ -1,6 +1,6 @@
 // What a draft says of a mail no visitor gets (T7337). A draft set up "Order received", to the address
-// on the order, and said that the customer gets a confirmation; the app mails no address a visitor
-// types. The mail stays, since it goes for what somebody signed in adds, and the draft says first who
+// on the order, and said that the customer gets a confirmation; the app does not mail the address on a
+// record when a visitor sends it. The mail stays, since it goes for what somebody signed in adds, and the draft says first who
 // gets none. It goes by what the app has, never by reading the model's sentences: the guidance asks the
 // model not to promise it.
 import {
@@ -33,7 +33,7 @@ export function visitorsUntold(files: ProjectFiles, assumptions: Assumption[]): 
       return {
         part: "visitors",
         question: `Does a visitor who sends ${what} get the mail “${humanize(entry.name)}”?`,
-        chosen: `No. The app writes to no address that a visitor types, so that nobody can make it write to a stranger.${staff ? ` The mail goes only for ${what} that somebody signed in adds.` : ""}`,
+        chosen: `No. When a visitor sends one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.${staff ? ` The mail goes only for ${what} that somebody signed in adds.` : ""}`,
         options: [],
       };
     });

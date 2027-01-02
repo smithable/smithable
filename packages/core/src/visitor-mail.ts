@@ -1,5 +1,5 @@
-// Mail no visitor gets (docs/design/integrations.md §4.1b): the app never mails or texts an address
-// or a number a visitor types, as a form would otherwise send anyone's words anywhere. An entry about
+// Mail no visitor gets (docs/design/integrations.md §4.1b): a visitor's change never mails or texts the
+// address or number on its record, as a form would otherwise send anyone's words anywhere. An entry about
 // a new record that goes to one is right for what a signed-in person adds, and silent for a visitor:
 // the draft, a plan and Studio's mail window ask here, so none of them promises it.
 import { modelAccess } from "./access.js";

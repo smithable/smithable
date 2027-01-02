@@ -67,7 +67,7 @@ test("a draft says first of a mail its visitors never get that they do not, and 
       part: "visitors",
       question: "Does a visitor who sends an order get the mail “Order received”?",
       chosen:
-        "No. The app writes to no address that a visitor types, so that nobody can make it write to a stranger. The mail goes only for an order that somebody signed in adds.",
+        "No. When a visitor sends one, the app does not write to the address typed on it, so that nobody can make it write to a stranger. The mail goes only for an order that somebody signed in adds.",
       options: [],
     },
     opens,
