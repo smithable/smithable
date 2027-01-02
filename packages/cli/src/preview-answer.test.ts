@@ -106,7 +106,7 @@ async function asks(answers: number[], browser = 200, stores = true) {
       const status = answers.length > 1 ? answers.shift() : answers[0];
       return status ? { status } : new Promise(() => {});
     });
-    const script = /<script>([\s\S]*)<\/script>/.exec(ASKING_PAGE)?.[1] ?? "";
+    const script = ASKING_PAGE.split("<script>")[1]?.split("</script>")[0] ?? "";
     const open = () => {
       button.hidden = true;
       new Function("document", "location", "fetch", "sessionStorage", script)(
