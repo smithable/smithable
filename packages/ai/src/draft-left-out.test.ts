@@ -110,8 +110,18 @@ test("the parts of an order page that never came are named, and those that came 
   const made = await drafted([...shop(line), page(), wrong], [hours()]);
   expect(made.orders).toEqual([{ id: "order", hours: true }]);
   expect(made.dropped).toEqual([
-    expect.stringMatching(/^On the order page order, its groups: .*Ask Smith to set it\.$/),
+    expect.stringMatching(
+      /^The groups of the order page order: .*shelf.* Ask Smith to set this\.$/,
+    ),
   ]);
+});
+
+test("what the model leaves out when it mends the page is named, without a reason that has passed", async () => {
+  const closed = op("setOrder", { ...hours().args, opening: "Opening" });
+  const mend = op("addField", { model: "OrderLine", field: "unitPrice", type: unitPrice });
+  const made = await drafted([...shop(unpriced), page(), closed], [mend, page(), hours()]);
+  expect(made.orders).toEqual([{ id: "order", hours: true }]);
+  expect(made.dropped).toEqual(["The closed days of the order page order. Ask Smith to set this."]);
 });
 
 test("any other step that an accepted answer was without is named, unless a later one did it", async () => {
@@ -145,6 +155,6 @@ test("closed days that the draft tells of in its own sentence are not named agai
   const named = await drafted([...shop(line), page(), other, closed("Closure")]);
   expect(named.assumptions).toBeUndefined();
   expect(named.dropped).toEqual([
-    "On the order page order, its closed days: Closure is there already, and customers would read its notes. Ask Smith to set it.",
+    "The closed days of the order page order: Closure is there already, and customers would read its notes. Ask Smith to set this.",
   ]);
 });

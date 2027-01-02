@@ -109,14 +109,15 @@ function orderTexts(left: LeftOut[], steps: Step[], closedTold: boolean): string
     if (missing.length)
       parts.set(page, {
         missing: new Set([...(parts.get(page)?.missing ?? []), ...missing]),
-        why: reason(one.refusal),
+        // Refused with its page, which came since: that reason is no longer true.
+        why: became.has(asked) ? "" : `: ${reason(one.refusal)}`,
       });
   }
   return [
     ...pages.values(),
     ...[...parts].map(
       ([page, { missing, why }]) =>
-        `On the order page ${page}, its ${[...missing].map((part) => PARTS[part] ?? part).join(", ")}: ${why} Ask Smith to set ${missing.size > 1 ? "them" : "it"}.`,
+        `The ${[...missing].map((part) => PARTS[part] ?? part).join(", ")} of the order page ${page}${why || "."} Ask Smith to set this.`,
     ),
   ];
 }
