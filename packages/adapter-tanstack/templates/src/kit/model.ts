@@ -167,13 +167,17 @@ export interface AppUi {
 
 export type Row = { id: number } & Record<string, unknown>;
 
-/** Choices for a reference field, keyed by the field's name, e.g. { customerId: [...] }. */
-/** Each field's choices; null for a field not the viewer's to fill (an owner they cannot choose). */
 /** A choice's `detail`: a line under its name where there is room (the ux file's record subtitle). */
-export type Options = Record<
-  string,
-  { value: number | string; label: string; detail?: string }[] | null
->;
+type Choice = { value: number | string; label: string; detail?: string };
+type FormChoices = {
+  rows: Choice[];
+  search: boolean;
+  /** The id already looked up by the loader, even if the viewer may not see it. */
+  id?: number;
+  find: (query: { text: string } | { id: number }) => Promise<{ rows: Choice[] }>;
+};
+/** Choices by field name. A null entry leaves a field out of this viewer's form. */
+export type Options = Record<string, Choice[] | FormChoices | null>;
 
 /**
  * Marks a visible text with where its wording is kept, e.g. "pages.customers.title", so the

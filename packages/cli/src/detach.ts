@@ -37,6 +37,37 @@ export const detachedText = (text: string) =>
       "  const mine = offered(viewer);",
     );
 
+/** What holds an app to its spec's list: a detached project may answer at what it likes. */
+export const LISTED = ["src/kit/listed-answers.ts", "src/kit/listed.server.ts"];
+/** Where the app uses it: what goes from each file, and the name that is not left in it. */
+const USES: Record<string, { name: string; lines: RegExp[] }> = {
+  "vite.config.ts": {
+    name: "listedAnswers",
+    lines: [
+      /^import \{ listedAnswers \} from "\.\/src\/kit\/listed-answers\.ts";\n/m,
+      /^ *listedAnswers\(import\.meta\.dirname\),\n/m,
+    ],
+  },
+  "src/router.tsx": {
+    name: "listedTree",
+    lines: [
+      /^import \{ listedTree \} from "\.\/kit\/listed\.server";\n/m,
+      /^\/\*\* On the server each route answers only [^\n]*\nconst listed = [^;]*;\n\n/m,
+      /(?<=^ {4}routeTree): listed\(routeTree\)(?=,$)/m,
+    ],
+  },
+  "src/start.ts": {
+    name: "refusedCall",
+    lines: [
+      /^import \{ refusedCall \} from "#\/kit\/listed\.server";\n/m,
+      /^\/\*\* A server function that is not on [^\n]*\nconst listed = [^;]*;\n\n/m,
+      /(?<=requestMiddleware: \[trace, )listed, /,
+    ],
+  },
+};
+export const withoutListed = (path: string, text: string) =>
+  (USES[path]?.lines ?? []).reduce((left, line) => left.replace(line, ""), text);
+
 /**
  * `smithable detach`: turns the project into an ordinary one (ARCHITECTURE §6.8). Removes the
  * generated-file headers and Smithable's records, keeps the spec files as documentation in
@@ -61,6 +92,21 @@ export function detach(dir: string, io: Io): number {
   if (!ir) return 1;
 
   const { files } = readRecord(dir);
+  const freed: [string, string][] = [];
+  for (const [path, { name }] of Object.entries(USES)) {
+    if (!existsSync(join(dir, path))) continue;
+    const text = withoutListed(path, readFileSync(join(dir, path), "utf8"));
+    // An edit by hand can have written it another way: then nothing is half taken out.
+    if (text.includes(name) || /\blisted\b/.test(text)) {
+      io.err(
+        `${path} was edited, so its check of what the app answers cannot be taken out. Take out the import of ${name} and what uses it, commit, and detach again.\n`,
+      );
+      return 1;
+    }
+    freed.push([path, text]);
+  }
+  for (const [path, text] of freed) writeFileSync(join(dir, path), text);
+  for (const path of LISTED) rmSync(join(dir, path), { force: true });
   let cleaned = 0;
   for (const path of Object.keys(files)) {
     const file = join(dir, path);
@@ -98,6 +144,7 @@ export function detach(dir: string, io: Io): number {
   io.out(
     `Detached: ${cleaned} files no longer mention Smithable, the README is rewritten, and ${specs.join(", ")} ` +
       `moved to docs/smithable/ as documentation.\nThis is now an ordinary TanStack Start + Drizzle project.\n` +
+      "It may have any page or address you write. A detached app is not hosted on smithable.ai for now.\n" +
       // One change, not committed (ARCHITECTURE §6.8): the person looks at it, then keeps it or not.
       "Review the change with git diff, then commit it; or take it back with git checkout . && git clean -fd.\n" +
       "Local undo history and the deployment key are kept in data/.smithable.\n",

@@ -1,5 +1,6 @@
 import type { AuthIR, SpecIR } from "@smithable/core";
 import { humanize } from "@smithable/core";
+import { changesOwnName } from "./people-names.js";
 import { SIGN_IN_LINES } from "./sign-in-rows.js";
 
 const CODE_REQUESTS_PER_MINUTE = 20;
@@ -125,9 +126,11 @@ function signedInAs(userId: string) {
 }
 ${allowedDomains ? `const ALLOWED_DOMAINS = ${JSON.stringify(allowedDomains.map((d) => d.toLowerCase()))};\n` : ""}/** These addresses become admins when they sign in, also one added after its account was made. */
 const ADMINS: string[] = ${JSON.stringify(auth.admins.map((a) => a.toLowerCase()))};
+/** Whether a sign-in came through a provider, by the path it ended on. */
+const throughProvider = (path: string | undefined) =>
+  /^\\/(callback|sign-in\\/social|oauth2)(\\/|$)/.test(path ?? "");
 /** A user a sign-in provider made with an address it has not confirmed (a code by mail confirms it). */
-const unconfirmed = (path: string | undefined, verified: unknown) =>
-  /^\\/(callback|sign-in\\/social|oauth2)(\\/|$)/.test(path ?? "") && verified !== true;
+const unconfirmed = (path: string | undefined, verified: unknown) => throughProvider(path) && verified !== true;
 const socialProviders = {
 ${providers
   .filter((p) => p !== "email")
@@ -201,6 +204,9 @@ const hostCookies = (process.env.BETTER_AUTH_URL ?? "").startsWith("https://");
 export const auth = betterAuth({
   // In development the app runs on port 3000 (pnpm dev); set BETTER_AUTH_URL in production.
   baseURL: process.env.BETTER_AUTH_URL ?? (import.meta.env.DEV ? "http://localhost:3000" : undefined),
+  // A name is changed by the app's own function, which holds the rule and writes the log
+  // (src/generated/names.server.ts), never by this route.
+  disabledPaths: ["/update-user"],
   // In development the app may run on any local port (the preview, the tests).
   ...(import.meta.env.DEV ? { trustedOrigins: ["http://localhost:*", "http://127.0.0.1:*"] } : {}),
   database: drizzleAdapter(db, { provider: "sqlite", schema: { account, session, user, verification } }),
@@ -285,7 +291,15 @@ export const auth = betterAuth({
           }`
               : ""
           }
-          return { data: { ...newUser, role: proven && ADMINS.includes(email) ? "admin" : proven ? ${role} : ${defaultRole} } };
+${
+  changesOwnName(auth)
+    ? ""
+    : `
+          // Only administrators give names here: one typed at the sign-in is not taken. One a provider
+          // tells is where they start from.
+          const name = ctx && !throughProvider(ctx.path) ? "" : newUser.name;`
+}
+          return { data: { ...newUser,${changesOwnName(auth) ? "" : " name,"} role: proven && ADMINS.includes(email) ? "admin" : proven ? ${role} : ${defaultRole} } };
         },${afterCreate}
       },
     },
@@ -358,7 +372,7 @@ ${
           to: address,
           subject: w.codeSubject(app.name),
           text: w.codeText(app.name, \`\${otp.slice(0, 3)} \${otp.slice(3)}\`),
-        }).catch((error) => log.error("A sign-in code could not be sent", { error }));
+        }).catch((error) => log.error("A sign-in code could not be sent", { error }, "sign-in.code"));
       },
     }),
     tanstackStartCookies(),

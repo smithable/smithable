@@ -63,6 +63,11 @@ import {
   repaired,
   repairFieldShorthand,
 } from "./draft-repairs.js";
+import {
+  BUSINESS_SUBJECT_GUIDANCE,
+  BUSINESS_SUBJECT_LANGUAGE,
+  cleanBusinessSubject,
+} from "./draft-subject.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
@@ -121,6 +126,8 @@ const NOT_FOR_DRAFTS = new Set([
   "changeField",
   "removePage",
   "setRoute",
+  // What a page written in code is asked is said beside that code, never in a first draft.
+  "setPageInput",
   "setRuleId",
   "setPackage",
   // A draft has no files of its own: its mark comes from the image library afterwards.
@@ -139,9 +146,12 @@ export function draftOperations(): AnyOperation[] {
 const DRAFT_GUIDANCE = `You design the first version of a web app as a list of Smithable operations, applied in order to an empty app. Smithable generates the whole app from the result.
 Order: setApp (name, one-sentence description, currency, timezone); addModel for each kind of record with its fields; addPage for the records people manage (one crud page per model, the first page is the app's start); addLandingPage only for an app with public visitors (it already has a hero and a footer; addSection adds other sections, and its texts are written as said after the operations), and with it addPrivacyPage (a privacy page written from the app; the operator's details come later); addDataPage or addUsersPage only for administrators' tools; setDefaultAccess only to change the access the app starts with (shared: a team works on the same records; private: each person sees only their own); setRoles when the app has more than one kind of user, then grant for each role (pages, create, write, delete, actions: "all" or a list; the member role already opens every page and adds every kind of record, so grant it less when the description says so, e.g. { role: "member", what: "create", names: ["Booking"] }); setOwner when a record belongs to someone other than whoever created it ("each customer has an account manager", "the salesperson who handles the order": add a field that refers to User, then setOwner with it, and "owner" in the access means that person); setPublic for what visitors may open, read or create; setTheme for the look; setText for the landing page's texts; addAction with "on", "set" and usually "when" for a button that moves a record to its next state (resolve an incident, mark an invoice paid, cancel a booking), e.g. { action: "resolve", on: "Incident", when: { status: "investigating | identified" }, set: { status: "resolved", resolvedAt: "NOW()" }, add: { "IncidentUpdate.at": "NOW()", "IncidentUpdate.status": "resolved", "IncidentUpdate.message": "" } }: "add" also creates a related record (a model that refers to this one), and an empty value asks the person for it when they press the button; "copy" (with "with" for its lists) makes a new record from this one ("duplicate invoice"), and "ME()" sets a User field to whoever presses the button ("take ticket"). Never add a custom action (one without "on") unless the description asks for something only code can do: it does nothing until someone writes its code. Booking a place needs no action: the booking refers to what is booked ("session: Session!", with "unique" only when bookings are private, as in the booking starter, where it means one place per person; in a shared app "unique" would allow one booking per session in all) and setCapacity limits the bookings per session to its places ("session.capacity"); the Book button and the places left come with it. A "when" compares choice and yes/no fields only, never numbers. addOutgoing only when the description says someone is told of something ("send a confirmation when a booking is made", "mail the customer when the order ships"): { outgoing: "bookingMade", when: "Booking created", recipient: "owner" } (when: "<Model> created | changed | deleted" or an action's name; recipient: "owner", a role, an email field, or one reference away as "customer.email"; "where" for "becomes shipped"). setRecordList with look "thread" for a record with messages under it (replies, comments or notes: a model with a long text field and a reference back, listed on the record as "Message[]"), e.g. { page: "cases", field: "messages", look: "thread" }: the record's page shows them as a conversation with a reply box, so they need no page of their own.
 When a starter is given, it is the example of shape and naming for this kind of app: reuse its models, fields, pages, standard actions (those with "on"; never its custom ones), roles and access that fit the description, under the same names, leave out what does not fit, and add what the description needs. The app already starts with the starter's default access. A role opens only the pages and adds only the records its grants name, and changes or deletes only its own records unless granted "write" or "delete" on a model: grant as the starter does, and as the description says. The starter's app name, its people, places and texts are sample content: never reuse them.
-Use a logo instead of the visible hero title only when the description or the source's layout calls for it: setSectionLook with key mark and value logo. Use pictures behind text, call to action, or features sections, or on features items, only when the description or source's layout calls for that treatment and the input provides a known app-relative picture file. Never guess an image path or attach a picture from an unrelated section.
-Select a footer's contact band with setSectionLook, key layout and value contactBand, only when the description asks for a footer with contact details or opening hours, or the source has that footer shape. Enter those details once in the landing page's contact section, so the footer can use them.
-Use the collage layout of a mediaText section only when the description calls for an overlapping set of pictures or the source has that arrangement. Place known local pictures with setSectionPicture: the main image first, then extra images starting at item 0, with alternative text for each. Never invent a file path.
+When an available logo spells out the name, it can replace the visible hero title (setSectionLook with key mark and value logo). A quiet picture can sit behind text, call to action or features sections if the words stay easy to read. A features item can show its subject. Use only known app-relative picture files. Never guess an image path or attach a picture from an unrelated section.
+Choose each look separately. For a short text with a short heading, put the heading beside it (setSectionLook, key heading, value aside). Use setSiteButton for a filled button in the header when there is one main thing for visitors to do. Choose a destination already on the public site. Never widen access for a button.
+When the page ends with a way to get in touch, give the invitation its own closing callToAction before the footer. Choose layout contact for contact details or picture for an available picture. For example, with a public quote page already added and the contact details on home, use addSection { "page": "home", "section": "callToAction", "button": "quote" } then setSectionLook { "page": "home", "section": "callToAction", "key": "layout", "value": "contact" }. A footer alone has no such button.
+Prefer the usual FAQ list. Choose faq rows for short questions with longer answers, or a list of 4 columns for four brief pairs that fit side by side.
+For a business people visit or call, keep its address or hours in view with a footer contact band (setSectionLook, key layout, value contactBand). Enter those details once in the landing page's contact section, so the footer can use them.
+Use the collage layout of a mediaText section for related pictures that can overlap without hiding their subjects. Place known local pictures with setSectionPicture: the main image first, then extra images starting at item 0, with alternative text for each. Never invent a file path.
 Fields, in addModel's "fields" object, are name: type, written exactly as: <type>, then "!" when required, then "unique" when unique, then "= value" for a default. Types: string, text (long), markdown (formatted long text), int, decimal, money, bool, date, datetime, email, phone, url, picture (one stored picture), pictures (up to ten), file (one stored document: a PDF, an Office file), files (up to ten; attachments), sound (one stored sound, played on its page: a voice, a tune); choices as "draft | sent | paid" (the FIRST value is the default; never write "=" with choices); a reference as another model's name, "Customer!" when required; "Order[]" lists the records of another model that refer to this one (that model needs exactly one reference back). Use { "type": "int", "numberFormat": "plain" } for a year (finished, built, founded) so 2026 shows without grouping. Use "numberFormat": "percent" for an int or decimal already in percentage points (25 shows as 25 %), or a number such as "numberFormat": 2 for an exact decimal count. These only set the display. Examples: "string!", "email! unique", "int! = 12", "money", "low | normal | high", "Customer!", "Order[]". A number held within bounds ("priority 1 to 5", "stars 1-5", "at least 18") is the long form { "type": "int!", "min": 1, "max": 5, "default": 3 } (the default as its own key there, never "=" in "type"); so is a text with a longest length. A value worked out from the record's other fields, never entered, is a computed field, written as an object instead of a string: "amount": { "type": "money", "formula": "quantity * unitPrice" } ("= …" in the string is a default, set once). Rules on a record are keys of the long form too: a field the app fills, never in the form ("agent": { "type": "User", "by": "app", "default": "ME()" }, ME() being who makes the record); one fixed once the record is in a state ("priority": { "type": "int!", "locked": { "status": "closed" } }; "locked": true for set once); one required while it is ("assignee": { "type": "User", "required": { "status": "inProgress" } }). A condition names a choice field's value (or a list of them) or a yes/no field's true or false. Model names are PascalCase, field and page names camelCase or kebab-case. Every model already has id, owner (the user who created the record), createdAt and updatedAt: never declare them; "User" is the people who sign in, never a model of your own (refer to it as a type, e.g. "assignee: User").
 Language: everything a person reads is written in one language, the description's (or the one you are told): the app's name and description, the landing page's texts, and, when that language is not English, a label for every model (setText with path [models, <Model>, label] and [models, <Model>, pluralLabel]), field ([models, <Model>, fields, <field>, label]), choice value ([models, <Model>, fields, <field>, values, <value>]), action ([actions, <action>, label]) and page ([pages, <page>, title]); never one action or choice left in English beside the others. Model, field and choice names themselves stay English identifiers; a page's name becomes its address, so it may be a word of that language written with plain letters (boka-nu). When the description is in a language the app kit has words in (setLanguage), setLanguage with it comes first, so the app's own words (Save, Cancel, the sign-in page) are in that language too; it is already applied when "Applied so far" lists it.
 Where the description leaves the app's shape open and you chose (who signs in, what is public, what a record holds, a page's purpose), say so in "assumptions": at most four, each with the part of the app it concerns (app, pages, roles, visitors, signedIn), the question in the description's language, what you chose as "chosen", and up to three other answers as "options", each a thing a person could pick instead. Nothing the description settles goes there.
@@ -775,6 +785,7 @@ interface Unfinished {
   refused: Refusal[];
   unsent: Refusal[];
   assumptions: Assumption[];
+  businessSubject: string | undefined;
 }
 
 /** At most this many operations in one draft. */
@@ -836,7 +847,7 @@ export async function draftProjectByOperations(options: {
       { path: "smithable.ux.yml", text: starter["smithable.ux.yml"] ?? "smithableUx: 0.1" },
       spec,
     ).ux?.theme.preset;
-  const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
+  const system = `${DRAFT_GUIDANCE}${guidance}\n\nOperations:\n${describeOperations(operations, detailed)}\n\n${BUSINESS_SUBJECT_GUIDANCE}\n\nThe landing page's texts: ${sourceWording}.\n\nAnswer with JSON only: {"operations": [{"op": "<name>", "args": {...}}, ...]}.`;
   const schema = answerSchema(operations, detailed);
   // A promise's round may name changeField, which a first draft is not otherwise given.
   const change = findOperation("changeField");
@@ -877,7 +888,9 @@ export async function draftProjectByOperations(options: {
     // A seeded theme or language alone cannot turn an empty answer into a draft, nor can what the
     // model before left unfinished.
     const seeded = done.length;
-    const wording = languageNote(options.description, language, options.preserveSourceCopy);
+    const wording =
+      languageNote(options.description, language, options.preserveSourceCopy) +
+      BUSINESS_SUBJECT_LANGUAGE;
     const landing = options.fullWebsiteImport
       ? FULL_LANDING
       : options.requireHeroTarget
@@ -891,6 +904,7 @@ export async function draftProjectByOperations(options: {
     }
     let round = 0;
     let assumptions: Assumption[] = unfinished?.assumptions ?? [];
+    let businessSubject = unfinished?.businessSubject;
     let refused: Refusal[] = [];
     // Whether a call was made again after a passing failure: once for each model.
     let again = false;
@@ -958,11 +972,12 @@ export async function draftProjectByOperations(options: {
         operations: steps,
         ...(dropped.length ? { dropped } : {}),
         ...(assumptions.length ? { assumptions } : {}),
+        ...(businessSubject ? { businessSubject } : {}),
       };
     };
     while (round < MAX_ROUNDS) {
       round += 1;
-      let answer: { operations?: unknown; assumptions?: unknown };
+      let answer: { operations?: unknown; assumptions?: unknown; businessSubject?: unknown };
       const answering = adding && offered.length ? lengthening : schema;
       const ask = () =>
         completeDraftJson(provider, { system, user: prompt, schema: answering }, usage);
@@ -978,6 +993,7 @@ export async function draftProjectByOperations(options: {
         ) as {
           operations?: unknown;
           assumptions?: unknown;
+          businessSubject?: unknown;
         };
         // The first answer's choices; a correction round repeats them or not, it does not matter.
         if (assumptions.length === 0) assumptions = assumptionsOf(answer);
@@ -990,7 +1006,7 @@ export async function draftProjectByOperations(options: {
         if (nextWaiting()) continue;
         if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
         if (done.length > seeded) {
-          const applied = { files, done: [...done], refused, unsent, assumptions };
+          const applied = { files, done: [...done], refused, unsent, assumptions, businessSubject };
           if (!best) files = mended(files, done);
           // An app has a page at least, beside the team page a mend adds: a name and records nobody
           // can open are no draft yet.
@@ -1017,6 +1033,7 @@ export async function draftProjectByOperations(options: {
         continue;
       }
       const answered = "problem" in read ? [] : (read.operations as Step[]).map(withArgs);
+      if (answered.length) businessSubject ??= cleanBusinessSubject(answer.businessSubject);
       const room = MAX_OPERATIONS - done.length;
       const wanted = adding ? addingSteps(files, answered, offered) : answered;
       // With no room for all of them, what goes and what it makes room for could be parted.

@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { GenerateFlags } from "./generate.js";
 import { ensureRepository, git } from "./git.js";
+import { checkKept } from "./kept-run.js";
 import { runOperation } from "./op.js";
+import { markUndoTests } from "./own-tests.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
 import { undoChange } from "./undo.js";
+import { keptPath, readKept, verify } from "./verify.js";
 
 const during = vi.hoisted(() => ({
   run: (_dir: string, _flags: GenerateFlags): number => 0,
@@ -285,4 +288,80 @@ test("an index left behind is brought along under a person's own edits, which st
   expect(out("show", ":smithable.yml")).toBe(out("show", "HEAD:smithable.yml"));
   expect(out("show", `:${A}`)).toBe("staged by hand");
   expect(read("smithable.yml")).toContain("# mine");
+});
+
+test("every edit and undo runs the owner's tests without passing data, settings or failure output", async () => {
+  const io = captureIo();
+  write(".gitignore", "data/\nnode_modules/\n");
+  write("src/custom/price.test.ts", "// price");
+  write(".env.test", "UNUSED=example\n");
+  mkdirSync(join(dir, "data"));
+  write("data/original", "keep");
+  mkdirSync(join(dir, "node_modules/vitest"), { recursive: true });
+  write(
+    "node_modules/vitest/vitest.mjs",
+    `
+    import { existsSync, writeFileSync } from "node:fs";
+    import { resolve } from "node:path";
+    if (existsSync("data/original") || existsSync(".env.test") || process.env.ONLY_PARENT) process.exit(2);
+    const file = "src/custom/price.test.ts";
+    if (!process.argv.includes(file)) process.exit(3);
+    writeFileSync("src/custom/price.test.ts", "changed only in the copy");
+    writeFileSync(process.argv[process.argv.indexOf("--outputFile.json") + 1], JSON.stringify({
+      numFailedTests: 1, numPassedTests: 0,
+      testResults: [{name: resolve(file), status: "failed", assertionResults: [{
+        status: "failed", fullName: "price includes delivery", failureMessages: ["private output"],
+      }]}],
+    }));
+    process.exitCode = 1;
+  `,
+  );
+  vi.stubEnv("ONLY_PARENT", "parent");
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "add a test"]);
+  const failure = "price includes delivery (src/custom/price.test.ts)";
+  expect(await addPhone(io), io.stderr).toBe(0);
+  const result = () => readKept(dir, out("rev-parse", "HEAD").trim(), "local");
+  const pending = result()?.checks.find((c) => c.id === "tests");
+  expect(pending?.state).toBe("not-run");
+  expect(pending?.evidence?.pendingSince).toBeDefined();
+  expect(io.stdout).toContain("See smithable verify");
+  const saved = () => readFileSync(keptPath(dir, out("rev-parse", "HEAD").trim(), "local"), "utf8");
+  const original = saved();
+  const duplicate = captureIo();
+  markUndoTests(dir, duplicate, false);
+  expect(duplicate.stdout).toBe("");
+  expect(saved()).toBe(original);
+  await checkKept(dir, "local", { revision: out("rev-parse", "HEAD").trim() });
+  const v = result();
+  expect(v?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
+  expect(io.stdout).not.toContain(failure);
+  const plain = captureIo();
+  expect(verify(dir, plain, {})).toBe(1);
+  expect(plain.stdout).toContain(failure);
+  expect(saved()).toBe(original);
+  expect(JSON.stringify(v)).not.toContain("private output");
+  expect(read("src/custom/price.test.ts")).toBe("// price");
+  expect(read("data/original")).toBe("keep");
+  const undone = captureIo();
+  expect(
+    await undoChange(dir, undone, out("rev-parse", "HEAD"), { yes: true }),
+    undone.stderr,
+  ).toBe(0);
+  expect(result()?.checks.find((c) => c.id === "tests")?.state).toBe("not-run");
+  await checkKept(dir, "local", { revision: out("rev-parse", "HEAD").trim() });
+  expect(result()?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
+  expect(undone.stdout.match(/See smithable verify/g)).toHaveLength(1);
+  // A direct revert has committed, but another editor has already changed a file.
+  git(dir, ["commit", "--allow-empty", "-qm", "direct revert"]);
+  write("unrelated.txt", "still editing");
+  const dirty = captureIo();
+  markUndoTests(dir, dirty, false);
+  expect(dirty.stdout).toContain("See smithable verify");
+  await checkKept(dir, "local", { revision: out("rev-parse", "HEAD").trim() });
+  expect(result()?.checks.find((c) => c.id === "tests")?.says).toContain(failure);
+  expect(read("unrelated.txt")).toBe("still editing");
 });

@@ -452,7 +452,9 @@ pages:
   const at = (path: string) => gen.find((f) => f.path === path)?.content ?? "";
   // Match's name is its optional location: an empty one is "Match #3", never null.
   const options = at("src/generated/match.server.ts");
-  expect(options).toContain("label: sql<string>`coalesce(");
+  expect(options).toContain("const label = sql<string>`coalesce(");
+  expect(options).toContain("select({ value: schema.matches.id, label })");
+  expect(options).toContain("has(label, page.text)");
   expect(options).toContain("matches.location}, 'Match #' || ");
   const onlyPeople = validateSpec({
     path: "smithable.yml",

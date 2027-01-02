@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
+import { explainAnswers, marksExplained, payLinksExplained } from "@smithable/adapter-tanstack";
 import {
   type AskIR,
   type AuthIR,
@@ -16,6 +16,7 @@ import {
   closedLists,
   conditionText,
   type Diagnostic,
+  type DrawingIR,
   DUE_WITHIN,
   datesBy,
   deadlineText,
@@ -34,6 +35,7 @@ import {
   ownedThrough,
   type PersonIR,
   pageModel,
+  parseDrawing,
   parseTheme,
   plural,
   privacyCheck,
@@ -73,6 +75,7 @@ import {
   explainThemes,
 } from "./defaults-explained.js";
 import { readFilm, sizeProblems } from "./film-check.js";
+import { appFiles } from "./generate.js";
 import { hostedLevel, levelWarnings } from "./hosted-level.js";
 import type { Io } from "./io.js";
 import { mediaFindings } from "./media-cache.js";
@@ -81,6 +84,7 @@ import { badgeExplained, OWN_PICTURE, readRecords, sha256 } from "./picture-styl
 import { loadPlugins } from "./plugins.js";
 import { contextFacts, reviewsFor } from "./privacy-review.js";
 import { readTreeOrNone, readTreeText, treeText } from "./secrets.js";
+import { unlistedDiagnostics } from "./unlisted.js";
 
 /**
  * Reads and validates the spec with its companions: smithable.auth.yml (required) and,
@@ -101,6 +105,8 @@ export function loadSpec(
   auth?: AuthIR;
   content?: ContentIR;
   ux?: UxIR;
+  /** The project's drawings (drawings/<name>.yml). */
+  drawings?: DrawingIR[];
   /** The project's own themes (themes/<name>.yml). */
   themes?: ThemeIR[];
   /** The project's sample records (samples/<Model>.yml). */
@@ -159,13 +165,14 @@ export function loadSpec(
       projectFiles(dir, name).map((file) => [`${name}/${basename(file)}`, readText(file)]),
     );
   const translations = projectTranslations(dir);
-  const { files, themes, ...project } = readProject(
+  const { files, themes, drawings, ...project } = readProject(
     {
       spec: text,
       auth,
       content: optional("smithable.content.yml"),
       translations,
       themes: folder("themes"),
+      drawings: folder("drawings"),
       ux: optional("smithable.ux.yml"),
       samples: folder("samples"),
       context: optional("smithable.context.yml"),
@@ -188,7 +195,13 @@ export function loadSpec(
           `${join(dir, translationPath(language))} is missing: the app is in ${language} ("languages"), and its texts show in the app's own language. smithable op addLanguage ${language} writes it.\n`,
         );
   }
-  return { ...project, path, plugins, ...(themes.length ? { themes } : {}) };
+  return {
+    ...project,
+    path,
+    plugins,
+    ...(themes.length ? { themes } : {}),
+    ...(drawings.length ? { drawings } : {}),
+  };
 }
 
 /** `loadSpec` for a command that asks something of the app: warnings are `validate`'s to say. */
@@ -220,12 +233,20 @@ export function projectThemes(dir: string): ThemeIR[] {
   });
 }
 
+/** The project's drawings that can be read, for operations; `loadSpec` says what is wrong with the others. */
+export function projectDrawings(dir: string): DrawingIR[] {
+  return projectFiles(dir, "drawings").flatMap((file) => {
+    const { drawing } = parseDrawing({ path: file, text: readText(file) });
+    return drawing ? [drawing] : [];
+  });
+}
+
 /** The theme files of a project: themes/<name>.yml, in name order. */
 export function projectThemeFiles(dir: string): string[] {
   return projectFiles(dir, "themes");
 }
 
-/** The YAML files in a project folder (themes/, samples/), in name order. */
+/** The YAML files in a project folder (themes/, drawings/, samples/), in name order. */
 function projectFiles(dir: string, name: string): string[] {
   const folder = join(dir, name);
   if (!existsSync(folder) || !statSync(folder).isDirectory()) return [];
@@ -251,32 +272,27 @@ export function validate(
     // For a program: every finding with its code, file and place, and whether the project is
     // valid. Nothing else is printed, so the output is one JSON document.
     const found: Diagnostic[] = [];
-    const { ir, path, auth, content, ux, themes } = loadSpec(
-      target,
-      { ...io, err: () => {} },
-      extraPlugins,
-      found,
-    );
+    const loaded = loadSpec(target, { ...io, err: () => {} }, extraPlugins, found);
+    const { ir, path, auth, content, ux, themes } = loaded;
     const films = ir && path ? filmFindings(dirname(path), content) : [];
+    const unnamed =
+      ir && path && auth ? unlistedDiagnostics(dirname(path), { ...loaded, ir, auth }) : [];
     if (ir && path)
       found.push(
         ...privacyFindings(path, ir, auth, content, ux),
         ...pageModesFindings(path, ux, themes),
         ...mediaFindings(dirname(path)),
         ...(auth ? customDiagnostics(dirname(path), { ir, auth, content, ux }) : []),
+        ...unnamed,
         ...films,
       );
-    const valid = Boolean(ir) && films.length === 0;
+    const valid = Boolean(ir) && films.length === 0 && unnamed.length === 0;
     io.out(`${JSON.stringify({ valid, diagnostics: found }, null, 2)}\n`);
     return valid ? 0 : 1;
   }
   const found: Diagnostic[] = [];
-  const { ir, path, auth, ux, themes, content, samples } = loadSpec(
-    target,
-    io,
-    extraPlugins,
-    found,
-  );
+  const loaded = loadSpec(target, io, extraPlugins, found);
+  const { ir, path, auth, ux, themes, content, samples } = loaded;
   // Studio loads specs too and names its own next step, so this one is the command's alone.
   if (!ir && !existsSync(path))
     io.err("Run this in a project's folder, or make a project with smithable new my-app.\n");
@@ -290,11 +306,14 @@ export function validate(
   if (auth)
     for (const d of customDiagnostics(dirname(path), { ir, auth, content, ux }))
       io.err(`${formatDiagnostic(d)}\n`);
+  // What would answer without the spec naming it: an error, though no operation is held up by it.
+  const unnamed = auth ? unlistedDiagnostics(dirname(path), { ...loaded, ir, auth }) : [];
+  for (const d of unnamed) io.err(`${formatDiagnostic(d)}\n`);
   // A film's bytes, read as Studio reads them at upload (section-film.md §2): one placed by hand
   // that breaks a rule fails the check.
   const films = filmFindings(dirname(path), content);
   for (const d of films) io.err(`${formatDiagnostic(d)}\n`);
-  if (films.length) return 1;
+  if (films.length || unnamed.length) return 1;
   io.out(
     `${path} is valid: ${count(ir.models.length, "model")}, ${count(ir.pages.length, "page")}.\n`,
   );
@@ -343,6 +362,12 @@ export function validate(
     );
   }
   if (explain && shown.auth) {
+    io.out(
+      `${explainAnswers(
+        appFiles(dirname(path), { ...loaded, ...shown, auth: shown.auth }, {}),
+        shown.auth,
+      )}\n`,
+    );
     if (explanation) io.out(`\n${explanation.lines.join("\n")}\n`);
     for (const line of businessExplained(shown.ir, content)) io.out(`${line}\n`);
     for (const line of payLinksExplained(shown.ir, content)) io.out(`${line}\n`);

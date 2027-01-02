@@ -3,13 +3,15 @@
 
 import { LANGUAGES } from "../../content.js";
 import type { PageIR, SpecIR } from "../../ir.js";
-import { kebab } from "../../naming.js";
+import { kebab, listed } from "../../naming.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { linkedSections } from "../../patterns/sections.js";
-import { called, noSuch, taken, unknownPages } from "../../plain.js";
+import { called, noSection, noSuch, taken, unknownPages } from "../../plain.js";
 import { byDefault, siteTarget, writtenLink } from "../../site-menu.js";
 import { nearOrNames } from "../../suggest.js";
+import { ASKED_SCHEMA } from "../asked.js";
 import { NAME_PATTERN, nameRule } from "../names.js";
+import { sectionsPath } from "./shared.js";
 
 const removePage: Operation<{ page: string }> = {
   name: "removePage",
@@ -185,7 +187,7 @@ const pageOf = (id: string, ir: SpecIR) => ir.pages.find((p) => p.id === id);
 const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
   name: "setSiteNavigation",
   summary:
-    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. A page's name, or page.section for a part of one, like home.prices (only when the person asks for such a link or the source page has one). The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
+    "Group links of the public site's menu: the named group opens a list of these pages, in order; main is the links that stand alone. A page's name, or page.section for a part of one, like home.prices to take visitors straight to the prices on a long page. The list replaces the group; a page in another group moves; no pages takes the group away. Its heading is the text menus.<group>.label.",
   sets: ["smithable.yml:siteNavigation", "smithable.yml:siteNavigation.**"],
   schema: {
     type: "object",
@@ -276,7 +278,7 @@ const setSiteNavigation: Operation<{ menu: string; pages?: string[] }> = {
 const setSiteButton: Operation<{ page: string; section?: string }> = {
   name: "setSiteButton",
   summary:
-    "Give the public site's header one filled button, beside its menu: the page it opens, or a section of that page; none takes it away. Its label is the text menus.button.label. Only when the person asks for one or the source page has one.",
+    "Give the public site's header one filled button, beside its menu: the page it opens, or a section of that page; none takes it away. Its label is the text menus.button.label. Use it when there is one main thing for visitors to do, such as book a class. Choose a destination already on the public site. Never widen access for a button.",
   sets: ["smithable.yml:siteNavigation.button", "smithable.yml:siteNavigation.button.**"],
   schema: {
     type: "object",
@@ -320,7 +322,73 @@ const setSiteButton: Operation<{ page: string; section?: string }> = {
 };
 
 /** Operations on pages of every pattern. */
-export const pageOperations: AnyOperation[] = [renamePage, setRoute, removePage];
+const setPageInput: Operation<{
+  page: string;
+  section?: string;
+  input: Record<string, string | { type: string; address: false }>;
+}> = {
+  name: "setPageInput",
+  sets: [
+    "smithable.yml:pages.*.input",
+    "smithable.yml:pages.*.input.*",
+    "smithable.yml:pages.*.input.*.address",
+    "smithable.yml:pages.*.input.*.type",
+    "smithable.yml:pages.*.landing.*.input",
+    "smithable.yml:pages.*.landing.*.input.*",
+    "smithable.yml:pages.*.landing.*.input.*.address",
+    "smithable.yml:pages.*.landing.*.input.*.type",
+    "smithable.yml:pages.*.sections.*.input",
+    "smithable.yml:pages.*.sections.*.input.*",
+    "smithable.yml:pages.*.sections.*.input.*.address",
+    "smithable.yml:pages.*.sections.*.input.*.type",
+  ],
+  summary:
+    "Set what a page of your own, or a section of your own, can be asked in the page's address (a day, a search, a choice): its load is given the values. An empty input takes it away. A list with search and filters comes first: it needs no code.",
+  schema: {
+    type: "object",
+    required: ["page", "input"],
+    additionalProperties: false,
+    properties: {
+      page: refTo({ ref: "page", label: "Page" }),
+      section: refTo(
+        { ref: "section", page: "page", label: "Section" },
+        { description: "The section of your own that is asked; left out, the page itself." },
+      ),
+      input: {
+        ...ASKED_SCHEMA,
+        description:
+          'Every input by its name, each optional: string, int, decimal, date, bool or a choice, e.g. { "day": "date", "status": "open | closed" }. A choice kept in the browser, which no link may make: { "adults": { "type": "bool", "address": false } }.',
+      },
+    },
+  },
+  positional: ["page", "...input"],
+  describe: ({ page, section, input }) => {
+    const of = section ? `the ${section} section of page ${page}` : `page ${page}`;
+    const names = Object.keys(input);
+    return names.length ? `Let ${of} be asked ${listed(names, "and")}` : `Ask ${of} nothing`;
+  },
+  destructive: () => false,
+  apply({ spec }, { page: id, section: name, input }, ir) {
+    const page = ir.pages.find((p) => p.id === id);
+    if (!page) throw noSuch("page", id, ir);
+    const section = name === undefined ? undefined : page.sections.find((s) => s.name === name);
+    if (name !== undefined && !section) throw noSection(id, name, ir);
+    if (section ? !section.component : page.pattern.kind !== "custom")
+      throw new OperationError(
+        `Only a page or section of your own ("custom") has an input; ${section ? `the "${name}" section` : `page "${id}"`} is not one.`,
+        {
+          hint: "A list is searched and filtered without code: search and filters on its page.",
+          plain:
+            "Only a page or section written in code can be asked something this way. A list has its own search and filters.",
+        },
+      );
+    const at = name === undefined ? ["pages", id] : [...sectionsPath(page), name];
+    spec.put([...at, "input"], Object.keys(input).length ? input : undefined);
+    return [];
+  },
+};
+
+export const pageOperations: AnyOperation[] = [renamePage, setRoute, setPageInput, removePage];
 
 export const navigationOperations: AnyOperation[] = [setNavigation];
 

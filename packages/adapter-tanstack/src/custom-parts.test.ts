@@ -1,5 +1,6 @@
 import {
   type AuthIR,
+  pageAccess,
   type SpecIR,
   validateAuth,
   validateContent,
@@ -86,7 +87,10 @@ pages:
     );
     expect(loaded).toContain(`{data["${name}"] && (`);
     expect(loaded).toContain(`data={data["${name}"].data}`);
+    expect(loaded).toContain(`const result = (await getHomeRows())["${name}"];`);
   }
+  expect(loaded).toContain('check(pageAccess["home"], viewer);\n  return {');
+  expect(loaded).toContain("if (!result) throw new AccessDenied(false);");
   expect(loaded.match(/createServerFn\(\)/g)).toHaveLength(1);
   expect(loaded).toContain(
     '<BranchMap\n          name="map"\n          texts="pages.home.map"\n        />',
@@ -94,6 +98,135 @@ pages:
   // Without the file the route is as before, and a file no section has is not asked for.
   expect(route([])).not.toMatch(/asCaller|\.load\.server|data\["repayment"\]/);
   expect(route(["Gone"])).toBe(route([]));
+});
+
+test("refresh checks the current viewer before running a section's load", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Loans }
+pages:
+  home:
+    route: /
+    landing:
+      hero:
+      repayment: { custom: RepaymentChart }
+`,
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: {}, staff: {} }
+defaultRole: staff
+`,
+    },
+    ir,
+  ).auth as AuthIR;
+  const route =
+    generateApp(ir, { auth, smithableVersion: "0.0.0", sectionLoads: ["RepaymentChart"] }).find(
+      (f) => f.path === "src/routes/index.tsx",
+    )?.content ?? "";
+  const rows = route.slice(
+    route.indexOf("const getHomeRows ="),
+    route.indexOf("export const Route"),
+  );
+  const refresh = /refresh: (async \(\) => \{[^}]+\})/.exec(route)?.[1];
+  const path: string = "../templates/src/kit/access.ts";
+  const { check, unlessRefused, AccessDenied } = await import(path);
+  const [home] = ir.pages;
+  if (!home) throw new Error("Missing test page");
+  let viewer: { id: string; role: string } | null = { id: "1", role: "admin" };
+  let reads = 0;
+  const given = {
+    check,
+    unlessRefused,
+    AccessDenied,
+    pageAccess: { home: pageAccess(home, auth) },
+    currentViewer: async () => viewer,
+    createServerFn: () => ({ handler: (fn: unknown) => fn }),
+    asCaller: (who: unknown, run: (caller: unknown) => unknown) => run(who),
+    loadRepaymentChart: async () => ++reads,
+  };
+  const read = new Function(...Object.keys(given), `${rows}\nreturn ${refresh};`)(
+    ...Object.values(given),
+  );
+  expect(await read()).toBe(1);
+  viewer = { id: "2", role: "staff" };
+  await expect(read()).rejects.toMatchObject({ status: 403 });
+  viewer = null;
+  await expect(read()).rejects.toMatchObject({ status: 401 });
+  expect(reads).toBe(1);
+});
+
+test("a page of your own with a load file loads after the page's own rule, and refresh reads again", async () => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: "smithable: 0.1\napp: { name: Loans }\npages:\n  planner: { custom: Planner }\n",
+  }).ir as SpecIR;
+  const auth = validateAuth(
+    {
+      path: "smithable.auth.yml",
+      text: `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles: { admin: {}, staff: {} }
+defaultRole: staff
+`,
+    },
+    ir,
+  ).auth as AuthIR;
+  const files = (pageLoads?: string[]) =>
+    generateApp(ir, { auth, smithableVersion: "0.0.0", ...(pageLoads ? { pageLoads } : {}) });
+  const at = (made: ReturnType<typeof files>, path: string) =>
+    made.find((f) => f.path === path)?.content ?? "";
+  const path = "src/routes/planner/index.tsx";
+  const loaded = files(["Planner"]);
+  const route = at(loaded, path);
+  expect(route).toContain('import { load } from "#/custom/pages/Planner.load.server";');
+  expect(route).toContain("loader: () => getPlannerData(),");
+  expect(route).toContain("data={data}");
+  expect(route.match(/createServerFn\(\)/g)).toHaveLength(1);
+  // The list of what the app answers has the page's one function, for those who may open the page.
+  const answers = JSON.parse(at(loaded, ".smithable/answers.json")).entries;
+  const entry = answers.find((e: { handler?: string }) => e.handler === "getPlannerData");
+  expect(entry).toMatchObject({ kind: "function", source: "pages.planner", methods: ["GET"] });
+  expect(entry.access).toEqual(pageAccess(ir.pages[0] as SpecIR["pages"][number], auth));
+  // Without the file the route is as before, and a file no page has is not asked for.
+  expect(at(files(), path)).not.toMatch(/createServerFn|load|refresh/);
+  expect(at(files(["Gone"]), path)).toBe(at(files(), path));
+  // The stub sends its owner to the load file.
+  expect(at(loaded, "src/custom/pages/Planner.tsx")).toContain("Planner.load.server.ts");
+
+  const kit: string = "../templates/src/kit/access.ts";
+  const { check } = await import(kit);
+  const read = route.slice(
+    route.indexOf("const getPlannerData ="),
+    route.indexOf("export const Route"),
+  );
+  const refresh = /refresh: (async \(\) => [^}]+?) \}\}/.exec(route)?.[1];
+  let viewer: { id: string; role: string } | null = { id: "1", role: "admin" };
+  let reads = 0;
+  const given = {
+    check,
+    pageAccess: { planner: pageAccess(ir.pages[0] as SpecIR["pages"][number], auth) },
+    currentViewer: async () => viewer,
+    createServerFn: () => ({ handler: (fn: unknown) => fn }),
+    asCaller: (who: unknown, run: (caller: unknown) => unknown) => run(who),
+    load: async () => ++reads,
+  };
+  const again = new Function(...Object.keys(given), `${read}\nreturn ${refresh};`)(
+    ...Object.values(given),
+  );
+  expect(await again()).toBe(1);
+  viewer = { id: "2", role: "staff" };
+  await expect(again()).rejects.toMatchObject({ status: 403 });
+  viewer = null;
+  await expect(again()).rejects.toMatchObject({ status: 401 });
+  // Refused before it ran, not after.
+  expect(reads).toBe(1);
 });
 
 test("a dashboard page can be customized from the generated source or a hand-edited route", () => {

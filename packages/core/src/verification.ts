@@ -45,6 +45,12 @@ export interface Check {
   evidence?: {
     ran?: number;
     failed?: number;
+    /** Failed test names with their project-relative files, without failure output. */
+    failures?: string[];
+    /** A committed change awaits its own tests in the background. */
+    pendingSince?: number;
+    /** This covers only the owner's tests, independently of the full change check. */
+    ownOnly?: boolean;
     log?: string;
     /** `kept`: each rule with its own state (keep-checking.md §5). */
     rules?: KeptResult[];

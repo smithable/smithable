@@ -1,0 +1,317 @@
+[
+  {
+    "id": "market-lamp-p",
+    "kind": "sample",
+    "tags": [
+      "sample",
+      "starter-marketplace",
+      "lamp",
+      "furniture",
+      "lighting",
+      "second-hand",
+      "photo-real"
+    ],
+    "uses": ["hero", "filler"]
+  },
+  {
+    "id": "market-city-bike-p",
+    "kind": "sample",
+    "tags": [
+      "sample",
+      "starter-marketplace",
+      "bike",
+      "bicycle",
+      "outdoor",
+      "second-hand",
+      "photo-real"
+    ],
+    "uses": ["hero", "filler"]
+  },
+  {
+    "id": "market-armchair-p",
+    "kind": "sample",
+    "tags": [
+      "sample",
+      "starter-marketplace",
+      "armchair",
+      "furniture",
+      "chair",
+      "second-hand",
+      "photo-real"
+    ]
+  },
+  {
+    "id": "market-books-p",
+    "kind": "sample",
+    "tags": [
+      "sample",
+      "starter-marketplace",
+      "books",
+      "antique",
+      "reading",
+      "second-hand",
+      "photo-real"
+    ]
+  },
+  {
+    "id": "logo-tag-c",
+    "kind": "logo",
+    "tags": ["logo", "mark", "starter-marketplace", "market", "second-hand", "sell", "listing"]
+  },
+  {
+    "id": "logo-mono-torget-c",
+    "kind": "logo",
+    "tags": ["logo", "monogram", "monogram-marketplace"]
+  },
+  {
+    "id": "garden-chair-flowers-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "chair",
+      "flowers",
+      "garden",
+      "summer",
+      "daisies",
+      "outdoor",
+      "calm"
+    ]
+  },
+  {
+    "id": "bench-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "goods", "bench", "furniture", "garden"]
+  },
+  {
+    "id": "dental-checkup-b",
+    "kind": "hero",
+    "tags": ["hero", "dental", "clinic", "health", "people", "indoor", "calm"]
+  },
+  {
+    "id": "dental-chair-b",
+    "kind": "sample",
+    "tags": ["sample", "dental", "clinic", "health", "room", "indoor", "calm"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "horses-galloping-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "horse",
+      "field",
+      "pasture",
+      "animal",
+      "countryside",
+      "riding",
+      "running"
+    ]
+  },
+  {
+    "id": "bike-city-b",
+    "kind": "sample",
+    "tags": ["sample", "bike", "bicycle", "vehicle", "outdoor"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "running-shoes-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "running",
+      "shoes",
+      "sport",
+      "fitness",
+      "exercise",
+      "boardwalk",
+      "outdoor"
+    ]
+  },
+  {
+    "id": "bookshelf-4-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "books",
+      "bookshelf",
+      "library",
+      "bookshop",
+      "reading",
+      "lamps",
+      "interior"
+    ]
+  },
+  {
+    "id": "cafe-barista-b",
+    "kind": "hero",
+    "tags": ["hero", "cafe", "barista", "coffee", "people", "indoor", "warm"]
+  },
+  {
+    "id": "cafe-cinnamon-buns-p",
+    "kind": "sample",
+    "tags": ["sample", "cafe", "food", "bakery", "cinnamon-bun", "pastry", "photo-real"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "room-hall-b",
+    "kind": "sample",
+    "tags": ["sample", "room", "hall", "interior", "indoor"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "construction-frame-b",
+    "kind": "sample",
+    "tags": ["sample", "construction", "builder", "timber", "house", "people", "outdoor"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "service-painting-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "painting",
+      "painter",
+      "colour",
+      "paint",
+      "brush",
+      "samples",
+      "design",
+      "decoration",
+      "service"
+    ]
+  },
+  {
+    "id": "hero-coworking-b",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "office",
+      "coworking",
+      "people",
+      "indoor",
+      "job",
+      "career",
+      "union",
+      "applicant",
+      "application",
+      "ticket",
+      "helpdesk",
+      "support",
+      "colleague",
+      "swap",
+      "system"
+    ]
+  },
+  {
+    "id": "spa-3-sq",
+    "kind": "sample",
+    "tags": ["sample", "service", "spa", "wellness", "treatment"]
+  },
+  {
+    "id": "hero-food-truck-evening-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "starter-kiosk",
+      "food-truck",
+      "street-food",
+      "food",
+      "evening",
+      "outdoor",
+      "photo-real"
+    ]
+  },
+  {
+    "id": "food-burger-p",
+    "kind": "sample",
+    "tags": [
+      "sample",
+      "starter-kiosk",
+      "food",
+      "burger",
+      "fast-food",
+      "fries",
+      "cheeseburger",
+      "dark",
+      "photo-real"
+    ]
+  },
+  {
+    "id": "second-hand-clothes-p1",
+    "kind": "sample",
+    "tags": ["sample", "second-hand-clothes", "clothes", "photo-real"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "books-open-b",
+    "kind": "sample",
+    "tags": ["sample", "books", "reading", "indoor", "calm"],
+    "uses": ["filler"]
+  },
+  {
+    "id": "hairdresser-cutting-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "hairdresser",
+      "salon",
+      "scissors",
+      "haircut",
+      "beauty",
+      "barber",
+      "service"
+    ]
+  },
+  {
+    "id": "beauty-2-sq",
+    "kind": "sample",
+    "tags": ["sample", "service", "beauty", "barber", "shave"]
+  },
+  {
+    "id": "logo-car-c",
+    "kind": "logo",
+    "tags": ["logo", "mark", "car", "garage", "mechanic", "driving", "taxi"]
+  },
+  {
+    "id": "hero-garage-b",
+    "kind": "hero",
+    "tags": ["hero", "garage", "car", "repair", "mechanic", "indoor"]
+  },
+  {
+    "id": "city-traffic-2-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "city",
+      "street",
+      "traffic",
+      "cars",
+      "trees",
+      "road",
+      "transport",
+      "urban"
+    ]
+  },
+  {
+    "id": "car-vintage-p",
+    "kind": "hero",
+    "tags": [
+      "hero",
+      "photo-real",
+      "car",
+      "vintage",
+      "classic",
+      "racing",
+      "motorsport",
+      "garage",
+      "transport"
+    ]
+  }
+]

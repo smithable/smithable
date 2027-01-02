@@ -1,9 +1,13 @@
 // Smithable app kit: a person's settings, in a window behind a gear. The gear is in the menu, and in
 // a public page's footer, where the window holds the appearance alone.
-import { Settings, X } from "lucide-react";
+import { Settings } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { cn } from "#/lib/utils";
 import { AppearancePicker } from "./AppearancePicker";
+import { Dialog, DiscardDialog } from "./Dialog";
+import { closeDialog } from "./dialog-requests";
+import { PersonTime } from "./PersonTime";
+import type { Person } from "./time-text";
 import { w } from "./words";
 
 const iconButton =
@@ -11,9 +15,11 @@ const iconButton =
 
 export function SettingsButton({
   className,
+  onTime,
   children,
 }: {
   className?: string;
+  onTime?: (time: Person) => Promise<void>;
   /** A signed-in person's own settings, under the appearance. */
   children?: ReactNode;
 }) {
@@ -21,12 +27,20 @@ export function SettingsButton({
   const titleId = useId();
   // What is inside is read as the window opens, so it is drawn then and not with every page.
   const [open, setOpen] = useState(false);
+  const [{ dirty, busy }, setStatus] = useState({ dirty: false, busy: false });
+  const [discard, setDiscard] = useState(false);
+  const close = () => closeDialog(dialog.current);
+  const dismiss = () => {
+    if (busy) return;
+    if (dirty) setDiscard(true);
+    else close();
+  };
   return (
     <>
       <button
         type="button"
         // With the appearance alone it goes where there is none to choose (a theme of one mode).
-        data-part={children ? "settings" : "appearance"}
+        data-part={children || onTime ? "settings" : "appearance"}
         aria-label={w.settings}
         aria-haspopup="dialog"
         title={w.settings}
@@ -38,33 +52,34 @@ export function SettingsButton({
       >
         <Settings aria-hidden className="size-5 lg:size-4" />
       </button>
-      <dialog
+      <Dialog
         ref={dialog}
         aria-labelledby={titleId}
         data-kit="settings"
-        onClose={() => setOpen(false)}
-        className="m-auto w-[calc(100%-2.5rem)] max-w-sm rounded-xl border bg-card p-card text-left text-sm text-card-foreground backdrop:bg-black/50"
-      >
-        <div className="mb-4 flex items-center justify-between gap-3">
+        pending={busy}
+        protectedDraft={dirty}
+        onDismiss={dismiss}
+        onClose={() => {
+          setOpen(false);
+          setDiscard(false);
+          setStatus({ dirty: false, busy: false });
+        }}
+        heading={
           <h2 id={titleId} className="text-lg">
             {w.settings}
           </h2>
-          <button
-            type="button"
-            aria-label={w.close}
-            onClick={() => dialog.current?.close()}
-            className={cn(iconButton, "-mr-2")}
-          >
-            <X aria-hidden className="size-5" />
-          </button>
-        </div>
+        }
+        className="m-auto w-[calc(100%-2.5rem)] max-w-sm border bg-card p-0 text-left text-sm text-card-foreground backdrop:bg-black/50"
+      >
         {open && (
           <div className="space-y-5">
             <AppearancePicker />
+            {onTime && <PersonTime onTime={onTime} onStatus={setStatus} />}
             {children}
           </div>
         )}
-      </dialog>
+        {discard && <DiscardDialog onStay={() => setDiscard(false)} onDiscard={close} />}
+      </Dialog>
     </>
   );
 }

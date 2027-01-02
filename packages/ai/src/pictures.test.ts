@@ -1,5 +1,8 @@
 import { validateContent, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
+import businessSubjectLibraryText from "./business-subject-library.test.json?raw";
+import businessSubjectReplayText from "./business-subject-replay.test.json?raw";
+import businessLibraryText from "./library-business.test.json?raw";
 import libraryText from "./library-samples.test.json?raw";
 import { eligiblePictures, type PictureEntry, pickPictures, words } from "./pictures.js";
 
@@ -46,6 +49,61 @@ test("a sample website hero needs a subject tag from the primary offering", () =
     pickPictures([...index, incidental], { description, heroSubject: "Bicycle repair" }).hero,
   ).toBeUndefined();
   expect(pickPictures([incidental], { description, heroSubject: "" }).hero).toBeUndefined();
+});
+
+test("the business label takes priority for the hero and sample fallback", () => {
+  const pictures = [
+    entry("road", "hero", ["road", "trip"]),
+    entry("trip-road", "sample", ["road", "trip"]),
+    entry("boat-overview", "hero", ["boat"]),
+    entry("boat-deck", "sample", ["boat"]),
+    entry("kayak-rack", "sample", ["kayak"]),
+  ];
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: The Harbour }
+models:
+  Item: { fields: { name: string!, photo: picture } }
+  Kayak: { fields: { name: string!, photo: picture } }
+pages: { items: { crud: Item }, kayaks: { crud: Kayak } }
+`,
+  });
+  const options = { description: "Guests book trips with us", ir };
+  const original = pickPictures(pictures, options);
+  expect(original.hero?.id).toBe("road");
+  expect(original.models.Item?.map(({ id }) => id)).toEqual(["trip-road"]);
+  const withSubject = pickPictures(pictures, { ...options, businessSubject: "boat hire" });
+  expect(withSubject.hero?.id).toBe("boat-overview");
+  expect(withSubject.models.Item?.map(({ id }) => id)).toEqual(["boat-deck"]);
+  expect(withSubject.models.Kayak).toEqual(original.models.Kayak);
+  expect(withSubject.why?.["boat-deck"]).toEqual(["boat"]);
+  for (const businessSubject of ["bakery", "<boat>", "repair shop", "salon practice company"])
+    expect(pickPictures(pictures, { ...options, businessSubject })).toEqual(original);
+  const explicit = pickPictures(pictures, {
+    ...options,
+    businessSubject: "boat hire",
+    heroSubject: "road",
+  });
+  expect(explicit.hero?.id).toBe("road");
+});
+
+test.each([
+  ["dog grooming salon", "dog grooming", "dog", "grooming", "salon"],
+  ["car repair shop", "car repair", "car", "repair", "shop"],
+  ["dental care practice", "dental care", "dental", "care", "practice"],
+  ["house cleaning company", "house cleaning", "house", "cleaning", "company"],
+])("%s picks the same pictures as %s", (long, short, subject, service, place) => {
+  const pictures = [
+    entry("work", "hero", [subject, service]),
+    entry("work-sample", "sample", [subject, service]),
+    entry("place", "hero", [place]),
+  ];
+  const options = { description: `Come to our ${place}`, ...picturedApp("Our Place") };
+  const picks = pickPictures(pictures, { ...options, businessSubject: long });
+  expect(picks).toEqual(pickPictures(pictures, { ...options, businessSubject: short }));
+  expect(picks.hero?.id).toBe("work");
+  expect(picks.models.Item?.map(({ id }) => id)).toEqual(["work-sample"]);
 });
 
 test("a general word is no subject: driving lessons get the road, music lessons the music room (T3784)", () => {
@@ -193,6 +251,224 @@ const app = (spec: string, content?: string) => {
     : undefined;
   return { ir, ...(texts ? { content: texts } : {}) };
 };
+
+const picturedApp = (name: string, model = "Item", description?: string) =>
+  app(`smithable: 0.1
+app: { name: ${JSON.stringify(name)}${description ? `, description: ${JSON.stringify(description)}` : ""} }
+models: { ${model}: { fields: { name: string!, photo: picture } } }
+pages: { items: { crud: ${model} } }
+`);
+
+// IDs, subjects and usage from the library's 2026-12-25.1 first-build index.
+const pictureEntries = (text: string) =>
+  (JSON.parse(text) as Pick<PictureEntry, "id" | "kind" | "tags" | "uses">[]).map(
+    ({ id, kind, tags, uses }) => ({ ...entry(id, kind, tags), ...(uses ? { uses } : {}) }),
+  );
+const businessLibrary = pictureEntries(businessLibraryText);
+
+// The held-out briefs from T7179, with fixed draft label answers and a slice of the real index.
+test.each(
+  JSON.parse(businessSubjectReplayText) as [
+    string,
+    string,
+    string,
+    { businessSubject: string },
+    (string | null)[],
+    (string | null)[],
+  ][],
+)("%s replays its first-draft label", (name, model, description, answer, before, after) => {
+  const index = [...businessLibrary, ...pictureEntries(businessSubjectLibraryText)];
+  const inputs = { description, ...picturedApp(name, model) };
+  const picks = ({ hero, models }: ReturnType<typeof pickPictures>) => [
+    hero?.id ?? null,
+    models[model]?.[0]?.id ?? null,
+  ];
+  expect(picks(pickPictures(index, inputs))).toEqual(before);
+  expect(picks(pickPictures(index, { ...inputs, ...answer }))).toEqual(after);
+});
+
+test.each([
+  "A marketplace where neighbours sell things they no longer need",
+  "A marketplace for used things",
+  "Sell used things from your home and garden",
+])("marketplace pictures with real library tags for %s", (description) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp("Second Life") });
+  expect(picked.hero?.tags).toContain("second-hand");
+  expect(picked.models.Item?.length).toBeGreaterThan(0);
+  expect(
+    picked.models.Item?.every((picture) =>
+      picture.tags.some((tag) => tag.startsWith("second-hand")),
+    ),
+  ).toBe(true);
+});
+
+test("second-hand clothes are still a marketplace subject", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "Buy and sell used clothes and books",
+    ...picturedApp("Second Life"),
+  });
+  expect(picked.models.Item?.map(({ id }) => id)).toContain("second-hand-clothes-p1");
+});
+
+test.each([
+  [
+    "Hair by Anna",
+    "Treatment",
+    "A hairdresser where customers book a haircut",
+    "hairdresser-cutting-p",
+  ],
+  ["Tiger Taxi", "Ride", "A taxi firm where people book a ride", undefined],
+])("booking an offering at %s does not retrieve books", (name, model, description, hero) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp(name, model) });
+  expect(picked.hero?.id).toBe(hero);
+  expect(picked.models[model]?.some((entry) => entry.tags.includes("books"))).toBe(false);
+});
+
+test("a book mentioned as a noun is still a subject", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "A book a month, sent to your door",
+  });
+  expect(picked.hero?.id).toBe("bookshelf-4-p");
+});
+
+test.each([
+  ["Used Cars Turku", "We sell used cars", "car"],
+  ["Book Nook", "Book Nook is a second-hand bookshop", "bookshop"],
+])("%s prefers pictures of the goods it sells", (name, description, tag) => {
+  const picked = pickPictures(businessLibrary, { description, ...picturedApp(name) });
+  expect(picked.hero?.tags.some((word) => words(word).includes(tag))).toBe(true);
+});
+
+test("a photo field does not make traffic as relevant as a repair garage", () => {
+  const options = {
+    description: "A car repair shop where customers book a time",
+    ...picturedApp("Fix It", "Job"),
+  };
+  expect(eligiblePictures(businessLibrary, options).heroes.good.map(({ id }) => id)).toEqual([
+    "hero-garage-b",
+  ]);
+});
+
+test("a food truck's stops do not get pictures of its meals", () => {
+  const picked = pickPictures(businessLibrary, {
+    description: "Food truck pickup",
+    ...picturedApp("Kiosk", "Stop"),
+  });
+  expect(picked.hero?.id).toBe("hero-food-truck-evening-p");
+  expect(picked.models.Stop).toEqual([]);
+});
+
+test.each([
+  ["Iron Horse Bicycles", "A bicycle shop called Iron Horse", "market-city-bike-p", "bike-city-b"],
+  [
+    "Garden Street Dental",
+    "A dental clinic on Garden Street with appointments",
+    "dental-checkup-b",
+    "dental-chair-b",
+    "Treatment",
+  ],
+  ["Sports hall", "A sports hall where teams book times", "running-shoes-p", "room-hall-b"],
+  ["Harbour Café", "Weekly specials", "cafe-barista-b", "cafe-cinnamon-buns-p"],
+  [
+    "Fairweather Painters",
+    "A painter's jobs by surface, and the enquiries followed up",
+    "service-painting-p",
+    undefined,
+  ],
+])(
+  "%s selects relevant pictures from the real library tags",
+  (name, description, hero, sample, model = "Item") => {
+    const picked = pickPictures(businessLibrary, { description, ...picturedApp(name, model) });
+    expect(picked.hero?.id).toBe(hero);
+    if (sample) expect(picked.models[model]?.map(({ id }) => id)).toContain(sample);
+  },
+);
+
+// Replaying these fixtures on the old picker selected hero-name and sample-name for all 20 firms.
+test.each([
+  ["Rye House", "house", "bakery", "Loaf", "bread"],
+  ["Boat House", "boat", "restaurant", "Item", "restaurant"],
+  ["Garden Street", "garden", "dental", "Item", "dental"],
+  ["Iron Horse", "horse", "bicycles", "Item", "bicycle"],
+  ["Blue Bay", "bay", "barber", "Item", "barber"],
+  ["Silver Spoon", "spoon", "yoga", "Item", "yoga"],
+  ["Clock Tower", "clock", "florist", "Item", "florist"],
+  ["Red Anchor", "anchor", "dentist", "Appointment", "dental"],
+  ["Wool Lane", "wool", "coffee", "Item", "coffee"],
+  ["Paper Moon", "paper", "kayaks", "Item", "kayak"],
+  ["Golden Bell", "bell", "cycling", "Item", "bicycle"],
+  ["Copper Kettle", "kettle", "ceramics", "Item", "ceramic"],
+  ["Cricket Yard", "cricket", "music", "Item", "music"],
+  ["Pine Ridge", "pine", "tailor", "Item", "tailor"],
+  ["Stone Bridge", "bridge", "books", "Item", "book"],
+  ["Glass Orchard", "orchard", "massage", "Item", "massage"],
+  ["Velvet Hammer", "hammer", "pencils", "Item", "pencil"],
+  ["Cedar Door", "door", "hiking", "Item", "hiking"],
+  ["Marble Fox", "marble", "guitars", "Item", "guitar"],
+  ["Lighthouse Court", "lighthouse", "tennis", "Item", "tennis"],
+])("%s gets pictures of its trade", (name, lure, trade, model, sampleTag) => {
+  const description = `A ${trade} catalogue for ${name}`;
+  const tradeHero = entry("hero-trade", "hero", [trade === "bakery" ? trade : sampleTag]);
+  const tradeSample = entry("sample-trade", "sample", [sampleTag]);
+  const entries = [
+    tradeHero,
+    tradeSample,
+    entry("hero-name", "hero", [
+      lure,
+      name
+        .split(" ")
+        .find((word) => word.toLowerCase() !== lure)
+        ?.toLowerCase() ?? lure,
+    ]),
+    entry("sample-name", "sample", [lure]),
+  ];
+  const spec = picturedApp(name, model, description);
+  const neutralDescription = description.replace(name, "Northwind");
+  const neutral = picturedApp(`Northwind ${sampleTag}`, model, neutralDescription);
+  for (const seed of [0, 1, 2]) {
+    const picked = pickPictures(entries, { description, seed, ...spec });
+    expect(picked.hero).toBe(tradeHero);
+    expect(picked.models[model]).toEqual([tradeSample]);
+    expect(pickPictures(entries, { description, seed, ...spec, businessSubject: trade }).hero).toBe(
+      tradeHero,
+    );
+    expect(
+      pickPictures(entries, { description, seed, ...spec, businessSubject: trade }).models[model],
+    ).toEqual([tradeSample]);
+    expect(picked).toEqual(
+      pickPictures(entries, { description: neutralDescription, seed, ...neutral }),
+    );
+  }
+});
+
+test("the name cannot fill in when the description points to a different picture", () => {
+  const house = [entry("home", "hero", ["house"]), entry("door", "sample", ["house"])];
+  const bakery = entry("bakery", "hero", ["bakery"]);
+  const bread = entry("bread", "sample", ["bread"]);
+  const options = { description: "A bakery", ...picturedApp("Rye House") };
+  expect(pickPictures([...house, bakery], options).models).toEqual({ Item: [] });
+  expect(
+    pickPictures([...house, bread], { ...options, description: "Fresh loaves" }).hero,
+  ).toBeUndefined();
+  expect(pickPictures(house, options).hero).toBeUndefined();
+});
+
+test("samples try the model, then description, then the app name", () => {
+  const home = entry("home", "sample", ["house"]);
+  const bread = entry("bread", "sample", ["bread"]);
+  const pie = entry("pie", "sample", ["bakery", "pie"]);
+  const entries = [home, bread, pie];
+  const name = "Rye House";
+  expect(
+    pickPictures(entries, { description: "A bakery", ...picturedApp(name, "Loaf") }).models.Loaf,
+  ).toEqual([bread]);
+  expect(
+    pickPictures(entries, { description: "A bakery", ...picturedApp(name) }).models.Item,
+  ).toEqual([pie]);
+  expect(
+    pickPictures(entries, { description: "Weekly specials", ...picturedApp(name) }).models.Item,
+  ).toEqual([home]);
+});
 
 test("a picture two models get through different tags says both reasons, in either order (T2353)", () => {
   const quay = entry("quay-lunch", "sample", ["sample", "canoe", "lantern", "harbour", "indoor"]);
@@ -412,10 +688,9 @@ test("a reload's seed steps to another picture that fits; none or 0 picks as bef
   const description = "A yoga studio in Mariehamn with a class schedule";
   const first = pickPictures(index, { description });
   expect(pickPictures(index, { description, seed: 0 })).toEqual(first);
-  // The yoga hero fits best alone: a reload steps through the other heroes, then back round.
+  // The only yoga hero keeps its place through reloads.
   const seen = [1, 2, 3].map((seed) => pickPictures(index, { description, seed }).hero?.id);
-  expect(seen[0]).not.toBe(first.hero?.id);
-  expect(new Set(seen).size).toBe(3);
+  expect(seen).toEqual([first.hero?.id, first.hero?.id, first.hero?.id]);
   expect(pickPictures(index, { description, seed: 1 })).toEqual(
     pickPictures(index, { description, seed: 1 }),
   );

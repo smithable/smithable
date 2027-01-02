@@ -37,6 +37,7 @@ vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" 
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
 vi.mock("#/components/ui/card", () => ({ Card: "section" }));
 vi.mock("#/components/ui/input", () => ({ Input: "input", Label: "label" }));
+vi.mock("#/lib/utils", () => ({ cn: (...names: unknown[]) => names.filter(Boolean).join(" ") }));
 vi.mock("../templates/src/kit/ModelTable.tsx", () => ({ ModelTable: "table" }));
 vi.mock("../templates/src/kit/Overflow.tsx", () => ({ RowName: "row-name" }));
 vi.mock("../templates/src/kit/SelectionBar.tsx", () => ({ SelectionBar: "nav" }));
@@ -99,7 +100,9 @@ test("a record in use that cannot go with what uses it says why it stays", async
     what: "“Acme”",
     rootLabel: "Client",
   });
-  expect(texts(drawn, "h2")).toEqual(["“Acme” is used by 2 invoices, so it cannot be deleted."]);
+  expect(texts(drawn.props.heading, "h2")).toEqual([
+    "“Acme” is used by 2 invoices, so it cannot be deleted.",
+  ]);
 });
 
 const kept = "Arctic Outdoor Co keeps its values; 3 orders move to it, and ";

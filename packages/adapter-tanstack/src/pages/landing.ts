@@ -1,13 +1,13 @@
 // Part of the TanStack adapter's generator (generate.ts), split out by concern (C7).
 import {
   type AuthIR,
+  askedOf,
   type Condition,
   type ContentFilm,
   type ContentImage,
   camel,
-  cardLine,
-  cardSpan,
   type DashboardItem,
+  type DrawingIR,
   datesBy,
   type FieldIR,
   fieldWashed,
@@ -16,8 +16,9 @@ import {
   isPictures,
   kebab,
   type LandingSection,
+  landingCardFields,
   type ModelIR,
-  modelAccess,
+  onlyChoiceValue,
   type PageIR,
   pageAccess,
   pageIcon,
@@ -36,7 +37,6 @@ import {
   siteMenus,
   siteTarget,
   stagePage,
-  storesPictures,
   type UxIR,
   weekBy,
 } from "@smithable/core";
@@ -44,6 +44,7 @@ import { hasSignIn } from "../auth.js";
 import { calculatorModel } from "../calculators.js";
 import { fits } from "../data/helpers.js";
 import { listArguments, looks } from "../data.js";
+import { drawingComponent, sectionDrawing } from "../drawings.js";
 import { siteValue } from "../menu-rules.js";
 import { nameFunction } from "../names.js";
 import {
@@ -66,10 +67,20 @@ import {
   names,
   recordPages,
   said,
+  saidAttr,
   type Texts,
   titleField,
   withOwnNames,
 } from "../shared.js";
+import {
+  ASKED_PAGE_STAYS,
+  askedCode,
+  askedProps,
+  askedValidator,
+  byComponent,
+  inAddress,
+  refreshes,
+} from "./asked.js";
 import { calendarSections, sectionCalendar } from "./calendar.js";
 import {
   addsComputed,
@@ -88,13 +99,6 @@ const filmTag = (film: ContentFilm) => {
   return `<Film src=${attr(`/${src}`)}${smaller ? ` smaller=${attr(`/${smaller}`)}` : ""}${film.generated ? " generated" : ""}${film.kind ? ` kind=${attr(film.kind)}` : ""} framed={framed} />`;
 };
 
-/** The one value a condition leaves a choice field, when it leaves only one. */
-export function onlyChoiceValue(where: Condition | undefined, field: string): string | undefined {
-  const wanted = where?.[field];
-  const [value, more] = Array.isArray(wanted) ? wanted : [wanted];
-  return typeof value === "string" && more === undefined ? value : undefined;
-}
-
 /** Whether a section of the app has a picture with a place of its own, beside its records or behind them. */
 export const placesPictures = ({ ir, ux, t }: { ir: SpecIR; ux: UxIR; t: Texts }): boolean =>
   ir.pages.some((page) =>
@@ -105,63 +109,6 @@ export const placesPictures = ({ ir, ux, t }: { ir: SpecIR; ux: UxIR; t: Texts }
         recordsPicture(s, ux.pages[page.id]?.looks?.[s.name]),
     ),
   );
-
-/** The presentation fields a records section's cards take from its model. */
-export function landingCardFields(
-  model: ModelIR,
-  where: Condition | undefined,
-  look: NonNullable<UxIR["pages"][string]["looks"]>[string] | undefined,
-  titled: boolean,
-) {
-  const firstChoice = model.fields.find((field) => field.type.kind === "choice");
-  // With a titled section and one possible choice, the badge would repeat the title.
-  const choice =
-    firstChoice && titled && onlyChoiceValue(where, firstChoice.name) ? undefined : firstChoice;
-  const ledger = look?.layout === "ledger";
-  const dates = look?.layout === "dates";
-  const figure = ledger || dates ? look.figure : undefined;
-  const named = cardLine(model, look?.line);
-  const span = cardSpan(named);
-  // An amount, or one of several values, on the line is not said again on the card.
-  const said = (field: FieldIR) =>
-    !span &&
-    named?.includes(field) &&
-    (named.length > 1 || (field.type.kind === "scalar" && field.type.name === "money"));
-  const money =
-    figure === false
-      ? undefined
-      : model.fields.find(
-          (field) => field.type.kind === "scalar" && field.type.name === "money" && !said(field),
-        );
-  const count =
-    // Among dates a bare number says nothing: it is shown with its unit, or not at all.
-    !money && (ledger ? figure !== false : typeof figure === "string")
-      ? model.fields.find(
-          (field) =>
-            field.type.kind === "scalar" &&
-            (field.type.name === "int" || field.type.name === "decimal") &&
-            !said(field),
-        )
-      : undefined;
-  // Dates say when by themselves: a line of the same date (or its start and end) is not said twice.
-  const when = dates ? datesBy(model, look) : undefined;
-  const lineFields =
-    when && span?.[0] === when.starts ? undefined : named?.filter((f) => f !== when?.starts);
-  const text = model.fields.find(
-    (field) => field.type.kind === "scalar" && field.type.name === "text",
-  );
-  const summary = text && !lineFields?.includes(text) ? text : undefined;
-  return {
-    choice: choice && said(choice) ? undefined : choice,
-    money,
-    count,
-    lineFields,
-    span,
-    summary,
-    picture: model.fields.find(storesPictures),
-    figure,
-  };
-}
 
 /** A picture's files by width for the browser to choose from: its copies, and itself when its width is known. */
 const srcSetOf = (image: ContentImage) =>
@@ -262,6 +209,8 @@ function writeLanding(
   banded = false,
   /** The components of the project's own sections that have a load file (calculator.md §4). */
   sectionLoads: readonly string[] = [],
+  /** The project's drawings, for the sections that are drawn with one. */
+  drawings?: readonly DrawingIR[],
 ): string {
   const text = (name: string) => t.section(page.id, name);
   const component = `${pascal(page.id)}Page`;
@@ -499,6 +448,9 @@ function writeLanding(
     section.component && sectionLoads.includes(section.component)
       ? `load${section.component}`
       : undefined;
+  const loadsSection = sections.some(ownLoad);
+  if (loadsSection)
+    imports.add("#/generated/pages", "pageAccess").add("#/kit/access", "check", "AccessDenied");
   for (const section of sections) {
     const load = ownLoad(section);
     if (!load) continue;
@@ -506,11 +458,31 @@ function writeLanding(
       .add(`#/custom/sections/${section.component}.load.server`, `load as ${load}`)
       .add("#/kit/caller.server", "asCaller");
     read.push(
-      `${JSON.stringify(section.name)}: await asCaller(viewer, async (caller) => ({ data: await ${load}(caller) })).catch(unlessRefused)`,
+      `${JSON.stringify(section.name)}: await asCaller(viewer, async (caller) => ({ data: await ${load}(caller${section.input ? `, { ${section.input.map((f) => `${f.name}: input.${f.name}`).join(", ")} }` : ""}) })).catch(unlessRefused)`,
     );
   }
+  // What the sections are asked in the page's address: one value for a name two of them share.
+  const given = askedOf({ ...page, input: undefined, sections });
+  const askedFields = inAddress(given);
+  const asksRows = sections.some((s) => s.input && ownLoad(s));
+  /** What the rows are asked: a value only a component gives is no matter where nothing loads it. */
+  const askedRows = asksRows ? given : [];
+  const askedCheck = askedCode(given, imports, asksRows);
+  const rowsByAddress = sections.some((s) => ownLoad(s) && inAddress(s.input ?? []).length);
+  /** What is loaded depends on the address: a section may be asked what only its component reads. */
+  const loadsByAddress = calendars.length > 0 || rowsByAddress;
+  if (askedFields.length || byComponent(askedRows).length)
+    imports.add("#/generated/custom", "type SectionInput");
+  if (askedFields.length && framed !== "parts")
+    imports.add("@tanstack/react-router", "useNavigate");
+  const searched = [
+    ...(askedFields.length ? ["...asked(s)"] : []),
+    ...calendars.flatMap((c) => c.search),
+  ];
   // What the loader gives: the rows, and the charts under a key of their own.
   let rows: string | undefined;
+  /** The rows read again by a section's refresh, for what the address asks now. */
+  let rowsAgain: ((argument: string) => string) | undefined;
   let charts: string | undefined;
   let rowsFn = "";
   if (read.length) {
@@ -523,14 +495,15 @@ function writeLanding(
     if (code.includes("(unlessRefused)")) imports.add("#/kit/access", "unlessRefused");
     rowsFn = `
 /** What the page shows of its records: each section's own rows and no more, as the viewer may read them. */
-const ${fn} = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
+const ${fn} = createServerFn()${asksRows ? `\n  ${askedValidator(given)}\n  ` : ""}.handler(async (${asksRows ? "{ data: input }" : ""}) => {
+  const viewer = await currentViewer();${loadsSection ? `\n  check(pageAccess[${JSON.stringify(page.id)}], viewer);` : ""}
   return {
     ${code},
   };
 });
 `;
-    rows = `${fn}()`;
+    rows = `${fn}(${rowsByAddress ? "{ data: asked(deps) }" : asksRows ? "{ data: {} }" : ""})`;
+    rowsAgain = (argument) => `${fn}(${argument})`;
   }
   // Charts (dashboard-and-section-charts.md §2): added up on the server over the records the
   // viewer may read, so the page gets only their numbers; a model they may not read, no chart.
@@ -599,26 +572,30 @@ ${values.join("\n")}
   }
   const loaded = Boolean(rows || charts || calendars.length);
   // The calendars' place in the address decides what is loaded; an open record loads nothing again.
-  const dates = calendars.length
-    ? `  validateSearch: (s: Search) => optional({
-    ${calendars.flatMap((c) => c.search).join(",\n    ")},
-  }),
-  loaderDeps: ({ search: { ${calendars.map((c, i) => `${c.open}: _open${i || ""}`).join(", ")}, ...period } }) => period,
-  loader: async ({ deps }) => {
-    ${calendars.map((c) => c.range).join("\n    ")}
-    return {
-      ${[...(rows ? [`...(await ${rows})`] : []), ...(charts ? [charts] : []), ...calendars.map((c) => c.load)].join(",\n      ")},
-    };
-  },
-`
-    : "";
-  const useDates = calendars.length
-    ? `  const search = Route.useSearch();\n  const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });\n`
-    : "";
-  const datesFn = calendars.map((c) => `\n${c.code}`).join("");
+  const opens = calendars.map((c, i) => `${c.open}: _open${i || ""}`);
   const rowsLoader = loaded
     ? `  loader: ${charts ? `async () => ({ ${rows ? `...(await ${rows}), ` : ""}${charts} })` : `() => ${rows}`},\n`
     : "";
+  const dates = searched.length
+    ? `  validateSearch: (s: Search) => optional({
+    ${searched.join(",\n    ")},
+  }),
+${
+  loaded && loadsByAddress
+    ? `  loaderDeps: ({ search${opens.length ? `: { ${opens.join(", ")}, ...period }` : ""} }) => ${opens.length ? "period" : "search"},
+  loader: async ({ deps }) => {
+${calendars.map((c) => `    ${c.range}\n`).join("")}    return {
+      ${[...(rows ? [`...(await ${rows})`] : []), ...(charts ? [charts] : []), ...calendars.map((c) => c.load)].join(",\n      ")},
+    };
+  },
+${askedFields.length ? ASKED_PAGE_STAYS : ""}`
+    : rowsLoader
+}`
+    : "";
+  const useDates = searched.length
+    ? `  const search = Route.useSearch();\n  const navigate = useNavigate({ from: ${JSON.stringify(indexPath(page.route))} });\n`
+    : "";
+  const datesFn = calendars.map((c) => `\n${c.code}`).join("");
   const loader = dates || rowsLoader;
   const items = (name: string, featurePictures = false) =>
     literal(
@@ -759,7 +736,7 @@ ${values.join("\n")}
       alternate.has(section.name) && given.band === undefined ? { ...given, band: "muted" } : given,
     )
       // A hero's facts and its line from the contact section are props of their own (below);
-      // a records section's by, figure and line shape its records, never the component's props.
+      // a records section's by, figure, line and drawing shape its records, never the component's props.
       .filter(
         ([key]) =>
           key !== "facts" &&
@@ -768,6 +745,7 @@ ${values.join("\n")}
           key !== "by" &&
           key !== "figure" &&
           key !== "line" &&
+          key !== "drawing" &&
           key !== "sort" &&
           key !== "edge" &&
           key !== "rhythm" &&
@@ -905,7 +883,10 @@ ${values.join("\n")}
         const model = modelNamed(ir, section.model as string);
         const n = names(model, t);
         const listPage = listPageOf(model.name);
-        imports.add("#/kit/Landing", "RecordCards");
+        const drawing = sectionDrawing(ir, ux, page, section, drawings);
+        const Cards = drawing ? drawingComponent(drawing.name) : "RecordCards";
+        if (drawing) imports.add(`#/generated/drawings/${drawing.name}`, Cards);
+        else imports.add("#/kit/Landing", "RecordCards");
         if (section.view === "table" || dated.has(section.name))
           return drawnRecords(section, model, listPage, open("RecordCards"), own);
         const title = titleField(model);
@@ -987,7 +968,7 @@ ${values.join("\n")}
         const cards = `data[${JSON.stringify(section.name)}]`;
         const closed = refusable(model.name);
         return [
-          `${closed ? `{${cards} && (\n        ` : ""}${open("RecordCards")}
+          `${closed ? `{${cards} && (\n        ` : ""}${open(Cards)}
           id=${attr(section.name)}${icon ? `\n          icon={${icon}}` : ""}${door ? `\n          door={${literal(door)}}` : ""}
           title=${own.title ? attr(own.title) : `{${n.ui}.pluralLabel}`}${
             own.text
@@ -1065,7 +1046,7 @@ ${values.join("\n")}
         // The model's own form; visitors send it, and the thanks replace it.
         const model = modelNamed(ir, section.form);
         const n = names(model, t);
-        // Nor a reference that the form on a record's page fills (core refuses any other).
+        // Nor a reference: staff set it, or the form on a record's page (core refuses a required one).
         const unasked = [
           ...model.fields
             .filter((f) => f.type.kind === "relation" && !f.type.many && !f.formula)
@@ -1089,7 +1070,7 @@ ${values.join("\n")}
               }
               ownDetails
               stickyActions={false}
-              submitLabel=${own.button ? attr(own.button) : "{w.send}"}
+              submitLabel=${own.button ? saidAttr(t, own.button) : "{w.send}"}
               onSubmit={async (values, once) => {
                 if (human()) await ${n.create}({ data: values, headers: once });
                 sent();
@@ -1149,10 +1130,27 @@ ${values.join("\n")}
           `#/custom/sections/${section.component}`,
           importedAs(section.component, called),
         );
-        const loaded = ownLoad(section) && `data[${JSON.stringify(section.name)}]`;
+        const key = JSON.stringify(section.name);
+        const loaded = ownLoad(section) && `data[${key}]`;
+        // What it is asked, and how it asks for something else, as a list's search does.
+        const type = `SectionInput[${JSON.stringify(`${page.id}.${section.name}`)}]`;
+        const open = inAddress(section.input ?? []);
+        const asking = open.length ? askedProps(open, type, page.route) : undefined;
+        const again = refreshes(section.input ?? [], askedRows, type);
+        // Reuse the page's read and its caller checks. A component that only takes data
+        // still type-checks when the additional prop is passed in a spread.
+        const records = loaded
+          ? `\n          data={${loaded}.data}\n          {...{ ${asking ? `${asking}, ` : ""}refresh: async (${again.takes}) => {
+            const result = (await ${rowsAgain?.(again.data)})[${key}];
+            if (!result) throw new AccessDenied(false);
+            return result.data;
+          } }}`
+          : asking
+            ? `\n          {...{ ${asking} }}`
+            : "";
         const drawn = `<${c}
           name=${attr(section.name)}
-          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${loaded ? `\n          data={${loaded}.data}` : ""}
+          texts=${attr(`pages.${page.id}.${section.name}`)}${own.title ? `\n          title=${attr(own.title)}` : ""}${own.text ? `\n          text=${attr(own.text)}` : ""}${records}
         />`;
         const element = loaded ? `{${loaded} && (\n        ${drawn}\n        )}` : drawn;
         // The project's own component takes no id: the part a button leads to is around it.
@@ -1302,7 +1300,7 @@ ${values.join("\n")}
         /\bdata[.[]/.test(code)
           ? used("useRouteContext", `  const data = useRouteContext({ from: ${from} }).parts;\n`)
           : "",
-        /\bsearch[.[]/.test(code)
+        /\bsearch[.[]|asked\(search\)/.test(code)
           ? used("useSearch", `  const search = useSearch({ from: ${from} });\n`)
           : "",
         /\bnavigate\(/.test(code)
@@ -1327,17 +1325,16 @@ ${
 }
 }
 `;
-    const search = calendars.length
+    const search = searched.length
       ? `
 /** The parts' own keys in the page's address. */
 export const partsSearch = (s: Search) => optional({
-  ${calendars.flatMap((c) => c.search).join(",\n  ")},
+  ${searched.join(",\n  ")},
 });
 
 /** The address without the parts' keys, for a list that takes every other key as its filter. */
 export function pageSearch<S extends object>(search: S) {
-  const { ${calendars
-    .flatMap((c) => c.search)
+  const { ${[...askedFields.map((f) => f.name), ...calendars.flatMap((c) => c.search)]
     .map((entry, i) => `${entry.split(": ")[0]}: _${i}`)
     .join(", ")}, ...own } = search as S & ReturnType<typeof partsSearch>;
   return own;
@@ -1352,7 +1349,7 @@ export function pageSearch<S extends object>(search: S) {
     const load = values.length
       ? `
 /** What the parts show, loaded with the page. */
-export async function loadParts(${calendars.length ? "deps: ReturnType<typeof partsSearch>" : ""}) {
+export async function loadParts(${loadsByAddress ? "deps: ReturnType<typeof partsSearch>" : ""}) {
   ${calendars.map((c) => `${c.range}\n  `).join("")}return {
     ${values.join(",\n    ")},
   };
@@ -1360,14 +1357,14 @@ export async function loadParts(${calendars.length ? "deps: ReturnType<typeof pa
 `
       : "";
     const bodies = `${part("Before", before)}${part("After", after)}`;
-    return `${HEADER}${imports.render()}${rowsFn}${chartsFn}${datesFn}${search}${load}${bodies}`;
+    return `${HEADER}${imports.render()}${askedCheck}${rowsFn}${chartsFn}${datesFn}${search}${load}${bodies}`;
   }
   const parts = sections.flatMap(presentedParts);
   // A page of sections without a hero is headed by its title, as other pages are.
   const headed = !framed && !sections.some((s) => s.kind === "hero");
   if (headed) imports.add("#/kit/AppShell", "PageHeader").add("#/generated/pages", "pageUi");
   if (!framed)
-    return `${HEADER}${imports.render()}${rowsFn}${chartsFn}${datesFn}
+    return `${HEADER}${imports.render()}${askedCheck}${rowsFn}${chartsFn}${datesFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });
@@ -1426,7 +1423,7 @@ ${loaded ? "  const data = Route.useLoaderData();\n" : ""}${useDates}${needsView
     : "";
   const width = ux.pages[page.id]?.width;
   const widthProp = width ? ` width="${width}"` : "";
-  return `${HEADER}${imports.render()}${rowsFn}${chartsFn}${datesFn}
+  return `${HEADER}${imports.render()}${askedCheck}${rowsFn}${chartsFn}${datesFn}
 export const Route = createFileRoute(${JSON.stringify(indexPath(page.route))})({
 ${guard(`pageAccess[${JSON.stringify(page.id)}]`)}${t.head(page)}${loader}  component: ${component},
 });

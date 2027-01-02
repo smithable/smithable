@@ -30,6 +30,7 @@ import {
   type Paused,
   readDescription,
   readEdit,
+  readingQuestions,
   STARTER_TEXTS,
   visitorsMayLook,
   visitorsQuestion,
@@ -69,6 +70,7 @@ import {
   noNoticeAssumption,
   noSignInAssumption,
   publicExports,
+  publicHeaderButton,
   publicNote,
   publicRecords,
   starterFor,
@@ -100,7 +102,7 @@ import { missingAssumption, photosAssumption, textOnlyAssumption } from "./new-p
 import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js";
 import { publicReading, settledRoles } from "./new-roles.js";
 import { sampleSpec } from "./new-site-samples.js";
-import { formAsAnswered } from "./new-visitor-form.js";
+import { withVisitorForm } from "./new-visitor-form.js";
 import { pausedText } from "./paused.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
@@ -315,6 +317,8 @@ export async function create(
     stopAt?: "content";
     /** Told the draft before the compiler/build tools run. */
     onDraft?: (files: Record<string, string>, assumptions?: Assumption[]) => void;
+    /** Gives the first-look caller the same business label on preview and Apply. */
+    onBusinessSubject?: (subject: string) => void;
     /** Build from the answers a stopped run saved, with no model call (--retry-saved). */
     retrySaved?: boolean;
     /** Save no model answers for a retry (--no-saved-answers). */
@@ -899,9 +903,6 @@ async function createApp(
   const shown = publicReading(files);
   const kept = keptPrivate(files, given);
   files = kept.files;
-  // The form the owner said visitors may send, where the draft gave none; the buttons lead to it.
-  const form = draft && description && !website ? formAsAnswered(files, description) : { files };
-  files = form.files;
   if (given !== undefined && !website) files = withOpenButtons(files);
   if (kept.assumption && draft) draft.assumptions = [...(draft.assumptions ?? []), kept.assumption];
   else if (kept.assumption) {
@@ -910,7 +911,8 @@ async function createApp(
     options.onDraft?.(files, [kept.assumption]);
     options.onAssumptions?.([kept.assumption]);
   }
-  if (draft && form.assumption) draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
+  const businessSubject = saved?.businessSubject ?? draft?.businessSubject;
+  if (businessSubject) options.onBusinessSubject?.(businessSubject);
   if (draft && description) {
     if (!website) {
       // And each person's records their own, where the draft made everyone's shared (T857).
@@ -951,6 +953,20 @@ async function createApp(
         files = offers.files;
         draft.assumptions = [...(draft.assumptions ?? []), ...offers.assumptions];
       }
+      // Last of what settles who sees what (T7222): a form counts only on a page that visitors can
+      // still open, so one that is missing is put in now, and the buttons may lead to it.
+      const form = withVisitorForm(files, description, teamSendsForm);
+      if (form.assumption) {
+        files = withOpenButtons(form.files);
+        draft.assumptions = [...(draft.assumptions ?? []), form.assumption];
+      }
+      const header = publicHeaderButton(files);
+      if (header.refused) {
+        io.err(`${header.refused}\n`);
+        return 1;
+      }
+      files = header.files;
+      if (header.dropped) draft.dropped = [...(draft.dropped ?? []), header.dropped];
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
       const unsent = starterOnly
@@ -1013,6 +1029,15 @@ async function createApp(
     // Last, on the files as they are now: closing the app above may have taken something away.
     const missing = website ? undefined : missingAssumption(files, description, teamSendsForm);
     if (missing) draft.assumptions = [...(draft.assumptions ?? []), missing];
+    // And who sees everyone's records, where the person said it depends on the role (T3290).
+    if (accessAnswer === "roles")
+      draft.assumptions = [
+        ...(draft.assumptions ?? []),
+        ...readingQuestions({
+          spec: files["smithable.yml"] ?? "",
+          auth: files["smithable.auth.yml"],
+        }),
+      ];
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
@@ -1096,6 +1121,7 @@ async function createApp(
             files,
             samples: draftedSamples,
             hasModel: hasPreviewModel,
+            ...(businessSubject ? { businessSubject } : {}),
           });
         } catch {
           io.err(
@@ -1121,6 +1147,7 @@ async function createApp(
       pictures = await addLibraryPictures({
         version: library,
         description: privacy ? privacy.model.description : description,
+        ...(businessSubject ? { businessSubject } : {}),
         ...(website ? { samplesOnly: true } : {}),
         ir,
         ...(texts ? { content: texts } : {}),

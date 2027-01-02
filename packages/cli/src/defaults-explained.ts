@@ -1,9 +1,4 @@
-import {
-  calendarBlockName,
-  landingCardFields,
-  onlyChoiceValue,
-  scalarField,
-} from "@smithable/adapter-tanstack";
+import { calendarBlockName, scalarField } from "@smithable/adapter-tanstack";
 import {
   type AuthIR,
   type ContentIR,
@@ -13,7 +8,9 @@ import {
   emptyUx,
   fieldEnvelope,
   type LookOrigin,
+  landingCardFields,
   lookAuthorship,
+  onlyChoiceValue,
   type PageIR,
   partSections,
   resolveLook,
@@ -66,6 +63,16 @@ export function explainSignUp(auth: AuthIR, source: YamlEditor | undefined, say:
   say(
     `sign-up: ${selfSignUp ? "open to anyone who can sign in" : "invited people and configured administrators only"}${domain} (${origin})`,
     Boolean(source && !said),
+  );
+  const names = source?.has(["signIn", "changeOwnName"]);
+  const from = names
+    ? "changeOwnName in smithable.auth.yml"
+    : source
+      ? "by rule: changeOwnName is true when omitted"
+      : "effective changeOwnName";
+  say(
+    `names: ${auth.signIn.changeOwnName ? "people change their own, and administrators anyone's" : "only administrators change them"} (${from})`,
+    Boolean(source && !names),
   );
 }
 

@@ -903,6 +903,52 @@ timers:
     return { read: read[0], runs };
   };
 
+  /** When the written timer says it is next due. */
+  const nextOf = (name: string, zone: string, rows: Row[], now: number): number | undefined => {
+    const code = new RegExp(`^const ${name}Next = ([\\s\\S]*?^\\});`, "m").exec(timers);
+    const where = ({ at }: { at: string }) => ({
+      where: (fits: Test) => ({
+        orderBy: (by: string) => ({
+          limit: (n: number) => ({
+            all: () => {
+              expect(by).toBe(at);
+              const found = new Set(rows.filter(fits).map((row) => row[at] as string));
+              return [...found]
+                .toSorted()
+                .slice(0, n)
+                .map((value) => ({ at: value }));
+            },
+          }),
+        }),
+      }),
+    });
+    const scope = {
+      db: {
+        selectDistinct: (columns: { at: string }) => ({
+          from: () => ({ ...where(columns), innerJoin: () => where(columns) }),
+        }),
+      },
+      schema: { invoices: table("invoices"), clients: table("clients"), tasks: table("tasks") },
+      alias: () => table("referenced"),
+      and:
+        (...all: Test[]): Test =>
+        (row) =>
+          all.every((test) => test(row)),
+      eq: () => () => true,
+      gte: compared((a, b) => a >= b),
+      isNull:
+        (column: string): Test =>
+        (row) =>
+          row[column] == null,
+      instantOf,
+      app: { timeZone: zone },
+    };
+    return new Function(
+      ...Object.keys(scope),
+      `return (${stripTypeScriptTypes(`const next = ${code?.[1]}`).replace("const next = ", "")});`,
+    )(...Object.values(scope))(now);
+  };
+
   // Month ends, clock changes at midnight (Havana, Santiago), a year's end, and two dates no
   // calendar has, which the date check lets through and the timer reads as early March.
   const dates = [
@@ -948,6 +994,14 @@ timers:
       const all = await run(name, zone, rows, ever, false);
       expect(all.runs, name).toHaveLength(dates.length);
       expect((await run(name, zone, rows, ever)).runs, name).toEqual(all.runs);
+      // The next time is the first of all that are due after now, from before each to its own minute.
+      const dues = all.runs.map((one) => Date.parse(one.split(" ")[1] as string));
+      for (const now of dues.flatMap((due) => [due - 1, due, due + DAY / 2])) {
+        const ahead = dues.filter((due) => due > now);
+        expect(nextOf(name, zone, rows, now), `${zone} ${name} after ${now}`).toBe(
+          ahead.length ? Math.min(...ahead) : undefined,
+        );
+      }
       // The tightest window there is around each due time, and the command's one day.
       for (const due of new Set(all.runs.map((one) => Date.parse(one.split(" ")[1] as string))))
         for (const w of [

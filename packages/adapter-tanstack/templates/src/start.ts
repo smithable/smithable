@@ -3,12 +3,17 @@
 // own pages.
 import { createCsrfMiddleware, createMiddleware, createStart } from "@tanstack/react-start";
 import { visitorAddress } from "#/kit/address.server";
+import { refusedCall } from "#/kit/listed.server";
+import { watched } from "#/kit/log.server";
 import { LOOK_HEADER, lookTime } from "#/kit/show-window";
 import { traced } from "#/kit/trace.server";
 
 const trace = createMiddleware().server(({ request, next }) =>
   traced(request, visitorAddress(request), async () => (await next()).response),
 );
+
+/** A server function that is not on the app's list is no address of the app's. */
+const listed = createMiddleware().server(({ pathname, next }) => refusedCall(pathname) ?? next());
 
 /**
  * Server functions are what the app's own pages call, with the visitor's session. A call from
@@ -40,7 +45,10 @@ const looking = createMiddleware({ type: "function" }).client(({ next }) => {
   return next(at === undefined ? undefined : { headers: { [LOOK_HEADER]: String(at) } });
 });
 
+/** What nobody foresaw in a server function is in the app log (src/kit/log.server.ts). */
+const failures = createMiddleware({ type: "function" }).server(({ next }) => watched(() => next()));
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [trace, ownPages],
-  functionMiddleware: [looking],
+  requestMiddleware: [trace, listed, ownPages],
+  functionMiddleware: [looking, failures],
 }));

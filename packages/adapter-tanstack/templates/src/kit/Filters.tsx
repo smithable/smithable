@@ -4,16 +4,17 @@
 // On a computer each filter is a small button that opens its panel, and the ones the ux file does
 // not name wait behind the filter icon. On a phone the row is three round buttons, search, filters
 // and sort, and every filter is in a sheet from the bottom.
-import { ArrowDownWideNarrow, Calendar, ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDownWideNarrow, Calendar, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input, Label } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 import { AiMarked, type PictureKind } from "./AiMark";
 import { Combobox } from "./Combobox";
+import { DialogClose } from "./Dialog";
 import { datesText, type Ends, endsOf, isRelative, openSide, settled } from "./date-range";
 import { withDefaults } from "./params";
-import { tx, w } from "./words";
+import { w } from "./words";
 import { RELATIVE, type Relative } from "./zoned";
 
 /** A relative date in words. */
@@ -80,7 +81,7 @@ export const bothWays = (
 ): SortUi[] =>
   [key, `-${key}`].map((value, i) => ({
     value,
-    label: `${tx(label)}, ${w.sortWays[kind][i]}`,
+    label: `${label}, ${w.sortWays[kind][i]}`,
   }));
 
 /** A filter's state in the address: chips as "a,b", a range as "from..to", a toggle as "true". */
@@ -113,7 +114,7 @@ interface FieldProps {
 }
 
 export function Filters({
-  filters: given,
+  filters,
   values,
   sorts = [],
   sort,
@@ -166,12 +167,6 @@ export function Filters({
   useEffect(() => {
     if (!hasSorts) setChosen(false);
   }, [hasSorts]);
-  // The labels in the language now (languages.md §4).
-  const filters = given.map((f) => ({
-    ...f,
-    label: tx(f.label),
-    ...(f.options ? { options: f.options.map((o) => ({ ...o, label: tx(o.label) })) } : {}),
-  }));
   const id = useId();
   const all = filters.filter(
     (f) =>
@@ -203,7 +198,7 @@ export function Filters({
         return written(filter.name, [...change(chosen)].join(",") || undefined);
       }),
   });
-  const counted = count !== undefined && noun ? w.nOf(count, tx(noun[0]), tx(noun[1])) : undefined;
+  const counted = count !== undefined && noun ? w.nOf(count, noun[0], noun[1]) : undefined;
   const group = (list: FilterUi[]) => (
     <div className="divide-y divide-divider">
       {list.map((f) => (
@@ -447,20 +442,16 @@ function Panel({
       >
         {at && (
           <>
-            <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="sticky top-0 z-10 mb-4 flex items-center justify-between gap-3 bg-card">
               <h2 className="text-lg">{title}</h2>
-              <button
-                type="button"
-                aria-label={w.close}
-                popoverTarget={id}
-                popoverTargetAction="hide"
-                className={cn(
-                  "-mr-2 inline-flex size-9 cursor-pointer items-center justify-center rounded-md hover:bg-hover pointer-coarse:size-11",
-                  FOCUS,
-                )}
-              >
-                <X aria-hidden className="size-5" />
-              </button>
+              <DialogClose
+                name={title}
+                onClick={(event) => {
+                  closePanel(event.currentTarget);
+                  invoker.current?.focus();
+                }}
+                className="-mr-2"
+              />
             </div>
             {children}
             {footer && <div className="mt-4 border-t pt-3">{footer}</div>}
@@ -508,7 +499,9 @@ function Sheet({
         ref={sheet}
         aria-labelledby={id}
         data-part="filter-sheet"
-        onClose={() => setOpen(false)}
+        onClose={(event) => {
+          if (event.target === event.currentTarget && !event.currentTarget.open) setOpen(false);
+        }}
         onClick={(e) => e.target === e.currentTarget && e.currentTarget.close()}
         className="m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-hidden rounded-t-2xl border-t bg-card p-0 text-card-foreground backdrop:bg-black/40 open:flex motion-safe:transition-transform motion-safe:duration-200 starting:translate-y-full"
       >
@@ -518,17 +511,11 @@ function Sheet({
               <h2 id={id} className="text-xl">
                 {w.filters}
               </h2>
-              <button
-                type="button"
-                aria-label={w.close}
+              <DialogClose
+                name={w.filters}
                 onClick={() => sheet.current?.close()}
-                className={cn(
-                  "-mr-3 inline-flex size-11 cursor-pointer items-center justify-center rounded-md hover:bg-hover",
-                  FOCUS,
-                )}
-              >
-                <X aria-hidden className="size-5" />
-              </button>
+                className="-mr-3"
+              />
             </div>
             <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
             <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">

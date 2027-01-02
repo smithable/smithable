@@ -1,4 +1,5 @@
 import { strings, text } from "./companion-schema-fields.js";
+import { DRAWING_NAME } from "./drawing.js";
 import { CARDS_LOOKS, HEADER_MATERIALS } from "./look-plugins.js";
 import type { JsonSchema } from "./section.js";
 import { FONTS } from "./theme.js";
@@ -65,66 +66,73 @@ const look = Object.fromEntries(
                   : { type: "string" }),
                 description: TEXT_LOOKS[option] ?? "A name the look refers to.",
               }
-            : values === "fields"
+            : values === "drawing"
               ? {
-                  anyOf: [
-                    { type: "string" },
-                    { type: "array", items: { type: "string" }, minItems: 2, maxItems: 3 },
-                  ],
-                  description: TEXT_LOOKS[option] ?? "Fields of the section's model.",
+                  type: "string",
+                  pattern: DRAWING_NAME.source,
+                  description:
+                    "One of the project's drawings (drawings/<name>.yml), which lays out the records and draws around them. Where it does not fit what is shown, the section is as its other keys say. Unsaid, none.",
                 }
-              : values === "page"
+              : values === "fields"
                 ? {
-                    type: "string",
-                    description:
-                      "A stage hero's list page, drawn with its first six records; unsaid, the first list page in the navigation.",
+                    anyOf: [
+                      { type: "string" },
+                      { type: "array", items: { type: "string" }, minItems: 2, maxItems: 3 },
+                    ],
+                    description: TEXT_LOOKS[option] ?? "Fields of the section's model.",
                   }
-                : values === "models"
+                : values === "page"
                   ? {
-                      type: "array",
-                      items: { type: "string" },
+                      type: "string",
                       description:
-                        "Models whose records are counted in a row of figures under the hero's text (on a public page, ones visitors may read).",
+                        "A stage hero's list page, drawn with its first six records; unsaid, the first list page in the navigation.",
                     }
-                  : {
-                      ...(option === "field"
-                        ? fieldLookSchema("A field look by name or as a map.")
-                        : { enum: [...values] }),
-                      description:
-                        kind === "records" && option === "columns"
-                          ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
-                          : kind === "faq" && option === "columns"
-                            ? `One of ${values.join(", ")}, for the list layout; four have a thin rule between them. ${UNSAID} 1.`
-                            : kind === "faq" && option === "layout"
-                              ? `accordion: an answer opens on a click; list: every answer under its question; rows: every answer beside its question. ${UNSAID} the section's own.`
-                              : kind === "callToAction" && option === "layout"
-                                ? `What stands beside the words on a wide screen, under them on a phone. standard: nothing; picture: the section's picture, which otherwise lies behind them; contact: the button with the site's contact details under it. Without a picture or details, as standard. ${UNSAID} the section's own.`
-                                : kind === "records" && option === "image"
-                                  ? `Where the picture the content file gives the section stands: beside the records, right or left (under them on a phone), or behind them, under a dark veil. ${UNSAID} right.`
-                                  : kind === "hero" && option === "overlay"
-                                    ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
-                                    : kind === "hero" && option === "height"
-                                      ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
-                                      : kind === "hero" && option === "phoneFocal"
-                                        ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
-                                        : kind === "hero" && option === "eyebrow"
-                                          ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
-                                          : option === "heading"
-                                            ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
-                                            : option === "band"
-                                              ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
-                                              : option === "edge"
-                                                ? "The lower edge of a band where it meets the next section. Unsaid, straight."
-                                                : option === "measure"
-                                                  ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
-                                                  : option === "field"
-                                                    ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
-                                                    : option === "cards"
-                                                      ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
-                                                      : option === "mark" || kind === "footer"
-                                                        ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
-                                                        : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
-                    },
+                  : values === "models"
+                    ? {
+                        type: "array",
+                        items: { type: "string" },
+                        description:
+                          "Models whose records are counted in a row of figures under the hero's text (on a public page, ones visitors may read).",
+                      }
+                    : {
+                        ...(option === "field"
+                          ? fieldLookSchema("A field look by name or as a map.")
+                          : { enum: [...values] }),
+                        description:
+                          kind === "records" && option === "columns"
+                            ? `One of ${values.join(", ")}, side by side on a wide screen; a list has none. ${UNSAID} ${values[0]} for cards and ${RECORD_GRID_COLUMNS} for a grid.`
+                            : kind === "faq" && option === "columns"
+                              ? `One of ${values.join(", ")}, for the list layout; four have a thin rule between them. ${UNSAID} 1.`
+                              : kind === "faq" && option === "layout"
+                                ? `accordion: an answer opens on a click; list: every answer under its question; rows: every answer beside its question. ${UNSAID} the section's own.`
+                                : kind === "callToAction" && option === "layout"
+                                  ? `What stands beside the words on a wide screen, under them on a phone. standard: nothing; picture: the section's picture, which otherwise lies behind them; contact: the button with the site's contact details under it. Without a picture or details, as standard. ${UNSAID} the section's own.`
+                                  : kind === "records" && option === "image"
+                                    ? `Where the picture the content file gives the section stands: beside the records, right or left (under them on a phone), or behind them, under a dark veil. ${UNSAID} right.`
+                                    : kind === "hero" && option === "overlay"
+                                      ? "A cover or photo hero's wash: brand, dark or paper (the page's own background under its own text color); unsaid, the layout's own."
+                                      : kind === "hero" && option === "height"
+                                        ? "auto: only as tall as its content; full: the window's height under the header; unsaid, the layout's own."
+                                        : kind === "hero" && option === "phoneFocal"
+                                          ? "On a phone, the point kept in view of a picture across the hero (cover, photo, centered or tiles); unsaid, focal's."
+                                          : kind === "hero" && option === "eyebrow"
+                                            ? "A line over the title from the page's contact section: address (its city) or hours (the first line of its hours)."
+                                            : option === "heading"
+                                              ? "aside: from a wide screen, the section's title and lead stand in a column at the start with the content beside them; above (unsaid): over the content, as on a phone always."
+                                              : option === "band"
+                                                ? `The section across the width on a surface of the theme: ${values.join(", ")}. ${UNSAID} an open section (none), or the muted band a banded theme gives every second section.`
+                                                : option === "edge"
+                                                  ? "The lower edge of a band where it meets the next section. Unsaid, straight."
+                                                  : option === "measure"
+                                                    ? `The width of the body text: reading (66ch) or wide (80ch). ${UNSAID} the section's own width, as before.`
+                                                    : option === "field"
+                                                      ? "A field look by name or as a map. Unsaid, the page's, the app's or the theme's."
+                                                      : option === "cards"
+                                                        ? "A cards look by name, or none. Unsaid, the page's, the app's or the theme's."
+                                                        : option === "mark" || kind === "footer"
+                                                          ? `One of ${values.join(", ")}; unsaid, ${values[0]}.`
+                                                          : `One of ${values.join(", ")}. ${UNSAID} the section's own.`,
+                      },
         ]),
       ),
     } satisfies JsonSchema,

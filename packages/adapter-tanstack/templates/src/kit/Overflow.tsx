@@ -3,8 +3,9 @@
 // list's row (`inRow`) two show; with three or more the first shows and the rest open beside
 // a "…" button, in the row's own height, so a table's scrolling box does not cut them off.
 import { ChevronDown, Ellipsis } from "lucide-react";
-import { Children, createContext, useContext } from "react";
+import { Children, createContext, useContext, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "#/components/ui/button";
+import { focusAfter } from "./focus";
 import { w } from "./words";
 
 /**
@@ -26,6 +27,19 @@ export function Overflow({
   all?: boolean;
 }) {
   const rowName = useContext(RowName);
+  const menu = useRef<HTMLDetailsElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    const list = menu.current;
+    if (!expanded || !list) return;
+    const outside = (event: PointerEvent) => {
+      if (!list.open || event.composedPath().includes(list)) return;
+      list.open = false;
+      focusAfter(() => list.querySelector("summary"));
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [expanded]);
   // Actions the viewer may not run render nothing and do not count.
   const items = Children.toArray(children);
   const shown = all ? 0 : inRow ? 2 : max;
@@ -34,7 +48,21 @@ export function Overflow({
   return (
     <>
       {items.slice(0, keep)}
-      <details data-part="more-actions" className="relative">
+      <details
+        ref={menu}
+        data-part="more-actions"
+        className="relative"
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
+          // A modal or a filter the menu opened receives Escape first.
+          if (event.currentTarget.querySelector("dialog[open], :popover-open")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }}
+      >
         <summary
           aria-label={inRow ? w.more : undefined}
           aria-description={rowName || undefined}

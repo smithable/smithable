@@ -3,13 +3,14 @@
 import {
   A_FORM,
   type Assumption,
+  formFor,
+  formOpen,
   photosToAdd,
   textOnlyItems,
   type Unkept,
   unkeptPromises,
 } from "@smithable/ai";
 import {
-  article,
   humanize,
   unreachedCreates,
   validateAuth,
@@ -36,9 +37,15 @@ function formsMissing(files: Files): Unkept[] {
   const content = text
     ? validateContent({ path: "smithable.content.yml", text }, ir).content
     : undefined;
-  return unreachedCreates(ir, auth).map((name) => {
+  // One that a record page's block keeps goes with that page, closed here: where visitors can
+  // write in another form, it is no form that is missing.
+  const write = formOpen({ spec: files["smithable.yml"] ?? "", auth: files["smithable.auth.yml"] });
+  const missing = unreachedCreates(ir, auth).filter(
+    (name) => !write || !ir.pages.some((p) => p.contact?.keep === name),
+  );
+  return missing.map((name) => {
     const label = content?.models[name]?.label ?? humanize(name);
-    return { what: `a form where visitors can add ${article(label.toLowerCase())}` };
+    return { what: formFor(label) };
   });
 }
 

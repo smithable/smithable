@@ -207,6 +207,7 @@ export function PhotoLibrary({
   const [said, setSaid] = useState<string>();
   const [working, setWorking] = useState<string>();
   const [deleting, setDeleting] = useState<StoredFile>();
+  const deleteFrom = useRef<HTMLButtonElement>(null);
   const load = useCallback(async () => {
     const read = await readLibrary();
     if ("why" in read) setSaid(read.why);
@@ -264,11 +265,16 @@ export function PhotoLibrary({
       returnFocus(opener, () => returnTo?.current, document);
     };
   }, [returnTo]);
+  const cancelDelete = () => {
+    setDeleting(undefined);
+    if (deleteFrom.current?.isConnected) deleteFrom.current.focus();
+    else dialog.current?.querySelector<HTMLElement>("[data-library-close]")?.focus();
+  };
   const keys = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       event.stopPropagation();
       // The delete confirmation closes first; the library on the next Escape.
-      return deleting ? setDeleting(undefined) : close();
+      return deleting ? cancelDelete() : close();
     }
     // Tab stays inside the dialog: past the last control it comes back to the first.
     if (event.key === "Tab") {
@@ -411,7 +417,7 @@ export function PhotoLibrary({
         onDragLeave={() => setOver(false)}
         onDrop={dropped}
       >
-        <div className="flex items-center gap-2">
+        <header className="sticky -top-3 z-10 -mx-3 -mt-3 flex items-center gap-2 rounded-t bg-panel p-3">
           <h3 id="media-library-title" className="text-sm font-medium">
             {title}
           </h3>
@@ -446,7 +452,7 @@ export function PhotoLibrary({
           >
             {picking ? "Cancel" : "Close"}
           </button>
-        </div>
+        </header>
         {!picking && kind === "image" && (
           <fieldset className="flex flex-wrap gap-2">
             <legend className="sr-only">Image source</legend>
@@ -713,7 +719,10 @@ export function PhotoLibrary({
                       type="button"
                       disabled={held}
                       className="text-xs text-red-700 underline disabled:opacity-60"
-                      onClick={() => setDeleting(file)}
+                      onClick={(event) => {
+                        deleteFrom.current = event.currentTarget;
+                        setDeleting(file);
+                      }}
                     >
                       Delete
                     </button>
@@ -741,7 +750,7 @@ export function PhotoLibrary({
               <button
                 type="button"
                 className="rounded border border-line px-2 py-1"
-                onClick={() => setDeleting(undefined)}
+                onClick={cancelDelete}
               >
                 Keep it
               </button>

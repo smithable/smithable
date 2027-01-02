@@ -147,6 +147,7 @@ export const excluded = {
   "pages.*.import": "Page import option",
   "pages.*.contact": "Contact block within a page",
   "pages.*.document": "Document within a page",
+  "pages.*.input": "What a custom page is asked in its address",
   "pages.*.description": "Page documentation",
   "pages.*.intent": "Page guidance",
   "pages.*.rules": "Page guidance",

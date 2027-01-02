@@ -10,6 +10,7 @@ import {
   literal,
   modelNamed,
   names,
+  saidAttr,
   type Texts,
 } from "../shared.js";
 
@@ -145,8 +146,8 @@ export function chartParts(
   const texts = shown.texts ? ` texts=${attr(shown.texts)}` : "";
   const drawn = (data: string, more: string) =>
     item.view
-      ? `<Chart view="${item.view}" label=${attr(label)} kind="${kind}" app={app} buckets={${data}.buckets}${split(data)}${more}${texts} />`
-      : `<BarChart label=${attr(label)} kind="${kind}" app={app} bars={${data}.buckets}${more}${texts} />`;
+      ? `<Chart view="${item.view}" label=${saidAttr(t, label)} kind="${kind}" app={app} buckets={${data}.buckets}${split(data)}${more}${texts} />`
+      : `<BarChart label=${saidAttr(t, label)} kind="${kind}" app={app} bars={${data}.buckets}${more}${texts} />`;
   view.add(item.view ? "#/kit/Chart" : "#/kit/Dashboard", item.view ? "Chart" : "BarChart");
   // By a choice (intents.md §5): a bar per value, on the model or one reference away.
   const choice = item.choice;

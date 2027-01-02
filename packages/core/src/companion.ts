@@ -26,7 +26,10 @@ import { placeholdersOf, renamePlaceholders } from "./template.js";
 import { sectionImages, validateUx } from "./ux.js";
 
 export interface Companion {
-  key: Exclude<keyof Editors, "spec" | "themes" | "translations" | "written" | "plugins">;
+  key: Exclude<
+    keyof Editors,
+    "spec" | "themes" | "drawings" | "translations" | "written" | "plugins"
+  >;
   file: string;
   /** A new file's text; without it the file is never created (sign-in is chosen, not implied). */
   empty?: string;

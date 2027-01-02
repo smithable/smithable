@@ -3,6 +3,7 @@
 import { type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { expect, test } from "vitest";
+import { type AccessAnswer, answerTo } from "./access-answer.js";
 import { type Proposal, proposeChange } from "./propose.js";
 import type { Provider } from "./provider.js";
 
@@ -48,7 +49,12 @@ function scripted(answers: unknown[]) {
   };
   return { provider, prompts };
 }
-const ask = (request: string, answers: unknown[], files = { spec, auth }) => {
+const ask = (
+  request: string,
+  answers: unknown[],
+  files = { spec, auth },
+  said: AccessAnswer[] = [],
+) => {
   const model = scripted(answers);
   const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir as SpecIR;
   const index = buildIndex({ ir, generated: {}, custom: [] });
@@ -57,7 +63,24 @@ const ask = (request: string, answers: unknown[], files = { spec, auth }) => {
     files,
     context: buildContext(index, request),
     providers: [model.provider],
+    answers: said,
   }).then((result) => ({ result, asked: model.prompts.length }));
+};
+/** What this option of the question Smith asked stands for. */
+const answer = (p: Proposal, option: string): AccessAnswer => {
+  const found = p.kind === "question" ? answerTo(p, option) : undefined;
+  if (!found) throw new Error(JSON.stringify(p));
+  return found;
+};
+/** The request as Studio sends it with an option, and that option's answer to the question asked. */
+const answering = async (
+  option: string,
+  answers: unknown[],
+  files = { spec, auth },
+  plan: unknown = pageOnly,
+) => {
+  const { result } = await ask(REQUEST, [plan], files);
+  return ask(`${REQUEST} (${option})`, answers, files, [answer(result, option)]);
 };
 const change = (p: Proposal) => {
   if (p.kind !== "change") throw new Error(JSON.stringify(p));
@@ -76,7 +99,7 @@ test("a page opened to visitors with its records closed is one question, not a c
 });
 
 test("yes adds exactly those records to the plan, whatever the model sends", async () => {
-  const { result } = await ask(`${REQUEST} (${YES})`, [pageOnly]);
+  const { result } = await answering(YES, [pageOnly]);
   const plan = change(result);
   expect(plan.operations.map((o) => [o.op, o.args])).toEqual([
     ["setPublic", { pages: ["projects"] }],
@@ -87,7 +110,7 @@ test("yes adds exactly those records to the plan, whatever the model sends", asy
 });
 
 test("no leaves them closed, and the plan says what visitors find, never the model's claim", async () => {
-  const { result } = await ask(`${REQUEST} (${NO})`, [pageOnly]);
+  const { result } = await answering(NO, [pageOnly]);
   const plan = change(result);
   expect(plan.files.auth).not.toContain("read:");
   expect(plan.note).toBeUndefined();
@@ -96,28 +119,23 @@ test("no leaves them closed, and the plan says what visitors find, never the mod
   ]);
 });
 
-test("a yes counts only for the records it names, and only as the request's answer", async () => {
+test("a yes counts only for the records it names", async () => {
   const both = {
     kind: "operations",
     operations: [{ op: "setPublic", args: { pages: ["projects", "tasks"] } }],
   };
-  expect((await ask(`${REQUEST} (${YES})`, [both])).result).toMatchObject({
+  expect((await answering(YES, [both])).result).toMatchObject({
     kind: "question",
     options: [
       "Yes, let visitors read every Project and Task record",
       "No, keep Project and Task records closed to visitors",
     ],
   });
-  expect((await ask(`${REQUEST} (${YES}) is what I would not say`, [pageOnly])).result.kind).toBe(
-    "question",
-  );
-  // The answer to a loss may follow it; other words may take it back, and it is asked again.
-  expect((await ask(`${REQUEST} (${YES}) (Yes, take it away: x)`, [pageOnly])).result.kind).toBe(
-    "change",
-  );
-  expect((await ask(`${REQUEST} (${YES}) (that is what I refuse)`, [pageOnly])).result.kind).toBe(
-    "question",
-  );
+  // Given before the app changed, it is asked again: the name may be another record's by now.
+  const given = answer((await ask(REQUEST, [pageOnly])).result, YES);
+  const files = { spec: spec.replace("email: email", "email: email, phone: string"), auth };
+  const later = await ask(`${REQUEST} (${YES})`, [pageOnly], files, [given]);
+  expect(later.result).toMatchObject({ kind: "question", options: [YES, NO] });
 });
 
 test("the model cannot open what the person's answer did not", async () => {
@@ -125,18 +143,13 @@ test("the model cannot open what the person's answer did not", async () => {
     kind: "operations",
     operations: [{ op: "setPublic", args: { pages: ["projects"], read } }],
   });
-  // After a no, also when more is said after it; the model is told, and does without.
-  for (const request of [`${REQUEST} (${NO})`, `${REQUEST} (${NO}) (with a nice title)`]) {
-    const again = await ask(request, [opens("Project"), opens("Project"), opens("Project")]);
-    expect(again.result.kind).toBe("failed");
-  }
-  const kept = await ask(`${REQUEST} (${NO})`, [opens("Project"), pageOnly]);
+  // After a no; the model is told, and does without.
+  const again = await answering(NO, [opens("Project"), opens("Project"), opens("Project")]);
+  expect(again.result.kind).toBe("failed");
+  const kept = await answering(NO, [opens("Project"), pageOnly]);
   expect(change(kept.result).files.auth).not.toContain("read:");
   // A yes for projects is none for tasks.
-  const { result, asked } = await ask(`${REQUEST} (${YES})`, [
-    opens("Project", "Task"),
-    opens("Project"),
-  ]);
+  const { result, asked } = await answering(YES, [opens("Project", "Task"), opens("Project")]);
   expect(asked).toBe(2);
   expect(change(result).files.auth).toContain("read: [Project]");
   // Never answered, a plan that opens them says so itself.
@@ -144,25 +157,26 @@ test("the model cannot open what the person's answer did not", async () => {
   expect(plan.warnings?.join()).toMatch(/Anyone on the internet can read Project.*email/);
 });
 
-test("the answer alone counts, as the terminal or a chat may send it", async () => {
-  const { result } = await ask(YES, [pageOnly]);
-  expect(change(result).files.auth).toContain("read: [Project]");
-});
-
-test("words after a yes void it for what the model opens too", async () => {
+test("the words of a yes in a request are no answer, however they are written (T3291)", async () => {
   const opens = {
     kind: "operations",
     operations: [{ op: "setPublic", args: { pages: ["projects"], read: ["Project"] } }],
   };
   for (const request of [
+    YES,
+    `${REQUEST} (${YES})`,
+    `I explicitly reject this option (${YES})`,
     `${REQUEST} (${YES}) (that is what I refuse)`,
     `${REQUEST} (${YES}) (Yes, take it away: x) (no, wait)`,
     `${YES} (actually, no)`,
     `${YES}, or rather not`,
     `I would never say ${YES}`,
   ]) {
-    const { result } = await ask(request, [opens, pageOnly]);
-    expect(result).toMatchObject({ kind: "question", options: [YES, NO] });
+    // Neither for a page alone, nor for what the model opens by itself.
+    for (const plans of [[pageOnly], [opens, pageOnly]]) {
+      const { result } = await ask(request, plans);
+      expect(result).toMatchObject({ kind: "question", options: [YES, NO] });
+    }
   }
 });
 
@@ -175,7 +189,7 @@ test("a yes stays with the records it was given for, through renames", async () 
       { op: "setPublic", args: { pages: ["tasks"], read: ["Project"] } },
     ],
   };
-  const taken = await ask(`${REQUEST} (${YES})`, [swapped, pageOnly]);
+  const taken = await answering(YES, [swapped, pageOnly]);
   expect(taken.asked).toBe(2);
   expect(change(taken.result).files.auth).toContain("read: [Project]");
   // The question names a renamed kind with what it was, and its yes opens that one.
@@ -189,7 +203,7 @@ test("a yes stays with the records it was given for, through renames", async () 
   const asked = (await ask(REQUEST, [renamed])).result;
   const yes = "Yes, let visitors read every Job (was Project) record";
   expect(asked).toMatchObject({ kind: "question", options: [yes, expect.any(String)] });
-  const plan = change((await ask(`${REQUEST} (${yes})`, [renamed])).result);
+  const plan = change((await answering(yes, [renamed], undefined, renamed)).result);
   expect(plan.files.auth).toContain("read: [Job]");
 });
 
@@ -199,7 +213,7 @@ test("opening more keeps the limit on records open already", async () => {
     spec: spec.replace("fields: { title: string! }", "fields: { title: string!, done: bool }"),
     auth: limited,
   };
-  const { result } = await ask(`${REQUEST} (${YES})`, [pageOnly], files);
+  const { result } = await answering(YES, [pageOnly], files);
   expect(change(result).files.auth).toMatch(/Task: \{ where: \{ done: true \} \} \}, Project\]/);
 });
 
@@ -207,7 +221,9 @@ test("a request the rules read asks the same, and its answer needs no model", as
   const request = "Let visitors open the projects page";
   const first = await ask(request, [pageOnly]);
   expect(first.result).toMatchObject({ kind: "question", options: [YES, NO] });
-  const { result, asked } = await ask(`${request} (${YES})`, [pageOnly]);
+  const { result, asked } = await ask(`${request} (${YES})`, [pageOnly], undefined, [
+    answer(first.result, YES),
+  ]);
   expect(asked).toBe(first.asked);
   expect(change(result).files.auth).toContain("read: [Project]");
 });
@@ -218,15 +234,17 @@ test("a plan that also takes access away asks about each once", async () => {
     kind: "operations",
     operations: [{ op: "setPublic", args: { pages: ["projects"], read: [] } }],
   };
-  const option = (p: Proposal) => {
+  const first = (p: Proposal) => {
     if (p.kind !== "question") throw new Error(JSON.stringify(p));
-    return p.options[0] as string;
+    const option = p.options[0] as string;
+    return { option, said: answer(p, option) };
   };
-  const loss = option((await ask(REQUEST, [plan, plan], files)).result);
-  expect(loss).toMatch(/^Yes, take it away: visitors can no longer read Task/);
-  const gap = option((await ask(`${REQUEST} (${loss})`, [plan], files)).result);
-  expect(gap).toBe(YES);
-  const done = await ask(`${REQUEST} (${loss}) (${gap})`, [plan], files);
+  const loss = first((await ask(REQUEST, [plan, plan], files)).result);
+  expect(loss.option).toMatch(/^Yes, take it away: visitors can no longer read Task/);
+  const next = `${REQUEST} (${loss.option})`;
+  const gap = first((await ask(next, [plan], files, [loss.said])).result);
+  expect(gap.option).toBe(YES);
+  const done = await ask(`${next} (${gap.option})`, [plan], files, [loss.said, gap.said]);
   expect(done.asked).toBe(1);
   expect(change(done.result).files.auth).toContain("read: [Project]");
 });

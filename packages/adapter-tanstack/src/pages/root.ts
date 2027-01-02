@@ -20,6 +20,7 @@ import { analyticsConstants } from "../analytics.js";
 import { hasSignIn } from "../auth.js";
 import { menuRulesProp, placementOf } from "../menu-rules.js";
 import { liveModels, pushEntries, smsEntries } from "../outgoing.js";
+import { changesOwnName } from "../people-names.js";
 import {
   activityRule,
   adminPage,
@@ -456,6 +457,18 @@ export function rootRoute(
     : signIn
       ? `viewer ? ${toWorkspace} : { to: "/sign-in", label: w.signIn }`
       : toWorkspace;
+  // Prefer the menu's Activity page. Apps with only a data page have Activity there too.
+  const activity =
+    signIn &&
+    [team, ...ir.pages].find(
+      (p) =>
+        p &&
+        (p.pattern.kind === "users" || p.pattern.kind === "data") &&
+        roleMay(pageAccess(p, auth), "admin"),
+    );
+  const notice = activity
+    ? ` failures={{ count: failures, href: ${JSON.stringify(`${join(activity.route, "activity")}?failures=yes`)} }}`
+    : "";
   // The review pages (docs/design/file-review.md): the menu shows how many files wait on each.
   const reviews = hasSignIn(auth)
     ? ir.pages.flatMap((p) =>
@@ -476,16 +489,19 @@ export function rootRoute(
         : pattern.kind === "landing" &&
           pattern.sections.some((section) => section.calculator?.fields.some(formatted)),
     );
+  // Whoever may change their own name does it from the menu; else it is only shown there.
+  const renames = changesOwnName(auth) ? "rename" : 'viewer?.role === "admin" ? rename : undefined';
+  const account = ` onSignOut={signOut} onRename={${renames}} onTime={saveTime}`;
   const headers = `pageHeaders(ssr?.nonce${analytics ? ", analyticsAllow" : ""})`;
   const text = `${HEADER}import { createRootRoute, HeadContent, Scripts, ScriptOnce${signIn ? ", useRouter" : ""} } from "@tanstack/react-router";
 import { ${regionalNumbers ? "createIsomorphicFn, " : ""}createServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 ${icons.length ? `import { ${icons.join(", ")} } from "lucide-react";\n` : ""}import { app } from "#/generated/app";
 ${ir.pages.length ? 'import { pageAccess } from "#/generated/pages";\n' : ""}import { currentViewer } from "#/lib/viewer.server";
-${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { field } from "#/kit/params";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming || regionalNumbers ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${regionalNumbers ? '\nimport { NUMBER_LOCALE_HEADER, numberLocale, numberLocaleFrom, requestNumberLocale } from "#/kit/number-display";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
+${hasAppearance(modes) ? 'import { APPEARANCE_SCRIPT } from "#/kit/appearance";\n' : ""}import { AppShell, ErrorNotice, type MenuUi } from "#/kit/AppShell";${asking ? `\nimport { Ask, forgetAsked } from "#/kit/Ask";\nimport { turnsOf } from "#/kit/ask";\nimport { ask, asks${confirming ? ", confirm" : ""} } from "#/generated/ask.server";\nimport { aiFacts } from "#/kit/assistant.server";` : ""}${confirming || regionalNumbers ? '\nimport { getRequestHeaders } from "@tanstack/react-start/server";' : ""}${regionalNumbers ? '\nimport { NUMBER_LOCALE_HEADER, numberLocale, numberLocaleFrom, requestNumberLocale } from "#/kit/number-display";' : ""}${visitorPages.length || sitePages.length ? '\nimport { LandingLayout } from "#/kit/Landing";\nimport { site } from "#/generated/site";' : ""}\nimport { ${workspace.length ? "allows, " : ""}routeError } from "#/kit/access";
 import { Consent } from "#/kit/Consent";
 import { useDrawnPath } from "#/kit/drawn-path";\nimport { SkipLink } from "#/kit/SkipLink";${live ? '\nimport { Live, NoticeSound } from "#/kit/Live";' : ""}${pushing ? '\nimport { forgetThisBrowser, PushChoices } from "#/kit/PushChoices";\nimport { forgetPushBrowser, pushNotifications, setPushNotification } from "#/generated/push";' : ""}${windowed.length ? '\nimport { LookAtChoice, LookBar, SeesAllChoice } from "#/kit/ShowWindow";\nimport { mySeesAll, saveMySeesAll } from "#/generated/sees-all";' : ""}${texting ? '\nimport { SmsChoices } from "#/kit/SmsChoices";\nimport { confirmSmsCode, removeSmsPhone, sendSmsCode, setSmsNotification, smsNotifications } from "#/generated/sms";' : ""}
-${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}import { pageHeaders } from "#/kit/security";${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
+${signIn ? 'import { clockFrom, type Person, rememberPerson } from "#/kit/time-text";\nimport { saveMyTime } from "#/generated/my-time";\nimport { nameUser } from "#/generated/names.server";\n' : 'import { clockFrom } from "#/kit/time-text";\n'}${analytics ? 'import { type Analytics, startAnalytics } from "#/kit/consent";\n' : ""}${asking || signIn ? 'import { field } from "#/kit/params";\n' : ""}import { pageHeaders } from "#/kit/security";${activity ? '\nimport { failureCount } from "#/kit/audit.server";' : ""}${reviews.length ? '\nimport { waitingCount } from "#/generated/review.server";' : ""}
 import { w } from "#/kit/words";${t.translated ? '\nimport { language } from "#/kit/words";\nimport { Alternates, LanguageSwitch } from "#/kit/Languages";' : ""}
 ${signIn ? 'import { authClient } from "#/lib/auth-client";\n' : ""}import appCss from "#/styles.css?url";
 
@@ -523,30 +539,23 @@ function pageOf(path: string): string | undefined {
 // Who is signed in, and, when a hosting service runs a copy of the app's data from an earlier
 // time to look at (DATA_AS_OF), that time.
 ${
-  asking
+  asking || reviews.length || activity
     ? `const getViewer = createServerFn().handler(async () => {
   const viewer = await currentViewer();
   return {
     viewer,
     asOf: process.env.DATA_AS_OF,
-    demo: process.env.DEMO_SIGN_IN === "1",
+    demo: process.env.DEMO_SIGN_IN === "1",${
+      asking
+        ? `
     asks: asks(viewer),
     // Where the assistant's model runs, for its notice (legal-1.0 U6).
-    ai: aiFacts(),${reviews.length ? `\n    counts: ${reviewCounts},` : ""}
+    ai: aiFacts(),`
+        : ""
+    }${reviews.length ? `\n    counts: ${reviewCounts},` : ""}${activity ? "\n    failures: failureCount(viewer)," : ""}
   };
 });`
-    : reviews.length
-      ? `const getViewer = createServerFn().handler(async () => {
-  const viewer = await currentViewer();
-  return {
-    viewer,
-    asOf: process.env.DATA_AS_OF,
-    demo: process.env.DEMO_SIGN_IN === "1",
-    // How many files wait for the viewer's review, beside the review page in the menu.
-    counts: ${reviewCounts},
-  };
-});`
-      : `const getViewer = createServerFn().handler(async () => ({
+    : `const getViewer = createServerFn().handler(async () => ({
   viewer: await currentViewer(),
   asOf: process.env.DATA_AS_OF,
   demo: process.env.DEMO_SIGN_IN === "1",
@@ -578,7 +587,19 @@ const confirmApp = createServerFn({ method: "POST" })
     : ""
 }
 
-export const Route = createRootRoute({
+${
+  signIn
+    ? `/** The signed-in person's own name, from the menu (src/generated/names.server.ts holds the rule). */
+const saveMyName = createServerFn({ method: "POST" })
+  .validator((data: unknown) => ({ name: field(data, "name", 100) }))
+  .handler(async ({ data }) => {
+    const viewer = await currentViewer();
+    nameUser(viewer, viewer?.id ?? "", data.name);
+  });
+
+`
+    : ""
+}export const Route = createRootRoute({
   // Every page knows who is signed in; pages check their access with it.
   beforeLoad: () => getViewer(),
   headers: ({ ssr }) => ${regionalNumbers ? `({ ...${headers}, Vary: NUMBER_LOCALE_HEADER })` : headers},
@@ -609,7 +630,7 @@ export const Route = createRootRoute({
 });
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""} } = Route.useRouteContext();
+  const { viewer, asOf, demo${asking ? ", asks, ai" : ""}${reviews.length ? ", counts" : ""}${activity ? ", failures" : ""} } = Route.useRouteContext();
   // The page drawn, not the address asked for: while the next page loads the one before is still
   // drawn, and its frame goes with it (T2586).
   const pathname = useDrawnPath();
@@ -626,8 +647,7 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
     await router.invalidate();
   };
   const rename = async (name: string) => {
-    const { error } = await authClient.updateUser({ name });
-    if (error) throw new Error(error.message);
+    await saveMyName({ data: { name } });
     await router.invalidate();
   };
   // A person's own zone and clock: every page shows them, so the whole page loads again.
@@ -694,11 +714,11 @@ ${analytics ? "  useEffect(() => startAnalytics(analytics), []);\n" : ""}${
         ) : `
                   : ""
               }(
-          <AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+          <AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? account : ""}${settings}${notice}${reviews.length ? " counts={counts}" : ""}>
             ${looking}{children}
           </AppShell>
         )}`
-            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? " onSignOut={signOut} onRename={rename} onTime={saveTime}" : ""}${settings}${reviews.length ? " counts={counts}" : ""}>
+            : `<AppShell appName={app.name}${t.logo}${home}${layout}${active}${menuRules} menus={menus} viewer={viewer}${signIn ? account : ""}${settings}${notice}${reviews.length ? " counts={counts}" : ""}>
           ${looking}{children}
         </AppShell>`
         }

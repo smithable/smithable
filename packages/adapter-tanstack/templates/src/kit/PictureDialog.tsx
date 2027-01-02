@@ -1,10 +1,11 @@
 // Smithable app kit: a picture shown whole. Previous and next when there are several (a landing
 // page's gallery, a record's pictures). To change it, copy this file into src/custom/components/
 // and edit the copy.
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useRef } from "react";
 import { buttonVariants } from "#/components/ui/button";
 import { AiMarked, type PictureKind } from "./AiMark";
+import { Dialog } from "./Dialog";
 import { w } from "./words";
 
 /** Beside the picture, its caption and the buttons: the room around them, the dialog's own included. */
@@ -36,10 +37,11 @@ export function PictureDialog({
   // A press that starts on the picture and ends beside it (a drag) is no click beside it.
   const pressed = useRef(false);
   return (
-    <dialog
+    <Dialog
       ref={dialog}
       onClose={onClose}
-      aria-label={current?.image.alt}
+      aria-label={current?.image.alt || w.picture}
+      closeBarClassName="bg-transparent"
       className="m-auto max-h-[92vh] w-[min(1200px,94vw)] bg-transparent p-0 backdrop:bg-black/85"
       onPointerDown={(e) => {
         pressed.current = beside(e.target);
@@ -76,8 +78,11 @@ export function PictureDialog({
               {current.action}
             </figcaption>
           )}
-          <div data-part="picture-buttons" className="mx-auto mt-3 flex w-fit justify-center gap-2">
-            {pictures.length > 1 && (
+          {pictures.length > 1 && (
+            <div
+              data-part="picture-buttons"
+              className="mx-auto mt-3 flex w-fit justify-center gap-2"
+            >
               <button
                 type="button"
                 aria-label={w.previousPicture}
@@ -86,16 +91,6 @@ export function PictureDialog({
               >
                 <ChevronLeft aria-hidden />
               </button>
-            )}
-            <button
-              type="button"
-              aria-label={w.close}
-              className={buttonVariants({ variant: "secondary", size: "icon" })}
-              onClick={() => dialog.current?.close()}
-            >
-              <X aria-hidden />
-            </button>
-            {pictures.length > 1 && (
               <button
                 type="button"
                 aria-label={w.nextPicture}
@@ -104,10 +99,10 @@ export function PictureDialog({
               >
                 <ChevronRight aria-hidden />
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </figure>
       )}
-    </dialog>
+    </Dialog>
   );
 }

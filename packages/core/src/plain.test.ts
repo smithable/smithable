@@ -112,15 +112,16 @@ test("an error of the file it would make has plain words too, each said once", (
   );
 });
 
-test("a contact form linked to other records says what to give it instead", () => {
-  const linked = spec.replace("features: {}", "features: {}, contact: { form: Customer }");
-  const result = refused(
-    "addField",
-    { model: "Customer", field: "job", type: "Order" },
-    { ...files, spec: linked },
-  );
-  expect(plainReason(result)).toBe(
-    "The contact form cannot use “Customer”: its field “Job” links to another record, which a visitor would have to choose. Give the form its own kind of record, such as “Message” with a name, an email and a message.",
+test("a contact form that must link to another record says what to do instead", () => {
+  const linked = {
+    ...files,
+    spec: spec.replace("features: {}", "features: {}, contact: { form: Customer }"),
+  };
+  const job = { model: "Customer", field: "job" };
+  // One that may stay empty is left out of the form.
+  expect(applyOperation(linked, "addField", { ...job, type: "Order" }).ok).toBe(true);
+  expect(plainReason(refused("addField", { ...job, type: "Order!" }, linked))).toBe(
+    "The contact form cannot use “Customer”: its field “Job” must link to another record, which a visitor would have to choose. Make it optional, or give the form its own kind of record, such as “Message” with a name, an email and a message.",
   );
 });
 

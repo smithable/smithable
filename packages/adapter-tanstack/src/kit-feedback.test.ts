@@ -32,6 +32,8 @@ vi.mock("react", () => {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useLayoutEffect: () => {},
+    useImperativeHandle: () => {},
     useId: () => "kit-test-list",
     useEffect(effect: () => (() => void) | undefined, deps: unknown[]) {
       const at = hooks.cursor++;
@@ -172,7 +174,7 @@ test("server search has distinct loading, failure, and empty states and leaves t
     .mockResolvedValueOnce([]);
   const box = await searchCombobox(search);
 
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   expect(search).toHaveBeenCalledExactlyOnceWith("");
   await vi.advanceTimersByTimeAsync(0);
@@ -198,7 +200,7 @@ test("server search has distinct loading, failure, and empty states and leaves t
 
 test("clearing an optional choice by deleting its label works after the default search fails", async () => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
-  box.event("onFocus");
+  box.event("onClick");
   box.event("onChange", { target: { value: "" } });
   await Promise.resolve();
   expect(box.status()).toBe("Could not search for options. Please try again.");
@@ -212,7 +214,7 @@ test.each([
   { name: "cancelled edit", props: {}, edit: true, cancel: true },
 ])("a failed search preserves the choice for a $name", async ({ props, edit, cancel }) => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")), props);
-  box.event("onFocus");
+  box.event("onClick");
   if (edit) box.event("onChange", { target: { value: "" } });
   expect(box.status()).toBe("Loading…");
   await Promise.resolve();
@@ -225,7 +227,7 @@ test.each([
 
 test("the explicit Clear button still works after a search fails", async () => {
   const box = await searchCombobox(vi.fn().mockRejectedValue(new Error("Offline")));
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   await Promise.resolve();
   expect(box.status()).toBe("Could not search for options. Please try again.");
@@ -246,7 +248,7 @@ test("reopening searches immediately and only shows the fresh response", async (
     .mockReturnValueOnce(late.promise)
     .mockReturnValueOnce(fresh.promise);
   const box = await searchCombobox(search);
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   await vi.advanceTimersByTimeAsync(0);
   expect(box.options()).toHaveLength(1);
@@ -257,7 +259,7 @@ test("reopening searches immediately and only shows the fresh response", async (
   expect(search).toHaveBeenNthCalledWith(2, "old query");
   box.event("onBlur");
   box.draw();
-  box.event("onFocus");
+  box.event("onClick");
   expect(box.status()).toBe("Loading…");
   expect(search).toHaveBeenNthCalledWith(3, "");
   expect(box.options()).toHaveLength(0);
@@ -300,7 +302,9 @@ async function companyBox(props: Props = {}, search?: unknown) {
 
 test("Enter in an untouched reference field keeps the choice and is left to the form (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
+  expect(box.options()).toHaveLength(0);
+  expect(box.press("Enter")).toBe(true);
+  box.event("onClick");
   expect(box.options()).toHaveLength(4);
   expect(box.marked()).toBeUndefined();
   expect(box.press("Enter")).toBe(true);
@@ -310,7 +314,7 @@ test("Enter in an untouched reference field keeps the choice and is left to the 
 
 test("an untouched reference field that searches the server marks nothing when the rows arrive (T5164)", async () => {
   const box = await companyBox({}, vi.fn().mockResolvedValue(companies));
-  box.event("onFocus");
+  box.event("onClick");
   box.draw();
   await vi.waitFor(() => expect(box.options()).toHaveLength(4));
   expect(box.marked()).toBeUndefined();
@@ -320,7 +324,6 @@ test("an untouched reference field that searches the server marks nothing when t
 
 test("an arrow starts from the chosen option, or from an end when none is chosen (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
   box.press("ArrowDown");
   expect(box.marked()).toBe("Carlsson");
   box.press("ArrowDown");
@@ -334,7 +337,6 @@ test("an arrow starts from the chosen option, or from an end when none is chosen
 
   hooks.values.clear();
   const empty = await companyBox({ value: "" });
-  empty.event("onFocus");
   empty.press("ArrowUp");
   expect(empty.marked()).toBe("Dahl");
   empty.press("Escape");
@@ -342,9 +344,26 @@ test("an arrow starts from the chosen option, or from an end when none is chosen
   expect(empty.marked()).toBe("Aaltonen");
 });
 
+test("an arrow opening a server-backed picker marks the chosen row when fresh results arrive", async () => {
+  const fresh = Promise.withResolvers<typeof companies>();
+  const search = vi.fn().mockResolvedValueOnce(companies).mockReturnValueOnce(fresh.promise);
+  const box = await companyBox({}, search);
+
+  box.press("ArrowDown");
+  await vi.waitFor(() => expect(box.marked()).toBe("Carlsson"));
+  box.event("onBlur");
+
+  box.press("ArrowDown");
+  expect(box.input()["aria-expanded"]).toBe(true);
+  expect(box.marked()).toBeUndefined();
+  fresh.resolve(companies.toReversed());
+  await vi.waitFor(() => expect(box.marked()).toBe("Carlsson"));
+  expect(box.press("Enter")).toBe(false);
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("3");
+});
+
 test("typing marks the first match, and text without a match does not save the form (T5164)", async () => {
   const box = await companyBox();
-  box.event("onFocus");
   box.event("onChange", { target: { value: "a" } });
   expect(box.marked()).toBe("Aaltonen");
   // Typed back to the chosen name: as if untouched.
@@ -367,7 +386,7 @@ test("the marked option scrolls into view (T5164)", async () => {
       scrolled.push(i);
     },
   }));
-  box.event("onFocus");
+  box.event("onClick");
   const [listbox] = byRole(box.draw(), "listbox");
   if (!listbox) throw new Error("the list is missing");
   (listbox.props.ref as { current: unknown }).current = { children };
@@ -383,7 +402,6 @@ test("the marked option scrolls into view (T5164)", async () => {
 test("a click opens the list again after a choice and after Escape (T5164)", async () => {
   const box = await companyBox();
   const isOpen = () => box.input()["aria-expanded"];
-  box.event("onFocus");
   box.press("ArrowDown");
   box.press("Enter");
   expect(isOpen()).toBe(false);
@@ -1389,6 +1407,7 @@ test("a key that could not be revoked says so on its row (T5168)", async () => {
 test("an action on the chosen that asks for values keeps its form open when it is refused (T5168)", async () => {
   const { SelectionBar } = await kitFile("SelectionBar");
   const { ActionButton } = await kitFile("ActionButton");
+  const { Dialog } = await kitFile("Dialog");
   const { ModelForm } = await kitFile("ModelForm");
   const run = vi.fn().mockRejectedValueOnce(new Error("in-use:2"));
   const onDone = vi.fn(async () => {});
@@ -1411,18 +1430,21 @@ test("an action on the chosen that asks for values keeps its form open when it i
   // With values asked for: the form is told, and its dialog stays open.
   const asked = action({ ui: recordUi, schema: {} });
   hooks.values.clear();
-  const button = render(ActionButton as Component, asked);
-  const [form] = childrenMatching(button, (e) => e.type === ModelForm);
-  const [dialog] = childrenMatching(button, (e) => e.type === "dialog");
-  const close = vi.fn();
-  (dialog?.props.ref as { current: unknown }).current = { close };
+  const draw = () => render(ActionButton as Component, asked);
+  const [dialog] = childrenMatching(draw(), (e) => e.type === Dialog);
+  const window = { open: false, close: vi.fn(), showModal: () => (window.open = true) };
+  (dialog?.props.ref as { current: unknown }).current = window;
+  const [opener] = childrenMatching(draw(), (e) => e.type === "button");
+  if (!opener) throw new Error("the action has no opener");
+  await (opener.props.onClick as () => unknown)();
+  const [form] = childrenMatching(draw(), (e) => e.type === ModelForm);
   const submit = form?.props.onSubmit as (values: unknown) => Promise<void>;
   await expect(submit({ to: "Lund" })).rejects.toThrow("Bo");
-  expect(close).not.toHaveBeenCalled();
+  expect(window.close).not.toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
   run.mockResolvedValueOnce({ changed: 2, skipped: 0 });
   await submit({ to: "Lund" });
-  expect(close).toHaveBeenCalledOnce();
+  expect(window.close).toHaveBeenCalledOnce();
   expect(onDone).toHaveBeenCalledOnce();
 
   // Without: the bar says it, as before.
@@ -1434,6 +1456,7 @@ test("an action on the chosen that asks for values keeps its form open when it i
 
 test("an action that asks for a person this person may not choose says so and opens no form", async () => {
   const { ActionButton } = await kitFile("ActionButton");
+  const { Dialog } = await kitFile("Dialog");
   const foreman = { name: "foremanId", label: "Foreman", kind: "user", required: false };
   const pressed = async (fields: unknown[], people: unknown) => {
     hooks.values.clear();
@@ -1443,7 +1466,7 @@ test("an action that asks for a person this person may not choose says so and op
         onRun: vi.fn(),
         ask: { ui: { ...recordUi, fields }, loadOptions: async () => ({ foremanId: people }) },
       });
-    const [dialog] = childrenMatching(draw(), (e) => e.type === "dialog");
+    const [dialog] = childrenMatching(draw(), (e) => e.type === Dialog);
     const showModal = vi.fn();
     (dialog?.props.ref as { current: unknown }).current = { showModal };
     const [button] = childrenMatching(draw(), (e) => e.type === "button");
@@ -1655,4 +1678,67 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   expect(said("outside-hours:wanted")).toBe("We are closed then. Choose a time when we are open.");
   expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
   expect(refusalText(new Error("order-closed"), "")).toBe("Closed");
+});
+
+test("a choice from a search keeps its name when the next search does not include it", async () => {
+  vi.useFakeTimers();
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce([{ value: 5000, label: "Last client" }])
+    .mockResolvedValue([]);
+  const props = { value: "", options: [] };
+  const box = await searchCombobox(search, props);
+  box.event("onClick");
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(box.options()).toHaveLength(1);
+  box.event("onKeyDown", { key: "ArrowDown", preventDefault() {} });
+  box.event("onKeyDown", { key: "Enter", preventDefault() {} });
+  expect(box.onChange).toHaveBeenCalledExactlyOnceWith("5000");
+  props.value = "5000";
+  expect(box.input().value).toBe("Last client");
+  box.event("onClick");
+  box.event("onChange", { target: { value: "different" } });
+  expect(box.status()).toBe("Loading…");
+  await vi.advanceTimersByTimeAsync(250);
+  expect(search).toHaveBeenLastCalledWith("different");
+  expect(box.options()).toEqual([]);
+  box.event("onBlur");
+  expect(box.input().value).toBe("Last client");
+});
+
+test("an externally filled reference looks up its name once and ignores a late answer", async () => {
+  const late = Promise.withResolvers<string>();
+  const resolve = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValue("Second");
+  const props = { value: "1", options: [], resolve };
+  const box = await searchCombobox(vi.fn(), props);
+  box.draw();
+  props.value = "2";
+  box.draw();
+  await Promise.resolve();
+  late.resolve("First");
+  await Promise.resolve();
+  expect(box.input().value).toBe("Second");
+  expect(resolve.mock.calls).toEqual([["1"], ["2"]]);
+});
+
+test("a reference keeps the requested name if a lookup now returns a small list", async () => {
+  const { FieldInput } = await vi.importActual<{ FieldInput: Component }>(
+    "../templates/src/kit/FieldInput.tsx",
+  );
+  const find = vi.fn().mockResolvedValue({
+    rows: [
+      { value: 1, label: "First" },
+      { value: 2, label: "Second" },
+    ],
+  });
+  const input = FieldInput({
+    field: { name: "clientId", kind: "relation" },
+    value: "2",
+    options: { clientId: { search: true, rows: [], find } },
+  });
+  const resolve = input.props.resolve as (id: string) => Promise<string>;
+  expect(await resolve("2")).toBe("Second");
+  expect(find).toHaveBeenCalledWith({ id: 2 });
+  expect(await resolve("3")).not.toBe("First");
 });

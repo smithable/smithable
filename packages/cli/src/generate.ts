@@ -170,7 +170,7 @@ export function appFiles(
   loaded: Omit<ReturnType<typeof loadSpec>, "path" | "ir" | "auth"> & { ir: SpecIR; auth: AuthIR },
   packages: Record<string, string>,
 ) {
-  const { ir, auth, content, ux, themes, plugins, samples, people } = loaded;
+  const { ir, auth, content, ux, themes, drawings, plugins, samples, people } = loaded;
   const contextPath = join(dir, "smithable.context.yml");
   const contextText = existsSync(contextPath) ? treeText(contextPath) : undefined;
   return generateApp(ir, {
@@ -183,11 +183,13 @@ export function appFiles(
     customPages: customPages(dir),
     customKitModules: customKitImports(dir),
     ...(keepsPayments(dir) ? { keepsPayments: true } : {}),
-    sectionLoads: sectionLoads(dir),
+    sectionLoads: loads(dir, "sections"),
+    pageLoads: loads(dir, "pages"),
     cardFiles: cardFiles(dir, content ?? {}),
     ...(content ? { content: taggedContent(dir, content) } : {}),
     ...(ux ? { ux } : {}),
     ...(themes ? { themes } : {}),
+    ...(drawings ? { drawings } : {}),
     ...(samples ? { samples } : {}),
     ...(people?.length ? { people } : {}),
   });
@@ -239,7 +241,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
     );
     return 1;
   }
-  const { ir, auth, content, ux, themes, plugins, samples, people } = loadSpec(dir, io);
+  const { ir, auth, content, ux, themes, drawings, plugins, samples, people } = loadSpec(dir, io);
   if (!ir || !auth) return 1;
   const packages = declaredPackages(dir);
   if (typeof packages === "string") {
@@ -248,7 +250,7 @@ export async function generate(dir: string, io: Io, flags: GenerateFlags): Promi
   }
   const files = appFiles(
     dir,
-    { ir, auth, content, ux, themes, plugins, samples, people },
+    { ir, auth, content, ux, themes, drawings, plugins, samples, people },
     packages,
   );
   // Without the record nobody can tell an edit from what Smithable wrote: nothing is written then.
@@ -1116,6 +1118,6 @@ function customNames(dir: string, folder: string, end: string): string[] {
 /** Pages with their own component in src/custom/pages/<page>.tsx. */
 export const customPages = (dir: string): string[] => customNames(dir, "pages", ".tsx");
 
-/** Sections of the project's own that load records: src/custom/sections/<Component>.load.server.ts. */
-export const sectionLoads = (dir: string): string[] =>
-  customNames(dir, "sections", ".load.server.ts");
+/** Pages or sections of the project's own that load records: <Component>.load.server.ts beside them. */
+const loads = (dir: string, folder: "pages" | "sections"): string[] =>
+  customNames(dir, folder, ".load.server.ts");

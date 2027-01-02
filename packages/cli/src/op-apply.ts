@@ -114,6 +114,7 @@ import {
   stillCutOff,
 } from "./op-recovery.js";
 import { followInSamples } from "./op-samples.js";
+import { markOwnTests } from "./own-tests.js";
 import { pendingStops } from "./pending-first.js";
 import { currentHashes, placedRealistic, placeStyle, reseedPictures } from "./picture-style.js";
 import { loadPlugins } from "./plugins.js";
@@ -1367,12 +1368,15 @@ export async function applyAndCheckpoint(
     // The deeper checks run on the committed revision and never roll back (§3.2).
     try {
       if (depth !== "change") runDeeper(dir, v, false);
+      else markOwnTests(dir, v);
     } catch (error) {
       setCheck(v, "tests", "inconclusive", "The tests could not be run.", {
         reason: error instanceof Error ? error.message : String(error),
       });
     }
     if (depth === "browser") browserNotRun(v);
+    if (flags.outcome)
+      flags.outcome.testing = checkOf(v, "tests").evidence?.pendingSince ? v.revision : undefined;
     keptAtFirst(dir, v);
     try {
       keep(dir, v);
@@ -1398,7 +1402,8 @@ export async function applyAndCheckpoint(
     // A merge or a split is the app's own work; any other action without "on" is custom code.
     if (operation?.name === "addAction" && !args.on && !args.merge && !args.split)
       io.out(actionNote(String(args.action)));
-    return checkOf(v, "tests").state === "failed" ? 1 : 0;
+    // A finding after a saved edit must not cause Studio or an agent to retry that edit.
+    return depth !== "change" && checkOf(v, "tests").state === "failed" ? 1 : 0;
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     // After the commit nothing rolls back (§3.2): the change stands, and undo is one step.

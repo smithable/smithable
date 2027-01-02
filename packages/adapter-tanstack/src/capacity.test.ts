@@ -336,6 +336,16 @@ test("a record that comes back or moves with a merge takes its place as a new on
     });
     return (end: string) => made.find((f) => f.path.endsWith(end))?.content ?? "";
   };
+  const timed = app(
+    kept.replace("max: session.capacity,", "max: session.capacity, closes: session.startsAt,"),
+  )("/booking.server.ts");
+  const place = timed.slice(
+    timed.indexOf("  checkPlace(tx:"),
+    timed.indexOf("\n  },", timed.indexOf("  checkPlace(tx:")),
+  );
+  expect(place).toContain('throw new Conflict("closed")');
+  expect(place).toContain("bookingAccess.write.roles.includes(viewer.role)");
+  expect(timed).toContain("bookingData.checkPlace(tx, row.id, viewer);");
   const text = app(kept);
   const booking = text("/booking.server.ts");
   const check = booking.slice(booking.indexOf("  checkPlace(tx: Tx, id: number): void {"));

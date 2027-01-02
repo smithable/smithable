@@ -92,6 +92,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="dashboard"",
     "data-part="quiet"",
   ],
+  "src/kit/Dialog.tsx": [
+    "data-part="dialog-close"",
+  ],
   "src/kit/Document.tsx": [
     "data-kit="document"",
   ],
@@ -260,6 +263,9 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-part="film-pause"",
     "data-part="ai-mark"",
   ],
+  "src/kit/NameDialog.tsx": [
+    "data-part="name"",
+  ],
   "src/kit/Onboarding.tsx": [
     "data-kit="onboarding"",
   ],
@@ -344,7 +350,7 @@ exports[`every kit component's hooks, as they are 1`] = `
     "data-kit="sent-documents"",
   ],
   "src/kit/Settings.tsx": [
-    "data-part={children ? "settings" : "appearance"}",
+    "data-part={children || onTime ? "settings" : "appearance"}",
     "data-kit="settings"",
   ],
   "src/kit/ShowWindow.tsx": [

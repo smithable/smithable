@@ -1,5 +1,6 @@
 import { publicSitePages, type UxIR } from "@smithable/core";
 import { hasSignIn, viewerModule } from "../../auth.js";
+import { drawingFiles, usedDrawings } from "../../drawings.js";
 import {
   appIcons,
   appModule,
@@ -30,6 +31,7 @@ import {
   smsEntries,
   viewEntries,
 } from "../../outgoing.js";
+import { askedTypes } from "../../pages/asked.js";
 import { CUSTOM_PROPS } from "../../pages/custom.js";
 import { activityModule } from "../../pages/data.js";
 import { viewRoute } from "../../pages/document.js";
@@ -73,7 +75,13 @@ export const app: SectionGenerator = {
   files: ({ ir, t, auth, ux, options }) => [
     generated("package.json", packageJson(ir, options.packages)),
     generated("src/theme.css", themeCss(ux, options.themes)),
-    generated("src/looks.css", looksCss(ux, options.themes)),
+    generated(
+      "src/looks.css",
+      looksCss(ux, options.themes, usedDrawings(ir, ux, options.drawings)),
+    ),
+    ...Object.entries(drawingFiles(ir, ux, options.drawings)).map(([path, text]) =>
+      generated(path, text),
+    ),
     // The app's own styles, on the kit's data-* hooks (see the README); created once.
     custom("src/custom/styles.css", CUSTOM_STYLES),
     generated("smithable.lock", smithableLock(ir, options)),
@@ -116,7 +124,7 @@ export const app: SectionGenerator = {
       : []),
     generated("src/generated/app.ts", appModule(ir)),
     // Always: a page or section of your own keeps its file after it leaves the spec.
-    generated("src/generated/custom.ts", CUSTOM_PROPS),
+    generated("src/generated/custom.ts", `${CUSTOM_PROPS}${askedTypes(ir)}`),
     generated("src/generated/pages.ts", pagesModule(ir, t, auth)),
     // The public site's menu and contact details, for its landing pages and public blogs.
     ...(hasSite(ir, auth, ux)

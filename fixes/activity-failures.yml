@@ -1,0 +1,8 @@
+id: activity-failures
+title: Administrators can open a count of unfinished work in Activity.
+severity: fix
+exposure: none
+introduced: unknown
+affects:
+  features: [page:users, page:data]
+migration: none

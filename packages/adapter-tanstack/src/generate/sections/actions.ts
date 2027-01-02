@@ -19,8 +19,9 @@ export const actions: SectionGenerator = {
   files: ({ ir, t, auth, options }) => {
     // The models whose records may hold links: a merge or split that trashes one ends them.
     const sending = linkedModels(ir, options.content);
-    const named = (module: string) =>
-      options.customPages?.length ? withEarlierNames(module) : module;
+    // The spec says it too: the first run is the one that writes such a page's file.
+    const own = options.customPages?.length || ir.pages.some((p) => p.pattern.kind === "custom");
+    const named = (module: string) => (own ? withEarlierNames(module) : module);
     // A standard action is generated whole; a custom one gets a stub to implement, once.
     return ir.actions.flatMap((action) =>
       action.custom

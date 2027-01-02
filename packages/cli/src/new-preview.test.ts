@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { generateApp } from "@smithable/adapter-tanstack";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { run } from "./cli.js";
+import { create } from "./new.js";
 import { previewPaths, readPreview } from "./new-preview.js";
 import { tempDir } from "./test-dir.js";
 import { captureIo } from "./test-io.js";
@@ -86,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 test("new --yes applies exactly the shown draft and samples without any model calls", async () => {
@@ -119,6 +121,40 @@ test("new --yes applies exactly the shown draft and samples without any model ca
   expect(readFileSync(join(dir, "smithable.yml"), "utf8")).toContain(previewName);
   expect(readFileSync(join(dir, "samples", "Artifact.yml"), "utf8")).toContain("Survey flask");
   expect(readdirSync(storage)).toEqual([]);
+});
+
+test("the preview and Apply use one saved business label for looks and pictures", async () => {
+  vi.stubEnv("SMITHABLE_NO_PICTURES", "");
+  const project = draft(previewName);
+  project.files["smithable.yml"] += "  home: { route: /, landing: { hero: {} } }\n";
+  model.draft.mockResolvedValue({ ...project, businessSubject: "boat hire" });
+  const library = ["boat", "lunar"].map((tag) => ({
+    id: tag,
+    kind: "hero",
+    tags: [tag],
+    alt: tag,
+    url: `https://docs.smithable.ai/images/${tag}.webp`,
+  }));
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith("/latest.json")) return Response.json({ version: "test" });
+    if (url.endsWith("/versions/test.json"))
+      return Response.json({ version: "test", entries: library, styles: [] });
+    return new Response(url);
+  });
+  vi.stubGlobal("fetch", fetch);
+  const dir = join(tempDir(), "project");
+  const onBusinessSubject = vi.fn();
+  const options = { describe: description, keepPreview: true, onBusinessSubject };
+  expect(await create(dir, captureIo(), "records", options)).toBe(1);
+  expect(onBusinessSubject.mock.calls).toEqual([["boat hire"]]);
+  model.draft.mockResolvedValue({ ...project, businessSubject: "lunar survey" });
+  const applied = captureIo();
+  expect(await create(dir, applied, "records", { ...options, yes: true }), applied.stderr).toBe(0);
+  expect(applied.stdout).toContain("Using the saved draft");
+  expect(model.draft).toHaveBeenCalledOnce();
+  expect(onBusinessSubject.mock.calls).toEqual([["boat hire"], ["boat hire"]]);
+  expect(readFileSync(join(dir, "public/images/hero.webp"), "utf8")).toBe(library[0]?.url);
+  expect(readFileSync(join(dir, "smithable.yml"), "utf8")).not.toContain("businessSubject");
 });
 
 test("new --yes adapts the app when a model was set up after a no-model preview", async () => {

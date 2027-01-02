@@ -1,3 +1,4 @@
 {
-  "limit": 400
+  "limit": 410,
+  "reason": "Timed launcher hint dismissal and the generated app's notice close control."
 }

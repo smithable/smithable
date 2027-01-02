@@ -162,6 +162,8 @@ export interface SignInIR {
   allowedDomains?: string[];
   /** False: only invited addresses and the admins may sign in (needs a users page). */
   selfSignUp: boolean;
+  /** False: only administrators change people's names, their own included (needs a users page). */
+  changeOwnName: boolean;
 }
 
 /** Names a grant lists, or `all`. */
@@ -224,7 +226,7 @@ export function validateAuth(
   });
   const ctx = new ParseContext(file.path, lines);
   const auth: AuthIR = {
-    signIn: { providers: ["google"], selfSignUp: true },
+    signIn: { providers: ["google"], selfSignUp: true, changeOwnName: true },
     defaultAccess: "private",
     roles: [{ name: "admin", grants: "all" }],
     defaultRole: "admin",
@@ -950,7 +952,7 @@ function checkApi(ctx: ParseContext, auth: AuthIR, ir: SpecIR, nodes: ApiNodes):
 }
 
 function readSignIn(ctx: ParseContext, node: ParsedNode | null): SignInIR {
-  const signIn: SignInIR = { providers: ["google"], selfSignUp: true };
+  const signIn: SignInIR = { providers: ["google"], selfSignUp: true, changeOwnName: true };
   if (!isMap(node)) {
     ctx.error(
       node,
@@ -961,7 +963,7 @@ function readSignIn(ctx: ParseContext, node: ParsedNode | null): SignInIR {
   }
   const where = `"signIn"`;
   for (const { key, value } of checkKeys(ctx, mapEntries(ctx, node, where) ?? [], where, {
-    allowed: ["providers", "allowedDomains", "selfSignUp"],
+    allowed: ["providers", "allowedDomains", "selfSignUp", "changeOwnName"],
   })) {
     if (key === "providers") {
       const providers = readNameList(ctx, value, `"providers"`).flatMap(({ name, at }) => {
@@ -991,6 +993,9 @@ function readSignIn(ctx: ParseContext, node: ParsedNode | null): SignInIR {
     } else if (key === "selfSignUp") {
       const allowed = readBoolean(ctx, value, `"selfSignUp"`);
       if (allowed !== undefined) signIn.selfSignUp = allowed;
+    } else if (key === "changeOwnName") {
+      const allowed = readBoolean(ctx, value, `"changeOwnName"`);
+      if (allowed !== undefined) signIn.changeOwnName = allowed;
     } else {
       signIn.allowedDomains = readNameList(ctx, value, `"allowedDomains"`).flatMap(
         ({ name, at }) => {
@@ -1618,6 +1623,13 @@ function checkAgainstSpec(
         null,
         "no-users-page",
         `With "selfSignUp: false" only invited people can sign in, but no page invites them.`,
+        `Add a page with "users: manage" to smithable.yml.`,
+      );
+    if (!auth.signIn.changeOwnName && !usersPage)
+      ctx.error(
+        null,
+        "no-users-page",
+        `With "changeOwnName: false" only administrators change people's names, but no page lets them.`,
         `Add a page with "users: manage" to smithable.yml.`,
       );
     return;

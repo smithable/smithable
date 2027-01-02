@@ -133,7 +133,7 @@ test("the kit's dialogs keep their width in a row, bars their scale, a document'
       const dialog = page.locator("dialog[open]");
       await dialog.getByText("Has everything on this line come").waitFor();
       assert.deepEqual(await overflow(dialog), [], `the question at ${width}`);
-      await dialog.getByRole("button", { name: "Receive" }).click();
+      await dialog.getByRole("button", { name: "Receive", exact: true }).click();
       await dialog.getByText("What was paid in the end").waitFor();
       assert.deepEqual(await overflow(dialog), [], `the form at ${width}`);
       // A label stands 8 pixels over its field, the room the form asks for (T5992).

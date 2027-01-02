@@ -560,6 +560,24 @@ test("a locked field an action asks for only because its change makes it require
   expect(close("src/generated/actions/close.ts")).not.toContain("locked: undefined");
 });
 
+test("an action neither audits nor unlocks an ignored sequence number", () => {
+  const close = (set: string) =>
+    generate(
+      "close",
+      `{ on: Task, set: { ${set} } }`,
+      emptyContent(),
+      "number: { type: int!, sequence: true }\n      status: open | done\n      note: { type: text, locked: { status: done } }",
+    )("src/generated/actions/close.server.ts");
+  const mixed = close("number: 5, status: done");
+  expect(mixed).toContain('record: changed.id, fields: ["status"]');
+  expect(mixed).toContain('one.values, "close", ["status"]');
+  expect(mixed).toContain('before, "close", ["status"]');
+  const only = close("number: 5");
+  expect(only).toContain("record: changed.id, fields: []");
+  expect(only).toContain('one.values, "close", []');
+  expect(only).toContain("{ updatedAt: new Date(), ...taskData.checkUpdate(");
+});
+
 test("an action that only adds a record still has something to save on its own", () => {
   const change = (spec: string) =>
     /const checked = (.*)/.exec(
@@ -641,8 +659,8 @@ test("a form that refers to its own model and to a person imports both choices",
     "status: open | done\n      parent: Task\n      assignee: User",
   );
   const form = file("src/routes/tasks/new.tsx");
-  expect(form).toContain('import { taskOptions, taskUserOptions } from "#/generated/task";');
-  expect(form).toContain("parentId: await taskOptions(), assigneeId: await taskUserOptions()");
+  expect(form).toContain('import { taskFormOptions, taskUserOptions } from "#/generated/task";');
+  expect(form).toContain("parentId: await taskFormOptions(), assigneeId: await taskUserOptions()");
 });
 
 test("a copy has what it names of the fields the app fills, and starts the others afresh", () => {

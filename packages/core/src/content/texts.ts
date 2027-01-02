@@ -2,7 +2,7 @@
 // them (docs/design/languages.md).
 import type { ContentIR } from "../content.js";
 import type { SpecIR } from "../ir.js";
-import { humanize, plural } from "../naming.js";
+import { humanize, several } from "../naming.js";
 import { siteTarget } from "../site-menu.js";
 
 /**
@@ -83,7 +83,7 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
   for (const model of ir.models) {
     const label = humanize(model.name);
     derived.set(`models.${model.name}.label`, label);
-    derived.set(`models.${model.name}.pluralLabel`, plural(label));
+    derived.set(`models.${model.name}.pluralLabel`, several(label));
     for (const field of model.fields) {
       derived.set(`models.${model.name}.fields.${field.name}.label`, humanize(field.name));
       if (field.type.kind === "choice")
@@ -91,7 +91,12 @@ export function derivedTexts(ir: SpecIR): Map<string, string> {
           derived.set(`models.${model.name}.fields.${field.name}.values.${value}`, humanize(value));
     }
   }
-  for (const page of ir.pages) derived.set(`pages.${page.id}.title`, humanize(page.id));
+  for (const page of ir.pages) {
+    derived.set(`pages.${page.id}.title`, humanize(page.id));
+    if (page.pattern.kind === "dashboard")
+      for (const item of page.pattern.items)
+        derived.set(`pages.${page.id}.${item.name}.label`, humanize(item.name));
+  }
   // A menu's heading in the navigation, the app's or the site's (the main menu has none).
   for (const menu of [...ir.navigation, ...(ir.siteNavigation ?? [])])
     if (menu.name !== "main") derived.set(`menus.${menu.name}.label`, humanize(menu.name));

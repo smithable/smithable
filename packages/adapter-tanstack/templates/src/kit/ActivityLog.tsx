@@ -34,6 +34,7 @@ export interface ActivityLine {
 }
 
 export interface ActivityFilters {
+  failures?: string;
   who?: string;
   model?: string;
   action?: string;
@@ -53,6 +54,7 @@ export function ActivityLog({
   waiting,
   app,
   onFilter,
+  onSeen,
   onForget,
   onResend,
   onResumeStep,
@@ -70,6 +72,7 @@ export function ActivityLog({
   /** How many calls wait for the filtered target's address. */
   waiting?: number;
   onFilter?: (next: ActivityFilters) => void;
+  onSeen?: (id: number) => Promise<unknown>;
   onForget?: (target: Forgotten) => Promise<unknown>;
   onResend?: (again: NonNullable<ActivityLine["resend"]>) => Promise<unknown>;
   onResumeStep?: (step: TimerStep) => Promise<unknown>;
@@ -94,6 +97,14 @@ export function ActivityLog({
     <div data-kit="activity-log" className="space-y-4">
       {filters && (
         <div className="flex flex-wrap items-end gap-3">
+          <label className="flex h-control items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={filters.failures === "yes"}
+              onChange={(e) => set("failures", e.target.checked ? "yes" : "")}
+            />
+            {w.unseenFailures}
+          </label>
           <label className="grid gap-1 text-sm">
             {w.person}
             <select
@@ -218,6 +229,16 @@ export function ActivityLog({
                     onClick={() => act(line.id, async () => line.resend && onResend(line.resend))}
                   >
                     {w.sendAgain}
+                  </Button>
+                )}
+                {filters?.failures === "yes" && onSeen && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-7"
+                    onClick={() => act(line.id, () => onSeen(line.id))}
+                  >
+                    {w.markSeen}
                   </Button>
                 )}
                 {line.resumeStep && onResumeStep && (

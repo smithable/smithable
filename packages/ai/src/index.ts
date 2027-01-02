@@ -1,4 +1,4 @@
-export { LOSS_NO } from "./access-loss.js";
+export { type AccessAnswer, answerTo } from "./access-answer.js";
 export { answerOf } from "./answer-operations.js";
 export type { Clarification, Question } from "./clarify.js";
 export { clarifyProject, describedWith } from "./clarify.js";
@@ -23,6 +23,7 @@ export {
   visitorFlaws,
   websiteDraftProblem,
 } from "./draft-operations.js";
+export { cleanBusinessSubject } from "./draft-subject.js";
 export { type Gap, type HonestPlan, PLACES, partOf, type Work } from "./honest-plan.js";
 export {
   LANGUAGE_NAMES,
@@ -34,6 +35,7 @@ export {
   writtenIn,
 } from "./language.js";
 export { noticeMissing } from "./notice-asked.js";
+export { mailFor, offeredMail, ownerMailOffer } from "./owner-mail.js";
 export { searchPhrases } from "./phrases.js";
 export type { PickedPictures, PictureCredit, PictureEntry } from "./pictures.js";
 export { eligiblePictures, pickPictures } from "./pictures.js";
@@ -96,7 +98,9 @@ export {
   visitorsQuestion,
   visitorsReading,
 } from "./read-description.js";
+export { anyoneJoins, readingQuestions } from "./role-reading.js";
 export { chooseMove, type MoveChoice, type OpenMove } from "./sample-move.js";
 export { type DraftedSamples, draftSamples, sampledModels } from "./samples.js";
 export { type Edit, readEdit, STARTER_TEXTS } from "./starter-descriptions.js";
 export { draftTranslation, type TranslationDraft, type Untranslated } from "./translate.js";
+export { formFor, formOpen, visitorForm } from "./visitor-form.js";

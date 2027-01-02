@@ -81,6 +81,7 @@ pages:
       diary: { records: Visit, view: calendar }
   custompage:
     custom: Report
+    input: { day: date, search: string, status: open | closed, people: int, part: decimal, mine: bool }
     sections:
       team: { records: Person }
       diary: { records: Visit, view: calendar }
@@ -112,9 +113,60 @@ pages:
     sections:
       diary: { records: Visit, view: calendar }
       roster: { records: Person, view: table }
+      board: { custom: Board, input: { week: int } }
   periods:
     dashboard: { posts: { count: Post } }
     period: day
     sections:
       top: { hero: }
       diary: { records: Visit, view: calendar }
+      board: { custom: Board, input: { week: int } }
+  # Sections that are asked, on pages of sections alone: with a load, without one, and two that
+  # share a name.
+  shopfront:
+    landing:
+      hero:
+      board: { custom: Board, input: { week: int } }
+      again: { custom: Board, input: { week: int } }
+      picker: { custom: Picker, input: { day: date } }
+  askedparts:
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+  # Asked what only its component reads, beside a section that loads and is asked nothing.
+  asideopen:
+    landing:
+      hero:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }
+  asideparts:
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }
+  asidelist:
+    crud: Person
+    search: [name]
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      tally: { custom: Tally }
+  # Asked itself, with sections that are: one shares its day.
+  askedboth:
+    custom: Report
+    input: { day: date, search: string, status: open | closed, people: int, part: decimal, mine: bool }
+    sections:
+      picker: { custom: Picker, input: { day: date } }
+      board: { custom: Board, input: { week: int } }
+  # Asked what the address never gives: by itself, beside what it does, and in sections.
+  reader:
+    custom: Reader
+    input: { strip: int, adults: { type: bool, address: false } }
+    sections:
+      board: { custom: Board, input: { week: int } }
+      strips: { custom: Strips, input: { adults: { type: bool, address: false } } }
+  kept:
+    custom: Kept
+    input: { adults: { type: bool, address: false } }
+  asidekept:
+    landing:
+      hero:
+      strips: { custom: Strips, input: { adults: { type: bool, address: false } } }
+      picker: { custom: Picker, input: { day: date } }

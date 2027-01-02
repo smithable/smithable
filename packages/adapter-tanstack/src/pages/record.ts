@@ -65,7 +65,6 @@ import {
   mergeActions,
   modelNamed,
   names,
-  openArgs,
   opensAsked,
   opensAt,
   optionsFor,
@@ -73,12 +72,15 @@ import {
   ownerKey,
   quotedText,
   recordPages,
+  referenceOptions,
   references,
+  said,
+  saidAttr,
+  saidInTemplate,
   severalPages,
   splitActions,
   standardActions,
   type Texts,
-  templateText,
   threadLists,
   titleField,
   unsaidLists,
@@ -116,7 +118,7 @@ export function recordPageRoute(
   const fn = `get${pascal(page.id)}`;
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
+      ? optionsFor(model, t, ir, auth, (ref) => `row?.${dataKey(ref)}`)
       : undefined;
   const start = appStart(ir)?.route ?? "/";
   // Where the app starts for whoever opens this: their own first page when not all of them may open that one.
@@ -189,7 +191,7 @@ function ${component}() {
         schema={${n.schema}}
         initial={row ?? undefined}
         readOnly={!canSave}
-        hold={fetching}${options ? "\n        options={options}" : ""}
+        hold={fetching}${options ? `\n        ${options.prop}` : ""}
         submitLabel={w.saveChanges}
         onSubmit={async (values, once) => {
           setSaved(false);
@@ -264,7 +266,7 @@ ${options ? "  const { options } = Route.useLoaderData();\n" : ""}${theirs ? `  
         ui={{ ...${n.ui}, fields: ${n.ui}.fields.filter((f) => current.fields.includes(f.name)) }}
         app={app}
         schema={current.schema}
-        initial={current.fields.some((f) => f in values) ? values : undefined}${options ? "\n        options={options}" : ""}
+        initial={current.fields.some((f) => f in values) ? values : undefined}${options ? `\n        ${options.prop}` : ""}
         submitLabel={step === steps.length - 1 ? w.finish : w.goOn}
         onSubmit={async (stepValues, once) => {
           const all = { ...values, ...stepValues };
@@ -303,11 +305,11 @@ export function detailRoute(
   const heading = composedName(model)
     ? `${nameFunction(model)}(row as Record<string, unknown>)`
     : title === "id"
-      ? `\`${templateText(n.label)} #\${row.id}\``
-      : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${templateText(n.label)} #\${row.id}\``;
+      ? `\`${saidInTemplate(t, n.label)} #\${row.id}\``
+      : `${longTitle(model) ? `titleOf(row.${title})` : `row.${title}`} || \`${saidInTemplate(t, n.label)} #\${row.id}\``;
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
+      ? optionsFor(model, t, ir, auth, (ref) => `found.row.${dataKey(ref)}`)
       : undefined;
   // The trash (docs/design/trash.md): Move to trash, and a trashed record read-only with Restore.
   const trash = Boolean(model.trash && !within);
@@ -543,10 +545,10 @@ export function detailRoute(
       ? ""
       : several
         ? `<AppLink href={\`\${${askedPage(target)}}new?${add.ref.name}=\${row.id}${from ? `&_from=${from}` : ""}\`} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </AppLink>`
         : `<Link to=${attr(join(add.route, "new"))} search={{ ${add.ref.name}: row.id${from ? `, _from: ${JSON.stringify(from)}` : ""} }} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </Link>`;
     const button = !add?.route
       ? ""
@@ -555,7 +557,7 @@ export function detailRoute(
               ${addLink}
             ) : (
               <Link to=${attr(order.route)} search={{ from: row.id }} className={buttonVariants({ variant: "outline" })}>
-                {w.addOne(${JSON.stringify(tn.label.toLowerCase())})}
+                {w.addOne(${said(t, tn.label.toLowerCase())})}
               </Link>
             ))`
         : `canAdd?.${field.name}${opens} && (
@@ -590,7 +592,7 @@ export function detailRoute(
       const lead = ux.pages[page.id]?.recordFirst === "thread";
       const markup = `      <section className="${lead ? "mb-10" : "mt-10"}">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${add?.route && !thread.replies ? `{${button}}` : ""}${closedNote}
         </div>
         <Thread
@@ -598,7 +600,7 @@ export function detailRoute(
           app={app}
           rows={row.${field.name}}
           text="${thread.text}"${thread.writer ? `\n          writer="${thread.writer}"` : ""}${thread.side ? `\n          side={${literal({ field: thread.side.field, ours: thread.side.ours })}}` : ""}${thread.files.length ? `\n          files={${literal(thread.files)}}` : ""}${thread.badges.length ? `\n          badges={${literal(thread.badges)}}` : ""}
-          empty={w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}
+          empty={w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}
           reply={${reply}}
         />
       </section>`;
@@ -615,6 +617,8 @@ export function detailRoute(
       const ref = dataKey(add.ref);
       const shown = inlineFields(target, model.name);
       const picks = shown.filter((f) => f.type.kind === "relation");
+      const bindings: string[] = [];
+      const loaded = `rowOptions.${field.name}`;
       if (picks.length) {
         rowOptions.push(
           `${field.name}: found.canAdd?.${field.name} ? { ${picks
@@ -627,8 +631,12 @@ export function detailRoute(
                 return `${dataKey(f)}: await ${tn.userOptions}()`;
               }
               const o = names(modelNamed(ir, to), t);
-              imports.set(o.module, [...new Set([...(imports.get(o.module) ?? []), o.options])]);
-              return `${dataKey(f)}: await ${o.options}(${openArgs(ir, target, f)})`;
+              imports.set(o.module, [
+                ...new Set([...(imports.get(o.module) ?? []), o.formOptions]),
+              ]);
+              const refOptions = referenceOptions(ir, target, f, o.formOptions);
+              bindings.push(refOptions.bind(loaded));
+              return refOptions.entry;
             })
             .join(", ")} } : undefined`,
         );
@@ -655,10 +663,10 @@ export function detailRoute(
         ${
           closedNote
             ? `<div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${closedNote}
         </div>`
-            : `<h2 className="mb-3 text-lg">{${JSON.stringify(label)}}</h2>`
+            : `<h2 className="mb-3 text-lg">{${said(t, label)}}</h2>`
         }
         <InlineRows
           ui={${tn.ui}}
@@ -666,8 +674,8 @@ export function detailRoute(
           beside={beside}
           under={{ ${ref}: String(row.id) }}
           rows={row.${field.name}}
-          fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={rowOptions.${field.name}}` : ""}
-          label=${attr(tn.label.toLowerCase())}
+          fields={${JSON.stringify(shown.map(dataKey))}}${picks.length ? `\n          options={${bindings.length ? `${loaded} && { ...${loaded}, ${bindings.join(", ")} }` : loaded}}` : ""}
+          label=${saidAttr(t, tn.label.toLowerCase())}
           create={${changes("values")}}
           update={${changes("id, values")}}
           remove={${changes("id")}}${clears ? `\n          clears={(id) => ${tn.cleared}({ data: [id] })}` : ""}${
@@ -690,7 +698,7 @@ export function detailRoute(
       field.name,
       `      <section className="mt-10">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-lg">{${JSON.stringify(label)}}</h2>
+          <h2 className="text-lg">{${said(t, label)}}</h2>
           ${add ? `{row.${field.name}.length > 0 && ${button}}` : ""}${closedNote}
         </div>
         <ModelTable
@@ -698,7 +706,7 @@ export function detailRoute(
           app={app}
           rows={row.${field.name}}
           hide={${JSON.stringify(back)}}${open}
-          ${add ? `emptyAction={${button}}\n          emptyMessage={canAdd?.${field.name} ? undefined : w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}` : `emptyMessage={w.noneYet(${JSON.stringify(tn.pluralLabel.toLowerCase())})}`}
+          ${add ? `emptyAction={${button}}\n          emptyMessage={canAdd?.${field.name} ? undefined : w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}` : `emptyMessage={w.noneYet(${said(t, tn.pluralLabel.toLowerCase())})}`}
         />
       </section>`,
     );
@@ -1063,7 +1071,7 @@ ${
         initial={row}
         readOnly={!canWrite}${visitors ? "\n        bare={!viewer}" : ""}${fixedNow ? `\n        fixed={${fixedNow}}` : ""}
         hold={fetching}${inlines ? "\n        rows={beside}" : ""}${!within && ux.pages[page.id]?.recordPictures ? `\n        pictures=${JSON.stringify(ux.pages[page.id]?.recordPictures)}` : ""}${tells.length ? `\n        tells={${JSON.stringify(tells)}}` : ""}
-${options ? "        options={options}\n" : ""}        submitLabel={w.saveChanges}
+${options ? `        ${options.prop}\n` : ""}        submitLabel={w.saveChanges}
         onSubmit={async (values) => {
           await ${n.update}({ data: { id: row.id, values, seen: new Date(row.updatedAt).getTime() } });
           await back();
@@ -1244,7 +1252,7 @@ ${whole ? "" : `    if (!to?.email) throw new Error(w.cannotBeReached(${JSON.str
     const at = (page: string | undefined, id: number) => page && \`\${page}\${id}\`;
 `
           : ""
-      }    const name = ${title === "id" ? `\`${templateText(n.label)} #\${row.id}\`` : `String(row.${title})`};
+      }    const name = ${title === "id" ? `\`${saidInTemplate(t, n.label)} #\${row.id}\`` : `String(row.${title})`};
     // The record's address, or that of the copy that is kept.
     const mail = (path: string${more.length ? ", more: string" : ""}) => ({
       to: to?.email,

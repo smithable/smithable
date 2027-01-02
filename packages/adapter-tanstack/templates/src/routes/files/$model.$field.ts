@@ -88,7 +88,7 @@ export const Route = createFileRoute("/files/$model/$field")({
           // These say what is wrong in the app's own words; anything else is a fault.
           if (error instanceof BadPicture || error instanceof BadFile || error instanceof TooMany)
             return new Response(error.message, { status: 400 });
-          log.error("A picture could not be stored", { error });
+          log.error("A picture could not be stored", { error }, "file.store");
           return new Response(entry.kind === "file" ? w.fileNotAdded : w.pictureNotAdded, {
             status: 500,
           });

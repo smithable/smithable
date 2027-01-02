@@ -38,6 +38,7 @@ import { nameColumns, nameFunction } from "./names.js";
 import { documentReaderName } from "./pages/document.js";
 import {
   allOf,
+  code,
   composedName,
   firstOpen,
   groupsLateNotices,
@@ -307,6 +308,22 @@ export function outgoingModule(
   content: ContentIR | undefined,
   auth?: AuthIR,
 ): string {
+  // A message's placeholders were checked for this recipient and channel. Use the
+  // translation of this entry only, even when a label elsewhere has the same text.
+  const message = (name: string, key: "subject" | "text", original: string) => {
+    const own = JSON.stringify(original);
+    if (!t.translated) return `${key}: ${own},`;
+    const paths = new Set(placeholdersOf(original));
+    const choices = (content?.languages ?? []).flatMap((language) => {
+      const text = content?.translations?.[language]?.outgoing[name]?.[key]?.trim();
+      // The record is read for the original's placeholders alone (including links and hops).
+      if (!text || placeholdersOf(text).some((path) => !paths.has(path))) return [];
+      return [`language() === ${JSON.stringify(language)} ? ${JSON.stringify(text)} : `];
+    });
+    return choices.length
+      ? `get ${key}() { return ${choices.join("")}${own}; },`
+      : `${key}: ${own},`;
+  };
   const entries = ir.outgoing.filter(onRecords);
   // A custom action's entries: no record, its input and output instead.
   const after = ir.outgoing.filter((o) => "custom" in o.when);
@@ -394,15 +411,20 @@ export function outgoingModule(
       (f) =>
         `        ${JSON.stringify(f.name)}: ${formatted(f, fieldUi(model, f, t, ir, ux), "r")},`,
     );
+  // The transaction already has the name tx in these functions.
+  const word = (label: string) =>
+    t.translated ? code(`translate(${JSON.stringify(label)})`) : label;
   const labels = (model: ModelIR) =>
-    literal(sendable(model).map((f) => [f.name, fieldUi(model, f, t, ir, ux).label]));
+    literal(sendable(model).map((f) => [f.name, word(fieldUi(model, f, t, ir, ux).label)]));
   const uiLiteral = (ui: ReturnType<typeof fieldUi>) =>
     literal({
       name: ui.name,
-      label: ui.label,
+      label: word(ui.label),
       kind: ui.kind,
       required: false,
-      ...(ui.choices ? { choices: ui.choices.map(({ value, label }) => ({ value, label })) } : {}),
+      ...(ui.choices
+        ? { choices: ui.choices.map(({ value, label }) => ({ value, label: word(label) })) }
+        : {}),
     });
   // A field's value as the record page shows it: `row` is the record's row, or for a hop the
   // code that reads the referenced record's column.
@@ -507,7 +529,9 @@ export function outgoingModule(
       : title === "id"
         ? "`#${r.id}`"
         : shownTitle(model, `r.${title} ?? r.id`);
-    let subject = `\`${n.label.replace(/[`$\\]/g, "\\$&")}: \${title}\``;
+    let subject = t.translated
+      ? `${literal(word(n.label))} + ": " + title`
+      : `\`${n.label.replace(/[`$\\]/g, "\\$&")}: \${title}\``;
     let rest = page ? `\n      link: \`${page.route === "/" ? "" : page.route}/\${r.id}\`,` : "";
     if (thread) {
       threaded = true;
@@ -645,7 +669,7 @@ ${sendable(model)
     const lists = aggregatedLists(model).map((list) => liveListWith(model, list, ir));
     const each = [...fields].map((f) => {
       const ui = fieldUi(model, f, t, ir, ux);
-      return `      ${JSON.stringify(f.name)}: [${JSON.stringify(f.name)}, ${JSON.stringify(ui.label)}, () => row && ${formulasName(model)}.${f.name}(row), (v) => formatValue(${uiLiteral(ui)}, v, app)],`;
+      return `      ${JSON.stringify(f.name)}: [${JSON.stringify(f.name)}, ${literal(word(ui.label))}, () => row && ${formulasName(model)}.${f.name}(row), (v) => formatValue(${uiLiteral(ui)}, v, app)],`;
     });
     return `  ${JSON.stringify(model.name)}: (tx, id, named, said) => {
     const row = tx.query.${names(model, t).tableKey}.findFirst({ where: (t, { eq }) => eq(t.id, id)${lists.length ? `, with: { ${lists.join(", ")} }` : ""} }).sync();
@@ -681,7 +705,7 @@ ${each.join("\n")}
     return `  {
     name: ${JSON.stringify(o.name)},
     model: ${JSON.stringify(o.when.model)},
-    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    subject: ${JSON.stringify(words.subject)},` : ""}${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
+    when: ${JSON.stringify(when)},${fits ? `\n    fits: ${fits},` : ""}${lacks ? `\n    unsure: ${lacks},` : ""}${o.fields?.length ? `\n    fields: ${JSON.stringify(o.fields.map((f) => keyOf(model, f)))},` : ""}${words?.subject ? `\n    ${message(o.name, "subject", words.subject)}` : ""}${words?.text ? `\n    ${message(o.name, "text", words.text)}` : ""}${o.show ? `\n    show: ${JSON.stringify(o.show)},` : ""}${o.previous ? "\n    previous: true," : ""}${o.replyTo ? `\n    replyTo: (r) => oneAddress(r.${keyOf(model, o.replyTo)}),` : ""}${paths.some((p) => p.startsWith("before.")) ? "\n    before: true," : ""}${worked.length ? `\n    worked: ${JSON.stringify(worked)},` : ""}${said.length ? `\n    said: ${JSON.stringify(said)},` : ""}${views.includes(o) ? `\n    view: ${o.viewDays ?? 60},` : ""}${pays.includes(o) ? `\n    pay: ${JSON.stringify(payOf(o))},` : ""}${hops.length ? `\n    more: (tx, r) => ({ ${hops.map(([path, code]) => `${JSON.stringify(path)}: ${code}`).join(", ")} }),` : ""}
     ${told(o) ? toCode(recipients(model, o.recipient)) : `target: ${JSON.stringify(o.to)},\n    mark: ${JSON.stringify(entryMark(ir, o))},`}${!o.list && pagesOf(o) ? `\n    pages: ${JSON.stringify(pagesOf(o))},` : ""}${channelsOf(o)?.includes("push") ? "\n    push: true," : ""}${channelsOf(o)?.includes("sms") ? "\n    sms: true," : ""}${told(o) && !channelsOf(o)?.includes("mail") ? "\n    mail: false," : ""}${forRole(o) ? `\n    role: ${JSON.stringify(forRole(o))},` : ""}
   },`;
   });
@@ -697,10 +721,10 @@ ${each.join("\n")}
     const role = JSON.stringify(o.recipient?.kind === "role" ? o.recipient.role : "admin");
     return `  {
     name: ${JSON.stringify(o.name)},
-    action: ${JSON.stringify(action?.name ?? "")},${words?.text ? `\n    text: ${JSON.stringify(words.text)},` : ""}
+    action: ${JSON.stringify(action?.name ?? "")},${words?.text ? `\n    ${message(o.name, "text", words.text)}` : ""}
     ${
       o.to === "mail"
-        ? `subject: ${JSON.stringify(subject)},
+        ? `${message(o.name, "subject", subject)}
     fields: (${shownFields.some(([, from]) => from === "input") ? "input" : "_input"}, ${shownFields.some(([, from]) => from === "output") ? "output" : "_output"}) => [${shownFields.map(([name, from]) => `[${JSON.stringify(humanize(name))}, shownValue(${from}?.${name})]`).join(", ")}],
     role: ${role},
     ${toCode(people(`eq(schema.user.role, ${role})`))}`
@@ -743,6 +767,7 @@ ${each.join("\n")}
   const seen = mails.length || unsured ? "viewer" : "_viewer";
   const rest = `model: string, what: string, record: Row, before?: Row${lateNotices ? ', claimRecipient?: Happening["claimRecipient"]' : ""}`;
   const given = `tx, viewer, model, what, record, before${lateNotices ? ", claimRecipient" : ""}`;
+  const multilingual = t.translated && (mails.length > 0 || mailsAfter);
   const telling = `    if (entry.model !== model || !counts(entry.when, what, entry.fits, record, before, entry.fields)) continue;${
     unsured
       ? `
@@ -771,11 +796,20 @@ ${each.join("\n")}
   }${
     mails.length
       ? `
+    ${
+      t.translated
+        ? `if (!entry.to) continue;
+    const groups = byLanguage(entry.to(tx, record));
+${roles ? "    if (!groups.size && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    for (const [spoken, to] of groups)
+      speaking(spoken, () => {
     const shown = SHOWN[model]?.(tx, record);
+    if (!shown) return;`
+        : `const shown = SHOWN[model]?.(tx, record);
     if (!shown || !entry.to) continue;
     // Whom it goes to, first: with nobody to send to, a value that cannot be worked out refuses nothing.
     const to = entry.to(tx, record);
-${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;
+${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: entry.name, model, record: record.id as number }, entry.role);\n" : ""}    if (!to.length) continue;`
+    }
     ${
       workers.length
         ? `const { title, labels: pageLabels, values: pageValues, ...rest } = shown;
@@ -792,7 +826,7 @@ ${roles ? "    if (!to.length && entry.role) mailedNobody(tx, viewer, { entry: e
     const fill = (text: string, oneLine = false) =>
       fillText(text, (path) => ${views.length ? 'path === "view" ? VIEW_MARK : ' : ""}${pays.length ? 'path === "pay" ? PAY_MARK : ' : ""}path === "title" ? title : path === "link" ? linkTo(${paged ? "link" : "rest.link"}) : path === "by" ? (viewer && !viewer.system ? viewer.name : "") : path.startsWith("before.") ? blank(prior?.values[path.slice(7)]) : blank(more?.[path] ?? values[path]), oneLine);
     const happening: Happening = { ...rest,${paged ? " link," : ""} subject: entry.subject ? fill(entry.subject, true) : rest.subject, ...(entry.text ? { text: fill(entry.text) } : {}), fields: shownFields(labels, values, prior?.values, entry.show, entry.previous), entry: entry.name, model, record: record.id as number${lateNotices ? ", claimRecipient" : ""}${replies ? ", ...(entry.replyTo ? { replyTo: entry.replyTo(record) } : {})" : ""}${views.length ? ", ...(entry.view ? { view: viewLinks(tx, viewer, { entry: entry.name, model, record: record.id as number, days: entry.view, read: () => DOCUMENTS[model]?.(tx, viewer, record.id as number) ?? null }) } : {})" : ""}${pays.length ? ", ...(entry.pay ? { pay: payLinks(tx, viewer, { entry: entry.name, payment: entry.pay, model, record: record.id as number, amount: PAYMENT_ENTRIES[entry.pay]?.due?.(tx as never, record.id as number), worked: PAYMENT_ENTRIES[entry.pay]?.worked }) } : {})" : ""} };${pushes.length ? `\n    if (entry.push) queuePush(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}${texts.length ? `\n    if (entry.sms) queueSms(tx, viewer, ${linking ? `${[...(views.length ? ["entry.view"] : []), ...(pays.length ? ["entry.pay"] : [])].join(" || ")} ? unviewed(happening) : happening` : "happening"}, ${paged ? "told" : "to"});` : ""}
-    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, ${paged ? "told" : "to"}, entry.when === "created");${paged ? "\n    }" : ""}`
+    ${pushes.length || texts.length ? "if (entry.mail !== false) " : ""}queueMail(tx, viewer, happening, ${paged ? "told" : "to"}, entry.when === "created");${paged ? "\n    }" : ""}${t.translated ? "\n      });" : ""}`
       : ""
   }
 `;
@@ -819,7 +853,13 @@ export function outgoingPaid(tx: Parameters<Parameters<typeof db.transaction>[0]
       audit(tx, viewer, { action: "message without a value", model, record: record.id as number, details: { outgoing: entry.name, ...(field ? { field } : { reason: error.message }) } });
     }
 }`;
-  return `${HEADER}${imports}${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
+  return `${HEADER}${imports}${
+    multilingual
+      ? `import { speaking } from "#/kit/language.server";
+import { language${body.includes("translate(") ? ", tx as translate" : ""} } from "#/kit/words";
+`
+      : ""
+  }${drizzle.length ? `import { ${drizzle.join(", ")} } from "drizzle-orm";\n` : ""}${ones ? 'import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";\n' : ""}import type { db } from "#/db";
 ${tables.size || users || named || threaded ? `${SCHEMA_IMPORT}\n` : ""}${body.includes("formatValue(") || threaded ? 'import { app } from "#/generated/app";\n' : ""}${paid ? 'import { Conflict, type Viewer } from "#/kit/access";' : 'import type { Viewer } from "#/kit/access";'}
 ${unsured || paid ? 'import { audit } from "#/kit/audit.server";\n' : ""}${body.includes("formatValue(") || body.includes("titleOf(") ? `import { ${[...(body.includes("formatValue(") ? ["formatValue"] : []), ...(body.includes("titleOf(") ? ["titleOf"] : [])].join(", ")} } from "#/kit/format";\n` : ""}${entries.length ? `import { ${[...(mails.length ? ["blank"] : []), ...(calls.length ? ["changedBefore"] : []), "counts", ...(mails.length ? ["fillText"] : []), ...(calls.length ? ["picked"] : [])].join(", ")} } from "#/kit/outgoing";\n` : ""}${[...composedUsed].map((m) => `import { ${nameFunction(m)} } from "./${kebab(m.name)}.name";\n`).join("")}${[...new Set([...workedBy.keys(), ...defaultsRead])].map((m) => `import { ${[...(defaultsRead.has(m) ? [defaultsName(m)] : []), ...(workedBy.has(m) ? [formulasName(m)] : [])].join(", ")} } from "${formulasModule(m)}";\n`).join("")}import { ${[...(mails.length ? ["type Happening", "linkTo"] : []), ...(roles || mailsAfter ? ["mailedNobody"] : []), ...(calls.length || callsAfter ? ["queueCall"] : []), ...(mails.length || mailsAfter ? ["queueMail", "type Recipient"] : []), ...(mails.length ? ["shownFields"] : []), ...(threaded ? ["type Thread"] : []), ...(workers.length ? ["type Worked", "workedOut"] : [])].join(", ")} } from "#/kit/outgoing.server";${replies ? '\nimport { oneAddress } from "#/kit/reply-to";' : ""}${listed.length ? '\nimport { dayWords, listText } from "#/kit/outgoing.server";' : ""}${pushes.length ? '\nimport { pushReaders, queuePush } from "#/kit/push.server";' : ""}${linking && (pushes.length || texts.length) ? '\nimport { unviewed } from "#/kit/outgoing.server";' : ""}${pays.length ? '\nimport { PAY_MARK } from "#/kit/outgoing.server";\nimport { payLinks } from "#/kit/view.server";\nimport { PAYMENT_ENTRIES } from "./payments.server";' : ""}${views.length ? `\nimport { VIEW_MARK } from "#/kit/outgoing.server";\nimport { type DocumentRead, viewLinks } from "#/kit/view.server";${viewModels.map((m) => `\nimport { ${documentReaderName(m)} } from "./${kebab(m.name)}.document.server";`).join("")}` : ""}${texts.length ? '\nimport { queueSms } from "#/kit/sms.server";' : ""}${[...workedBy.keys()].some((m) => windowedLists(m, ir)) ? '\nimport { requestNow } from "#/kit/trace.server";' : ""}
 
@@ -855,7 +895,23 @@ function one(tx: Tx, table: SQLiteTable, id: SQLiteColumn, column: SQLiteColumn,
     ? `
 /** The users that fit, with their addresses. */
 function people(tx: Tx, where: SQL): Recipient[] {
-  return tx.select({ ${paged ? "role: schema.user.role, " : ""}id: schema.user.id, email: schema.user.email }).from(schema.user).where(where).all();
+  return tx.select({ ${paged ? "role: schema.user.role, " : ""}id: schema.user.id, email: schema.user.email${t.translated ? ", language: schema.user.language" : ""} }).from(schema.user).where(where).all();
+}
+`
+    : ""
+}${
+  multilingual
+    ? `
+/** A user with no stored choice uses the app's language. A bare address uses the page's. */
+function byLanguage(people: Recipient[]): Map<string, Recipient[]> {
+  const groups = new Map<string, Recipient[]>();
+  for (const person of people) {
+    const spoken = person.id != null ? person.language || ${JSON.stringify(t.language)} : language();
+    const group = groups.get(spoken);
+    if (group) group.push(person);
+    else groups.set(spoken, [person]);
+  }
+  return groups;
 }
 `
     : ""
@@ -911,7 +967,10 @@ function thread(tx: Tx, model: string, record: number, replyTo: string | undefin
     .all();
   // The mail this change came from is the one its first answer answers.
   const got = arriving.getStore()?.messageId;
-  if (got && !ids.some((i) => i.id === got)) {
+  // An incoming message belongs to its first record, as in the receiving route.
+  const known = got && tx.select({ id: schema.mailThreads.id }).from(schema.mailThreads)
+    .where(and(eq(schema.mailThreads.model, model), eq(schema.mailThreads.messageId, got))).get();
+  if (got && !known) {
     tx.insert(schema.mailThreads).values({ model, recordId: record, messageId: got, received: true }).run();
     ids.push({ id: got, received: true });
   }
@@ -1026,7 +1085,14 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   if (!list || !entry?.to) return;
   const fitting = list.fits ? rows.filter(list.fits) : rows;
   if (!fitting.length && !list.send) return;
-  const shown = fitting
+  ${
+    t.translated
+      ? `const groups = byLanguage(entry.to(tx, {}));
+  if (!groups.size && entry.role) mailedNobody(tx, null, { entry: name, model: list.model, record: null }, entry.role);
+  for (const [spoken, to] of groups) speaking(spoken, () => {
+  `
+      : ""
+  }const shown = fitting
     .slice(0, list.limit)
     .flatMap((r) => ${
       listsAt
@@ -1040,9 +1106,13 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
   const fill = (text: string, oneLine = false) =>
     fillText(text, { count: String(fitting.length), date: dayWords(day) }, oneLine);
   const table = listText(shown, list.columns, fitting.length);
-  const to = entry.to(tx, {});
+  ${
+    t.translated
+      ? ""
+      : `const to = entry.to(tx, {});
   if (!to.length && entry.role) mailedNobody(tx, null, { entry: name, model: list.model, record: null }, entry.role);
-  queueMail(
+  `
+  }queueMail(
     tx,
     null,
     {
@@ -1054,7 +1124,7 @@ export function listMail(tx: Tx, name: string, rows: Row[], day: string): void {
       fields: [],
     },
     to,
-  );
+  );${t.translated ? "\n  });" : ""}
 }
 
 `
@@ -1148,12 +1218,18 @@ export function outgoingAfter(tx: Tx, ${mailsAfter ? "viewer" : "_viewer"}: View
       continue;
     }
     const out = output && typeof output === "object" ? (output as Row) : undefined;
-    queueMail(
+    ${
+      t.translated
+        ? `const fields = entry.fields;
+    for (const [spoken, recipients] of byLanguage(to)) speaking(spoken, () => {
+    `
+        : ""
+    }queueMail(
       tx,
       viewer,
-      { ...about, subject: entry.subject ?? entry.name, ...(entry.text ? { text: entry.text } : {}), fields: entry.fields(input, out) },
-      to,
-    );`
+      { ...about, subject: entry.subject ?? entry.name, ...(entry.text ? { text: entry.text } : {}), fields: ${t.translated ? "fields" : "entry.fields"}(input, out) },
+      ${t.translated ? "recipients" : "to"},
+    );${t.translated ? "\n    });" : ""}`
         : ""
     }
   }

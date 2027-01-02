@@ -5517,6 +5517,29 @@ exports[`valid specs > ../../../examples/kiosk/smithable.yml 1`] = `
       },
     },
     {
+      "channels": [
+        "mail",
+      ],
+      "name": "orderDeclined",
+      "recipient": {
+        "kind": "field",
+        "path": [
+          "email",
+        ],
+        "via": "email",
+      },
+      "show": [
+        "number",
+        "name",
+        "wanted",
+      ],
+      "to": "mail",
+      "when": {
+        "action": "decline",
+        "model": "Order",
+      },
+    },
+    {
       "name": "toKitchen",
       "to": "kitchen",
       "when": {

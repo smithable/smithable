@@ -107,6 +107,7 @@ export const w = {
   /** What the activity log says was done, by the name an event is written down under; an app's
    * own actions go by their labels. */
   did: {
+    "failure seen": "failure marked as seen",
     "account created": "account created",
     called: "called",
     "call not made": "call not made",
@@ -141,6 +142,7 @@ export const w = {
     mailed: "mailed",
     merged: "merged",
     "merged, kept": "merged, kept",
+    "name changed": "name changed",
     paid: "paid",
     "pay link made": "pay link made",
     "payment asked": "payment asked",
@@ -182,11 +184,14 @@ export const w = {
   },
   /** The names of what a line of the activity log says besides (audit.server.ts), as it writes them. */
   detail: {
+    line: "line",
     action: "action",
+    after: "after",
     amount: "amount",
     arrivedLate: "records added or changed too late",
     back: "back",
     because: "because",
+    before: "before",
     blocked: "could not be taken back",
     by: "by",
     call: "call",
@@ -342,6 +347,7 @@ export const w = {
   /** One of several bookings of the same thing, by what tells it from the others. */
   cancelBookingOf: (name: string) => `Cancel the booking “${name}”?`,
   cannotBeUndone: "This cannot be undone.",
+  changeName: "Change name",
   changes: "changes",
   chooseLengthFirst: "Choose what to book first.",
   chooseTime: "Choose a time",
@@ -362,6 +368,7 @@ export const w = {
   editsWillBeLost: "What you entered on this form is not saved.",
   fieldsToFix: (n: number) => (n === 1 ? "1 field to fix:" : `${n} fields to fix:`),
   keepEditing: "Keep editing",
+  discardChanges: "Discard changes",
   leaveWithout: "Leave without saving",
   leaveWithoutSaving: "Leave without saving?",
   trashKeepsIt: "It stays in the trash for 30 days, where it can be restored.",
@@ -375,6 +382,8 @@ export const w = {
   choosePictures: "Choose pictures",
   chooseSomeone: "Choose someone",
   close: "Close",
+  closeNamed: (name: string) => `Close ${name}`,
+  finishingChanges: "Wait for the changes to finish.",
   closeMenu: "Close menu",
   code: "Code",
   codeKept:
@@ -533,6 +542,8 @@ export const w = {
   endDatePast: "The end date is in the past.",
   invitationLinkCopied: "Invitation link copied.",
   invitations: "invitations",
+  invitedNameByAdmin:
+    "An invited person starts without a name: when they have signed in, an administrator gives them the one others see, with Change name.",
   invitedNameLater:
     "An invited person chooses the name others see after signing in: their name at the bottom of the menu.",
   keepIt: "Keep it",
@@ -622,6 +633,7 @@ export const w = {
   noRightToDelete: (label: string) =>
     `Some ${label.toLowerCase()} records are not yours to delete, so nothing was moved.`,
   name: "Name",
+  nameOfPerson: (who: string) => `Name of ${who}`,
   namedAs: (count: number, noun: string, name: string, field: string) =>
     `${count} ${noun} ${count === 1 ? "has" : "have"} ${name} as ${field}.`,
   newerArticles: "Newer articles",
@@ -858,6 +870,9 @@ export const w = {
     `${n} ${n === 1 ? "call waits" : "calls wait"} for an address and secret to be set.`,
   sentTo: "Sent to",
   resumeTimerStep: "Carry on from here",
+  markSeen: "Mark as seen",
+  unseenFailures: "Unseen failures",
+  failureCount: (n: number) => `${n} ${n === 1 ? "thing" : "things"} could not be done`,
   sendAgain: "Send again",
   sendInvitation: "Send invitation",
   sendMeACode: "Send me a code",
@@ -934,6 +949,8 @@ export const w = {
   /** Who did it, in Activity: a timer of the app (timed-actions.md). */
   byTimer: (name: string) => `the timer ${name}`,
   aRemovedUser: (id: string) => `a removed user (#${id})`,
+  atLeastMoney: (amount: string) => `At least ${amount}`,
+  atMostMoney: (amount: string) => `At most ${amount}`,
   atLeastCharacters: (n: number) => `At least ${n} characters`,
   atMostCharacters: (n: number) => `At most ${numberText(n)} characters`,
   /** The sign-in mail. */

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { DraftedSamples } from "@smithable/ai";
+import { cleanBusinessSubject, type DraftedSamples } from "@smithable/ai";
 
 type Preview = {
   version: 1;
@@ -19,6 +19,7 @@ type Preview = {
   description: string;
   files: Record<string, string>;
   samples: DraftedSamples;
+  businessSubject?: string;
 };
 
 function previewPath(dir: string, inputs: object): string {
@@ -58,7 +59,9 @@ export function readPreview(paths: PreviewPaths, hasModel: boolean): Preview | u
       .sort((a, b) => b.modified - a.modified)[0];
     if (!newest) return;
     const { path, madeWithModel } = newest;
-    const read = JSON.parse(readFileSync(path, "utf8")) as Preview;
+    const { businessSubject: rawSubject, ...read } = JSON.parse(
+      readFileSync(path, "utf8"),
+    ) as Preview;
     const draft = { ...read, hasModel: read.hasModel ?? madeWithModel };
     if (
       draft.version === 1 &&
@@ -76,8 +79,10 @@ export function readPreview(paths: PreviewPaths, hasModel: boolean): Preview | u
       !Array.isArray(draft.samples) &&
       typeof draft.samples === "object" &&
       Object.values(draft.samples).every(Array.isArray)
-    )
-      return draft;
+    ) {
+      const businessSubject = cleanBusinessSubject(rawSubject);
+      return businessSubject ? { ...draft, businessSubject } : draft;
+    }
   } catch {
     // A missing or unreadable cache entry is a fresh draft.
   }

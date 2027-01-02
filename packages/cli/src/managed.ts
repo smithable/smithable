@@ -17,7 +17,7 @@ import { loadSpec } from "./validate.js";
 /**
  * The managed files (docs/design/apply-old-version.md §3): what a change from files (an undo of
  * an earlier change, a version applied) reads, writes and takes away. The six spec files, the
- * project's themes, its language files and its samples (sample records and sample users).
+ * project's themes and drawings, its language files and its samples (sample records and sample users).
  */
 export const SPEC_FILES = {
   spec: "smithable.yml",
@@ -35,7 +35,7 @@ export function isManaged(path: string): boolean {
   return (
     SPEC_PATHS.has(path) ||
     /^smithable\.content\.[A-Za-z-]+\.yml$/.test(path) ||
-    /^(themes|samples)\/[^/]+\.ya?ml$/.test(path)
+    /^(themes|drawings|samples)\/[^/]+\.ya?ml$/.test(path)
   );
 }
 
@@ -66,7 +66,7 @@ export function managedOnDisk(dir: string): Record<string, string> {
     if (existsSync(at) && statSync(at).isFile()) files[path] = treeText(at);
   };
   for (const path of readdirSync(dir)) if (isManaged(path)) add(path);
-  for (const folder of ["themes", "samples"]) {
+  for (const folder of ["themes", "drawings", "samples"]) {
     const at = join(dir, folder);
     if (!existsSync(at) || !statSync(at).isDirectory()) continue;
     for (const name of readdirSync(at))

@@ -3,6 +3,8 @@ import {
   closedLists,
   emptyContent,
   emptyUx,
+  isFiles,
+  isPictures,
   isSound,
   isUpload,
   kebab,
@@ -53,6 +55,7 @@ import {
   viewEntries,
 } from "./outgoing.js";
 import "./pages/articles.js";
+import { asksAnything } from "./pages/asked.js";
 import "./pages/calendar.js";
 import "./pages/custom.js";
 import { hasInspector } from "./pages/data.js";
@@ -62,6 +65,7 @@ import { placesPictures } from "./pages/landing.js";
 import "./pages/legal.js";
 import { askingPages, leadingPages, TAKEN } from "./pages/root.js";
 import "./payments.js";
+import { namesModule, namesTestSource } from "./people-names.js";
 import "./push.js";
 import { reviewed, reviewRolesModule, reviewServerModule } from "./review.js";
 import { schemaModule, seedModule, tableClash } from "./schema.js";
@@ -100,8 +104,15 @@ export { starterSources } from "./generate/starters.js";
 // The parts load after the modules above, which load in the order they always have: the adapter's
 // modules import one another, and a part loaded first would reach them in another order.
 import "./generate/app-files.js";
+import { answerFiles } from "./generate/answers.js";
 import { edit } from "./generate/edit.js";
-import { importsTx, localImports, pagesImported, wordsIfUsed } from "./generate/imports.js";
+import {
+  importedPath,
+  importsTx,
+  localImports,
+  pagesImported,
+  wordsIfUsed,
+} from "./generate/imports.js";
 import {
   CELL_WORDS_FILE,
   FORMATS_FILE,
@@ -196,6 +207,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
         };
   const ctx: GenContext = {
     ir,
+    pageOf: new Map(),
     t: texts(options.content ?? emptyContent()),
     auth: options.auth,
     ux: options.ux ?? emptyUx(),
@@ -286,6 +298,7 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   if (files.some((f) => f.path === "src/lib/auth.ts")) personTime(files);
   if (files.some((f) => f.path === "src/lib/auth.ts") && ir.models.some((m) => m.window))
     seesAll(files);
+  files.push(...answerFiles(files, ctx));
   // Two parts writing one generated path would leave whichever came last, and the record of what was
   // written could name the other: a model named like one of the app's own files says so instead.
   const seen = new Set<string>();
@@ -308,7 +321,12 @@ export function generateApp(spec: SpecIR, given: GenerateOptions): GeneratedFile
   const schema = files.find((f) => f.path === "src/db/schema.ts");
   const clash = schema && tableClash(schema.content, ir.models);
   if (clash) throw new Error(clash);
-  return keepImportedKit(files, importedKit, options.customKitModules ?? []).sort((a, b) =>
+  // A page or section that is asked may have the kit's search box, which its own code draws.
+  const own = [
+    ...(options.customKitModules ?? []),
+    ...(asksAnything(ir) ? ["#/kit/SearchBox"] : []),
+  ];
+  return keepImportedKit(files, importedKit, own).sort((a, b) =>
     a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
 }
@@ -338,17 +356,7 @@ function keepImportedKit(
   for (const { path, content } of queue) {
     if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
     for (const module of localImports(content)) {
-      if (module.startsWith("#/")) {
-        keep(`src/${module.slice(2)}`);
-        continue;
-      }
-      const target = path.split("/");
-      target.pop();
-      for (const part of module.split("/")) {
-        if (part === "..") target.pop();
-        else if (part !== ".") target.push(part);
-      }
-      keep(target.join("/"));
+      keep(importedPath(path, module));
     }
   }
   return files.filter(({ path }) => !importedKit.has(path) || needed.has(path));
@@ -454,7 +462,7 @@ const personTime = createMiddleware().server(({ request, next }) =>
   const signsIn = start.content.includes('from "#/lib/auth"');
   for (const [from, to] of [
     ["/**\n * Server functions are what", middleware],
-    ["requestMiddleware: [trace,", "requestMiddleware: [trace, personTime,"],
+    ["requestMiddleware: [trace, listed,", "requestMiddleware: [trace, listed, personTime,"],
     [
       'import { traced } from "#/kit/trace.server";',
       `import { inPersonTime } from "#/kit/person-time.server";
@@ -608,46 +616,6 @@ if (typeof document !== "undefined") languageFrom(() => shown);`,
       ],
     ]);
   }
-  // A mail to a user is in their language; one to an address that is no one's in the page's. The
-  // lines stand in outgoing's loop, or with payments in tellOne, which returns where the loop goes on.
-  swap("src/generated/outgoing.server.ts", [
-    [
-      "id: schema.user.id, email: schema.user.email })",
-      "id: schema.user.id, email: schema.user.email, language: schema.user.language })",
-    ],
-    [
-      / {4}const shown = SHOWN\[model\]\?\.\(tx, record\);\n {4}if \(!shown \|\| !entry\.to\) (continue|return);\n/,
-      `    if (!entry.to) $1;
-    const groups = new Map<string, Recipient[]>();
-    for (const person of entry.to(tx, record)) {
-      const spoken = person.language || language();
-      groups.set(spoken, [...(groups.get(spoken) ?? []), person]);
-    }
-    for (const [spoken, to] of groups)
-      speaking(spoken, () => {
-    const shown = SHOWN[model]?.(tx, record);
-    if (!shown) return;
-`,
-    ],
-    // The recipients are the group's (above), never none; the mail and the push are sent inside
-    // its language. A `continue` would now be inside the callback.
-    [
-      /( {4}for \(const \[spoken, to\] of groups\)\n[\s\S]*?) {4}\/\/ Whom it goes to, first: .*\n {4}const to = .*\n {4}if \(!to\.length && (.*\n) {4}if \(!to\.length\) (?:continue|return);\n/,
-      "    if (!groups.size && $2$1",
-    ],
-    [
-      / {4}\/\/ Whom it goes to, first: .*\n {4}const to = entry\.to\(tx, record\);\n {4}if \(!to\.length\) (?:continue|return);\n/,
-      "",
-    ],
-    [
-      /(\n {4}(?:if \(entry\.mail !== false\) )?queueMail\(tx, viewer, happening, (?:to|told), entry\.when === "created"\);(?:\n {4}\})?)/,
-      "$1\n      });",
-    ],
-    [
-      /^import /m,
-      'import { speaking } from "#/kit/language.server";\nimport { language } from "#/kit/words";\nimport ',
-    ],
-  ]);
   files.push({
     path: "src/generated/my-language.ts",
     content: signIn
@@ -697,7 +665,10 @@ const language = createMiddleware().server(({ request, next }) =>
 /**
  * Server functions are what`,
     ],
-    ["requestMiddleware: [trace, ownPages]", "requestMiddleware: [trace, language, ownPages]"],
+    [
+      "requestMiddleware: [trace, listed, ownPages]",
+      "requestMiddleware: [trace, listed, language, ownPages]",
+    ],
   ]);
 }
 
@@ -781,6 +752,8 @@ const SECTION_GENERATORS: SectionGenerator[] = [
         // The sample users the development door acts as (docs/design/sample-users.md §5).
         ...(people.length ? [generated("src/generated/people.ts", peopleModule(people))] : []),
         generated("src/generated/roles.ts", rolesModule(auth)),
+        generated("src/generated/names.server.ts", namesModule(auth)),
+        generated("src/generated/names.test.ts", namesTestSource(auth)),
         // The app card for the administrators (docs/design/app-card.md §4), in src/lib: a model's
         // files are named after it in src/generated, and a model may be called Card.
         generated(
@@ -897,6 +870,11 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/people-match.ts",
           "src/kit/person-time.server.ts",
         ],
+      },
+      {
+        // When the app next has something to do by itself: its daily jobs (hooks.ts) and its timers.
+        files: ["src/kit/next-due.server.ts"],
+        used: ({ ir }) => ir.models.length > 0 || ir.timers.length > 0,
       },
       {
         // Numbers counting up (orders.md §4): the counter a record's number is taken from.
@@ -1111,9 +1089,13 @@ const SECTION_GENERATORS: SectionGenerator[] = [
           "src/kit/receipts.server.ts",
           "src/routes/files/$model.$field.ts",
           "src/routes/files/$model.$id.$field.ts",
-          "src/routes/files/$model.$id.$field.$n.ts",
         ],
         used: ({ ir }) => hasUploads(ir),
+      },
+      {
+        // One of several: where no field holds several there is nothing for it to answer.
+        files: ["src/routes/files/$model.$id.$field.$n.ts"],
+        used: ({ ir }) => ir.models.some((m) => m.fields.some((f) => isFiles(f) || isPictures(f))),
       },
       {
         files: ["src/kit/PictureInput.tsx"],

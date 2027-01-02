@@ -81,7 +81,7 @@ export async function mailOwner(
     throw Object.assign(new Error("There is no owner to mail"), { code: "NO_ADDRESS" });
   } catch (error) {
     const why = refusedBy(error);
-    log.error("A contact form's mail was not sent", { ...kept, error: why });
+    log.error("A contact form's mail was not sent", { ...kept, error: why }, "contact.mail");
     if (!kept) throw new Error(w.messageNotSent);
     try {
       audit(db, viewer, {
@@ -90,7 +90,7 @@ export async function mailOwner(
         details: { outgoing: ":contact", error: why },
       });
     } catch (unwritten) {
-      log.error("Activity could not say so", { ...kept, error: unwritten });
+      log.error("Activity could not say so", { ...kept, error: unwritten }, "contact.activity");
     }
   }
 }

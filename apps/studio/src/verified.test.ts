@@ -1,11 +1,13 @@
 import { noKeptRule, setCheck, unverified } from "@smithable/core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   checkLines,
+  KEPT_WAIT,
   keptPending,
   nextDepth,
   resultPending,
   ruleLines,
+  smithTestFinding,
   verifiedLine,
 } from "./verified";
 
@@ -222,4 +224,129 @@ test("an owner's list says what each check found, and never one that was not run
   expect(texts(kept)).toContain(
     "Rules you keep failed: As the class starts, a member could cancel.",
   );
+});
+
+test("a saved change names the failed test and its file in both modes", () => {
+  const v = applied();
+  const failure = "price includes delivery (src/custom/price.test.ts)";
+  setCheck(v, "tests", "failed", `1 of 2 tests failed. ${failure}.`, {
+    evidence: { failed: 1, ran: 2, failures: [failure] },
+  });
+  for (const code of [true, false]) {
+    expect(verifiedLine(v, code)).toContain(failure);
+    expect(
+      checkLines(v, code)
+        .map((line) => line.text)
+        .join(" "),
+    ).toContain(failure);
+  }
+});
+
+test("local changes refresh pending tests and Smith reads the same revision before saying done", async () => {
+  const v = applied();
+  const revision = v.revision;
+  setCheck(v, "tests", "not-run", "Checking the app's own tests.", {
+    evidence: { pendingSince: Date.now() },
+  });
+  expect(resultPending(v)).toBe(true);
+  expect(verifiedLine(v, false)).toContain("Checking");
+  const failed = structuredClone(v);
+  setCheck(failed, "tests", "failed", "price (src/custom/price.test.ts)", {
+    evidence: { failures: ["price (src/custom/price.test.ts)"] },
+  });
+  expect(resultPending(failed)).toBe(false);
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ [revision]: v })
+    .mockResolvedValueOnce({ [revision]: failed });
+  vi.useFakeTimers();
+  try {
+    const answer = smithTestFinding(revision, read);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await answer).toContain("price (src/custom/price.test.ts)");
+    expect(read.mock.calls).toEqual([[[revision]], [[revision]]]);
+    setCheck(failed, "tests", "inconclusive", "Vitest did not write a report.");
+    const finding = await smithTestFinding(revision, async () => ({ [revision]: failed }));
+    expect(finding).not.toContain("Vitest");
+    expect(finding).toContain("It could not be told whether the app's own tests pass.");
+    setCheck(failed, "tests", "not-run", "Not run.");
+    expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toContain(
+      "whether the app's own tests pass",
+    );
+    setCheck(failed, "tests", "passed", "Passed.");
+    expect(await smithTestFinding(revision, async () => ({ [revision]: failed }))).toBeUndefined();
+    const unavailable = smithTestFinding(revision, async () => ({}));
+    await vi.advanceTimersByTimeAsync(KEPT_WAIT);
+    expect(await unavailable).toContain("Check the test result");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the app's own tests leave the whole change to test", () => {
+  const v = applied();
+  setCheck(v, "tests", "passed", "1 of 1 tests passed.", { evidence: { ownOnly: true } });
+  expect(verifiedLine(v, false)).toContain("The change as a whole has not been tested.");
+  expect(verifiedLine(v, true)).toContain("Other tests have not run.");
+  expect(checkLines(v, true).find((c) => c.id === "tests")?.text).toContain(
+    "Other tests have not run.",
+  );
+  expect(
+    checkLines(v, false)
+      .map((c) => c.text)
+      .join(" "),
+  ).toContain("Other tests have not run.");
+  expect(nextDepth(v)).toBe("tests");
+});
+
+test.each(["studio", "hosted"] as const)(
+  "a skipped %s check explains why in both modes",
+  (where) => {
+    const v = applied();
+    v.environment.where = where;
+    const says =
+      where === "hosted"
+        ? "The app's own tests run when the app is published."
+        : "Not checked: a newer change came right after.";
+    setCheck(v, "tests", "not-run", says, { evidence: { ownOnly: true } });
+    setCheck(v, "browser", "not-configured", "No browser.");
+    expect(resultPending(v)).toBe(false);
+    expect(verifiedLine(v, true)).not.toContain("Tests not run.");
+    for (const code of [true, false]) {
+      expect(verifiedLine(v, code)).toContain(says);
+      expect(
+        checkLines(v, code)
+          .map((c) => c.text)
+          .join(" "),
+      ).toContain(says);
+    }
+    expect(nextDepth(v)).toBe("tests");
+  },
+);
+
+test("Smith retries a missing result and leaves a new request alone", async () => {
+  const v = applied();
+  const { revision } = v;
+  setCheck(v, "tests", "passed", "Passed.");
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({})
+    .mockResolvedValue({ [revision]: v });
+  vi.useFakeTimers();
+  try {
+    const answer = smithTestFinding(revision, read);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await answer).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(3);
+    let current = true;
+    read.mockResolvedValueOnce({});
+    const previous = smithTestFinding(revision, read, () => current);
+    current = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    await previous;
+    expect(read).toHaveBeenCalledTimes(4);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -117,7 +117,7 @@ Tests run against an empty database of their own (`data/test`), wiped when the r
 
 ## What your code may use
 
-Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
+Code in `src/custom/` imports from an approved list: the functions in `src/generated/use/`, the types of what it is given, `tell` and `sendMail`, the parts that draw a page, React and the router's links and hooks, and your own other files in `src/custom/`. Your app's `README.md` has the whole list. What is on it is tested and keeps working from one version of Smithable to the next; the rest of `src/generated/` and `src/kit/`, and the database itself, may change with any version. A library is on it once you have named it, with its version, under `packages` in `smithable.context.yml`. A page you made with `smithable customize` may also use what its file started with.
 
 `smithable verify --depth tests` checks it and says the line and what to use instead:
 
@@ -132,11 +132,26 @@ Your own code: failed. src/custom/actions/plan.ts:3 uses #/db. Custom code reads
 - **Publishing** stops until it is put right: `smithable deploy` and Studio's release review say which line. Change it, or take the file as your own (below).
 - **Your own edits** are not in the way of your work: `smithable validate` warns, and operations go on.
 
+### What an app answers
+
+An app answers at what its spec names, and at nothing else: its pages, what they load, its actions, its API, its incoming calls and its files. `smithable validate --explain` prints the whole list. Your own code adds to it through the spec:
+
+| You want | In `smithable.yml` |
+|---|---|
+| a page of your own | a page with `custom: Name`; what it shows comes from its load file |
+| a page that is asked something, such as a day or a search | `input` on the page |
+| a button that changes something | an action with `custom: true`, which [a page of your own may start](#custom-pages-and-sections) |
+| an address another service calls | an entry under `incoming` |
+
+A server function in your own code, a file added in `src/routes/`, `src/generated/` or `src/kit/`, or a file there changed by hand is refused. `smithable validate` and `smithable custom-code` name the file and what to do instead, publishing stops, and the app's build stops at a page, an address or a function that is not on the list. The running app holds to the list too: what is not on it is not found, and while you work on the app the answer says what the spec does not name and where it belongs. Changing the app through Smithable goes on meanwhile. Taking a file as your own (below) does not change this.
+
+When you need an address the spec cannot name, [detach the app](leave.md#if-you-leave-smithable-for-good): it is then an ordinary project, which answers at what you like.
+
 What your files used before Smithable had this check stays as it is. The first change writes it down in `.smithable/custom-code.json`, which only gets shorter.
 
 ### A file of your own
 
-You may take one file outside the list, on your own computer, when it needs the database itself:
+You may take one file outside the list, on your own computer, when it needs the database itself. It may use what the list leaves out, and it cannot make the app answer at a new address:
 
 ```console
 $ smithable own src/custom/merge.ts
@@ -187,7 +202,7 @@ export const hooks: Hooks = {
 };
 ```
 
-`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. If the app stops between the save and the hook, that hook is not run later: what must not be lost belongs in an [outgoing](outgoing.md) entry, queued in the same step as the change, or in a [timer](timers.md) that looks for what is still undone. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run in a published app, a day after it starts. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
+`afterCreate`, `afterUpdate` and `afterDelete` take the model's name; each hook gets the record (only its `id` after a delete) and the person who made the change. A hook runs on the server, in the same request, after the change is saved: if it throws, the person sees the request fail, though the change is already saved and the other hooks still run. If the app stops between the save and the hook, that hook is not run later: what must not be lost belongs in an [outgoing](outgoing.md) entry, queued in the same step as the change, or in a [timer](timers.md) that looks for what is still undone. Hooks run for changes made through the app (its pages, its API, standard actions), and for those your own code makes with the functions in `src/generated/use/`; writes that go past them do not run them. There are no hooks before a change: a rule that must hold is a [field rule](../spec/v0.1.md) or an action's `when` condition. Daily jobs run once a day in a published app, the first time a day after it first starts with one and then at that hour. A restart between them changes nothing, and an app that was down for some days runs them once when it is back. Each is given who it acts as, the app itself: hand it on to the functions in `src/generated/use/`. It may read and change every record and owns none, so name the owner where a record needs one, and Activity shows its changes as the timer `daily`'s. `smithable code hooks "email the customer when an order ships"` asks a coder to write them, with a test.
 
 ## Custom pages and sections
 
@@ -208,7 +223,7 @@ $ smithable op addSection home uptime --custom Uptime
 
 The stubs are `src/custom/pages/Planner.tsx` and `src/custom/sections/Uptime.tsx`. A page gets `{ page, title, subtitle }` and draws its header with the kit's `PageHeader`; a section gets `{ name, texts, title, text }` and draws itself inside the kit's `Section`, so it looks like the sections around it and its texts are edited in `smithable.content.yml` like theirs. The status starter's **Uptime** section, the last 90 days of each service drawn from its incidents, is one: its arithmetic is a plain function in `uptime.ts` with its own tests.
 
-A section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` exports `load`, which is given who is asking:
+A page or a section that shows records has them loaded with the page. Beside its component, `src/custom/sections/Uptime.load.server.ts` (for a page, `src/custom/pages/Planner.load.server.ts`) exports `load`, which is given who is asking:
 
 ```ts
 import type { Caller } from "#/generated/use/caller.server";
@@ -225,10 +240,108 @@ Run `smithable generate` once after making the file. The page then calls `load` 
 import type { CustomSectionProps } from "#/generated/custom";
 import type { load } from "./Uptime.load.server";
 
-type Props = CustomSectionProps & { data: Awaited<ReturnType<typeof load>> };
+type Data = Awaited<ReturnType<typeof load>>;
+type Props = CustomSectionProps & { data: Data; refresh: () => Promise<Data> };
 ```
 
-The records are in the page's first HTML, for search engines and for a visitor on a slow phone. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows. Any other error in it is the page's, so catch what may fail in a call to another service. A page of your own, or a section that asks again while it is open, calls a server function (`createServerFn`) that uses the functions in `src/generated/use/` with `await currentCaller()`.
+A page does the same with `CustomPageProps`.
+
+The records are in the page's first HTML, for search engines and for a visitor on a slow phone. The page's own access is checked before `load` runs. A section whose `load` reads what the visitor may not is left out, and the rest of the page shows; a page whose `load` does is refused, like any page they may not open. Any other error in it is the page's, so catch what may fail in a call to another service.
+
+To update a page or a section while it is open, call `await refresh()`. It repeats the page's read as the current viewer and returns the new data, for a section just its own. It throws if access is refused or the read fails. Catch that in the component so what is shown stays in place. The kiosk's `UpcomingStops` ignores late answers, hides expired stops and tries again after 15 seconds if the connection drops.
+
+A page or a section can also be asked for something: a day, a search, a choice. Try a list first: one with `search` and `filters` needs no code. For several kinds of record at once, or sums for a chosen day, say in the spec what it can be asked:
+
+```yaml
+pages:
+  planner:
+    custom: Planner
+    input: { day: date, search: string, status: open | closed }
+```
+
+From the command line that is `smithable op setPageInput planner day=date search=string`, which gives every input anew. The values are in the page's address, `/planner?day=2026-05-01`, so a link opens the same view, and `load` is given them checked:
+
+```ts
+import type { PageInput } from "#/generated/custom";
+
+export async function load(caller: Caller | null, input: PageInput["planner"]) {
+  // input.day is "2026-05-01", or undefined when the address says none.
+}
+```
+
+The component gets the same `input`, and `setInput` to ask for something else:
+
+```tsx
+<SearchBox
+  value={input.search ?? ""}
+  placeholder="Search"
+  onSearch={(search) => setInput({ search })}
+/>
+```
+
+The kit's `SearchBox` waits until typing stops, as on a list. What is shown stays until the new answer is there, and the browser's Back button leaves the page, not the last search. For a section the type is `SectionInput["home.uptime"]`, and two sections of a page that name the same input share its value.
+
+Every input is optional, and a value that is not of its kind counts as not given. An old link with a choice that is gone opens the page without it, unlike a list, which then shows nothing. Show in the page when nothing is chosen, so that nobody takes the whole for a part. An address is seen in the browser's history and in logs, so an input is for choices, never for anything secret or personal.
+
+Some choices should never come from a link: to show what the person has said they want to see, say, which their own browser remembers. Write such an input with `address: false`:
+
+```yaml
+pages:
+  reader:
+    custom: Reader
+    input: { strip: int, adults: { type: bool, address: false } }
+```
+
+The page's address never gives it, so the first HTML is always without it, whatever the link says, and it is not in the component's `input`. The component gives it when it reads again, and `load` finds it in `input` with the others:
+
+```tsx
+const kept = localStorage.getItem("adults") === "yes";
+const strips = await refresh({ adults: kept });
+```
+
+Give it each time: `refresh()` alone, and a new address, read without it. The server checks it and refuses a value of another kind, where an address's would count as not given. It is a choice, not a right: who may read which records is still what the access rules say. From the command line:
+
+```sh
+smithable op setPageInput reader --input '{"strip":"int","adults":{"type":"bool","address":false}}'
+```
+
+A page or a section may also start an action of yours. Name the action in the spec, with `custom: true`, and import its function, the action's name with `_action` after it:
+
+```tsx
+import { useState } from "react";
+import { Button } from "#/components/ui/button";
+import { mergeCustomers_action } from "#/generated/actions/merge-customers";
+
+export function MergeButton({ keep, drop }: { keep: number; drop: number }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function merge() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await mergeCustomers_action({ data: { keep, drop } });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Button onClick={merge} disabled={busy}>
+        {busy ? "Merging…" : "Merge"}
+      </Button>
+      {failed && <p role="alert">The customers were not merged. Try again.</p>}
+    </>
+  );
+}
+```
+
+It returns the action's output, if it has one. The server decides who may run it, checks the input and counts it against how often a person may change things, whatever the page sends, so a button shown to somebody without the right is refused and the page has to say so. Show that it is working, and say when it failed, as here. Call `refresh()` after it when the page shows what it changed. Only the files of pages and sections may start an action: a load file reads, and a hook or another action does its work through `#/generated/use/`. A standard action (one that is all in the spec) has its button on the page that lists it under `actions`.
+
+One rule says which to use: what a page shows is `load`; what changes something is an action; a query is a choice of records for a tile or a mail.
 
 A picture from a record goes inside `AiMarked` from `#/kit/AiMark`, with the picture's own `generated` and `kind`: one an AI made then has the same mark as everywhere else in the app.
 

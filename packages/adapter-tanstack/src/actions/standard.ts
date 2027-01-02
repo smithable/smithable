@@ -24,6 +24,7 @@ import {
   addressOwned,
   composedName,
   dataKey,
+  Getter,
   HEADER,
   inert,
   literal,
@@ -36,6 +37,7 @@ import {
   ownerKey,
   ownerNamed,
   SCHEMA_IMPORT,
+  said,
   sequenceDrizzle,
   sequenceEntries,
   shownRowTitle,
@@ -110,7 +112,8 @@ export function standardActionModule(
     ),
   );
   // The timers load it while the model's own module still loads: its fields are read when asked for.
-  const byTimer = timed(action, ir);
+  // Spreading a field reads its label. Wait for the request to know its language.
+  const lazy = timed(action, ir) || t.translated;
   // The ordinary form omits by-app fields. The action can ask for them using the same
   // column refinements on the settable schema, which makes them optional for ordinary writes.
   const asks = asked.length
@@ -122,17 +125,22 @@ ${asked.map((x) => `  ${JSON.stringify(x.key)}: ${schemaName(x)}.shape.${x.field
 
 /** The dialog's fields: the ${inert(n.label.toLowerCase())}'s own, then each added record's under its heading. */
 export const ${a.askUi}: ModelUi = {
-  label: ${JSON.stringify(t.action(action))},
-  pluralLabel: ${JSON.stringify(t.action(action))},
+  ${
+    t.translated
+      ? `get label() { return ${said(t, t.action(action))}; },
+  get pluralLabel() { return this.label; },`
+      : `label: ${JSON.stringify(t.action(action))},
+  pluralLabel: ${JSON.stringify(t.action(action))},`
+  }
   titleField: "id",
   columns: [],
-  ${byTimer ? "get fields() { return" : "fields:"} [
+  ${lazy ? "get fields() { return" : "fields:"} [
 ${asked.map((x) => `    ...${named(x.model).ui}.fields.filter((f) => f.name === ${JSON.stringify(x.field)}).map((f) => ({ ...f, ${x.key === x.field ? (x.model === action.on && action.set.some((v) => [v.field, dataKey(modelNamed(ir, action.on).fields.find((f) => f.name === v.field) as FieldIR)].includes(x.field)) ? "locked: undefined, " : "") : `name: ${JSON.stringify(x.key)}, `}${x.fieldSpec.byApp ? "byApp: false, " : ""}text: ${JSON.stringify(labelText(x))} }))${required.has(x.key) ? ".map((f) => ({ ...f, required: true }))" : ""},`).join("\n")}
-  ]${byTimer ? "; }" : ""},
+  ]${lazy ? "; }" : ""},
   sections: ${literal(
     [...new Set(asked.filter((x) => x.key !== x.field).map((x) => x.model))].map((m) => ({
       name: m,
-      title: named(m).label,
+      title: t.translated ? new Getter(said(t, named(m).label)) : named(m).label,
       fields: asked.filter((x) => x.model === m && x.key !== x.field).map((x) => x.key),
     })),
   )},
@@ -301,8 +309,13 @@ export function standardActionServer(
       auth,
       t,
     );
+  // The app assigns sequence numbers. An ignored assignment must not count as a
+  // write in the plan, the audit entry or the exceptions to field locks.
+  const assignments = action.set.filter(
+    (v) => !model.fields.some((f) => f.name === v.field && f.sequence),
+  );
   const values = [
-    ...action.set.map((v) => valueCode(model, v, v.field)),
+    ...assignments.map((v) => valueCode(model, v, v.field)),
     // What the change makes required, as the person gave it in the dialog (record-rules.md §3).
     ...(action.asksRequired ?? []).map((name) =>
       valueCode(model, { field: name, asked: true }, name),
@@ -328,9 +341,9 @@ export function standardActionServer(
   const title = titleField(model);
   // The writes of one record's plan, inside a transaction ("tx"), each with its audit line,
   // returning what was written.
-  const given = JSON.stringify(action.set.filter((v) => !("asked" in v)).map((v) => v.field));
+  const given = JSON.stringify(assignments.filter((v) => !("asked" in v)).map((v) => v.field));
   const allSet = JSON.stringify([
-    ...action.set.map((v) => v.field),
+    ...assignments.map((v) => v.field),
     ...(action.asksRequired ?? []),
   ]);
   const setFields = timed(action, ir) && given !== allSet ? `asked ? ${allSet} : ${given}` : allSet;
@@ -342,7 +355,7 @@ export function standardActionServer(
   // The columns the action may change although locked: the fields its set names, given a value
   // or asked for (docs/design/actions.md, Access); never a field its change makes required. Its
   // when and access still decide who runs it on which record; nothing else in the request is freed.
-  const frees = action.set
+  const frees = assignments
     .map((v) => v.field)
     .map((name) => dataKey(model.fields.find((f) => f.name === name) as FieldIR));
   // A record an action adds gets its numbers counting up as a create does (orders.md §4).
@@ -379,7 +392,7 @@ export function standardActionServer(
   const owned = ownerRuled(model, hasSignIn(auth));
   // How it names whose record it is, if it does: what the spec writes holds, what is asked is
   // refused where the rule would drop it (ownerNamed).
-  const named = owned ? ownerNamed(model, action.set, action.asksRequired) : undefined;
+  const named = owned ? ownerNamed(model, assignments, action.asksRequired) : undefined;
   const whose = named ? `, ${JSON.stringify(named)}` : "";
   // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.
   const closes = closing(model, ir, auth);
@@ -390,7 +403,7 @@ export function standardActionServer(
   const people = askedPeople(action, ir, auth, t);
   // An action that only adds, or whose asked values were all left out, changes no field of its own;
   // an update of nothing is an error, so the time of change is set in any case.
-  const sets = action.set.some((v) => !("asked" in v));
+  const sets = assignments.some((v) => !("asked" in v));
   const ownerChecks = (p: string) =>
     adds
       .map(({ add, target }, i) =>

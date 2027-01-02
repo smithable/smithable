@@ -69,6 +69,10 @@ test.each([
   ['export * from "#/kit/now";', "#/kit/now *"],
   ['import * as now from "#/kit/now";', "#/kit/now *"],
   ['import * as start from "@tanstack/react-start";', "@tanstack/react-start *"],
+  [
+    'import { createServerFn } from "@tanstack/react-start";',
+    "@tanstack/react-start createServerFn",
+  ],
   ['const now = await import("#/kit/now");', "#/kit/now *"],
   ['type Db = typeof import("#/db").db;', "#/db"],
   ["const m = await import(name);", "dynamic import"],
@@ -98,7 +102,6 @@ test("what is on the surface is let be, and what only looks like something else"
     lines(
       `import { useState } from "react";
 import * as React from "react";
-import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { Chart } from "chart.js/auto";
 import type { PlanInput, PlanOutput } from "#/generated/actions/plan";
@@ -165,6 +168,37 @@ test("a test may use what is for tests, and nothing more", () => {
       path,
     ),
   ).toEqual(["#/db db"]);
+});
+
+test("a page or a section starts a custom action, and nothing else does", () => {
+  const start = 'import { plan_action, type PlanInput } from "#/generated/actions/plan";';
+  for (const path of ["src/custom/pages/Board.tsx", "src/custom/sections/home/Plan.tsx"]) {
+    expect(whats(start, path), path).toEqual([]);
+    // Nothing more of that file is given, and nothing of a standard action's.
+    expect(
+      whats('import { plan_ui, plan_action } from "#/generated/actions/plan";', path),
+      path,
+    ).toEqual(["#/generated/actions/plan plan_ui"]);
+    expect(whats('import { runPlan } from "#/generated/actions/plan.server";', path)).toHaveLength(
+      1,
+    );
+    expect(whats('import { close_action } from "#/generated/actions/close";', path)).toEqual([
+      "#/generated/actions/close close_action",
+    ]);
+  }
+  for (const path of [
+    PLAN,
+    "src/custom/hooks.ts",
+    "src/custom/queries/late.ts",
+    "src/custom/pages/Board.load.server.ts",
+    "src/custom/sections/Plan.load.server.ts",
+    "src/custom/pages/Board.test.tsx",
+    "src/custom/lib/start.ts",
+    "src/components/ui/start.tsx",
+  ])
+    expect(lines(start, path), path).toEqual([
+      `${path}:1 uses plan_action from #/generated/actions/plan. An action is started from a page or a section: a file in src/custom/pages/ or src/custom/sections/ that is no load file and no test.`,
+    ]);
 });
 
 test("a customized page goes on with what it started from, and only in its own file", () => {

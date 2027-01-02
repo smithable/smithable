@@ -1,7 +1,7 @@
 import { generateApp } from "@smithable/adapter-tanstack";
 import { actionAccess, modelAccess, pageAccess, validateAuth, validateSpec } from "@smithable/core";
 import { expect, test } from "vitest";
-import { draftOffers, publicExports } from "./new-access.js";
+import { draftOffers, publicExports, publicHeaderButton } from "./new-access.js";
 import { STARTERS } from "./starters.gen.js";
 
 const spec = `smithable: 0.1
@@ -197,4 +197,78 @@ defaultRole: editor
     review: ["Guide"],
   });
   expect(result.assumptions[0]?.chosen).toContain("editor can open requests");
+});
+
+test("the header leads only to a public alternative for the same records or a way to enquire", () => {
+  const files = {
+    "smithable.yml": `smithable: 0.1
+app: { name: Repairs }
+models:
+  Enquiry: { fields: { message: text! } }
+  Service: { fields: { name: string! } }
+pages:
+  home:
+    route: /
+    landing: { hero: {}, contact: {}, footer: {} }
+  requests: { crud: Enquiry }
+  services: { crud: Service }
+  quote:
+    landing: { hero: {}, contact: { form: Enquiry }, footer: {} }
+siteNavigation:
+  main: [home]
+  button: requests
+`,
+    "smithable.auth.yml": `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: private
+roles:
+  admin: all
+  member: { pages: [requests] }
+defaultRole: member
+public: { pages: [home, services, quote], read: [Service], create: [Enquiry] }
+`,
+    "smithable.content.yml": `smithableContent: 0.1
+menus: { button: { label: Track a repair } }
+business: { phone: "555 0100" }
+`,
+  };
+  const check = (input: Record<string, string>, button: string | undefined) => {
+    const { files: after, dropped, refused } = publicHeaderButton(input);
+    expect(refused).toBeUndefined();
+    expect(after["smithable.auth.yml"]).toBe(input["smithable.auth.yml"]);
+    const { ir } = validateSpec({ path: "smithable.yml", text: after["smithable.yml"] ?? "" });
+    expect(ir?.siteButton).toBe(button);
+    expect(ir?.siteNavigation).toEqual([{ name: "main", pages: ["home"] }]);
+    expect(after["smithable.content.yml"]).not.toContain("Track a repair");
+    if (button) expect(dropped).toBeUndefined();
+    else expect(dropped).toContain("no public alternative");
+    expect(publicHeaderButton(after).files).toBe(after);
+    return after;
+  };
+  expect(check(files, "quote.contact")["smithable.content.yml"]).toContain("Contact us");
+  const noForm = {
+    ...files,
+    "smithable.auth.yml": files["smithable.auth.yml"].replace("services, quote", "services"),
+  };
+  check(noForm, "home.contact");
+  // A list of unrelated records is no substitute. A private page in the site frame stays private.
+  const bare = {
+    ...noForm,
+    "smithable.content.yml": files["smithable.content.yml"].split("business:")[0] ?? "",
+    "smithable.ux.yml": "smithableUx: 0.1\npages: { quote: { frame: site } }\n",
+  };
+  check(bare, undefined);
+  const related = {
+    ...files,
+    "smithable.yml": files["smithable.yml"].replace(
+      "  requests: { crud: Enquiry }",
+      "  requests: { crud: Service }",
+    ),
+  };
+  check(related, "services");
+  const already = {
+    ...files,
+    "smithable.yml": files["smithable.yml"].replace("button: requests", "button: quote"),
+  };
+  expect(publicHeaderButton(already).files).toBe(already);
 });

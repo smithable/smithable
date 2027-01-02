@@ -1,0 +1,9 @@
+id: named-by-the-spec
+title: An app was built with pages, addresses and server functions that its spec does not name.
+severity: fix
+exposure: none
+owner_action: If you added a page, an address or a server function in code, make it a page, an action or an incoming entry in smithable.yml; smithable custom-code names each one.
+introduced: unknown
+affects:
+  features: [any]
+migration: none

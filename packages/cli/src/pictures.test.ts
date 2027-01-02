@@ -207,7 +207,7 @@ test("a model with drafted records gets its own pictures, named in its sample fi
   }).ir;
   if (!ir) throw new Error("invalid");
   const written = await addLibraryPictures({
-    description: "a café with its menu",
+    description: "a weekly menu",
     ir,
     drafted: new Set(["Dish"]),
     files: {},

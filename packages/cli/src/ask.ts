@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { kitSummary } from "@smithable/adapter-tanstack";
 import {
+  type AccessAnswer,
   allowedBy,
+  answerTo,
   type Completion,
   cached,
   costOf,
@@ -371,7 +373,7 @@ export async function proposeFor(
   id: string = randomUUID(),
   around: Pick<
     Parameters<typeof proposeChange>[0],
-    "conversation" | "docs" | "dictated" | "onCloser"
+    "conversation" | "docs" | "dictated" | "onCloser" | "answers"
   > & { rulesOnly?: boolean; gone?: AbortSignal } = {},
 ): Promise<Proposal | undefined> {
   const { ir, auth, content, ux } = askSpec(dir, io);
@@ -843,10 +845,30 @@ export async function ask(
     io.err('ask needs a request, like: smithable ask "Customers should have a website"\n');
     return 2;
   }
+  return askAnswered(dir, io, request, flags, []);
+}
+
+/** Asks for one of a question's options, by its number, or the person's own words; "" for none. */
+async function choose(options: readonly string[]): Promise<string> {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await prompt.question("Your answer, by its number or in your own words: ");
+  prompt.close();
+  return options[Number(answer.trim()) - 1] ?? answer.trim();
+}
+
+/** A request with the answers given to what was asked about it in this terminal (T3291). */
+async function askAnswered(
+  dir: string,
+  io: Io,
+  request: string,
+  flags: { yes: boolean; part?: boolean; build?: boolean },
+  answers: readonly AccessAnswer[],
+): Promise<number> {
   const id = randomUUID();
   const base = projectRevision(dir);
   const proposal = await proposeFor(dir, io, request, id, {
     onCloser: () => io.out("Looking closer…\n"),
+    answers,
   });
   if (!proposal) return 1;
   io.out(
@@ -870,11 +892,38 @@ export async function ask(
           `If it should happen after a record changes, or daily, that is a hook: smithable code hooks ${JSON.stringify(request)}\n`,
         );
       return 0;
-    case "question":
-      io.out(
-        `${proposal.question}\n${proposal.options.map((o) => `  - ${o}\n`).join("")}Ask again with the details.\n`,
-      );
-      return 0;
+    case "question": {
+      const here = !flags.yes && process.stdin.isTTY;
+      const lines = proposal.options.map((o, i) => `  ${here ? `${i + 1}.` : "-"} ${o}\n`).join("");
+      io.out(`${proposal.question}\n${lines}`);
+      if (!here) {
+        // A yes to who sees what counts only for a question that was asked, so a script cannot say it.
+        io.out(
+          proposal.answers
+            ? "Nothing was changed. To answer it, ask in a terminal without --yes, or in Studio.\n"
+            : "Ask again with the details.\n",
+        );
+        return 0;
+      }
+      const option = await choose(proposal.options);
+      if (!option) {
+        io.out("Nothing was changed.\n");
+        return 0;
+      }
+      const more = `${request} (${option})`;
+      const said = answerTo(proposal, option);
+      // The plan without what takes access away, for "No, keep it" (T4661).
+      if (proposal.keep && said?.loss?.length === 0) {
+        const kept: Extract<Proposal, { kind: "change" }> = {
+          kind: "change",
+          ...proposal.keep,
+          usage: [],
+          generator: "kept access",
+        };
+        return applyShown(dir, io, more, id, kept, base, flags.yes);
+      }
+      return askAnswered(dir, io, more, flags, said ? [...answers, said] : []);
+    }
     case "answer":
       io.out(`${proposal.text}\n`);
       return 0;

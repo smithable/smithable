@@ -57,6 +57,14 @@ test.each<[string, ProjectFiles, Record<string, unknown>, string]>([
   ["setSignUp", noAuth, { who: "anyone" }, NO_FILE],
   ["setSignUp", open, { who: "invited" }, "This app has no sign-in, so nobody signs up."],
 
+  ["setNameChange", noAuth, { who: "admins" }, NO_FILE],
+  [
+    "setNameChange",
+    open,
+    { who: "admins" },
+    "This app has no sign-in, so nobody has a name to change.",
+  ],
+
   ["setDomains", noAuth, { domains: ["shop.ax"] }, NO_FILE],
   [
     "setDomains",
@@ -144,6 +152,7 @@ test("the same project takes each of these operations when nothing is wrong", ()
   for (const [operation, args] of [
     ["setAdmins", { admins: ["me@shop.ax"] }],
     ["setSignUp", { who: "anyone" }],
+    ["setNameChange", { who: "people" }],
     ["setDomains", { domains: ["shop.ax"] }],
     ["setDefaultAccess", { access: "shared" }],
     ["setPublic", { read: ["Order"] }],

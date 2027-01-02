@@ -23,6 +23,7 @@ import {
   names,
   optionsFor,
   parentRefs,
+  said,
   severalPages,
   type Texts,
 } from "../../shared.js";
@@ -58,9 +59,12 @@ export function newRoute(
   const n = names(model, t);
   const order = fieldOrder(page, model, ux, t);
   const component = `New${model.name}Page`;
+  const parents = parentRefs(model, ir);
   const options =
     hasChoices(model) || model.window || (auth && addressOwnedForm(model, auth))
-      ? optionsFor(model, t, ir, auth)
+      ? optionsFor(model, t, ir, auth, (ref) =>
+          parents.some(({ field }) => field === ref) ? `deps.${ref.name}` : undefined,
+        )
       : undefined;
   // A model on a calendar: the new form can start at the hour chosen there (?startsAt=…).
   // Two calendars may place it by different dates: the form takes the one it is opened with.
@@ -71,7 +75,6 @@ export function newRoute(
   const timed = starts.some((start) => start.timed);
   // Opened from a record's related list ("Add line" on an invoice): the reference to that record
   // is filled in and fixed (?invoice=12), and the form goes back to it.
-  const parents = parentRefs(model, ir);
   // Back to the parent on a page the viewer may open: of several, the one the form was opened from.
   const parentOf = (field: FieldIR) => (field.type as { model: string }).model;
   const doorOf = (field: FieldIR) => doorTo(parentOf(field), ir, auth, page);
@@ -134,8 +137,8 @@ import { ModelForm } from "#/kit/ModelForm";
 import { w } from "#/kit/words";
 ${timed ? 'import { shownZone } from "#/kit/time-text";\nimport { instantOf } from "#/kit/zoned";\n' : ""}${searched.length ? `import { ${[...(parents.length ? ["count"] : []), "optional", "type Search", ...(starts.length || from ? ["text"] : [])].join(", ")} } from "#/kit/params";\n` : ""}
 export const Route = createFileRoute(${JSON.stringify(join(page.route, "new"))})({
-${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${JSON.stringify(n.label.toLowerCase())})),
-${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `  loader: async () => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
+${newGuard(page, model, auth)}  head: () => pageHead(${JSON.stringify(page.id)}, w.newOne(${said(t, n.label.toLowerCase())})),
+${searched.length ? `  validateSearch: (s: Search) => optional({ ${searched.join(", ")} }),\n` : ""}${options ? `${parents.length ? `  loaderDeps: ({ search }) => ({ ${parents.map(({ field }) => `${field.name}: search.${field.name}`).join(", ")} }),\n` : ""}  loader: async (${parents.length ? "{ deps }" : ""}) => ({ options: ${options.expr} }),\n` : ""}  component: ${component},
 });
 
 function ${component}() {
@@ -147,7 +150,7 @@ ${visitors && !asked.length ? "  const { viewer } = Route.useRouteContext();\n" 
   if (sent)
     return (
       <>
-        <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+        <PageHeader title={w.newOne(${said(t, n.label.toLowerCase())})} />
         <p ref={(thanks) => thanks?.focus()} tabIndex={-1} role="status" className="text-lg outline-none">
           {w.thankYou}
         </p>
@@ -157,12 +160,12 @@ ${visitors && !asked.length ? "  const { viewer } = Route.useRouteContext();\n" 
     : ""
 }  return (
     <>
-      <PageHeader title={w.newOne(${JSON.stringify(n.label.toLowerCase())})} />
+      <PageHeader title={w.newOne(${said(t, n.label.toLowerCase())})} />
       <ModelForm
         ui={${n.ui}}
         app={app}
         schema={${n.schema}}${order}${preset}${fixed}
-${options ? "        options={options}\n" : ""}        submitLabel={w.createOne(${JSON.stringify(n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
+${options ? `        ${options.prop}\n` : ""}        submitLabel={w.createOne(${said(t, n.label.toLowerCase())})}${visitors ? "\n        ownDetails={!viewer}" : ""}
         onSubmit={async (values, once) => {
           ${create}
           ${

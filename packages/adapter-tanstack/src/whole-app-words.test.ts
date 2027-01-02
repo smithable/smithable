@@ -113,12 +113,7 @@ const UNDECIDED: Kept[] = [
   {
     why: "the server's own answers, a bare line on a white page",
     in: /^server\.mjs$/,
-    says: /^Too many (requests|new visitors); try again|^The request is larger than|^Say the request's length/,
-  },
-  {
-    why: "a name that cannot be changed, in the sign-in library's words",
-    in: /^src\/routes\/__root\.tsx$/,
-    says: /^if \(error\) throw new Error\(error\.message\);$/,
+    says: /^Too many (requests|new visitors); try again|^Say the request's length/,
   },
   {
     why: "Ask's answer to a visitor where no model is set up",
@@ -142,6 +137,21 @@ const UNDECIDED: Kept[] = [
 ];
 
 const ON_PURPOSE: Kept[] = [
+  {
+    why: "the Windows environment variable passed by name to the app's test process",
+    in: /^vite\.config\.ts$/,
+    says: /^SystemRoot$/,
+  },
+  {
+    why: "what the development server says to the person building the app, and the log; a built app says Not found",
+    in: /^src\/kit\/listed\.server\.ts$/,
+    says: /^(The app's spec does not name …\. …|A page of your own is .*|The app is being written\. .*|Not on the list of what the app answers: …|a server function|the server function …|… at …|the route …|Not found)$/,
+  },
+  {
+    why: "diagnostics for the person building the app, printed by Vite during the build",
+    in: /^src\/kit\/(function-manifest|listed-answers)\.ts$/,
+    says: /^(Repeated server function: …|Cannot read (the server function manifest|a server function entry|the route tree|an entry of the route tree)\.|Listed, and not in this build: …|The app's spec does not name these, .*|A page of your own is .*|from its load, .*|is an incoming entry\. .*|this an ordinary project, .*|The build was not compared with .*)$/,
+  },
   {
     why: "class names of the filled button variants, after the edge they share",
     in: /^src\/components\/ui\/button\.tsx$/,
@@ -215,9 +225,13 @@ const ON_PURPOSE: Kept[] = [
     says: /^(?!.*error\.message)/,
   },
   {
+    why: "for the app's maker, in development only: why a section's drawing is not drawn",
+    in: /^src\/kit\/(DrawnRecords\.tsx|drawing-fits\.ts)$/,
+  },
+  {
     why: "refusals of a request no page makes",
-    in: /^src\/(generated\/(keys\.server|my-time)\.ts|kit\/(params|push\.server)\.ts|routes\/)/,
-    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^The range is not a week or a month\.$|^Sign in first\.$/,
+    in: /^src\/(generated\/(keys\.server|my-time|names\.server)\.ts|kit\/(given-input|params|push\.server)\.ts|routes\/)/,
+    says: /^No such (role|notification)\.$|^Unknown |^…: a text of 1 to|^…: not what this page is asked|^The range is not a week or a month\.$|^Sign in first\.$|^A name has 1 to 100 characters\.$/,
   },
   {
     why: "answers to programs: the API's records, /mcp and incoming calls",

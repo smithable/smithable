@@ -293,7 +293,7 @@ pages:
     ["removed-key", expect.stringContaining('"mapShow" of')],
   ]);
   expect(old.diagnostics[0]?.message).toContain('Take "at" out.');
-  // A contact form's model may not link to other records: visitors would pick among them.
+  // A contact form's model may not require a link to another: visitors would pick among them.
   const linked = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -307,10 +307,13 @@ pages:
   home: { route: /, landing: { contact: { form: Visit } } }
 `,
   });
-  expect(linked.diagnostics.map((d) => d.message).join()).toContain("cannot link to other records");
+  expect(linked.diagnostics.map((d) => d.message).join()).toContain(
+    "cannot require a link to another record (Visit.message)",
+  );
+  expect(linked.diagnostics[0]?.hint).toContain("Make Visit.message optional");
 });
 
-test("a contact form may use the model a record page's block keeps: the reference that page fills is left out", () => {
+test("a contact form leaves out a reference that may stay empty, whether or not a record page fills it", () => {
   const errors = (project: string, contact: string) =>
     validateSpec({
       path: "smithable.yml",
@@ -320,7 +323,7 @@ models:
   Project:
     fields: { title: string! }
   Ask:
-    fields: { project: ${project}, name: string!, email: email!, message: text! }
+    fields: { project: ${project}, name: string!, email: email!, message: text!, urgent: bool }
 pages:
   home: { route: /, landing: { contact: { form: Ask } } }
   projects: { crud: Project${contact} }
@@ -331,9 +334,14 @@ pages:
       .join();
   expect(errors("Project", ", contact: { keep: Ask }")).toBe("");
   expect(errors("Project", ", contact: { to: owner, keep: Ask }")).toBe("");
-  // One that must be filled, and one no page fills: visitors would have to choose.
-  expect(errors("Project!", ", contact: { keep: Ask }")).toContain("cannot link to other records");
-  expect(errors("Project", "")).toContain("cannot link to other records");
+  expect(errors("Project", "")).toBe("");
+  // One that must be filled, always or at times: visitors would have to choose.
+  const required = "cannot require a link to another record (Ask.project)";
+  expect(errors("Project!", ", contact: { keep: Ask }")).toContain(required);
+  expect(errors("Project!", "")).toContain(required);
+  const atTimes = "{ type: Project, required: { urgent: true } }";
+  expect(errors(atTimes, "")).toContain(required);
+  expect(errors(atTimes, ", contact: { keep: Ask }")).toBe("");
   // Kept only: a word the model has no field for would be lost, so each must have one.
   const fields = (list: string) =>
     validateSpec({

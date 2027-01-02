@@ -2,6 +2,7 @@ import { isMap, isScalar, isSeq, type ParsedNode } from "yaml";
 import {
   type At,
   checkKeys,
+  type Entry,
   mapEntries,
   type ParseContext,
   readBoolean,
@@ -22,6 +23,7 @@ import { checkButtonSections, checkForms } from "../patterns/sections.js";
 import { PAGE_PATTERNS, PATTERN_KINDS, patternInfo, readSections } from "../patterns.js";
 import { called, missingIn, plainly, plainMissingIn } from "../plain.js";
 import type { SpecSection } from "../section.js";
+import { ASKED_SCHEMA, checkAsked, readAsked } from "./asked.js";
 import { checkDocuments, documentSchema, type PendingFrom, readDocument } from "./document.js";
 import {
   checkDefaultFilter,
@@ -136,6 +138,7 @@ export const pagesSection: SpecSection<"pages"> = {
           description: "Defaults to / plus the page name in kebab-case.",
         },
         ...Object.fromEntries(PATTERN_KINDS.map((k) => [k, PAGE_PATTERNS[k].schema])),
+        input: ASKED_SCHEMA,
         actions: {
           type: "array",
           items: { type: "string" },
@@ -260,6 +263,7 @@ export const pagesSection: SpecSection<"pages"> = {
       }
     checkForms(ctx, pages, parsed.models ?? []);
     checkButtonSections(ctx, pages);
+    for (const page of pages) checkAsked(ctx, page);
     checkDocuments(ctx, pages, pendingFrom, parsed, (page) => keyNodes.get(page) ?? node);
     // Files that wait for review with no page to approve them would wait for ever.
     const listed = new Set(
@@ -303,6 +307,7 @@ function readPage(
     allowed: [
       "route",
       ...PATTERN_KINDS,
+      "input",
       "actions",
       "search",
       "filters",
@@ -326,6 +331,7 @@ function readPage(
   let route = `/${kebab(id)}`;
   let pattern: PageIR["pattern"] | undefined;
   let sectionsNode: { value: ParsedNode | null; keyNode: ParsedNode } | undefined;
+  let input: Entry | undefined;
   let actions: string[] | undefined;
   const actionNodes = new Map<string, At>();
   let search: { name: string; at: At }[] | undefined;
@@ -338,8 +344,12 @@ function readPage(
   let periodNode: ParsedNode | undefined;
   let mine = false;
   let contact: ContactRead | undefined;
-  for (const { key, value } of known) {
-    if (key === "route") {
+  for (const entry of known) {
+    const { key, value } = entry;
+    if (key === "input") {
+      // Read once the page's kind is known: only a page of your own has one.
+      input = entry;
+    } else if (key === "route") {
       const r = readString(ctx, value, `The route of ${where}`);
       if (r === undefined) continue;
       if (!ROUTE_PATTERN.test(r)) {
@@ -585,9 +595,17 @@ function readPage(
       return false;
     });
   }
+  if (input && pattern.kind !== "custom")
+    ctx.error(
+      input.keyNode,
+      "invalid-key",
+      `"input" belongs to a page of your own ("custom"); ${where} is a ${pattern.kind} page.`,
+    );
+  const asked = input && pattern.kind === "custom" ? readAsked(ctx, input.value, where) : [];
   return {
     id,
     route,
+    ...(asked.length ? { input: asked } : {}),
     pattern,
     sections,
     ...(model && actions?.length ? { actions } : {}),

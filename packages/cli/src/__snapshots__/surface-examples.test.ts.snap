@@ -210,6 +210,17 @@ export function AiMarked({
 }) {}
 export type PictureKind = "ai-realistic" | "ai-drawn" | "photograph";
 
+// #/kit/SearchBox
+export function SearchBox({
+  value,
+  placeholder,
+  onSearch,
+}: {
+  value: string;
+  placeholder: string;
+  onSearch: (text: string) => void;
+}) {}
+
 // #/kit/AppLink
 export function AppLink({
   href,
@@ -271,6 +282,11 @@ export const dayAfter = (day: string, days: number) =>
 export function instantOf(wall: string, timeZone?: string): Date {}
 export function isoIn(instant: Date, timeZone?: string): string {}
 export function wallTime(instant: Date, timeZone?: string): string {}
+
+// #/generated/actions/schedule-follow-ups
+export const scheduleFollowUps_action = createServerFn({ method: "POST" })
+  .validator(scheduleFollowUps_input)
+  .handler(async ({ data }) => {});
 
 // #/kit/testing
 export function caller(role: string): Caller {}

@@ -3,6 +3,7 @@ export { earlierActionName } from "./actions.js";
 export { convertedValue, valueCheck } from "./convert-values.js";
 export { samplePeople } from "./dev-door.js";
 export { FONT_ASSET_VERSION, FONT_ASSETS, fontImportRuntime } from "./fonts.js";
+export { explainAnswers } from "./generate/answers.js";
 export { appMark } from "./generate/app-files.js";
 export type { GeneratedFile, GenerateOptions } from "./generate.js";
 export {
@@ -62,7 +63,6 @@ export {
 } from "./migrations.js";
 export { marksExplained, payLinksExplained, pushEntries } from "./outgoing.js";
 export { calendarBlockName } from "./pages/calendar.js";
-export { landingCardFields, onlyChoiceValue } from "./pages/landing.js";
 export type { PrivacyFactKey } from "./pages/legal.js";
 export { siteFrameMeetsGuest } from "./pages/root.js";
 export { dataKey, scalarField, tableNames, titleField } from "./shared.js";

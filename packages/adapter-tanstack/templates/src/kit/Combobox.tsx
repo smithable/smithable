@@ -21,7 +21,8 @@ interface ComboboxProps {
   invalid: boolean;
   describedBy?: string;
   onChange: (value: string) => void;
-  /** Finds the choices whose name has the text; `options` then holds only the chosen one. */
+  resolve?: (id: string) => Promise<string>;
+  /** Finds choices by name when the field only loads the chosen one. */
   search?: (text: string) => Promise<{ value: string | number; label: string }[]>;
 }
 
@@ -37,6 +38,7 @@ export function Combobox({
   describedBy,
   onChange,
   search,
+  resolve,
 }: ComboboxProps) {
   const list = useId();
   // What is typed is no choice until one is made, which takes a page that is ready.
@@ -45,27 +47,49 @@ export function Combobox({
     () => true,
     () => false,
   );
-  // Keep the last rows for resolving a selected label, even when the next search fails.
   const [found, setFound] = useState<{
     query: string | null;
     rows: ComboboxProps["options"];
     failed: boolean;
   } | null>(null);
-  const labelOf = (v: string) =>
-    [...options, ...(found?.rows ?? [])].find((o) => String(o.value) === v)?.label ?? "";
-  const [text, setText] = useState(() => labelOf(value));
+  // The chosen name must survive the next page of results. An inline row or a previous
+  // onboarding step may also start with an id the page did not load.
+  const [chosen, setChosen] = useState<{ value: string; label: string }>();
+  const label =
+    options.find((o) => String(o.value) === value)?.label ??
+    (chosen?.value === value ? chosen.label : undefined);
+  const lookup = useRef(resolve);
+  lookup.current = resolve;
+  const missing = resolve && value && label === undefined ? value : "";
+  useEffect(() => {
+    if (!missing) return;
+    let current = true;
+    lookup.current?.(missing).then(
+      (name) => {
+        if (current) setChosen({ value: missing, label: name });
+      },
+      () => {
+        if (current) setChosen({ value: missing, label: w.setNotShown });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [missing]);
+  const [edit, setText] = useState<string | null>(null);
+  const text = edit ?? label ?? "";
   const [clearOnBlur, setClearOnBlur] = useState(false);
   // A choice made from outside (a time picker choosing who) shows as if it were typed here.
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
-    setText(labelOf(value));
+    setText(null);
     setClearOnBlur(false);
   }
   const [open, setOpen] = useState(false);
-  // The option Enter chooses; null until the person types or uses an arrow key.
-  const [active, setActive] = useState<number | null>(null);
-  const typed = text !== labelOf(value);
+  // The option Enter chooses. The first arrow can arrive before the rows do.
+  const [active, setActive] = useState<number | "up" | "down" | null>(null);
+  const typed = text !== (label ?? "");
   const query = typed ? text.trim() : "";
   // Asked once typing pauses; an answer to an older text is dropped. The page may hand a new
   // function on every render, so the latest is kept aside rather than asked again for it.
@@ -80,10 +104,10 @@ export function Combobox({
         const rows = await searching.current?.(query);
         if (current && rows) {
           setFound({ query, rows, failed: false });
-          setActive((i) => (i === null ? null : 0));
+          setActive((i) => (typeof i === "number" ? 0 : i));
         }
       } catch {
-        if (current) setFound((previous) => ({ query, rows: previous?.rows ?? [], failed: true }));
+        if (current) setFound({ query, rows: [], failed: true });
       }
     };
     // Opening the list should wait only for the server. Debounce edits to a search term.
@@ -105,14 +129,19 @@ export function Combobox({
           `${o.label} ${o.detail ?? ""}`.toLowerCase().includes(text.trim().toLowerCase()),
         )
       : options;
-  const marked = active === null ? undefined : shown[active];
+  let activeIndex = typeof active === "number" ? active : null;
+  if ((active === "up" || active === "down") && shown.length) {
+    const selected = shown.findIndex((option) => String(option.value) === value);
+    activeIndex = selected >= 0 ? selected : active === "down" ? 0 : shown.length - 1;
+  }
+  const marked = activeIndex === null ? undefined : shown[activeIndex];
 
   const rows = useRef<HTMLDivElement>(null);
   const markedValue = marked?.value;
   useEffect(() => {
-    if (!open || active === null || markedValue === undefined) return;
-    rows.current?.children[active]?.scrollIntoView({ block: "nearest" });
-  }, [open, active, markedValue]);
+    if (!open || activeIndex === null || markedValue === undefined) return;
+    rows.current?.children[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, markedValue]);
 
   const show = () => {
     if (open) return;
@@ -120,8 +149,10 @@ export function Combobox({
     setOpen(true);
   };
   const choose = (v: string) => {
+    const selected = shown.find((o) => String(o.value) === v);
+    setChosen(selected && { value: v, label: selected.label });
     onChange(v);
-    setText(labelOf(v));
+    setText(null);
     setClearOnBlur(false);
     setActive(null);
     setOpen(false);
@@ -134,7 +165,7 @@ export function Combobox({
     }
     setActive(null);
     setOpen(false);
-    setText(labelOf(value));
+    setText(null);
     setClearOnBlur(false);
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -142,14 +173,13 @@ export function Combobox({
       event.preventDefault();
       show();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      if (!shown.length) return;
-      const last = shown.length - 1;
       if (active === null) {
-        // The first press marks the chosen one, and the next ones move from it.
-        const chosen = shown.findIndex((o) => String(o.value) === value);
-        setActive(chosen >= 0 ? chosen : step > 0 ? 0 : last);
-      } else {
-        const next = active + step;
+        if (shown.length || (searches && (!open || !answer))) {
+          setActive(step > 0 ? "down" : "up");
+        }
+      } else if (activeIndex !== null && shown.length) {
+        const last = shown.length - 1;
+        const next = activeIndex + step;
         setActive(next < 0 ? last : next > last ? 0 : next);
       }
     } else if (event.key === "Enter" && open && active !== null) {
@@ -171,7 +201,7 @@ export function Combobox({
         aria-expanded={open}
         aria-controls={list}
         aria-autocomplete="list"
-        aria-activedescendant={open && marked ? `${list}-${active}` : undefined}
+        aria-activedescendant={open && marked ? `${list}-${activeIndex}` : undefined}
         aria-invalid={invalid || undefined}
         aria-required={asked}
         aria-describedby={describedBy}
@@ -184,11 +214,9 @@ export function Combobox({
           setText(e.target.value);
           setClearOnBlur(e.target.value.trim() === "");
           // Back at the chosen one's name, nothing is typed: the list is whole again.
-          setActive(e.target.value === labelOf(value) ? null : 0);
+          setActive(e.target.value === (label ?? "") ? null : 0);
           show();
         }}
-        onFocus={show}
-        // The focus stays here after a choice or Escape, so a click has to open the list too.
         onClick={show}
         onBlur={() => close(true)}
         onKeyDown={onKeyDown}
@@ -219,7 +247,7 @@ export function Combobox({
                 aria-selected={String(option.value) === value}
                 className={cn(
                   "cursor-pointer px-3 py-2 text-sm aria-selected:font-semibold",
-                  i === active && "border-ring border-s-4 bg-hover ps-2",
+                  i === activeIndex && "border-ring border-s-4 bg-hover ps-2",
                 )}
                 onMouseDown={(e) => {
                   e.preventDefault();

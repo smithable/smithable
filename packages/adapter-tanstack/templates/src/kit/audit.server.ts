@@ -1,7 +1,7 @@
 // Smithable app kit: the audit log (docs/design/logging.md §3.3): who changed what, written in
 // the same transaction as the change, so there is no change without its line and no line for a
-// change that did not happen. Nothing in the app edits or deletes these lines; only pruning
-// blanks who they name and removes lines after their time, and with them what the app has sent.
+// change that did not happen. Nothing in the app edits or deletes these lines; only removing a person
+// (their earlier names) and pruning blank who they name; pruning removes them, and what was sent.
 import { and, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { db } from "#/db";
@@ -62,6 +62,55 @@ export function audit(
     .run() as { lastInsertRowid?: number | bigint } | undefined;
   // The line's id, for what refers to it later (an import's undo).
   return written?.lastInsertRowid === undefined ? undefined : Number(written.lastInsertRowid);
+}
+
+/**
+ * Failures still awaiting an administrator, before Activity's filters and page limit.
+ * A retry closes earlier failures of that delivery only. A later failure counts anew.
+ * Timers and lines without a delivery id stand on their own.
+ */
+export function pendingFailure(): SQL {
+  return sql`${auditLog.id} in (
+    select id from (
+      select id, action, max(id) over (
+        partition by coalesce(
+          'mail:' || json_extract(details, '$.mail'),
+          'call:' || json_extract(details, '$.call'),
+          'text:' || json_extract(details, '$.sms'),
+          'push:' || json_extract(details, '$.push'),
+          id
+        )
+      ) as latest
+      from audit_log
+      where action in (
+        'mail not sent', 'call not made', 'text not sent', 'push not sent',
+        'timer given up', 'timer skipped',
+        'mail sent again', 'call sent again', 'text sent again', 'push sent again'
+      )
+    )
+    where id = latest and action not like '% sent again'
+      and id not in (
+        select json_extract(details, '$.line') from audit_log
+        where action = 'failure seen' and json_type(details, '$.line') = 'integer'
+      )
+  )`;
+}
+
+export function failureCount(viewer: Viewer | null): number {
+  if (viewer?.role !== "admin") return 0;
+  return (
+    db.select({ n: sql<number>`count(*)` }).from(auditLog).where(pendingFailure()).get()?.n ?? 0
+  );
+}
+
+/** Seen for the whole team. Keep the original line intact and record who saw it, once. */
+export function markFailureSeen(viewer: Viewer | null, line: number): void {
+  if (viewer?.role !== "admin") throw new AccessDenied(viewer !== null);
+  db.transaction((tx) => {
+    const pending = and(eq(auditLog.id, line), pendingFailure());
+    if (tx.select({ id: auditLog.id }).from(auditLog).where(pending).get())
+      audit(tx, viewer, { action: "failure seen", details: { line } });
+  });
 }
 
 /** Of the keys a change set, those whose value is not what it was: dates and lists by value. */
@@ -299,7 +348,7 @@ if (import.meta.env.SSR && import.meta.env.PROD) {
     try {
       pruneAudit();
     } catch (error) {
-      log.error("The audit log could not be pruned", { error });
+      log.error("The audit log could not be pruned", { error }, "activity.prune");
     }
   };
   setTimeout(prune, 60_000).unref();

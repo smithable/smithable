@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Proposal } from "@smithable/ai";
+import type { AccessAnswer, Proposal } from "@smithable/ai";
 import type { OperationArgs } from "@smithable/core";
 import type { ChangeTiming } from "./change-timing.js";
 import type { Io } from "./io.js";
@@ -72,6 +72,8 @@ export interface StudioContext {
         id: string;
         request: string;
         proposal: Proposal;
+        /** What the person answered to the questions about access on the way to it (T3291). */
+        answers?: readonly AccessAnswer[];
         base?: string;
         /** The records there were as it was shown: a yes holds for these only (proposal-shown.ts). */
         held?: string;

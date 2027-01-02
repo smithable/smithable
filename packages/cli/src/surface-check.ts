@@ -73,6 +73,11 @@ const TYPES = /\.d\.[cm]?ts$/;
 /** Whether it is a file of types (.d.ts): it is read only when a file takes it as code. */
 export const isTypes = (path: string) => TYPES.test(path);
 export const isCode = (path: string) => CODE.test(path) && !isTypes(path);
+/** A page or a section of one's own: what a person sees and presses, and not what loads its data. */
+const isDrawn = (path: string) =>
+  /^src\/custom\/(?:pages|sections)\//.test(path) &&
+  !isTest(path) &&
+  !/\.server\.[cm]?[jt]sx?$/.test(path);
 const isTest = (path: string) => /\.(?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(path);
 
 /** The text an expression is, when it is written out. */
@@ -116,10 +121,12 @@ const draws = (module: string) =>
   module === "class-variance-authority";
 const ofApp = (module: string) => module.startsWith("#/") || module.startsWith("./");
 
-interface Taken extends Import {
+export interface Taken extends Import {
   line: number;
   /** Written as a type (`import type`): nothing of the file runs. */
   type?: true;
+  /** This name alone is written as a type (`import { type A }`): the file still runs. */
+  nameOnly?: true;
 }
 
 const identifier = (node: unknown, name?: string) =>
@@ -217,12 +224,13 @@ function read(
   const taken: Taken[] = [];
   const globs: ReturnType<typeof read>["globs"] = [];
   const outside: { line: number; what: string; says: string }[] = [];
-  const take = (node: Node, specifier: string, name?: string, type = false) =>
+  const take = (node: Node, specifier: string, name?: string, type = false, kind?: unknown) =>
     taken.push({
       line: lineOf(node),
       module: moduleOf(specifier, file.path),
       ...(name === undefined ? {} : { name }),
       ...(type ? { type } : {}),
+      ...(kind === "type" ? { nameOnly: true } : {}),
     });
   const unread = (node: Node, what: string) =>
     outside.push({
@@ -262,6 +270,7 @@ function read(
                 ? exported(s.imported)
                 : "default",
             node.importKind === "type",
+            s.importKind,
           );
         break;
       }
@@ -276,6 +285,7 @@ function read(
             from,
             s.type === "ExportSpecifier" ? exported(s.local) : "*",
             node.exportKind === "type",
+            s.exportKind,
           );
         break;
       }
@@ -483,7 +493,7 @@ function inTogether(all: [Node, Node | undefined][], path: string) {
 }
 
 /** What a file's imports are, for a customized page's starting file. */
-export const importsOf = (file: SourceText): Import[] => read(file).taken;
+export const importsOf = (file: SourceText): Taken[] => read(file).taken;
 
 /** Which of the given files of src/custom/ a file takes, by an import or by import.meta.glob. */
 export function takenOf(
@@ -525,6 +535,7 @@ function allowed(
   const entries = rules.surface.filter(
     (e) =>
       (!e.test || isTest(file)) &&
+      (!e.drawn || isDrawn(file)) &&
       (e.module.endsWith("/*")
         ? posix.dirname(module) === e.module.slice(0, -2)
         : e.module === module),
@@ -613,8 +624,12 @@ export function outsideOf(files: readonly SourceText[], rules: Rules): Outside[]
         if (may === true || (taken.type && isTypes(file.path))) return [];
         const { module, name } = taken;
         const what = name === undefined ? module : `${module} ${name}`;
-        const says =
-          may === false
+        const starts = rules.surface.some(
+          (e) => e.drawn && e.module === module && e.names?.includes(name ?? ""),
+        );
+        const says = starts
+          ? `uses ${name} from ${module}. An action is started from a page or a section: a file in src/custom/pages/ or src/custom/sections/ that is no load file and no test.`
+          : may === false
             ? `uses ${module}. ${instead(taken, found.taken, rules)}`
             : name === "*"
               ? `takes all of ${module} at once. Import by name what it needs${may.names.length ? `: ${may.names.join(", ")}` : ""}.`

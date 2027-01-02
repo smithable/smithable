@@ -5,6 +5,7 @@ import {
   type ContentIR,
   camel,
   closedLists,
+  type DrawingIR,
   type FieldContent,
   type FieldIR,
   humanize,
@@ -19,6 +20,7 @@ import {
   type SectionContent,
   type SpecIR,
   type SpecPlugin,
+  several,
   snake,
   type ThemeIR,
   type UxIR,
@@ -132,6 +134,8 @@ export interface GeneratedFile {
 
 /** What every generator gets: the IR, its texts, sign-in, presentation and the options. */
 export interface GenContext {
+  /** The spec page behind each route and its supporting modules. */
+  pageOf?: Map<string, PageIR>;
   ir: SpecIR;
   t: Texts;
   auth: AuthIR;
@@ -169,6 +173,8 @@ export interface GenerateOptions {
   keepsPayments?: boolean;
   /** Sections of the project's own with a load file beside their component (found by the host). */
   sectionLoads?: string[];
+  /** Pages of the project's own with one, by component (found by the host). */
+  pageLoads?: string[];
   /**
    * The spec files in their order (smithable.yml, auth, ux, content, context, languages), for the
    * app card's version and AI policy (docs/design/app-card.md); the host reads them.
@@ -178,6 +184,8 @@ export interface GenerateOptions {
   ux?: UxIR;
   /** The project's own themes (themes/<name>.yml), which the ux file's preset may name. */
   themes?: ThemeIR[];
+  /** The project's drawings (drawings/<name>.yml), which a section's look may name. */
+  drawings?: DrawingIR[];
   /** Project plugins: their extra files (ARCHITECTURE §5.1). */
   plugins?: SpecPlugin[];
   /** Libraries for custom code, from smithable.context.yml: name → exact version. */
@@ -229,7 +237,7 @@ export function texts(content: ContentIR) {
     modelLabel: (model: ModelIR) => content.models[model.name]?.label ?? humanize(model.name),
     modelPluralLabel: (model: ModelIR) => {
       const own = content.models[model.name];
-      return own?.pluralLabel ?? (own?.label ? plural(own.label) : humanize(plural(model.name)));
+      return own?.pluralLabel ?? several(own?.label ?? humanize(model.name));
     },
     field: (model: ModelIR, field: FieldIR): FieldContent =>
       content.models[model.name]?.fields[field.name] ?? {},
@@ -302,6 +310,13 @@ export type Texts = ReturnType<typeof texts>;
 export const said = (t: Texts, text: string): string =>
   t.translated ? `tx(${JSON.stringify(text)})` : JSON.stringify(text);
 
+/** A text as a JSX attribute or inside a generated template literal. */
+export const saidAttr = (t: Texts, text: string) =>
+  t.translated ? `{${said(t, text)}}` : attr(text);
+
+export const saidInTemplate = (t: Texts, text: string) =>
+  t.translated ? `\${${said(t, text)}}` : templateText(text);
+
 /** The model's Drizzle table variable and SQL table name. */
 export function tableNames(model: ModelIR) {
   const pluralName = plural(model.name);
@@ -347,6 +362,7 @@ export function names(model: ModelIR, t: Texts) {
     deleteRule: `${own}DeleteRule`,
     module: `#/generated/${kebab(model.name)}`,
     options: `${own}Options`,
+    formOptions: `${own}FormOptions`,
     ownerOptions: `${own}OwnerOptions`,
     /** The people its User fields can hold, for whom may see them (T3261). */
     userOptions: `${own}UserOptions`,
@@ -479,34 +495,44 @@ export function fieldOrder(page: PageIR, model: ModelIR, ux: UxIR, t?: Texts): s
   return props.map((p) => `\n        ${p}`).join("");
 }
 
-/**
- * What a form's loader gives the options of a reference that a closed list goes by, so a new line
- * is offered open records only; empty for any other reference.
- */
-export const openArgs = (ir: SpecIR, model: ModelIR, ref: FieldIR): string => {
-  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
-  return list ? `{ data: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)} }` : "";
-};
+/** From this many readable records, forms and list filters search on the server. */
+export const PICK_SEARCH_FROM = 200;
 
-/** Loader code for the choices of a model's references, e.g. { customerId: await customerOptions() }. */
+/** The loader carries only data. Attach the server call when rendering the field. */
+export function referenceOptions(
+  ir: SpecIR,
+  model: ModelIR,
+  ref: FieldIR,
+  fn: string,
+  id?: string,
+) {
+  const list = closedLists(ir).find((c) => c.child.name === model.name && c.back.name === ref.name);
+  const scope = list ? `list: ${JSON.stringify(`${model.name}.${dataKey(ref)}`)}` : "";
+  const args = [scope, id && `id: ${id}`].filter(Boolean).join(", ");
+  const key = dataKey(ref);
+  return {
+    entry: `${key}: await ${fn}(${args ? `{ data: { ${args} } }` : ""})`,
+    bind: (options: string) =>
+      `${key}: { ...${options}.${key}, find: (query) => ${fn}({ data: { ...query${scope ? `, ${scope}` : ""} } }) }`,
+  };
+}
+
 export function optionsFor(
   model: ModelIR,
   t: Texts,
   ir: SpecIR,
-  auth?: AuthIR,
-): { imports: string[]; names: string[]; expr: string } {
-  const refs = references(model);
+  auth: AuthIR | undefined,
+  selected: (ref: FieldIR) => string | undefined,
+) {
   const modules = new Map<string, string[]>();
-  for (const ref of refs) {
+  const refs = references(model).map((ref) => {
     const target = names(modelNamed(ir, ref.type.model), t);
     const list = modules.get(target.module) ?? [];
-    if (!list.includes(target.options)) list.push(target.options);
+    if (!list.includes(target.formOptions)) list.push(target.formOptions);
     modules.set(target.module, list);
-  }
-  const entries = refs.map(
-    (ref) =>
-      `${dataKey(ref)}: await ${names(modelNamed(ir, ref.type.model), t).options}(${openArgs(ir, model, ref)})`,
-  );
+    return referenceOptions(ir, model, ref, target.formOptions, selected(ref));
+  });
+  const entries = refs.map((r) => r.entry);
   // The people a User field can hold, only for a role that may change everyone's (null leaves
   // the field out of anyone else's form; whose record it is is chosen the same way, below).
   const users = userFields(model).filter((f) => f.name !== model.ownedBy);
@@ -541,6 +567,9 @@ export function optionsFor(
     imports: [...modules].map(([module, fns]) => `import { ${fns.join(", ")} } from "${module}";`),
     names: [...modules.values()].flat(),
     expr: `{ ${entries.join(", ")} }`,
+    prop: refs.length
+      ? `options={options && { ...options, ${refs.map((r) => r.bind("options")).join(", ")} }}`
+      : "options={options}",
   };
 }
 

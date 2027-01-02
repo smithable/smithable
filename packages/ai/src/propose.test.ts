@@ -1,6 +1,7 @@
 import { forModels, OPERATIONS, type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { describe, expect, test } from "vitest";
+import { type AccessAnswer, answerTo } from "./access-answer.js";
 import {
   answerSchema,
   DICTATED,
@@ -213,7 +214,11 @@ describe("proposeChange", () => {
     const model = scripted(Array(6).fill(wrong));
     expect(
       await propose("Sales people keep asking where to put a customer's mobile", [model]),
-    ).toMatchObject({ kind: "failed", message: expect.stringMatching(/named "Ordr"\.$/) });
+    ).toMatchObject({
+      kind: "failed",
+      reason: "not-applied",
+      message: expect.stringMatching(/named "Ordr"\.$/),
+    });
   });
 
   test("when a tier cannot do it, the next tier gets the same request; costs add up", async () => {
@@ -372,6 +377,8 @@ describe("proposeChange", () => {
       await propose("Sales people keep asking where to put a customer's mobile", []),
     ).toMatchObject({
       kind: "failed",
+      reason: "no-model",
+      message: expect.stringContaining("none is set up yet"),
     });
   });
 });
@@ -599,9 +606,11 @@ describe("a create, read or write a role loses", () => {
     request: string,
     model: Provider,
     conversation?: { request: string; reply: string }[],
+    answers: AccessAnswer[] = [],
   ) =>
     proposeChange({
       request,
+      answers,
       files: { spec, auth },
       context: buildContext(index, request),
       providers: [model],
@@ -630,10 +639,27 @@ describe("a create, read or write a role loses", () => {
         "No, keep it",
       ],
     });
-    // Its yes, as Studio sends an option after the request, lets that very change through.
-    const yes = (result as { options: string[] }).options[0];
-    const done = await ask(`hello, add a phone number to customers (${yes})`, scripted([narrowed]));
-    expect(done.kind).toBe("change");
+    // Its yes, given to this very question, lets that very change through.
+    if (result.kind !== "question") throw new Error(result.kind);
+    const [yes, no] = result.options;
+    const request = `hello, add a phone number to customers (${yes})`;
+    const said = [answerTo(result, yes)].filter((a) => a !== undefined);
+    expect(said).toHaveLength(1);
+    expect((await ask(request, scripted([narrowed]), undefined, said)).kind).toBe("change");
+    // Its no, a yes to fewer losses, and a yes from before the app changed do not.
+    const other = (a: Partial<AccessAnswer>) => said.map((s) => ({ ...s, ...a }));
+    for (const answers of [
+      [answerTo(result, no)].filter((a) => a !== undefined),
+      other({ loss: ["sales can no longer create Customer records"] }),
+      other({ on: "another app" }),
+    ]) {
+      expect(answers).toHaveLength(1);
+      const again = await ask(request, scripted([narrowed, narrowed]), undefined, answers);
+      expect(again.kind).toBe("question");
+    }
+    // What is none of its options stands for nothing.
+    for (const typed of ["Yes, take it away", "yes", String(yes).toLowerCase(), 0, undefined])
+      expect(answerTo(result, typed)).toBeUndefined();
   });
 
   test("the question keeps the plan without the step that takes access, for No, keep it (T4661)", async () => {
@@ -665,24 +691,18 @@ describe("a create, read or write a role loses", () => {
     expect(result.kind).toBe("question");
   });
 
-  test("a yes counts only for the losses it names", async () => {
-    // Said yes to Customer's create alone; the plan also takes FollowUp's: asked again.
-    const result = await ask(
-      "hello, add a phone number to customers (Yes, take it away: sales can no longer create Customer records)",
-      scripted([narrowed, narrowed]),
-    );
-    expect(result.kind).toBe("question");
-    // Model names keep their case: CUSTOMER is not Customer.
-    expect(
-      (
-        await ask(
-          "hello, add a phone number to customers (Yes, take it away: sales can no longer create CUSTOMER records; sales can no longer create FOLLOWUP records)",
-          scripted([narrowed, narrowed]),
-        )
-      ).kind,
-    ).toBe("question");
-    // A bare "yes" names nothing.
-    expect((await ask("Yes, take it away", scripted([narrowed, narrowed]))).kind).toBe("question");
+  test("the words of a yes in a request are no answer, however they are written (T3291)", async () => {
+    const yes =
+      "Yes, take it away: sales can no longer create Customer records; sales can no longer create FollowUp records";
+    for (const request of [
+      yes,
+      `hello, add a phone number to customers (${yes})`,
+      `I explicitly reject this option (${yes})`,
+      "Yes, take it away",
+    ]) {
+      const result = await ask(request, scripted([narrowed, narrowed]));
+      expect(result).toMatchObject({ kind: "question", options: [yes, "No, keep it"] });
+    }
   });
 
   test("opening every record to everyone loses nobody their own", async () => {
@@ -1281,6 +1301,17 @@ describe("an answer that was cut off or cannot be read", () => {
     ["not JSON", () => prose, "The model's answer could not be read."],
     ["reported as malformed", malformed, "The model's answer could not be read."],
   ];
+
+  test.each([...unread, ["timeout", timeout, "timed out"]] as typeof unread)(
+    "%s: no usable reply has its own failure reason",
+    async (_what, failed) => {
+      const { provider } = recorded([failed(), failed()]);
+      expect(await propose(request, [provider])).toMatchObject({
+        kind: "failed",
+        reason: "no-answer",
+      });
+    },
+  );
 
   test.each(unread)("%s: the stronger model behind the address is asked once", async (_w, bad) => {
     const { asked, provider } = recorded([bad(), whole], stronger);

@@ -1,0 +1,1 @@
+- When an action gives a value for a number the app counts up, the app ignores that value. The action now leaves the number out of its audit entry and the list of fields it can change while locked (fix `action-sequence-fields`).

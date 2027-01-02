@@ -1,4 +1,5 @@
 import type { TraceEntry } from "../api";
+import { isUnanswered } from "../refusal";
 import { Button } from "../ui";
 import { useVerified, Verified } from "../Verified";
 import { MINE, SMITHS } from "./chat-style";
@@ -86,6 +87,14 @@ function saidAbove(line: ThreadLine, above: ThreadLine | undefined) {
 
 type ThreadLine = ReturnType<typeof threadLines>[number];
 
+/** Unanswered attempts stay visible in the thread and do not become context for a new prompt. */
+export function askConversation(lines: ThreadLine[]) {
+  return lines
+    .filter((line) => !isUnanswered(line.reply))
+    .slice(-6)
+    .map((line) => ({ request: line.request ?? "", reply: line.reply }));
+}
+
 /**
  * The thread's lines, oldest first: the change log's latest with what left no change. Only what
  * was asked of Smith is answered here; a change made with Studio's own controls (a panel, the
@@ -118,4 +127,30 @@ export function threadLines(trace: TraceEntry[], said: Said[], words?: Words) {
       }),
     ...said,
   ].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * The lines not heard yet, in the thread's order; from now on they are. A change's line is known by
+ * its commit, which an undo leaves as it is; one of the conversation is itself.
+ */
+export function unheard(lines: ThreadLine[], heard: Set<string | Said>): ThreadLine[] {
+  const fresh = lines.filter((line) => !heard.has("id" in line ? line.id : line));
+  for (const line of fresh) heard.add("id" in line ? line.id : line);
+  return fresh;
+}
+
+/**
+ * The conversation as the server keeps it, with this page's own lines still themselves under the
+ * server's time: whether one was heard does not hang on when its save came back.
+ */
+export function keptWith(kept: Said[], own: Said[]): Said[] {
+  const left = [...own];
+  const taken = (line: Said) => {
+    let i = left.length - 1;
+    while (i >= 0 && (left[i]?.request !== line.request || left[i]?.reply !== line.reply)) i--;
+    const [mine] = i < 0 ? [] : left.splice(i, 1);
+    return mine ? Object.assign(mine, { at: line.at }) : line;
+  };
+  // From the newest: the same words may stand there from before.
+  return [...kept].reverse().map(taken).reverse();
 }

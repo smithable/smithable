@@ -31,6 +31,7 @@ vi.mock("node:fs", () => ({
 }));
 vi.mock("../templates/src/kit/log.server", () => ({
   log: { warn() {}, info() {}, error: (said: string) => void m.errors.push(said) },
+  markLogged() {},
 }));
 vi.mock("../templates/src/kit/visitor", () => ({ ownDataDir: () => "/data" }));
 
