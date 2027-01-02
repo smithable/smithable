@@ -47,6 +47,10 @@ export interface PickedPictures {
    * model nothing in the library fits has none (no picture is better than a bicycle for a dish).
    */
   models: Record<string, PictureEntry[]>;
+  /**
+   * For a model whose records were given: each record's own picture, by its place, or none.
+   */
+  records?: Record<string, (PictureEntry | undefined)[]>;
   /** What no picture fitted: the hero, the mark, the models that have none. */
   misses: { hero: boolean; logo: boolean; models: string[] };
   /** Why each picked entry (by id): the tags of it that the app's words or a model's own say. */
@@ -83,6 +87,14 @@ const GENERIC_OFFERING = new Set([
   "sale",
   "stock",
 ]);
+
+/**
+ * Whether a word is too general to say what a picture shows: every stock picture of a thing for
+ * sale is tagged "product" (a bouquet and a case of spanners for a bakery's Product). A repair
+ * and a workshop are trades of their own.
+ */
+const general = (word: string) =>
+  GENERIC_OFFERING.has(word) && word !== "repair" && word !== "workshop";
 
 /** These qualify a trade without saying what a picture should show. */
 const BUSINESS_QUALIFIERS = new Set([
@@ -285,13 +297,52 @@ const modelWords = (model: ModelIR, content?: ContentIR) => {
     ...words([humanize(model.name), texts?.label, texts?.pluralLabel].join(" ")),
     ...words(model.description ?? "").filter((word) => word !== "job"),
   ];
-  return new Set([...own.filter((word) => word !== "treatment"), ...synonyms(own, NEAR_SUBJECTS)]);
+  return new Set(
+    [...own.filter((word) => word !== "treatment"), ...synonyms(own, NEAR_SUBJECTS)].filter(
+      (word) => !general(word),
+    ),
+  );
 };
 
 function wordCounts(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   for (const word of words(text)) counts.set(word, (counts.get(word) ?? 0) + 1);
   return counts;
+}
+
+/**
+ * Each record's own picture among those that fit the app: the one its name says, else its
+ * choice, else what is written about it. A picture not yet given is taken before one that is.
+ */
+function byRecord(candidates: readonly PictureEntry[], records: readonly string[][]) {
+  const given = new Set<string>();
+  return records.map((record) => {
+    const said = record.map((text) => {
+      const own = words(text).filter((word) => !general(word));
+      return new Set([...own, ...synonyms(own, NEAR_SUBJECTS)]);
+    });
+    // Between pictures tagged alike, what is said about each picture: a tray of cinnamon buns
+    // before one of rolls for "Cinnamon Buns".
+    const fit = (entry: PictureEntry) => {
+      const tagged = said.reduce(
+        (sum, set, i) => sum + subjectFit(entry, set) * 100 ** (said.length - i),
+        0,
+      );
+      const shown = words(entry.alt).filter((word) => said[0]?.has(word)).length;
+      return tagged && tagged + shown;
+    };
+    let best: PictureEntry | undefined;
+    let top = 0;
+    for (const entry of candidates) {
+      const score = fit(entry);
+      if (score > top || (score === top && best && given.has(best.id) && !given.has(entry.id))) {
+        best = entry;
+        top = score;
+      }
+    }
+    if (best) given.add(best.id);
+    return best;
+  });
 }
 
 /** The drafted app name can be longer than the proper name used in the description. */
@@ -357,6 +408,11 @@ type PictureOptions = {
    * fits, among the best and then the rest. None or 0 gives the initial draw.
    */
   seed?: number;
+  /**
+   * The records drafted for a model, each as its own words in the order they say what it is:
+   * its name, its choices ("buns"), the rest of what is written about it.
+   */
+  records?: Record<string, string[][]>;
 };
 
 /** Candidates in rank order, before the deterministic first draw or a reload. */
@@ -380,11 +436,7 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
   const descriptionWords: Words = { said: described, spec };
   const subjects = [...described.keys()].filter(
     (word) =>
-      subject(word) &&
-      !GENERAL.has(word) &&
-      word !== "job" &&
-      word !== "rental" &&
-      (!GENERIC_OFFERING.has(word) || word === "repair" || word === "workshop"),
+      subject(word) && !GENERAL.has(word) && word !== "job" && word !== "rental" && !general(word),
   );
   const direct = new Set([...subjects, ...synonyms(subjects, NEAR_SUBJECTS)]);
   const implied = new Set(synonyms(described.keys()));
@@ -438,12 +490,7 @@ export function eligiblePictures(index: readonly PictureEntry[], options: Pictur
     : describedHeroes;
   const business = businessWords(cleanBusinessSubject(options.businessSubject) ?? "");
   for (const word of business.keys()) {
-    if (
-      !subject(word) ||
-      GENERAL.has(word) ||
-      (GENERIC_OFFERING.has(word) && word !== "repair" && word !== "workshop") ||
-      BUSINESS_QUALIFIERS.has(word)
-    )
+    if (!subject(word) || GENERAL.has(word) || general(word) || BUSINESS_QUALIFIERS.has(word))
       business.delete(word);
   }
   // Each substantive word needs a match: traffic alone is no match for car repair.
@@ -558,6 +605,7 @@ export function pickPictures(
     : fallback;
   const models: Record<string, PictureEntry[]> = {};
   const why: Record<string, string[]> = {};
+  const records: Record<string, (PictureEntry | undefined)[]> = {};
   for (const model of options.ir?.models ?? []) {
     if (!model.fields.some(storesPictures)) continue;
     const own = modelWords(model, options.content);
@@ -571,7 +619,29 @@ export function pickPictures(
     // A reload turns the ranked ones by one, round to the start: every slot shows another
     // picture, and in turn every one that fits.
     const at = ranked.length ? seed % ranked.length : 0;
-    models[model.name] = [...ranked.slice(at), ...ranked.slice(0, at)].slice(0, count);
+    const turned = [...ranked.slice(at), ...ranked.slice(0, at)];
+    models[model.name] = turned.slice(0, count);
+    const rows = options.records?.[model.name];
+    if (rows?.length) {
+      // The model's own pictures first, then the trade's: only these are looked through.
+      const candidates = [...new Set([...turned, ...fallback])].filter((e) => e.id !== hero?.id);
+      const own = byRecord(candidates, rows);
+      // Where no record names a picture, the model's own subject still holds for all of them (a
+      // Room's rooms), and the trade's for things with a price (a salon's treatments); not for
+      // others (no loaf for a person). Where some do, one that names none takes the model's
+      // own, else none.
+      const named = own.some(Boolean);
+      const priced = model.fields.some((f) => f.type.kind === "scalar" && f.type.name === "money");
+      let next = 0;
+      records[model.name] = own.map((picture) => {
+        if (picture) return picture;
+        if (!ownSamples.length && (named || !priced)) return undefined;
+        const spare = named ? turned.filter((e) => !own.includes(e)) : turned;
+        const list = spare.length ? spare : turned;
+        return list[next++ % list.length];
+      });
+      models[model.name] = [...new Set(records[model.name]?.filter((e) => e !== undefined))];
+    }
     // A picture two models get is there once, for what either says of it.
     for (const e of models[model.name] ?? []) {
       const tags = new Set([...(why[e.id] ?? []), ...matched(e, ranking, own)]);
@@ -584,6 +654,7 @@ export function pickPictures(
     ...(hero ? { hero } : {}),
     ...(logo ? { logo } : {}),
     models,
+    ...(options.records ? { records } : {}),
     misses: {
       hero: !hero,
       logo: !logo,

@@ -10,7 +10,7 @@ export {
   REFERENCE,
   starterScore,
 } from "./draft.js";
-export { openButtons } from "./draft-access.js";
+export { nameButtons, openButtons } from "./draft-access.js";
 export {
   appStages,
   BLANK,

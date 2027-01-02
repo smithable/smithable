@@ -722,3 +722,49 @@ test("hero eligibility includes both tied choices before the draw, never an unre
   expect(pickPictures(index, options).hero).toBe(first);
   expect(eligiblePictures(index, { description: "Kayaks" }).heroes.good).toEqual([]);
 });
+
+// T7338: a bakery's bread was shown as a bouquet and a case of spanners.
+const stall: PictureEntry[] = [
+  { ...entry("bouquet", "sample", ["sample", "product", "bouquet"]), alt: "A wrapped bouquet" },
+  { ...entry("spanners", "sample", ["sample", "product", "tools"]), alt: "A case of spanners" },
+  { ...entry("rye", "sample", ["sample", "food", "bread", "rye"]), alt: "Dark rye bread" },
+  { ...entry("rolls", "sample", ["sample", "bread", "rolls", "buns"]), alt: "White bread rolls" },
+  { ...entry("cinnamon", "sample", ["sample", "bakery", "buns"]), alt: "A tray of cinnamon buns" },
+  { ...entry("haircut", "sample", ["sample", "hair", "salon"]), alt: "A short haircut" },
+];
+
+const stallApp = (description: string, fields: string, records: string[][]) => {
+  const ir = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Kringlan, description: ${description} }
+models:
+  Product:
+    fields: { name: string!, ${fields}picture: picture }
+pages:
+  products: { crud: Product }
+`,
+  }).ir;
+  if (!ir) throw new Error("invalid");
+  return pickPictures(stall, { description, ir, records: { Product: records } });
+};
+
+test("each record's own words choose its picture among the trade's; else none (T7338)", () => {
+  const picked = stallApp("Ordering bread and buns from a bakery.", "price: money, ", [
+    ["Dark Rye", "bread", ""],
+    ["Cinnamon Buns", "buns", ""],
+    ["Princess Cake", "cakes", ""],
+  ]);
+  expect(picked.records?.Product?.map((e) => e?.id)).toEqual(["rye", "cinnamon", undefined]);
+  expect(picked.models.Product?.map((e) => e.id)).toEqual(["rye", "cinnamon"]);
+  // "product" alone decides nothing: no bouquet and no spanners for what a bakery sells.
+  const plain = stallApp("A shop's products.", "price: money, ", [["Kringle", "", ""]]);
+  expect(plain.models.Product).toEqual([]);
+});
+
+test("where no record names a picture, only something with a price takes the trade's", () => {
+  const records = [["Beard Trim", "", ""]];
+  const priced = stallApp("A hair salon.", "price: money, ", records);
+  expect(priced.records?.Product?.map((e) => e?.id)).toEqual(["haircut"]);
+  expect(stallApp("A hair salon.", "", records).records?.Product).toEqual([undefined]);
+});

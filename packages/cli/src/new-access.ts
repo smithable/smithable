@@ -2,6 +2,7 @@ import {
   type Assumption,
   closestStarter,
   mailFor,
+  nameButtons,
   noticeMissing,
   openButtons,
   ownerMailOffer,
@@ -552,14 +553,19 @@ export function publicHeaderButton(files: Record<string, string>): {
 }
 
 /** A first build's files with no button of a public page to a page visitors cannot open (openButtons). */
-export function withOpenButtons(files: Record<string, string>): Record<string, string> {
+export const withOpenButtons = (files: Record<string, string>) => fixed(openButtons, files);
+
+/** A first build's files with words on its buttons that say what they open (nameButtons). */
+export const withNamedButtons = (files: Record<string, string>) => fixed(nameButtons, files);
+
+function fixed(fix: typeof openButtons, files: Record<string, string>): Record<string, string> {
   const project = {
     spec: files["smithable.yml"] ?? "",
     auth: files["smithable.auth.yml"],
     content: files["smithable.content.yml"],
     ux: files["smithable.ux.yml"],
   };
-  const led = openButtons(project, []);
+  const led = fix(project, []);
   if (led === project) return files;
   return {
     ...files,

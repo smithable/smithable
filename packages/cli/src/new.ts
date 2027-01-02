@@ -75,6 +75,7 @@ import {
   publicNote,
   publicRecords,
   starterFor,
+  withNamedButtons,
   withOpenButtons,
 } from "./new-access.js";
 import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
@@ -1158,6 +1159,7 @@ async function createApp(
         ir,
         ...(texts ? { content: texts } : {}),
         drafted: new Set(Object.keys(draftedSamples)),
+        rows: draftedSamples,
         files,
         io,
         onPicked: (picked) => {
