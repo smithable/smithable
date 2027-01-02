@@ -1095,6 +1095,7 @@ export async function draftProjectByOperations(options: {
           if (adding && (brought.length || files.auth !== before.files.auth)) {
             files = before.files;
             done.length = before.count;
+            for (const one of lost) one.at = Math.min(one.at, before.count);
             const why = brought.length
               ? brought.map((f) => f.message)
               : ["it changed who may see, read or add something."];

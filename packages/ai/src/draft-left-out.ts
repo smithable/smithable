@@ -31,7 +31,7 @@ export const regrants = (later: Step, earlier: Step) =>
 /** What a step sets beside its target: its other arguments, and each text of several. */
 const setsOf = ({ args }: Step) =>
   Object.entries(args).flatMap(([key, value]) =>
-    TARGET.includes(key) ? [] : key === "texts" ? Object.keys(value as object) : [key],
+    TARGET.includes(key) ? [] : key === "texts" ? Object.keys(value ?? {}) : [key],
   );
 
 /** Whether a later step does what an earlier one was to do: the same things set on the same target. */
@@ -57,7 +57,9 @@ const PARTS: Record<string, string> = {
 const reason = ({ why, message }: Refusal) => (why ?? message).replace(/([^.!?])$/, "$1.");
 
 /** The steps applied after one was refused, in the same answer too. */
-const after = ({ refusal, at }: LeftOut, steps: Step[]) => steps.slice(refusal.at ?? at);
+const after = ({ refusal, at }: LeftOut, steps: Step[]) =>
+  // An undone round's steps are gone, and its place is where it began.
+  steps.slice(Math.min(refusal.at ?? at, at));
 
 function textOf({ step, message }: Refusal): string {
   const { action, model, field, page, role, path } = step.args;
@@ -102,13 +104,18 @@ function orderTexts(left: LeftOut[], steps: Step[]): string[] {
     // Said with the page itself.
     if (pages.has(asked)) continue;
     const page = became.get(asked) ?? asked;
-    const later = after(one, steps).filter((s) => s.op === "setOrder" && s.args.page === page);
-    const missing = Object.keys(sets).filter((part) => !later.some((s) => part in s.args));
+    const since = after(one, steps);
+    const later = since.filter((s) => s.op === "setOrder" && s.args.page === page);
+    const missing = Object.keys(sets).filter(
+      (part) => sets[part] !== "none" && !later.some((s) => part in s.args),
+    );
     if (missing.length)
       parts.set(page, {
         missing: new Set([...(parts.get(page)?.missing ?? []), ...missing]),
         // Refused with its page, which came since: that reason is no longer true.
-        why: became.has(asked) ? "" : `: ${reason(one.refusal)}`,
+        why: since.some((s) => s.op === "addOrderPage" && s.args.page === page)
+          ? ""
+          : `: ${reason(one.refusal)}`,
       });
   }
   return [

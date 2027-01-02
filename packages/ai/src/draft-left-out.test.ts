@@ -124,6 +124,23 @@ test("what the model leaves out when it mends the page is named, without a reaso
   expect(made.dropped).toEqual(["The closed days of the order page order. Ask Smith to set this."]);
 });
 
+test("a reason that still holds is said, and a part that was to be none is not missing", async () => {
+  const mend = op("addField", { model: "OrderLine", field: "unitPrice", type: unitPrice });
+  const wrong = op("setOrder", { page: "order", hours: "whenever", opening: "none" });
+  const made = await drafted([...shop(unpriced), page(), wrong], [mend, page(), wrong]);
+  expect(made.orders).toEqual([{ id: "order", hours: false }]);
+  expect(made.dropped).toEqual([
+    expect.stringMatching(/^The opening hours of the order page order: .*whenever.* Ask Smith/),
+  ]);
+});
+
+test("an argument that makes no sense is named like any other", async () => {
+  const texts = (value: unknown) => op("setTexts", { texts: value });
+  const made = await drafted([...shop(line), page(), texts(null), texts("none")]);
+  expect(made.orders).toHaveLength(1);
+  expect(made.dropped?.every((said) => said.startsWith("setTexts: "))).toBe(true);
+});
+
 test("any other step that an accepted answer was without is named, unless a later one did it", async () => {
   const filters = (...fields: string[]) => op("setFilters", { page: "orders", fields });
   const made = await drafted([...shop(line), page(), filters("shelf")]);
