@@ -574,9 +574,10 @@ function opensPages(name: string, auth: AuthIR): boolean {
 }
 
 /**
- * The references a record needs and a role can never fill in: each is chosen among the records the
- * role may read, and it can have none of these (T7335). One that may add the other chooses among
- * its own, and where a field says whose they are it may be given some: neither is here.
+ * The references a record needs and a role is given nothing for: each is chosen among the records
+ * the role may read, and it may neither read nor add these (T7335). One that may add the other
+ * chooses among its own, and where a field says whose they are it may be given some: neither is
+ * here. Where the other needs something the role lacks in turn, the other's own warning says it.
  */
 function shutReferences(
   model: ModelIR,
@@ -594,7 +595,7 @@ function shutReferences(
   });
 }
 
-/** A role that adds records it can never save, for want of something to choose, is told. */
+/** A role that adds records and is given nothing to choose for what they need is told. */
 function checkRecordsToChoose(
   ctx: ParseContext,
   auth: AuthIR,
@@ -610,7 +611,7 @@ function checkRecordsToChoose(
       ctx.warning(
         at(role),
         "record-not-to-choose",
-        `${role} may add ${article(model.name)}, which needs ${fields}, but may not read any ${models}: there is nothing to choose, so the form can never be saved.`,
+        `${role} may add ${article(model.name)}, which needs ${fields}, but may neither read every ${models} nor add one: unless it has some of its own from before, there is nothing to choose and the form cannot be saved.`,
         `Grant ${role} "read" on ${models} (it opens the whole record, not only its name), let ${fields} be empty, or take "create" on ${model.name} from the role.`,
       );
     }
