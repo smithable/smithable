@@ -141,38 +141,56 @@ in the order page's `opening`. The owner wrote a closed day, and orders for it c
 
 **Nothing is connected by code on a guess.** A rule that looked for closed days in the
 owner's words was built and taken out. Every reading of it found a sentence it took
-wrongly, and the price is high: connecting shows the notes of the winning record to
+wrongly, and the price is high: connecting shows the note of the winning record to
 every customer, and a log of incidents can have the same four fields. Three things
 take its place.
 
 1. **The model is told how.** The drafting guidance describes `addOrderPage`, and says
    that a shop which closes on some days, or whose owner wants to be able to close it,
-   gets `setOrder` with `opening: "Opening"`, and no model or page of closed days beside
-   it, since no order goes by those. Smith is told the same for a later request: when an
-   order page names no model, no record stops an order, so never say that one does, and
-   offer to connect it. What Smith reads of an order page says its hours and what closes
-   it, or that nothing does. Tried on three shops that close, twice each, the drafting
-   model made the connection itself every time.
-2. **One last step checks who holds the key.** It runs on the finished draft, in every
-   way of drafting, whoever made the connection, and reads the access rules alone. Where
-   anyone may sign up (`selfSignUp` with no `allowedDomains`) into a default role that
-   may create, write or delete the model's records, the page's `opening` is set to none.
-   The draft then says, as the first of its choices: “Closed days do not stop orders yet,
-   since anyone who signs up could close the shop. Let only staff add, change and delete
-   them, then connect them.” The records and their model stay. `validate` warns of the
-   same three rights in an app that runs, and changes nothing there.
+   gets `setOrder` with `opening: "Opening"`. That step makes the model. The draft adds
+   no model and no page of closed days itself. Smith is told for a later request that
+   when an order page names no model, no record stops an order, so never to say that one
+   does, and to offer to connect it. What Smith reads of an order page says its hours and
+   what closes it, or that nothing does. Tried on three shops that close, twice each, the
+   drafting model made the connection every time, and `setOrder` made the model.
+2. **One last step checks the finished draft**, in every way of drafting, whoever made
+   the connection. It reads the structure and the access rules, never words, and sets a
+   page's `opening` to none unless both hold:
+   - *The model is the one `setOrder` makes.* It has those four fields and no other, as
+     `setOrder` writes them, and no page, field or action of the draft uses it. A log
+     that somebody is to write in has a page or more fields, whatever it is called, so
+     its notes never reach customers by a draft.
+   - *Only staff hold the key.* Nobody who signs up by themselves may create, write or
+     delete its records. This is the effective right of the default role, as the app
+     enforces it (`modelAccess`): “all”, a named grant, or a record of their own. Sign-up
+     is open when `selfSignUp` holds and no `allowedDomains` are written. An empty list
+     lets nobody new in, in the app as here.
 3. **A person decides the rest.** `validate` notes an order page with no `opening` beside
    a model that has the shape for one, and offers `setOrder`. The note says that
    customers will read the text of the record that holds. This is also the way back after
    step 2, and all that ever happens to a log of incidents.
 
-`setOrder --opening` on a model that is there fits it: the choice may be empty, so that a
-message can stand alone, and the model leaves `public.read`. It refuses one that visitors
-may add to (`public.create`), since records they made would open and close the shop.
+Visitors never hold the key. `validate` refuses an `opening` whose model is in
+`public.read` or `public.create`, or an app without sign-in, as an error: a draft cannot
+be finished with one, and no later step can add it, in whatever order they come.
+`setOrder --opening` on a model that is there takes it out of `public.read`, and refuses
+it while it is in `public.create`, since records visitors made would open and close the
+shop. It lets the choice be empty, so that a message can stand alone. In an app that runs,
+`validate` warns where step 2's second test fails, and changes nothing.
 
-What the draft says of itself is not searched for words either. Where step 2 took the
-connection away, its sentence comes first and is pinned. Where no order page names a
-model and nothing was taken away, the guidance alone keeps the draft from promising it.
+**What the person is told.** Each page that step 2 disconnected gets one sentence, first
+among the draft's choices, with the page and the reason:
+
+- “Closed days do not stop orders on the page Order yet: anyone who signs up may add
+  openings, and so open or close the shop.” It names the rights that are held: add, change
+  or delete. The offer beside it: let only staff do that, then connect them.
+- “Closed days do not stop orders on the page Order yet: customers would read the notes of
+  Opening, which the app also uses for something else.” The offer: connect it all the same.
+
+A page that stays connected gets none. The draft's own choices may say that closed days
+stop orders, which is then untrue. They are not searched for words. Where step 2
+disconnected a page, the draft's choices about pages are left out, and its sentence stands
+in their place: a choice too few is a smaller fault than a wrong promise.
 
 Left out on purpose:
 
@@ -180,9 +198,12 @@ Left out on purpose:
   and what they may do is the owner's to say, and customers may be meant to sign up.
 - A question to the owner before the draft. The note and the sentence come at the moment
   there is an app to look at.
+- A domain in `allowedDomains` where anyone can get an address. The owner named it.
 
 Done when these hold: the six saved drafts of shops that close stay connected and
 unchanged by step 2; a draft with open sign-up is not connected and says so, for each of
 the three rights, whoever connected it and in every way of drafting; a log of incidents
-with the four fields is never connected by code, whatever the description says; and in
-one new draft of a shop that closes, run as an app, an order for the closed day is refused.
+with the four fields and a page is not connected in a draft, named `Opening` or not and
+whatever the description says; a draft cannot add the model to `public.create` before or
+after connecting; and in one new draft of a shop that closes, run as an app, an order for
+the closed day is refused.
