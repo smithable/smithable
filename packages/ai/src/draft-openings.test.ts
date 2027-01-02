@@ -151,7 +151,17 @@ test("what the draft went with about closed days is kept by the app, or not said
   const plain = "A bakery where people order bread.";
   const made = await drafted(bakery(undefined, ["Product"]), plain, [assumption]);
   expect(read(made.files).opening).toEqual({ model: "Opening", ...parts });
-  expect(made.assumptions).toMatchObject([{ chosen: assumption.chosen }]);
+  // Staff write it at the sign: a page of closings is named only where there is one.
+  expect(made.assumptions).toBeUndefined();
+  const sign = {
+    ...assumption,
+    chosen: "Close a day above the orders; the order page then stops orders",
+  };
+  const said = await drafted(bakery(undefined, ["Product"]), plain, [sign]);
+  expect(said.assumptions).toMatchObject([{ chosen: sign.chosen }]);
+  const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
+  const paged = await drafted(bakery(days, ["Product"]), plain, [assumption]);
+  expect(paged.assumptions).toMatchObject([{ chosen: assumption.chosen }]);
   // A model of that name that is something else: nothing can be connected, so nothing is claimed.
   const taken = await drafted(bakery({ title: "string!", applyBy: "date" }, ["Product"]), plain, [
     assumption,

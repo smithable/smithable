@@ -161,8 +161,24 @@ export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): P
   return next;
 }
 
-/** The choices a draft names, without one that says a closed day stops orders where none does. */
+/** A page named in a sentence, the order page apart. */
+const A_PAGE = new RegExp(`${B}(?<!order )(?:pages?|sida|sidan)${E}`, "iu");
+
+/**
+ * The choices a draft names, without one that says a closed day stops orders where none does, or
+ * that it is written on a page of its own where staff write it at the sign above the orders.
+ */
 export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): Assumption[] {
-  if (!openPages(irOf(files)).length) return assumptions;
-  return assumptions.filter((a) => !closesSomeDays(`${a.question}\n${a.chosen}`));
+  const ir = irOf(files);
+  const open = openPages(ir).length > 0;
+  const shown = (model?: string) =>
+    ir?.pages.some((p) => p.pattern.kind === "crud" && p.pattern.model === model);
+  const unpaged = ir?.pages.some(
+    ({ pattern }) => pattern.kind === "order" && pattern.opening && !shown(pattern.opening.model),
+  );
+  return assumptions.filter(
+    (a) =>
+      !closesSomeDays(`${a.question}\n${a.chosen}`) ||
+      !(open || (unpaged && A_PAGE.test(a.chosen))),
+  );
 }
