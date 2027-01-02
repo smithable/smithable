@@ -113,6 +113,23 @@ test("a model of the same shape is not connected on its shape alone", async () =
   expect(kept.files["smithable.yml"]).toContain("max: 80");
 });
 
+test("a shop that closes and keeps a log of the same shape does not get the log on its sign", async () => {
+  const fields = { state: "open | closed", from: "datetime!", until: "datetime", note: "text" };
+  const { files } = await drafted([
+    ...bakery(undefined, ["Product"]),
+    op("addModel", { model: "Incident", fields }),
+    op("addPage", { page: "incidents", model: "Incident" }),
+  ]);
+  expect(read(files).opening).toBeUndefined();
+  // Beside the staff's own model it changes nothing.
+  const both = await drafted([
+    ...bakery(fields, ["Product"]),
+    op("addModel", { model: "Incident", fields }),
+    op("addPage", { page: "incidents", model: "Incident" }),
+  ]);
+  expect(read(both.files).opening).toEqual({ model: "Opening", ...parts });
+});
+
 test("closed days visitors could add in the draft are closed to them before they count", async () => {
   const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
   const { files } = await drafted([

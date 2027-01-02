@@ -126,9 +126,9 @@ new order apps start with the key and no decisions, following their hours.
 
 Where the description, or what the draft says it went with, has the shop closed on
 some days beside its weekly hours, a first draft is connected by rule, with no model
-asked: to the one model of this shape it has, or to a new one. The shape alone connects
-nothing, since a log of something else may have it and its texts are shown to
-customers. Records visitors may add are never connected in an app that runs, and
+asked: to its model `Opening` when that has this shape, or to a new one. A model of
+this shape under another name is left to the person, since it may be a log of
+something else and its texts are shown to customers. Records visitors may add are never connected in an app that runs, and
 `validate` warns when everyone who signs up may add them. A model of closed days that no order page names stops no
 order, so `validate` notes it and Smith is told never to say that it does.
 

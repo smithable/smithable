@@ -14,7 +14,7 @@ import {
 import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
 
-/** The name of the model made for a shop that has none. */
+/** The name of the staff's model: what the draft is told to call it, and the one made for a shop that has none. */
 const OPENING = "Opening";
 
 const B = String.raw`(?<!\p{L})`;
@@ -112,10 +112,11 @@ export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): P
   const ir = irOf(files);
   if (!ir || !closesSomeDays(said)) return files;
   for (const page of openPages(ir)) {
-    // Two such models: which of them the page goes by is the person's to say.
+    // One of another name may be a log of something else, whose notes every customer would read:
+    // whether the page goes by it is the person's to say (the note opening-unconnected offers it).
     const own = ir.models.filter((m) => openingModel(m));
-    const [model] = own;
-    if (own.length > 1) continue;
+    const model = own.find((m) => m.name === OPENING);
+    if (own.length && !model) continue;
     const read = model && openingModel(model);
     const connect: Step = {
       op: "setOrder",

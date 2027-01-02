@@ -221,9 +221,9 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
     ctx.note(
       ctx.at(`page:${unconnected?.id}`),
       "opening-unconnected",
-      `${model.name} says when the shop is open or closed, but the order page ${unconnected?.id} does not go by it: an order for a closed day is taken.`,
+      `The order page ${unconnected?.id} does not go by ${model.name}: if that says when the shop is open or closed, an order for a closed day is taken all the same.`,
       { op: "setOrder", args: { page: unconnected?.id, opening: model.name } },
-      `Write "opening: ${model.name}" under the order page. Customers then see that it is closed, until when and why.`,
+      `If it does, write "opening: ${model.name}" under the order page. Customers then read the text of the record that holds.`,
     );
   }
 }
