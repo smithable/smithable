@@ -1,5 +1,6 @@
 import { kitSources } from "@smithable/adapter-tanstack";
 import { expect, test, vi } from "vitest";
+import { rawErrorsAsPage } from "./preview-answer.js";
 import {
   BADGES_HIDDEN,
   framedLocally,
@@ -1155,11 +1156,16 @@ test("on a host the preview takes Studio's token on every request, requests and 
   try {
     process.env.SMITHABLE_PREVIEW_TOKEN_SHA256 = digest;
     smithableEditor({ token: true }).configureServer(dev);
-    expect(registered.length).toBe(4);
+    expect(registered.length).toBe(5);
     expect(typeof registered[0]).toBe("function");
     registered.length = 0;
     smithableEditor().configureServer(dev);
-    expect(registered).toEqual([framedLocally, picturesSandboxed, "/__smithable/settled"]);
+    expect(registered).toEqual([
+      framedLocally,
+      picturesSandboxed,
+      rawErrorsAsPage,
+      "/__smithable/settled",
+    ]);
     registered.length = 0;
     delete process.env.SMITHABLE_PREVIEW_TOKEN_SHA256;
     smithableEditor({ token: true }).configureServer(dev);
@@ -1635,6 +1641,65 @@ test("requests that load modules in a circle are answered when files change or t
     expect([seed, await run(seed, "emptied", true)]).toEqual([seed, "answered"]);
   // Without it Vite still hangs: when this fails, Vite has its own fix.
   expect(await run(12, "file", false)).toBe("hangs");
+});
+
+test("a request that needs the router while it loads gets it whole (T7326)", async () => {
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  // TanStack Start's shape: the handler fetches the router at a request, and the router's pages use
+  // the library the handler is in.
+  const files: Record<string, string> = {
+    "/handler":
+      'import "/library"; export const answer = async () => (await import("/router")).getRouter();',
+    "/library": "export {};",
+    "/router":
+      'import "/handler"; import "/page"; const listed = "whole"; export function getRouter() { return listed; }',
+    "/page": "export {};",
+  };
+  const run = async (guarded: boolean, first = false) => {
+    // The late import may be the handler's first, or come after others.
+    if (first) files["/handler"] = files["/handler"]?.replace('import "/library"; ', "") ?? "";
+    let go = () => {};
+    let reached = false;
+    const page = new Promise<void>((r) => {
+      go = r;
+    });
+    const runner = new ModuleRunner(
+      {
+        hmr: { logger: false },
+        sourcemapInterceptor: false,
+        transport: {
+          connect: () => {},
+          async invoke({ data }: { data: { name: string; data: [string] } }) {
+            if (data.name === "getBuiltins") return { result: [] };
+            const [url] = data.data;
+            if (url === "/page") {
+              reached = true;
+              await page;
+            }
+            const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
+            return { result: { code, file: url, id: url, url, invalidate: false } };
+          },
+        },
+      },
+      new ESModulesEvaluator(),
+    );
+    if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    // The router is loading, and has loaded the handler on its way.
+    const router = runner.import("/router");
+    await vi.waitFor(() => expect(reached).toBe(true));
+    const answer = (await runner.import("/handler")).answer().catch((e: Error) => e.message);
+    await Promise.race([answer, new Promise((r) => setTimeout(r, 200))]);
+    go();
+    await router;
+    return answer;
+  };
+  expect(await run(true)).toBe("whole");
+  // Without it Vite still hands out the half: when this fails, Vite has its own fix.
+  expect(await run(false)).toMatch(/Cannot access 'listed' before initialization/);
+  expect(await run(true, true)).toBe("whole");
 });
 
 test("a module changed while it loads is new for the next request (T4840)", async () => {

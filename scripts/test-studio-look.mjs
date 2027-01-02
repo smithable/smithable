@@ -142,6 +142,11 @@ try {
           }))
           .catch(() => "unavailable"),
       );
+  // The preview's own words, which only Studio's Logs tab has: what it answered an error with (T7326).
+  const preview = await fetch(`${base}/api/logs`, { signal: AbortSignal.timeout(5000) })
+    .then(async (r) => (await r.json()).join("\n"))
+    .catch((e) => `not read: ${e.message}`);
+  console.error(`The preview's log:\n${preview.slice(-12000)}`);
   console.error(`Fixture retained: ${dir}\n${log.slice(-2000)}`);
   throw error;
 } finally {
