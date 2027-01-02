@@ -31,9 +31,13 @@ function fictional(number: string, n: number, currency: string | undefined): str
 /**
  * A function that makes one model's drafted rows safe. One for a whole drafting, so a value
  * written twice (a record and the reference to it) becomes the same both times and two values
- * never become one. `kept` are the names of records there already: a reference repeats one.
+ * never become one. `kept` are the names of the records there already, by model: a reference to
+ * that model repeats one.
  */
-export function safeContacts(currency: string | undefined, kept: ReadonlySet<string>) {
+export function safeContacts(
+  currency: string | undefined,
+  kept: Readonly<Record<string, readonly (string | number)[]>>,
+) {
   const addresses = new Map<string, string>();
   const taken = new Set<string>();
   const numbers = new Map<string, string>();
@@ -59,8 +63,12 @@ export function safeContacts(currency: string | undefined, kept: ReadonlySet<str
     return made;
   };
   return (model: ModelIR, rows: Row[]): Row[] => {
-    const links = new Set(
-      model.fields.filter((f) => f.type.kind === "relation").map((f) => f.name),
+    const links = new Map(
+      model.fields.flatMap((f) =>
+        f.type.kind === "relation"
+          ? [[f.name, new Set(kept[f.type.model]?.map(String))] as const]
+          : [],
+      ),
     );
     const phones = new Set(
       model.fields
@@ -75,7 +83,7 @@ export function safeContacts(currency: string | undefined, kept: ReadonlySet<str
     return rows.map((row) =>
       Object.fromEntries(
         Object.entries(row).map(([key, value]) => {
-          if (typeof value !== "string" || (links.has(key) && kept.has(value))) return [key, value];
+          if (typeof value !== "string" || links.get(key)?.has(value)) return [key, value];
           return [key, phones.has(key) ? phone(value) : value.replace(ADDRESS, address)];
         }),
       ),

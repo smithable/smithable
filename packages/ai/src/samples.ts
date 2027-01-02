@@ -215,10 +215,7 @@ ${lines.join("\n")}`;
       usage,
     )) as Record<string, unknown>;
     const samples: DraftedSamples = {};
-    const safe = safeContacts(
-      options.ir.app.currency,
-      new Set(Object.values(existing).flat().map(String)),
-    );
+    const safe = safeContacts(options.ir.app.currency, existing);
     for (const { model, fields } of shapes) {
       const rows = answer?.[model.name];
       if (!Array.isArray(rows)) continue;

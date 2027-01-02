@@ -195,8 +195,10 @@ app: { name: Rota }
 models:
   Person:
     fields: { name: string! }
+  Vendor:
+    fields: { name: string! }
   Shift:
-    fields: { person: Person, contact: email }
+    fields: { person: Person, vendor: Vendor, contact: email }
 pages:
   people: { crud: Person }
   shifts: { crud: Shift }
@@ -206,11 +208,17 @@ pages:
   const drafted = await draftSamples({
     description: "A rota",
     ir: people,
-    models: ["Shift"],
+    models: ["Vendor", "Shift"],
     existing: { Person: ["anna@gmail.com"] },
-    providers: [fake({ Shift: [{ person: "anna@gmail.com", contact: "anna@gmail.com" }] })],
+    providers: [
+      fake({
+        Vendor: [{ name: "anna@gmail.com" }],
+        Shift: [{ person: "anna@gmail.com", vendor: "anna@gmail.com", contact: "anna@gmail.com" }],
+      }),
+    ],
   });
+  expect(drafted.samples.Vendor).toEqual([{ name: "anna@example.com" }]);
   expect(drafted.samples.Shift).toEqual([
-    { person: "anna@gmail.com", contact: "anna@example.com" },
+    { person: "anna@gmail.com", vendor: "anna@example.com", contact: "anna@example.com" },
   ]);
 });
