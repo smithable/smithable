@@ -241,6 +241,40 @@ export async function checkPicturePicker(port = 5840) {
     assert.deepEqual(requests, [], "a tried theme or style wrote something");
     assert.equal(readFileSync(join(dir, "smithable.ux.yml"), "utf8"), openingUx);
     await opened.context.close();
+    // Photographs are missing, says whoever runs Studio: the question is a phone's whole screen.
+    const phone = await browser.newContext({ viewport: { width: 390, height: 664 } });
+    await skipVoiceWelcome(phone);
+    await phone.route("**/api/look-choices?*", (route) =>
+      route.fulfill({
+        json: {
+          photographs: "missing",
+          examples: ["ai-realistic", "ai-drawn"].map((kind) => ({
+            kind,
+            src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+            alt: kind,
+          })),
+        },
+      }),
+    );
+    page = await phone.newPage();
+    await page.goto(base);
+    await page.getByRole("button", { name: "Next: pictures", exact: true }).click();
+    const question = page.getByRole("dialog", { name: "Choose the pictures", exact: true });
+    assert.deepEqual(
+      await question.boundingBox(),
+      { x: 0, y: 0, width: 390, height: 664 },
+      "the question is not the phone's whole screen",
+    );
+    for (const answer of [
+      /AI pictures that look real/,
+      /AI pictures that are drawn/,
+      /^No pictures for now/,
+    ]) {
+      const box = await question.getByRole("button", { name: answer }).boundingBox();
+      const foot = await question.getByRole("button", { name: "Back", exact: true }).boundingBox();
+      assert.ok(box && foot && box.y + box.height <= foot.y, `${answer} is not in sight`);
+    }
+    await phone.close();
     // The library advances after cards were read. Keep must use the shown v1 pictures once.
     opened = await open(true);
     page.on("request", (request) => {

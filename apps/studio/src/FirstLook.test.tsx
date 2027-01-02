@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { api, type LookChoices, type PictureStyles, type Project } from "./api";
 import type { Spec } from "./engine";
-import { FirstLook } from "./FirstLook";
+import { FirstLook, TOLD_MS } from "./FirstLook";
 import { lookSeed } from "./first-look";
 
 vi.mock("./api", () => ({
@@ -73,6 +73,8 @@ test("the app's own theme is on top of those that suit it, each theme shown once
 
 test("Keep without a change does not call chooseTheme", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(api.pictureStyles).mockResolvedValueOnce({ styles: [] });
+  vi.mocked(api.lookChoices).mockRejectedValueOnce(new Error("No such address."));
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const onKeep = vi.fn(async (_revision, steps: ((revision: string) => Promise<unknown>)[]) => {
@@ -131,18 +133,21 @@ const style = (id: string, kind: PictureStyles["styles"][number]["kind"], kept =
   previews: [{ src: `/${id}.webp`, alt: id }],
 });
 /** The picker as it stands once the service has said what suits the app. */
-async function opened(choices: LookChoices, current = "photographs") {
+async function opened(choices: LookChoices | Promise<LookChoices>) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.mocked(api.pictureStyles).mockResolvedValueOnce({
-    offer: "o",
-    current,
-    styles: [
-      style("photographs", "photograph"),
-      style("lifelike", "ai-realistic"),
-      style("pastel", "ai-drawn", 1),
-    ],
-  });
-  vi.mocked(api.lookChoices).mockResolvedValueOnce(choices);
+  const answers = () => {
+    vi.mocked(api.pictureStyles).mockResolvedValueOnce({
+      offer: "o",
+      current: "photographs",
+      styles: [
+        style("photographs", "photograph"),
+        style("lifelike", "ai-realistic"),
+        style("pastel", "ai-drawn", 1),
+      ],
+    });
+    vi.mocked(api.lookChoices).mockReturnValueOnce(Promise.resolve(choices));
+  };
+  answers();
   vi.mocked(api.choosePictureStyle).mockClear();
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -151,10 +156,10 @@ async function opened(choices: LookChoices, current = "photographs") {
     container.remove();
     vi.unstubAllGlobals();
   });
-  await act(async () =>
+  const draw = (revision: string) =>
     root.render(
       <FirstLook
-        project={{ ...project, revision: "r0" } as Project}
+        project={{ ...project, revision, lookProject: revision } as Project}
         spec={made("craft")}
         preset="craft"
         aiBadge={undefined}
@@ -165,8 +170,13 @@ async function opened(choices: LookChoices, current = "photographs") {
         }}
         onClose={none}
       />,
-    ),
-  );
+    );
+  await act(async () => draw("r0"));
+  /** The app changed under the open window, as the build's own later writes do. */
+  const change = () => {
+    answers();
+    return act(async () => draw("r1"));
+  };
   const window = container.querySelector(".first-look") as HTMLElement;
   const button = (text: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
@@ -176,7 +186,7 @@ async function opened(choices: LookChoices, current = "photographs") {
       if (!found) throw new Error(`no button ${text}`);
       found.click();
     });
-  return { window, button, press };
+  return { window, button, press, change };
 }
 const examples: NonNullable<LookChoices["examples"]> = [
   { kind: "ai-realistic", src: "/real.webp", alt: "A class" },
@@ -205,6 +215,47 @@ test("no photographs that fit: the kind is asked after the theme, on a phone's w
   expect(window.querySelectorAll('[aria-label="AI generated"]')).toHaveLength(1);
   expect(button("Keep this look")?.disabled).toBe(true);
   await press("AI pictures that are drawn");
+  await press("Keep this look");
+  expect(vi.mocked(api.choosePictureStyle).mock.calls.map(([id]) => id)).toEqual(["pastel"]);
+});
+
+test("Keep waits for what suits the app, so that a slow answer still asks, and only so long", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let tell: (choices: LookChoices) => void = () => {};
+  const late = new Promise<LookChoices>((resolve) => {
+    tell = resolve;
+  });
+  const { button } = await opened(late);
+  expect(button("Keep this look")?.disabled).toBe(true);
+  expect(button("Cancel")?.disabled).toBe(false);
+  expect(button("Change")).toBeUndefined();
+  await act(async () => tell({ photographs: "missing", examples }));
+  expect(button("Next: pictures")?.disabled).toBe(false);
+  const other = await opened(new Promise(() => {}));
+  expect(other.button("Keep this look")?.disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTime(TOLD_MS));
+  expect(other.button("Keep this look")?.disabled).toBe(false);
+});
+
+test("the focus goes to the heading of each step", async () => {
+  const { window, press } = await opened({ photographs: "missing", examples });
+  for (const [go, title] of [
+    ["Next: pictures", "Choose the pictures"],
+    ["Back", "Choose a look"],
+  ] as const) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await press(go);
+    expect(document.activeElement).toBe(window.querySelector("h2"));
+    expect(document.activeElement?.textContent).toBe(title);
+  }
+});
+
+test("an app that changes while the window is open keeps the kind chosen", async () => {
+  const { press, change } = await opened({ photographs: "missing", examples });
+  await press("Next: pictures");
+  await press("AI pictures that are drawn");
+  await change();
   await press("Keep this look");
   expect(vi.mocked(api.choosePictureStyle).mock.calls.map(([id]) => id)).toEqual(["pastel"]);
 });

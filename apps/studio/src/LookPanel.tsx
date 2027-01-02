@@ -32,6 +32,7 @@ import {
 import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
 import {
+  areaThemes,
   draftAfterApply,
   draftIsEmpty,
   draftSteps,
@@ -236,7 +237,7 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject, session]);
-  // The themes that suit the app, as the first look had them; none locally.
+  // The themes that suit the app, as the first look had them: on a checkout by its area.
   const [choices, setChoices] = useState<LookChoices>({});
   useEffect(() => {
     let active = true;
@@ -248,6 +249,14 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject]);
+  const area = spec.ux?.theme.area;
+  const subject = choices.subject ?? (area && humanize(area).toLowerCase());
+  const best =
+    choices.themes ??
+    areaThemes(
+      spec.ux?.theme,
+      project.themes.map((t) => t.name),
+    );
   // The hosted service's licensed styles that can dress every slot; none locally.
   const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
   const slots = pictures?.slots;
@@ -871,8 +880,8 @@ export function LookPanel({
               themes={project.themes}
               preset={draft.preset ?? preset}
               inUse={preset}
-              {...(choices.themes ? { best: choices.themes } : {})}
-              {...(choices.subject ? { subject: choices.subject } : {})}
+              best={best}
+              {...(subject ? { subject } : {})}
               onChoose={choose}
             />
           </ThemeList>

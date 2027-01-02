@@ -12,6 +12,9 @@ import { letGoTriedTheme, tryThemeInPreview } from "./preview";
 import { ThemeCards } from "./ThemeCards";
 import { Button, cx, Tabs, WindowCloseButton } from "./ui";
 
+/** How long Keep waits for what suits the app before it goes on without. */
+export const TOLD_MS = 5000;
+
 /**
  * The first visit's picker: a theme card is only tried on in the preview, its CSS put into the
  * page, with no operation (T1164); picture cards use complete sets. Keep makes the changes, the
@@ -52,35 +55,39 @@ export function FirstLook({
   const [pictureStep, setPictureStep] = useState(false);
   const [selectedStyle, setSelectedStyle] = useState<string>();
   const [pictureError, setPictureError] = useState<string>();
+  // What suits the app, when whoever runs Studio says so; without it every theme, and no question.
+  const [choices, setChoices] = useState<LookChoices>({});
+  // Both answers are in, or were waited for long enough: until then nobody knows whether the kind
+  // of pictures is to be asked, and Keep would close the window over the question.
+  const [told, setTold] = useState(false);
   useEffect(() => {
     let active = true;
-    api.pictureStyles(project.lookProject ?? "").then(
+    const id = project.lookProject ?? "";
+    const styles = api.pictureStyles(id).then(
       (result) => {
         if (!active) return;
         setPictures(result);
-        setSelectedStyle(result.current);
+        // The app can change while the window is open: a choice still offered stays.
+        setSelectedStyle((was) =>
+          result.styles.some((style) => style.id === was) ? was : result.current,
+        );
       },
       (reason: Error) => {
         if (active) setPictures({ styles: [], error: reason.message });
       },
     );
-    return () => {
-      active = false;
-    };
-  }, [project.lookProject]);
-  const havePictures = Boolean(pictures?.offer && pictures.styles.length);
-  // What suits the app, when whoever runs Studio says so; without it every theme, and no question.
-  const [choices, setChoices] = useState<LookChoices>({});
-  useEffect(() => {
-    let active = true;
-    api.lookChoices(project.lookProject ?? "").then(
+    const suits = api.lookChoices(id).then(
       (result) => active && setChoices(result),
       () => undefined,
     );
+    const long = setTimeout(() => setTold(true), TOLD_MS);
+    void Promise.all([styles, suits]).then(() => active && setTold(true));
     return () => {
       active = false;
+      clearTimeout(long);
     };
   }, [project.lookProject]);
+  const havePictures = Boolean(pictures?.offer && pictures.styles.length);
   // The kind of pictures is a step of its own only when photographs are missing; else it waits in
   // the looks window, which holds both and is opened from the line over the buttons.
   const asked = havePictures && choices.photographs === "missing";
@@ -94,6 +101,11 @@ export function FirstLook({
   const keeping = useRef(false);
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Another step: its heading is read, and the focus never stays on a button that went away. */
+  const show = (pictures: boolean) => {
+    setPictureStep(pictures);
+    heading.current?.focus();
+  };
   useEffect(() => {
     const previous = document.activeElement;
     heading.current?.focus();
@@ -302,7 +314,7 @@ export function FirstLook({
           </p>
         )}
       </div>
-      {havePictures && !asked && !all && (
+      {told && havePictures && !asked && !all && (
         <p className="flex shrink-0 items-center gap-2 border-t border-line px-4 pt-3 text-sm">
           <span className="text-muted">Pictures:</span>
           {current ? KIND_WORDS[styleKind(current)] : "as they are"}
@@ -312,7 +324,7 @@ export function FirstLook({
             disabled={closing}
             onClick={() => {
               setAll(true);
-              setPictureStep(true);
+              show(true);
             }}
           >
             Change
@@ -322,20 +334,20 @@ export function FirstLook({
       <div
         className={cx(
           "flex shrink-0 flex-wrap items-center gap-3 px-4 pb-4",
-          havePictures && !asked && !all ? "pt-3" : "border-t border-line pt-4",
+          told && havePictures && !asked && !all ? "pt-3" : "border-t border-line pt-4",
         )}
       >
         <Button
-          disabled={closing || (asked && pictureStep && !all && !answered)}
+          disabled={closing || !told || (asked && pictureStep && !all && !answered)}
           onClick={() => {
-            if (asked && !pictureStep && !all) setPictureStep(true);
+            if (asked && !pictureStep && !all) show(true);
             else void finish(true);
           }}
         >
           {asked && !pictureStep && !all ? "Next: pictures" : "Keep this look"}
         </Button>
         {asked && pictureStep && !all ? (
-          <Button variant="ghost" disabled={closing} onClick={() => setPictureStep(false)}>
+          <Button variant="ghost" disabled={closing} onClick={() => show(false)}>
             Back
           </Button>
         ) : (
