@@ -119,7 +119,7 @@ test("focus follows a change of step or a disappearing control", { timeout: 1800
   await t.test("delete selection", async () => {
     await press("button:text('Select row')");
     await press("[data-kit=selection-bar] button:text('Delete')");
-    await press("[data-kit=selection-bar] dialog[open] button:last-child");
+    await press("[data-kit=selection-bar] dialog[open] button:text-is('Delete')");
     await focus('[data-kit="selection-bar"] p');
   });
   await t.test("trash", async () => {
