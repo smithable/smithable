@@ -78,6 +78,8 @@ import template_src$2f$kit$2f$MoreOnScroll$2e$tsx from "./template-payloads/src/
 import template_src$2f$kit$2f$Movement$2e$tsx from "./template-payloads/src/kit/_Movement.tsx.gen.js";
 import template_src$2f$kit$2f$NameDialog$2e$tsx from "./template-payloads/src/kit/_NameDialog.tsx.gen.js";
 import template_src$2f$kit$2f$Onboarding$2e$tsx from "./template-payloads/src/kit/_Onboarding.tsx.gen.js";
+import template_src$2f$kit$2f$OpeningDialogs$2e$tsx from "./template-payloads/src/kit/_OpeningDialogs.tsx.gen.js";
+import template_src$2f$kit$2f$OpeningSign$2e$tsx from "./template-payloads/src/kit/_OpeningSign.tsx.gen.js";
 import template_src$2f$kit$2f$OrderPage$2e$tsx from "./template-payloads/src/kit/_OrderPage.tsx.gen.js";
 import template_src$2f$kit$2f$Overflow$2e$tsx from "./template-payloads/src/kit/_Overflow.tsx.gen.js";
 import template_src$2f$kit$2f$PayLink$2e$tsx from "./template-payloads/src/kit/_PayLink.tsx.gen.js";
@@ -178,6 +180,9 @@ import template_src$2f$kit$2f$now$2e$ts from "./template-payloads/src/kit/_now.t
 import template_src$2f$kit$2f$number$2d$display$2e$ts from "./template-payloads/src/kit/_number-display.ts.gen.js";
 import template_src$2f$kit$2f$once$2e$server$2e$ts from "./template-payloads/src/kit/_once.server.ts.gen.js";
 import template_src$2f$kit$2f$once$2e$ts from "./template-payloads/src/kit/_once.ts.gen.js";
+import template_src$2f$kit$2f$opening$2d$refresh$2e$ts from "./template-payloads/src/kit/_opening-refresh.ts.gen.js";
+import template_src$2f$kit$2f$opening$2d$staff$2e$ts from "./template-payloads/src/kit/_opening-staff.ts.gen.js";
+import template_src$2f$kit$2f$opening$2d$text$2e$ts from "./template-payloads/src/kit/_opening-text.ts.gen.js";
 import template_src$2f$kit$2f$order$2d$opening$2e$ts from "./template-payloads/src/kit/_order-opening.ts.gen.js";
 import template_src$2f$kit$2f$origin$2e$ts from "./template-payloads/src/kit/_origin.ts.gen.js";
 import template_src$2f$kit$2f$outgoing$2e$server$2e$ts from "./template-payloads/src/kit/_outgoing.server.ts.gen.js";
@@ -325,6 +330,8 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/Movement.tsx": template_src$2f$kit$2f$Movement$2e$tsx,
   "src/kit/NameDialog.tsx": template_src$2f$kit$2f$NameDialog$2e$tsx,
   "src/kit/Onboarding.tsx": template_src$2f$kit$2f$Onboarding$2e$tsx,
+  "src/kit/OpeningDialogs.tsx": template_src$2f$kit$2f$OpeningDialogs$2e$tsx,
+  "src/kit/OpeningSign.tsx": template_src$2f$kit$2f$OpeningSign$2e$tsx,
   "src/kit/OrderPage.tsx": template_src$2f$kit$2f$OrderPage$2e$tsx,
   "src/kit/Overflow.tsx": template_src$2f$kit$2f$Overflow$2e$tsx,
   "src/kit/PayLink.tsx": template_src$2f$kit$2f$PayLink$2e$tsx,
@@ -425,6 +432,9 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/number-display.ts": template_src$2f$kit$2f$number$2d$display$2e$ts,
   "src/kit/once.server.ts": template_src$2f$kit$2f$once$2e$server$2e$ts,
   "src/kit/once.ts": template_src$2f$kit$2f$once$2e$ts,
+  "src/kit/opening-refresh.ts": template_src$2f$kit$2f$opening$2d$refresh$2e$ts,
+  "src/kit/opening-staff.ts": template_src$2f$kit$2f$opening$2d$staff$2e$ts,
+  "src/kit/opening-text.ts": template_src$2f$kit$2f$opening$2d$text$2e$ts,
   "src/kit/order-opening.ts": template_src$2f$kit$2f$order$2d$opening$2e$ts,
   "src/kit/origin.ts": template_src$2f$kit$2f$origin$2e$ts,
   "src/kit/outgoing.server.ts": template_src$2f$kit$2f$outgoing$2e$server$2e$ts,

@@ -6,6 +6,7 @@ import { asksAnything } from "../../pages/asked.js";
 import { calendarSections } from "../../pages/calendar.js";
 import { customPageStub, customSectionStub } from "../../pages/custom.js";
 import { PAGE_GENERATORS, pageRoutes } from "../../pages/index.js";
+import { signModules } from "../../pages/opening-sign.js";
 import type { GenContext, SectionGenerator } from "../../shared.js";
 import { custom, generated } from "../file.js";
 import { hasSite } from "../site.js";
@@ -13,7 +14,15 @@ import { hasSite } from "../site.js";
 export const pages: SectionGenerator = {
   // A page pattern's kit files, only when a page uses the pattern.
   kit: [
-    { files: ["src/kit/order-opening.ts"] },
+    {
+      files: [
+        "src/kit/order-opening.ts",
+        "src/kit/opening-staff.ts",
+        "src/kit/opening-text.ts",
+        "src/kit/OpeningSign.tsx",
+        "src/kit/OpeningDialogs.tsx",
+      ],
+    },
     {
       // List controls are also used by the admin pages the adapter supplies.
       files: ["src/kit/SearchBox.tsx", "src/kit/ImportDialog.tsx", "src/kit/Overflow.tsx"],
@@ -81,8 +90,9 @@ export const pages: SectionGenerator = {
         : [],
     ),
   ],
-  files: (ctx) =>
-    ctx.ir.pages.flatMap((page) => {
+  files: (ctx) => [
+    ...Object.entries(signModules(ctx)).map(([path, content]) => generated(path, content)),
+    ...ctx.ir.pages.flatMap((page) => {
       const dir = page.route === "/" ? "src/routes" : `src/routes${page.route}`;
       // A page's actions each get a route; the rest depends on its pattern.
       const actions = (page.actions ?? []).flatMap((name) => {
@@ -141,4 +151,5 @@ export const pages: SectionGenerator = {
       for (const file of [...actions, ...routes]) ctx.pageOf?.set(file.path, page);
       return [...actions, ...routes, ...modules, ...own];
     }),
+  ],
 };

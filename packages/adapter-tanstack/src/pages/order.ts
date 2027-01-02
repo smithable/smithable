@@ -32,6 +32,20 @@ import { listOrder } from "./landing.js";
 /** The most of one thing in an order, when the lines' own field does not say. */
 const MOST = 99;
 
+/** The decisions and messages that hold now or lie ahead, as `rows`; for staff returned, with who made each. */
+export function openingRows(
+  opening: NonNullable<PatternOf<"order">["opening"]>,
+  source: ModelIR,
+  named = false,
+): string {
+  const live = `or(isNull(records.${opening.until}), gt(records.${opening.until}, now))`;
+  return `  const records = ${tableRef(source)};
+  ${named ? "return" : "const rows ="} q.select({
+    id: records.id, state: records.${opening.state}, from: records.${opening.from},
+    until: records.${opening.until}, note: records.${opening.note},${named ? " who: schema.user.name," : ""}
+  }).from(records)${named ? ".leftJoin(schema.user, eq(schema.user.id, records.ownerId))" : ""}.where(${source.trash ? `and(isNull(records.deletedAt), ${live})` : live}).all();`;
+}
+
 export function orderRoute(
   page: PageIR & { pattern: PatternOf<"order"> },
   ctx: GenContext,
@@ -115,16 +129,11 @@ export function orderRoute(
       .add("#/kit/order-opening", "ordering")
       .add("#/kit/access", "check")
       .add("drizzle-orm", "gt", "or", "isNull", ...(source.trash ? ["and"] : []));
-    const live = `or(isNull(records.${opening.until}), gt(records.${opening.until}, now))`;
     decisions = `
 /** Private records. Only the effective status and current customer message leave the server. */
 function takingOrders(q: Pick<typeof db, "select">) {
   const now = new Date();
-  const records = ${tableRef(source)};
-  const rows = q.select({
-    id: records.id, state: records.${opening.state}, from: records.${opening.from},
-    until: records.${opening.until}, note: records.${opening.note},
-  }).from(records).where(${source.trash ? `and(isNull(records.deletedAt), ${live})` : live}).all();
+${openingRows(opening, source)}
   return ordering(rows, HOURS, now, app.timeZone${p.wanted ? ", LEAD" : ""});
 }
 `;
