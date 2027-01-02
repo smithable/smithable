@@ -2,7 +2,7 @@ import type { PictureKind } from "@smithable/core";
 import { BadgeNote, badgeLine, kindChoices, styleKind } from "./AiBadge";
 import type { LookChoices, PictureStyles } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
-import { AiIcon, AiLabel } from "./EuMark";
+import { AiIcon } from "./EuMark";
 import { cx } from "./ui";
 
 const LINES: Record<PictureKind, string> = {
@@ -71,10 +71,7 @@ export function PictureKindCards({
                     className="block h-32 w-full object-cover max-sm:h-20"
                   />
                   {kind === "ai-realistic" && (
-                    <AiLabel
-                      label="AI generated"
-                      className="absolute bottom-2 right-2 h-4 w-auto"
-                    />
+                    <AiIcon label="AI generated" className="absolute bottom-1.5 right-1.5 size-5" />
                   )}
                 </span>
               ) : (

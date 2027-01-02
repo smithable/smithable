@@ -202,7 +202,7 @@ export function FirstLook({
       aria-label="Choose a look"
       aria-labelledby="first-look-title"
       aria-busy={closing}
-      className="first-look"
+      className={cx("first-look", asked && pictureStep && !all && "first-look-whole")}
       onKeyDown={(event) => {
         if (
           event.key !== "Escape" ||
