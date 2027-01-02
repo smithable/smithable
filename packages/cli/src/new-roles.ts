@@ -14,6 +14,7 @@ import {
   validateAuth,
   validateSpec,
 } from "@smithable/core";
+import { called } from "./called.js";
 import { type AccessChoice, SHARED_ANSWER } from "./new-access.js";
 
 type Files = Record<string, string>;
@@ -143,11 +144,9 @@ export function settledRoles(
     steps.push({ op: "grant", args: { role: role.name, what: "read", names } });
     assumptions.push({
       part: "roles",
-      question: `May ${role.name} see everyone's ${kinds.join(", ")} records?`,
+      question: `May ${role.name} see everyone's ${called(files, kinds)}?`,
       chosen: `Yes: ${role.name} may change or delete them, so they see them too.`,
-      options: [
-        `${role.name} may see, change and delete only their own ${kinds.join(", ")} records`,
-      ],
+      options: [`${role.name} may see, change and delete only their own ${called(files, kinds)}`],
     });
   };
   for (const role of auth.roles) {
@@ -172,7 +171,7 @@ export function settledRoles(
     steps.unshift(...lost.first);
     steps.push(...lost.steps);
     // The answer that opens them says what comes back with it: what the draft had granted, no more.
-    const only = `${role.name} may change and delete only their own ${taken.join(", ")} records`;
+    const only = `${role.name} may change and delete only their own ${called(files, taken)}`;
     const back = `and ${role.name} may ${lost.back.join(" and ")} for everyone`;
     if (asked)
       asked = {
@@ -183,9 +182,9 @@ export function settledRoles(
     else
       assumptions.push({
         part: "roles",
-        question: `May ${role.name} change everyone's ${taken.join(", ")} records?`,
+        question: `May ${role.name} change everyone's ${called(files, taken)}?`,
         chosen: `No, since they do not see them: ${only}.`,
-        options: [`${role.name} may see everyone's ${taken.join(", ")} records, ${back}`],
+        options: [`${role.name} may see everyone's ${called(files, taken)}, ${back}`],
       });
   }
   let project: ProjectFiles = {
@@ -216,7 +215,7 @@ export function settledRoles(
     assumptions.push({
       part: "signedIn",
       question: `Who may join as ${joining.name}?`,
-      chosen: `Only people you invite, since ${joining.name} may change or delete everyone's ${power.join(", ")} records.`,
+      chosen: `Only people you invite, since ${joining.name} may change or delete everyone's ${called(files, power)}.`,
       options: [`Anyone who signs up may join as ${joining.name}`],
     });
   }
