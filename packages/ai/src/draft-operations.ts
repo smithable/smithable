@@ -992,7 +992,7 @@ export async function draftProjectByOperations(options: {
       for (const { refusal, at } of lost)
         if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
           dropped.push(droppedText(refusal));
-      // Who gets none of a mail the app has is said first (T7337).
+      // Who gets none of a mail the app has is said last (T7337).
       const choices = visitorsUntold(selected, assumptions);
       const chosen = applyAll(
         offerTransitions(selected, steps),

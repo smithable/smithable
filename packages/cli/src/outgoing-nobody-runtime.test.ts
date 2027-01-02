@@ -385,3 +385,44 @@ outgoing:
     }
   },
 );
+
+test("a value the mail cannot be worked out with refuses the record in the preview as it does once somebody has the role (T7337)", () => {
+  const spec = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Enquiries }
+models:
+  Enquiry: { fields: { title: string!, lines: "Line[]", total: { type: money, formula: SUM(lines.amount) } } }
+  Line: { fields: { enquiry: Enquiry!, amount: money! } }
+pages: { enquiries: { crud: Enquiry } }
+outgoing:
+  asked: { when: Enquiry created, to: mail, recipient: admin }
+`,
+  }).ir as SpecIR;
+  const lacking = {
+    workedOut: () => {
+      throw new Error("no-value:Total");
+    },
+  };
+  const words: ContentIR = { ...none, outgoing: { asked: { text: "{title} costs {total}" } } };
+  const sent = (told: typeof app) =>
+    db.transaction(() =>
+      told.outgoing?.(
+        ...([
+          { ...db, query: { enquiries: { findFirst: () => ({ sync: () => enquiry }) } } },
+          null,
+          "Enquiry",
+          "created",
+          enquiry,
+        ] as unknown as never[]),
+      ),
+    );
+  const live = appOf(words, outbox, spec, lacking);
+  const tried = preview(false, words, spec, lacking);
+  // Published, with nobody to mail, nothing is worked out: the record stands.
+  sent(live);
+  expect(() => sent(tried)).toThrow("no-value:Total");
+  join();
+  for (const one of [live, tried]) expect(() => sent(one)).toThrow("no-value:Total");
+  expect(mails()).toEqual([]);
+});

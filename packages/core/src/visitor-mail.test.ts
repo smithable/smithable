@@ -61,3 +61,50 @@ test("a record held for its payment is told of by the app once it is paid: its m
   expect(paid.models[0]?.heldByPayment).toBe(true);
   expect(names(paid, "public: { create: [Order] }")).toEqual([]);
 });
+
+test("an address the visitor did not type is not told of: on a related record, or the app's own", () => {
+  const read = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Hall }
+models:
+  Customer: { fields: { name: string!, email: email } }
+  Guest: { fields: { contact: email, visit: Visit! } }
+  Visit:
+    fields:
+      title: string!
+      email: email
+      desk: { type: email, by: app, default: desk@example.test }
+      customer: Customer
+      guests: "Guest[]"
+pages: { visits: { crud: Visit } }
+outgoing:
+  typed: { when: Visit created, to: mail, recipient: email }
+  related: { when: Visit created, to: mail, recipient: customer.email }
+  listed: { when: Visit created, to: mail, recipient: guests.contact }
+  own: { when: Visit created, to: mail, recipient: desk }
+`,
+  });
+  expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  if (!read.ir) throw new Error("spec");
+  expect(names(read.ir, "public: { create: [Visit] }")).toEqual(["Visit typed"]);
+});
+
+test("a record owned by an address is told of as any other: what was typed, never what the app filled in", () => {
+  const read = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Hall }
+models:
+  Wish: { ownedBy: email, fields: { title: string!, email: email! } }
+  Call: { ownedBy: desk, fields: { title: string!, desk: { type: email, by: app, default: desk@example.test } } }
+pages: { wishes: { crud: Wish }, calls: { crud: Call } }
+outgoing:
+  thanks: { when: Wish created, to: mail, recipient: owner }
+  noted: { when: Call created, to: mail, recipient: owner }
+`,
+  });
+  expect(read.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+  if (!read.ir) throw new Error("spec");
+  expect(names(read.ir, "public: { create: [Wish, Call] }")).toEqual(["Wish thanks"]);
+});
