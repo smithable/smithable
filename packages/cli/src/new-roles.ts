@@ -134,6 +134,8 @@ export function settledRoles(
   if (!ir || !auth || auth.signIn === "none") return same;
   const steps: Steps = [];
   const assumptions: Assumption[] = [];
+  // Questions call records by the app's words; an option is sent back as the next instruction, so
+  // it keeps the models' own names, which two labels could never.
   let asked = sharing;
   const sees = (role: RoleIR, kinds: string[]) => {
     if (role.grants === "all" || !kinds.length) return;
@@ -146,7 +148,9 @@ export function settledRoles(
       part: "roles",
       question: `May ${role.name} see everyone's ${called(files, kinds)}?`,
       chosen: `Yes: ${role.name} may change or delete them, so they see them too.`,
-      options: [`${role.name} may see, change and delete only their own ${called(files, kinds)}`],
+      options: [
+        `${role.name} may see, change and delete only their own ${kinds.join(", ")} records`,
+      ],
     });
   };
   for (const role of auth.roles) {
@@ -184,7 +188,7 @@ export function settledRoles(
         part: "roles",
         question: `May ${role.name} change everyone's ${called(files, taken)}?`,
         chosen: `No, since they do not see them: ${only}.`,
-        options: [`${role.name} may see everyone's ${called(files, taken)}, ${back}`],
+        options: [`${role.name} may see everyone's ${taken.join(", ")} records, ${back}`],
       });
   }
   let project: ProjectFiles = {
