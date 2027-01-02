@@ -120,47 +120,88 @@ const standard = (ir: SpecIR, model: ModelIR): StandardActionIR[] =>
   ir.actions.filter((a): a is StandardActionIR => !a.custom && a.on === model.name);
 
 const IS_TIME = /^(NOW|TODAY)\(\)$/;
-/** What values an action puts in a record, in words. */
+const written = (value: unknown) =>
+  typeof value === "string" ? lowerLabel(humanize(value)) : String(value);
+/** What values an action puts in a record, in words: two that differ never read the same. */
 const puts = ({ word }: App, model: ModelIR, values: ActionValueIR[]): string[] =>
   values.map((v) => {
     const its = `its ${word(model, v.field)}`;
     if ("me" in v) return `puts who pressed it as ${its}`;
     if ("asked" in v) return `asks for ${its}`;
-    if ("text" in v) return IS_TIME.test(v.text) ? `sets ${its} to the time` : `works out ${its}`;
-    return `sets ${its} to ${typeof v.value === "string" ? lowerLabel(humanize(v.value)) : v.value}`;
+    if ("text" in v)
+      return IS_TIME.test(v.text) ? `sets ${its} to the time` : `works out ${its} as ${v.text}`;
+    return `sets ${its} to ${written(v.value)}`;
+  });
+/** The values of a record an action adds, in words that stand after "with". */
+const filled = ({ word }: App, model: ModelIR, values: ActionValueIR[]): string[] =>
+  values.map((v) => {
+    const said =
+      "me" in v
+        ? "whoever presses it"
+        : "asked" in v
+          ? "asked for"
+          : "text" in v
+            ? IS_TIME.test(v.text)
+              ? "the time"
+              : v.text
+            : String(v.value);
+    return `${word(model, v.field)} “${said}”`;
   });
 /** What an action's button does to a record, in words. */
 const does = (app: App, model: ModelIR, action: StandardActionIR): string[] => [
   ...puts(app, model, action.set),
   ...(action.asksRequired ?? []).map((field) => `asks for its ${app.word(model, field)}`),
-  ...(action.add ?? []).map((a) => {
+  ...(action.add ?? []).flatMap((a) => {
     const added = app.ir.models.find((m) => m.name === a.model);
-    return `adds ${article(added ? app.word(added) : a.model)}`;
+    if (!added) return [];
+    const values = filled(app, added, a.values);
+    return [`adds ${article(app.word(added))}${values.length ? ` with ${listed(values)}` : ""}`];
   }),
-  ...(action.copy ? ["makes a copy of it"] : []),
-  ...(action.merge ? ["merges it with others"] : []),
-  ...(action.split ? ["splits it in two"] : []),
 ];
 
+/** The buttons written in code that take a record of a kind: picked rows, or one of its inputs. */
+const coded = (ir: SpecIR, model: ModelIR): string[] =>
+  ir.actions.flatMap((a) =>
+    a.custom &&
+    (a.rows?.model === model.name ||
+      a.input.some(({ type }) => type.kind === "relation" && type.model === model.name))
+      ? [a.name]
+      : [],
+  );
+
 /** What a role holds on everyone's records of a kind and can use once it sees them, in words. */
-function held(app: App, { name }: RoleIR, model: ModelIR, but?: string): string[] {
+interface Held {
+  words: string[];
+  /** A button that copies, merges or splits records, or is code: no question says all it does. */
+  more: boolean;
+}
+function held(app: App, { name, grants }: RoleIR, model: ModelIR, it = "it", but?: string): Held {
   const { ir, auth, button } = app;
   const access = modelAccess(model, auth);
-  return [
-    ...(access.write.roles.includes(name) ? ["change it"] : []),
-    ...(access.delete.roles.includes(name) ? ["delete it"] : []),
-    ...standard(ir, model)
-      .filter((a) => a.name !== but && actionAccess(a, auth, ir.models).roles.includes(name))
-      .map((a) => `use "${button(a.name)}" on it (${listed(does(app, model, a))})`),
-  ];
+  const buttons = standard(ir, model).filter(
+    (a) => a.name !== but && actionAccess(a, auth, ir.models).roles.includes(name),
+  );
+  return {
+    words: [
+      ...(access.write.roles.includes(name) ? [`change ${it}`] : []),
+      ...(access.delete.roles.includes(name) ? [`delete ${it}`] : []),
+      ...buttons.map((a) => `use "${button(a.name)}" on ${it} (${listed(does(app, model, a))})`),
+    ],
+    more:
+      buttons.some((a) => a.copy || a.merge || a.split) ||
+      coded(ir, model).some(
+        (a) => grants === "all" || grants.actions === "all" || grants.actions?.includes(a),
+      ),
+  };
 }
-/** More than this beside the seeing is too much for one yes: it then opens the seeing alone. */
-const MOST = 3;
+const holds = ({ words, more }: Held) => more || words.length > 0;
+/** More than three things beside the seeing is too much for one yes: it then opens the seeing alone. */
+const tooMuch = ({ words, more }: Held) => more || words.length > 3;
 /** The steps that leave a role none of that on these kinds: what it may do to its own stays. */
 function seeingOnly({ ir }: App, { name, grants }: RoleIR, kinds: ModelIR[]): Steps {
   if (grants === "all" || !kinds.length) return [];
   const models = kinds.map((k) => k.name);
-  const buttons = kinds.flatMap((k) => standard(ir, k).map((a) => a.name));
+  const buttons = kinds.flatMap((k) => [...standard(ir, k).map((a) => a.name), ...coded(ir, k)]);
   const without = (
     what: "write" | "delete" | "actions",
     every: string[],
@@ -186,19 +227,21 @@ function seeingOnly({ ir }: App, { name, grants }: RoleIR, kinds: ModelIR[]): St
 }
 
 /** What a role must see to add a record of `model`, asked; whether or not it may add one now. */
-function choosing(app: App, role: RoleIR, model: ModelIR): (Offer & { free: boolean }) | undefined {
-  const { ir, auth, word } = app;
-  const kinds = [
-    ...new Set(shutReferences(model, ir, auth, role.name).map((reference) => reference.to)),
-  ];
+function choosing(
+  app: App,
+  role: RoleIR,
+  model: ModelIR,
+  kinds = [...new Set(shutReferences(model, app.ir, app.auth, role.name).map(({ to }) => to))],
+): (Offer & { free: boolean }) | undefined {
+  const { word } = app;
   if (!kinds.length) return undefined;
   const { name } = role;
   const one = article(word(model));
   const whole = kinds.map((kind) => {
     const fields = beside(kind).map((f) => word(kind, f.name));
     const then = held(app, role, kind);
-    const may = then.length > MOST ? ", and only sees it" : `, and may ${listed(then)}`;
-    return `every ${word(kind)} whole${fields.length ? `, with its ${listed(fields)}` : ""}${then.length ? may : ""}`;
+    const may = tooMuch(then) ? ", and only sees it" : `, and may ${listed(then.words)}`;
+    return `every ${word(kind)} whole${fields.length ? `, with its ${listed(fields)}` : ""}${holds(then) ? may : ""}`;
   });
   return {
     question: `To add ${one}, ${name} chooses ${listed(kinds.map((k) => article(word(k))))}, and so sees ${listed(whole)}. Is that fine?`,
@@ -214,17 +257,24 @@ function choosing(app: App, role: RoleIR, model: ModelIR): (Offer & { free: bool
       ...seeingOnly(
         app,
         role,
-        kinds.filter((k) => held(app, role, k).length > MOST),
+        kinds.filter((k) => tooMuch(held(app, role, k))),
       ),
     ],
-    free: kinds.every((k) => harmless(k) && !held(app, role, k).length) && !joins(app, role),
+    free: kinds.every((k) => harmless(k) && !holds(held(app, role, k))) && !joins(app, role),
   };
 }
+
+/** The choice a value is of, where an action puts one: whether it is the last of its stages. */
+const stageOf = (model: ModelIR, value: ActionValueIR): "last" | "earlier" | undefined => {
+  const type = model.fields.find((f) => f.name === value.field)?.type;
+  if (type?.kind !== "choice" || !("value" in value)) return undefined;
+  return value.value === type.values.at(-1) ? "last" : "earlier";
+};
 
 /**
  * Whether a model has someone responsible: a person chosen for a record, who neither owns it nor
  * is put there by the app. One an action fills with whoever presses it has done something (approved
- * it), unless the action takes what nobody has.
+ * it), unless they take on what is still to be done: what nobody has, or a stage before the last.
  */
 const assigned = (ir: SpecIR, model: ModelIR): boolean =>
   model.fields.some(
@@ -236,13 +286,16 @@ const assigned = (ir: SpecIR, model: ModelIR): boolean =>
       f.name !== model.ownedBy &&
       !standard(ir, model).some(
         (a) =>
-          a.when?.[f.name] !== "none" && a.set.some((v) => v.field === f.name && "me" in v && v.me),
+          a.set.some((v) => v.field === f.name && "me" in v && v.me) &&
+          a.when?.[f.name] !== "none" &&
+          !a.set.some((v) => stageOf(model, v) === "earlier"),
       ),
   );
 
 /**
  * The action that brings a record to the last of its stages, in words. Only one that does no more
- * than is said: beside the stage it may put the time, or whoever presses it.
+ * than is said: beside the stage it may put the time, or whoever presses it. Which stage is said
+ * where the record has more choices than one: "done" may be its payment's.
  */
 function finishing(app: App, model: ModelIR): { action: string; words: string } | undefined {
   for (const { name, set, add, asksRequired, merge, split, copy } of standard(app.ir, model)) {
@@ -250,11 +303,11 @@ function finishing(app: App, model: ModelIR): { action: string; words: string } 
     const beside = set.filter((v) => "me" in v || ("text" in v && IS_TIME.test(v.text)));
     const [value, ...more] = set.filter((v) => !beside.includes(v));
     if (!value || more.length || !("value" in value)) continue;
-    const type = model.fields.find((f) => f.name === value.field)?.type;
-    const last = type?.kind === "choice" ? type.values.at(-1) : undefined;
-    if (last === undefined || value.value !== last) continue;
-    const also = beside.length ? ` (${listed(puts(app, model, beside))})` : "";
-    return { action: name, words: `mark it as ${lowerLabel(humanize(last))}${also}` };
+    if (stageOf(model, value) !== "last") continue;
+    const one = model.fields.filter((f) => f.type.kind === "choice").length === 1;
+    const sets = puts(app, model, one ? beside : [value, ...beside]);
+    const also = sets.length ? ` (${listed(sets)})` : "";
+    return { action: name, words: `mark it as ${written(value.value)}${also}` };
   }
   return undefined;
 }
@@ -279,10 +332,30 @@ function seeing(app: App, role: RoleIR, model: ModelIR): Offer | undefined {
     return undefined;
   const ends = role.actionsNone ? undefined : finishing(app, model);
   const adds = modelAccess(model, auth).create.roles.includes(name);
-  const more = along(app, name, model).map((m) => `every ${word(m)} of it`);
-  const then = [...held(app, role, model, ends?.action), ...(ends ? [ends.words] : [])];
-  const only = then.length > MOST;
-  const may = only ? ["only see it"] : then;
+  const belong = along(app, name, model);
+  const more = belong.map((m) => `every ${word(m)} of it`);
+  const all = [
+    held(app, role, model, "it", ends?.action),
+    ...belong.map((m) => held(app, role, m, `every ${word(m)} of it`)),
+    { words: ends ? [ends.words] : [], more: false },
+  ];
+  const then = { words: all.flatMap((h) => h.words), more: all.some((h) => h.more) };
+  const only = tooMuch(then);
+  // A record of its own on everyone's: said whatever the count, since it is no button to take away.
+  const adding = ir.models.filter(
+    (m) =>
+      m.name !== model.name &&
+      modelAccess(m, auth).create.roles.includes(name) &&
+      m.fields.some(
+        ({ type, byApp }) =>
+          type.kind === "relation" && !type.many && !byApp && type.model === model.name,
+      ),
+  );
+  const may = [
+    ...(only ? ["only see it"] : then.words.slice(0, ends ? -1 : undefined)),
+    ...adding.map((m) => `add ${article(word(m))} to it`),
+    ...(only || !ends ? [] : [ends.words]),
+  ];
   const own = [...(adds ? ["those they added"] : []), ...(read.where ? ["those open to all"] : [])];
   return {
     question: more.length
@@ -293,7 +366,7 @@ function seeing(app: App, role: RoleIR, model: ModelIR): Offer | undefined {
     operations: [
       ...granting(role, "read", [model.name]),
       ...(only
-        ? seeingOnly(app, role, [model])
+        ? seeingOnly(app, role, [model, ...belong])
         : ends
           ? granting(role, "actions", [ends.action])
           : []),
@@ -320,7 +393,7 @@ export function settledChoosing(
   files: ProjectFiles,
   answered: boolean,
 ): { files: ProjectFiles; assumptions: Assumption[]; refused?: string } {
-  const assumptions: Assumption[] = [];
+  const waiting: { name: string; kind: string }[] = [];
   let next = files;
   const first = appOf(files);
   const pairs = (first ? granted(first) : []).flatMap(({ name }) =>
@@ -349,16 +422,55 @@ export function settledChoosing(
       const result = applyOperations(next, free ? offer.operations : [grant(name, "create", kept)]);
       if (!result.ok) return { files, assumptions: [], refused: result.message };
       next = result.files;
-      if (!free) assumptions.push(asked(offer));
+      if (!free) waiting.push({ name, kind });
     }
   }
-  const app = answered ? undefined : appOf(next);
-  for (const role of app ? granted(app) : [])
-    for (const model of app?.ir.models ?? []) {
-      const offer = app && seeing(app, role, model);
-      if (offer) assumptions.push(asked(offer));
-    }
-  return { files: next, assumptions };
+  // Asked of the app as it ended: a reading given on the way is no longer what the question is about.
+  const app = appOf(next);
+  const offers: (Offer | undefined)[] = waiting.map(({ name, kind }) => {
+    const role = app?.auth.roles.find((r) => r.name === name);
+    const model = app?.ir.models.find((m) => m.name === kind);
+    return app && role && model ? choosing(app, role, model) : undefined;
+  });
+  for (const role of app && !answered ? granted(app) : [])
+    for (const model of app?.ir.models ?? []) offers.push(app && seeing(app, role, model));
+  return { files: next, assumptions: offers.flatMap((offer) => (offer ? [asked(offer)] : [])) };
+}
+
+/**
+ * The adding of a record a role may not add yet, asked of every set of kinds that names all it
+ * still lacks: another yes may have opened some of them since the question was written, and one
+ * that names more than it opens is still told whole.
+ */
+function choosings(app: App, role: RoleIR, model: ModelIR): (Offer | undefined)[] {
+  if (modelAccess(model, app.auth).create.roles.includes(role.name))
+    return [choosing(app, role, model)];
+  const shut = new Set(shutReferences(model, app.ir, app.auth, role.name).map(({ to }) => to));
+  const needed = app.ir.models.filter(
+    (m) =>
+      !m.ownedBy &&
+      model.fields.some(
+        (f) =>
+          f.required &&
+          !f.byApp &&
+          f.type.kind === "relation" &&
+          !f.type.many &&
+          f.type.model === m.name,
+      ),
+  );
+  // In the order the record names them, as the question does; a record needs a few kinds at most.
+  const order = [
+    ...new Set(
+      model.fields.flatMap((f) =>
+        needed.filter((m) => f.type.kind === "relation" && f.type.model === m.name),
+      ),
+    ),
+  ].slice(0, 6);
+  const sets = order.reduce<ModelIR[][]>(
+    (all, kind) => [...(shut.has(kind) ? [] : all), ...all.map((set) => [...set, kind])],
+    [[]],
+  );
+  return sets.map((kinds) => choosing(app, role, model, kinds));
 }
 
 /** The steps of a yes to one of them, said back whole, on the app as it is now. */
@@ -367,7 +479,9 @@ export function offeredChoosing(files: ProjectFiles, request: string): Steps | u
   const app = request.includes("? Yes, ") ? appOf(files) : undefined;
   if (!app) return undefined;
   const meant = granted(app)
-    .flatMap((role) => app.ir.models.flatMap((m) => [choosing(app, role, m), seeing(app, role, m)]))
+    .flatMap((role) =>
+      app.ir.models.flatMap((m) => [...choosings(app, role, m), seeing(app, role, m)]),
+    )
     .filter((offer) => offer && request.trim() === `${offer.question} ${offer.yes}`);
   // Two kinds of the same name: which one was meant is not to be guessed.
   return meant.length === 1 ? meant[0]?.operations : undefined;

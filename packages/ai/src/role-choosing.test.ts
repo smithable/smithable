@@ -171,6 +171,11 @@ test("nothing is asked where the work can be done, or nobody is assigned", () =>
   expect(settle(app("", { person: "approver: User", take: approves })).asks).toEqual([]);
   const takes = "  take: { on: Issue, when: { assignee: none }, set: { assignee: ME() } }\n";
   expect(settle(app("", { take: takes })).asks).toEqual([ISSUES]);
+  // Taken on, a stage before the last: as the real models draft it. Put there at the last, it is who did it.
+  const mine = (stage: string) =>
+    `  take: { on: Issue, when: { status: open }, set: { status: ${stage}, assignee: ME() } }\n`;
+  expect(settle(app("", { take: mine("inProgress") })).asks).toEqual([ISSUES]);
+  expect(settle(app("", { take: mine("done") })).asks).toEqual([]);
 });
 
 test("records that belong to an issue come along with it, and the question names them", () => {
@@ -197,10 +202,14 @@ test("the question names all that the yes opens, and a button that does more is 
       .replace("pages:", "  Bill: { fields: { title: string!, issue: Issue } }\npages:"),
   });
   expect(asks(done(", doneAt: NOW()"))).toEqual([
-    "May worker see every issue and mark it as done (sets its done at to the time)?",
+    "May worker see every issue and mark it as done (sets its status to done and sets its done at to the time)?",
   ]);
   const only = ["May worker see every issue?"];
   expect(asks(done(", payment: approved"))).toEqual(only);
+  // Two choices: which one is brought to its end is said.
+  expect(asks(done(""))).toEqual([
+    "May worker see every issue and mark it as done (sets its status to done)?",
+  ]);
   expect(asks(done("", ", add: { Bill: { title: Repair } }"))).toEqual(only);
   // What the role holds already, and can use on everyone's once it sees them.
   const worker = "pages: [issues], create: [Issue], actions: [reopen]";
@@ -275,7 +284,7 @@ test("what a held button sets, asks for or adds is said", () => {
     .replace("pages:", "  Bill: { fields: { title: string!, issue: Issue } }\npages:");
   const auth = files.auth?.replace("create: [Issue]", "create: [Issue, Bill]") ?? "";
   expect(settle({ ...files, spec, auth }).asks).toEqual([
-    'May worker see every issue, use "Reopen" on it (sets its status to open, sets its due to the time, asks for its why, puts who pressed it as its reopener and adds a bill) and mark it as done?',
+    'May worker see every issue, use "Reopen" on it (sets its status to open, sets its due to the time, asks for its why, puts who pressed it as its reopener and adds a bill with title “Repair”), add a bill to it and mark it as done?',
   ]);
 });
 
@@ -294,5 +303,102 @@ test("a yes that would open more than three things opens the seeing alone", () =
     { role: "worker", what: "read", names: ["House", "Issue"] },
     { role: "worker", what: "write", names: [] },
     { role: "worker", what: "delete", names: [] },
+  ]);
+});
+
+test("what the role may do to records that come along is said, and taken where it is too much", () => {
+  const files = app("", {
+    person: "reporter: User, assignee: User",
+    worker: "pages: [issues], create: [Issue], write: [Note], delete: [Note]",
+  });
+  const spec = files.spec
+    .replace("Issue: { fields", "Issue: { ownedBy: reporter, fields")
+    .replace(
+      "pages:",
+      "  Note: { ownedBy: issue, fields: { said: text!, issue: Issue! } }\npages:",
+    );
+  expect(settle({ ...files, spec }).asks).toEqual([
+    "May worker see every issue, with every note of it, and change every note of it, delete every note of it and mark it as done?",
+  ]);
+  const auth = files.auth?.replace("delete: [Note]", "delete: [Note], actions: [reopen]") ?? "";
+  const { files: made, asks } = settle({ ...files, spec, auth });
+  const only = "May worker see every issue, with every note of it, and only see it?";
+  expect(asks).toEqual([only]);
+  expect(offeredChoosing(made, `${only} Yes, all of them`)?.map(({ args }) => args)).toEqual([
+    { role: "worker", what: "read", names: ["House", "Issue"] },
+    { role: "worker", what: "write", names: [] },
+    { role: "worker", what: "delete", names: [] },
+    { role: "worker", what: "actions", names: [] },
+  ]);
+});
+
+test("a button that copies a record is more than a question says: only the seeing is offered", () => {
+  const files = app("", {
+    worker: "pages: [issues], create: [Issue], actions: [again]",
+    take: "  again: { on: Issue, copy: { status: open } }\n",
+  });
+  expect(settle(files).asks).toEqual(["May worker see every issue and only see it?"]);
+});
+
+test("each question can be answered, in any order, whatever the other yes opened", () => {
+  const files = app("address: string", { worker: "pages: [issues], create: [Issue, Check]" });
+  const spec = files.spec.replace(
+    "pages:",
+    "  Check: { fields: { title: string!, house: House! } }\npages:",
+  );
+  const { files: made, assumptions } = settle({ ...files, spec });
+  const requests = assumptions
+    .filter(({ question }) => question.startsWith("To add"))
+    .map((a) => `${a.question} ${a.options[0]}`);
+  expect(requests).toHaveLength(2);
+  for (const order of [requests, [...requests].reverse()]) {
+    let now = made;
+    for (const request of order) {
+      const result = proposeByRule({ request, files: now });
+      if (result?.kind !== "change") throw Error(`no change: ${request}`);
+      now = result.files;
+    }
+    expect(now.auth).toMatch(/create: \[(Issue, Check|Check, Issue)\]/);
+    expect(may(now)).toMatchObject({ adds: true, house: true, told: false });
+  }
+});
+
+test("a question is about the app as it ended, not as it was on the way", () => {
+  // An issue needs a house and an estate, a check a house alone, which is opened for it unasked.
+  const files = app("", { worker: "pages: [issues], create: [Issue, Check]" });
+  const spec = files.spec
+    .replace("house: House!,", "house: House!, estate: Estate!,")
+    .replace(
+      "pages:",
+      "  Estate: { fields: { name: string!, notes: text } }\n  Check: { fields: { title: string!, house: House! } }\npages:",
+    );
+  const { files: made, assumptions } = settle({ ...files, spec });
+  const [first] = assumptions;
+  expect(first?.question).toBe(
+    "To add an issue, worker chooses an estate, and so sees every estate whole, with its notes. Is that fine?",
+  );
+  expect(press(made, first?.question ?? "", first?.options[0] ?? "")).toMatchObject({
+    adds: true,
+    told: false,
+  });
+});
+
+test("adding to everyone's records, and a button that is code, are not opened without a word", () => {
+  const files = app("", { worker: "pages: [issues], create: [Issue, Remark], actions: [send]" });
+  const spec = files.spec.replace(
+    "pages:",
+    "  Remark: { fields: { said: string!, issue: Issue } }\npages:",
+  );
+  const may = "May worker see every issue, add a remark to it and mark it as done?";
+  expect(
+    settle({ ...files, spec, auth: files.auth?.replace(", actions: [send]", "") }).asks,
+  ).toEqual([may]);
+  const coded = `${spec}  send: { custom: true, input: { issue: Issue! } }\n`;
+  const { files: made, asks } = settle({ ...files, spec: coded });
+  const only = "May worker see every issue, only see it and add a remark to it?";
+  expect(asks).toEqual([only]);
+  expect(offeredChoosing(made, `${only} Yes, all of them`)?.map(({ args }) => args)).toEqual([
+    { role: "worker", what: "read", names: ["House", "Issue"] },
+    { role: "worker", what: "actions", names: [] },
   ]);
 });

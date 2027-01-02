@@ -352,10 +352,12 @@ test("the short presentation tells who sees a list only to choose from it (T7335
 app: { name: House Repairs }
 models:
   House: { fields: { name: string! } }
-  Issue: { fields: { title: string!, house: House! } }
+  Trade: { fields: { name: string! } }
+  Issue: { fields: { title: string!, house: House!, trade: Trade! } }
 pages:
   issues: { crud: Issue }
   houses: { crud: House }
+  trades: { crud: Trade }
   team: { users: manage }
 `,
   });
@@ -385,4 +387,7 @@ admins: [owner@example.com]
     told,
   );
   expect(said("pages: [issues], read: [House]")).not.toContain(told);
+  expect(said("pages: [issues], read: [House, Trade], create: [Issue]")).toContain(
+    "Workers see every house and every trade, to choose from.",
+  );
 });

@@ -291,7 +291,7 @@ function choosers(ir: SpecIR, auth: AuthIR | undefined, content: ContentIR): str
     );
     const people = roleWord(humanize(name).toLowerCase());
     return [
-      `${people.charAt(0).toUpperCase()}${people.slice(1)} see ${listed(every)}, to choose one.`,
+      `${people.charAt(0).toUpperCase()}${people.slice(1)} see ${listed(every)}, to choose ${every.length > 1 ? "from" : "one"}.`,
     ];
   });
 }
