@@ -316,7 +316,7 @@ export function queueMail(
           ...(person.standIn ? { sentAt: new Date() } : {}),
         })
         .run() as { lastInsertRowid?: number | bigint } | undefined;
-      if (queued?.lastInsertRowid !== undefined)
+      if (queued?.lastInsertRowid !== undefined && !person.standIn)
         hooks.appOnQueued?.(
           { table: "mail", id: Number(queued.lastInsertRowid) },
           { id: person.id, email },

@@ -72,7 +72,7 @@ import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
 import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
 import { ModelTimeoutError, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
-import { withoutVisitorMail } from "./visitor-mail.js";
+import { visitorsUntold } from "./visitor-mail.js";
 
 export {
   closeShared,
@@ -961,8 +961,8 @@ export async function draftProjectByOperations(options: {
       for (const { refusal, at } of lost)
         if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
           dropped.push(droppedText(refusal));
-      // No choice that promises a visitor a mail the app never sends (T7337).
-      const honest = withoutVisitorMail(selected, assumptions);
+      // Who gets none of a mail the app has is said first (T7337).
+      const choices = visitorsUntold(selected, assumptions);
       const chosen = applyAll(
         offerTransitions(selected, steps),
         steps,
@@ -974,7 +974,7 @@ export async function draftProjectByOperations(options: {
         usage,
         operations: steps,
         ...(dropped.length ? { dropped } : {}),
-        ...(honest.length ? { assumptions: honest } : {}),
+        ...(choices.length ? { assumptions: choices } : {}),
         ...(businessSubject ? { businessSubject } : {}),
       };
     };
