@@ -235,7 +235,7 @@ export function notForVisitors(
   if (!untold) return undefined;
   const what = article(labels.model(untold.model.name).toLowerCase());
   const staff = auth && modelAccess(untold.model, auth).create.roles.length > 0;
-  return `A visitor who sends ${what} does not get this mail: the app writes to no address that a visitor types, so that nobody can make it write to a stranger.${staff ? ` It goes only for ${what} that somebody signed in adds.` : ""}`;
+  return `A visitor who sends ${what} does not get this mail. When a visitor sends one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.${staff ? ` It goes only for ${what} that somebody signed in adds.` : ""}`;
 }
 
 export function mailTemplates(ir?: SpecIR) {

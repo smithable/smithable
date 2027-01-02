@@ -33,7 +33,6 @@ import {
   readEdit,
   readingQuestions,
   STARTER_TEXTS,
-  settledChoosing,
   visitorsMayLook,
   visitorsQuestion,
   websiteDraftProblem,
@@ -952,21 +951,6 @@ async function createApp(
       }
       draft.assumptions = [...(draft.assumptions ?? []), ...roles.assumptions];
       if (!starterOnly) {
-        // No role adds a record it can never save, and who is given one is asked about (T7335).
-        const choosing = settledChoosing(
-          {
-            spec: files["smithable.yml"] ?? "",
-            auth: files["smithable.auth.yml"],
-            content: files["smithable.content.yml"],
-          },
-          accessAnswer !== undefined,
-        );
-        if (choosing.refused) {
-          io.err(`${choosing.refused}\n`);
-          return 1;
-        }
-        files = { ...files, "smithable.auth.yml": choosing.files.auth ?? "" };
-        draft.assumptions = [...(draft.assumptions ?? []), ...choosing.assumptions];
         const offers = draftOffers(files);
         if (offers.refused) {
           io.err(`${offers.refused}\n`);
