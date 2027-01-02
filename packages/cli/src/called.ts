@@ -9,9 +9,16 @@ export function called(files: Record<string, string>, kinds: readonly string[]):
   const text = files["smithable.content.yml"];
   const content =
     ir && text ? validateContent({ path: "smithable.content.yml", text }, ir).content : undefined;
+  const label = (kind: string) =>
+    (content?.models[kind]?.pluralLabel ?? humanize(plural(kind))).toLocaleLowerCase();
+  // Two kinds the app calls the same are told apart by their own names: who sees what is no guess.
+  const labels = (ir?.models ?? []).map((m) => label(m.name));
   return listed(
-    kinds.map((kind) =>
-      (content?.models[kind]?.pluralLabel ?? humanize(plural(kind))).toLocaleLowerCase(),
-    ),
+    kinds.map((kind) => {
+      const own = label(kind);
+      return labels.indexOf(own) === labels.lastIndexOf(own)
+        ? own
+        : `${own} (${humanize(kind).toLocaleLowerCase()})`;
+    }),
   );
 }
