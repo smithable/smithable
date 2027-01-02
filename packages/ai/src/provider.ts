@@ -24,6 +24,8 @@ export interface CompletionRequest {
    * the prompt. `route` takes it off where the policy does not allow that model.
    */
   repair?: boolean;
+  /** Part of an app's first draft, which the drafting model answers where one is named (`forDraft`). */
+  draft?: boolean;
   /** The hosted service's id of the change this call is part of: sent as `X-Smithable-Change`. */
   change?: string;
   /** Output allowance for a first draft, which can contain many operations. */
@@ -438,7 +440,29 @@ export interface Provider {
    * again when its model gives up, since the same one would answer.
    */
   stronger?: { model: string; location?: Location };
+  /**
+   * The model behind the same address that makes an app's first draft, where the host names one: a
+   * call marked `draft` goes to it. It runs where the address does, so the same policy holds.
+   */
+  drafting?: { model: string; price?: Provider["price"]; currency?: Currency };
   complete(request: CompletionRequest): Promise<Completion>;
+}
+
+/** The provider as an app's first draft asks it: by its drafting model and that model's price. */
+export function forDraft(provider: Provider): Provider {
+  const { drafting, price: _price, currency: _currency, ...rest } = provider;
+  return drafting
+    ? {
+        ...rest,
+        ...drafting,
+        complete: (request) => provider.complete({ ...request, draft: true }),
+      }
+    : provider;
+}
+
+/** The provider as this request asks it: a wrapper inside `forDraft` still has both models. */
+export function askedAs(provider: Provider, request: CompletionRequest): Provider {
+  return request.draft ? forDraft(provider) : provider;
 }
 
 /**
@@ -460,6 +484,14 @@ export function listPrice(model: string): { input: number; output: number } | un
   return LIST_PRICES.find(([name]) => name.test(model))?.[1];
 }
 
+/** A drafting model with the price given, else its list price, else none: never the other model's. */
+function priced({ model, price }: NonNullable<OpenAICompatibleOptions["drafting"]>) {
+  const listed = price ? undefined : listPrice(model);
+  const known = price ?? listed;
+  const currency: Currency = listed ? "USD" : "EUR";
+  return { model, ...(known ? { price: known } : {}), currency };
+}
+
 export interface OpenAICompatibleOptions {
   name: string;
   /** E.g. http://localhost:11434/v1 for Ollama, https://api.eu.mistral.ai/v1 for Mistral. */
@@ -470,6 +502,8 @@ export interface OpenAICompatibleOptions {
   location: Location;
   price?: { input: number; output: number };
   stronger?: Provider["stronger"];
+  /** The model first drafts are made with, and its price: without one, its list price. */
+  drafting?: { model: string; price?: Provider["price"] };
 }
 
 /**
@@ -540,22 +574,15 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
   let steady = true;
   // A price given wins; otherwise a known model's list price, in dollars.
   const listed = options.price ? undefined : listPrice(options.model);
+  const modelFor = (request: CompletionRequest) =>
+    (request.draft && options.drafting?.model) || options.model;
   // A model that never answers must not hang a change or a first build for good; a local model
   // on a slow machine is streamed, so it may take long while it keeps answering (T2453).
   const local = options.tier === "local";
-  const ask = async (
-    {
-      system,
-      user,
-      schema,
-      fallbackSchema,
-      repair,
-      change,
-      maxOutputTokens,
-      onProgress,
-    }: CompletionRequest,
-    call: ModelCall,
-  ): Promise<Completion> => {
+  const ask = async (request: CompletionRequest, call: ModelCall): Promise<Completion> => {
+    const { system, user, schema, fallbackSchema, repair, change, maxOutputTokens, onProgress } =
+      request;
+    const asked = modelFor(request);
     const post = (answerSchema: object) =>
       call.fetch(`${options.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
@@ -566,7 +593,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
           ...(change ? { "X-Smithable-Change": change } : {}),
         },
         body: JSON.stringify({
-          model: options.model,
+          model: asked,
           ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
           ...(steady ? { temperature: 0 } : {}),
           messages: [
@@ -620,7 +647,7 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     const { message, finish_reason: finish } = body.choices?.[0] ?? {};
     const completion = {
       text: message?.content ?? "",
-      model: body.model ?? options.model,
+      model: body.model ?? asked,
       inputTokens: body.usage?.prompt_tokens ?? 0,
       outputTokens: body.usage?.completion_tokens ?? 0,
     };
@@ -638,8 +665,12 @@ export function openAICompatible(options: OpenAICompatibleOptions): Provider {
     price: options.price ?? listed ?? (local ? { input: 0, output: 0 } : undefined),
     currency: listed ? "USD" : "EUR",
     ...(options.stronger ? { stronger: options.stronger } : {}),
+    ...(options.drafting ? { drafting: priced(options.drafting) } : {}),
     complete: (request) =>
-      modelCall({ ...options, beforeRetry: request.beforeRetry }, (call) => ask(request, call)),
+      modelCall(
+        { ...options, model: modelFor(request), beforeRetry: request.beforeRetry },
+        (call) => ask(request, call),
+      ),
   };
 }
 
@@ -818,11 +849,11 @@ export async function counted(
 ): Promise<Completion> {
   try {
     const completion = await provider.complete(request);
-    record(usageOf(provider, completion));
+    record(usageOf(askedAs(provider, request), completion));
     return completion;
   } catch (error) {
     if (error instanceof CutOffAnswerError || error instanceof FailedAnswerError)
-      record(usageOf(provider, error.completion));
+      record(usageOf(askedAs(provider, request), error.completion));
     throw error;
   }
 }
@@ -879,10 +910,11 @@ export function cached(provider: Provider, store: ResponseStore): Provider {
   return {
     ...provider,
     async complete(request) {
+      const { model: asked = null } = askedAs(provider, request);
       const key = await sha256(
         JSON.stringify([
           provider.name,
-          provider.model ?? null,
+          asked,
           request.system,
           request.user,
           request.schema,
@@ -899,7 +931,7 @@ export function cached(provider: Provider, store: ResponseStore): Provider {
       const { beforeRetry: _beforeRetry, onProgress: _onProgress, ...recorded } = request;
       await store.set(key, JSON.stringify(completion), {
         provider: provider.name,
-        model: provider.model ?? null,
+        model: asked,
         ...recorded,
       });
       return completion;

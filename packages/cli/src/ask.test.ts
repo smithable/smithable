@@ -416,6 +416,35 @@ test("the stronger model behind the Smithable model's address is named by the se
   expect(under("elsewhere")).toBeUndefined();
 });
 
+test("the drafting model is named by the settings, and runs only where the address may (T7316)", () => {
+  const env = { SMITHABLE_MODEL: "m", SMITHABLE_MODEL_URL: "https://x" };
+  const named = { SMITHABLE_DESCRIBE_MODEL: "big" };
+  const drafting = (more: Record<string, string>) => aiProviders({ ...env, ...more })[0]?.drafting;
+  expect(drafting({})).toBeUndefined();
+  expect(drafting({ SMITHABLE_DESCRIBE_MODEL: " " })).toBeUndefined();
+  // The host may put it in the other's place itself, as it does at a workspace's own start.
+  expect(drafting({ SMITHABLE_DESCRIBE_MODEL: "m" })).toBeUndefined();
+  expect(drafting(named)).toEqual({ model: "big", currency: "EUR" });
+  expect(drafting({ ...named, SMITHABLE_DESCRIBE_PRICE: "3/9" })).toEqual({
+    model: "big",
+    price: { input: 3, output: 9 },
+    currency: "EUR",
+  });
+  const under = (location: string) =>
+    providersFor(
+      {
+        ...env,
+        ...named,
+        SMITHABLE_MODEL_LOCATION: location,
+        SMITHABLE_AI_POLICY: "eu-only",
+      },
+      ".",
+    ).map((p) => p.drafting?.model);
+  expect(under("eu")).toEqual(["big"]);
+  expect(under("elsewhere")).toEqual([]);
+  expect(under("")).toEqual([]);
+});
+
 test("Smith hears and speaks where the AI policy lets his requests go (smith-speech.md §3)", () => {
   expect(speechProviders({}, ".")).toEqual([{ name: "browser" }]);
   expect(speechProviders({ SMITHABLE_AI_POLICY: "eu-only" }, ".")).toEqual([

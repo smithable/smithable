@@ -7,6 +7,7 @@ import {
   type AccessAnswer,
   allowedBy,
   answerTo,
+  askedAs,
   type Completion,
   cached,
   costOf,
@@ -95,7 +96,12 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
   if (env.SMITHABLE_MODEL && env.SMITHABLE_MODEL_URL) {
     // "0.1/0.3": euros per million input and output tokens; without it, a known model's list
     // price (in dollars), or nothing.
-    const [input = 0, output = 0] = (env.SMITHABLE_MODEL_PRICE ?? "").split("/").map(Number);
+    const priceOf = (text: string) => {
+      const [input = 0, output = 0] = text.split("/").map(Number);
+      return { price: { input, output } };
+    };
+    // The model an app's first draft is made with, at the same address: without it, the one above.
+    const drafting = env.SMITHABLE_DESCRIBE_MODEL?.trim();
     providers.push(
       openAICompatible({
         name: "smithable",
@@ -106,7 +112,15 @@ export function aiProviders(env: NodeJS.ProcessEnv = process.env): Provider[] {
           : {}),
         tier: "smithable",
         location: modelLocation(env.SMITHABLE_MODEL_URL, env.SMITHABLE_MODEL_LOCATION),
-        ...(env.SMITHABLE_MODEL_PRICE ? { price: { input, output } } : {}),
+        ...(env.SMITHABLE_MODEL_PRICE ? priceOf(env.SMITHABLE_MODEL_PRICE) : {}),
+        ...(drafting && drafting !== env.SMITHABLE_MODEL
+          ? {
+              drafting: {
+                model: drafting,
+                ...(env.SMITHABLE_DESCRIBE_PRICE ? priceOf(env.SMITHABLE_DESCRIBE_PRICE) : {}),
+              },
+            }
+          : {}),
         ...(env.SMITHABLE_MODEL_STRONGER?.trim()
           ? { stronger: strongerModel(env.SMITHABLE_MODEL_STRONGER.trim(), env) }
           : {}),
@@ -170,10 +184,10 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
  * still not found is answered by the recording's answer for the same model and user text.
  */
 function offline(provider: Provider, store: FolderStore, looseLog?: string): Provider {
-  const model = provider.model ?? null;
   return {
     ...provider,
     async complete(request) {
+      const { model = null } = askedAs(provider, request);
       const answer = (kept: string) => ({
         ...(JSON.parse(kept) as Completion),
         inputTokens: 0,
@@ -209,7 +223,7 @@ function offline(provider: Provider, store: FolderStore, looseLog?: string): Pro
         }
       }
       throw new Error(
-        `Not in the recording: ${provider.model ?? provider.name} was asked something it was not asked when recorded.`,
+        `Not in the recording: ${model ?? provider.name} was asked something it was not asked when recorded.`,
       );
     },
   };

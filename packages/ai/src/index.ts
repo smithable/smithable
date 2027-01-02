@@ -64,6 +64,7 @@ export type {
 } from "./provider.js";
 export {
   allowedBy,
+  askedAs,
   BusyError,
   CutOffAnswerError,
   cached,
@@ -72,6 +73,7 @@ export {
   counted,
   DeclinedAnswerError,
   FailedAnswerError,
+  forDraft,
   heldBack,
   listPrice,
   ModelTimeoutError,

@@ -24,6 +24,7 @@ import {
   draftProjectByOperations,
   draftSamples,
   type Edit,
+  forDraft,
   LANGUAGE_NAMES,
   nameFrom,
   ownWords,
@@ -827,14 +828,14 @@ async function createApp(
         ? await draftProject({
             description,
             starter: files,
-            providers,
+            providers: providers.map(forDraft),
             language: website?.language,
             fromWebsite: Boolean(website),
             preserveSourceCopy: website?.contentMode === "full",
           })
         : await draftProjectByOperations({
             description,
-            providers,
+            providers: providers.map(forDraft),
             language: website?.language,
             fromWebsite: Boolean(website),
             preserveSourceCopy: website?.contentMode === "full",
