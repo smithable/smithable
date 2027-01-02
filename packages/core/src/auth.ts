@@ -7,6 +7,7 @@ import {
   modelAccess,
   pageAccess,
   readAccess,
+  readingRoles,
   roleMay,
   runnerIn,
   uniqueScope,
@@ -542,7 +543,8 @@ export function validateAuth(
   if (ir) checkExampleRoles(ctx, auth, ir, roles?.keyNode ?? root);
   if (ir) checkWindows(ctx, auth, ir, roles?.keyNode ?? root);
   if (ir)
-    checkPeopleToChoose(ctx, auth, ir, (role) => roleNodes.get(role) ?? roles?.keyNode ?? root);
+    for (const check of [checkPeopleToChoose, checkRecordsToChoose])
+      check(ctx, auth, ir, (role) => roleNodes.get(role) ?? roles?.keyNode ?? root);
   return done();
 }
 
@@ -565,6 +567,55 @@ function checkWindows(ctx: ParseContext, auth: AuthIR, ir: SpecIR, at: ParsedNod
   }
 }
 
+/** A role that opens no page meets no form: a program's, through the API. */
+function opensPages(name: string, auth: AuthIR): boolean {
+  const grants = auth.roles.find((r) => r.name === name)?.grants;
+  return grants === "all" || grants?.pages === "all" || !!grants?.pages?.length;
+}
+
+/**
+ * The references a record needs and a role can never fill in: each is chosen among the records the
+ * role may read, and it can have none of these (T7335). One that may add the other chooses among
+ * its own, and where a field says whose they are it may be given some: neither is here.
+ */
+export function shutReferences(
+  model: ModelIR,
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+): { field: string; to: ModelIR }[] {
+  return model.fields.flatMap((f) => {
+    if (!f.required || f.byApp || f.type.kind !== "relation" || f.type.many) return [];
+    const name = f.type.model;
+    const to = ir.models.find((m) => m.name === name);
+    if (!to || to.ownedBy || readingRoles(to, ir.models, auth).includes(role)) return [];
+    const { read, create } = modelAccess(to, auth);
+    return read.public || create.roles.includes(role) ? [] : [{ field: f.name, to }];
+  });
+}
+
+/** A role that adds records it can never save, for want of something to choose, is told. */
+function checkRecordsToChoose(
+  ctx: ParseContext,
+  auth: AuthIR,
+  ir: SpecIR,
+  at: (role: string) => At,
+): void {
+  for (const model of ir.models)
+    for (const role of modelAccess(model, auth).create.roles.filter((r) => opensPages(r, auth))) {
+      const shut = shutReferences(model, ir, auth, role);
+      if (!shut.length) continue;
+      const fields = shut.map((s) => s.field).join(" and ");
+      const models = [...new Set(shut.map((s) => s.to.name))].join(" and ");
+      ctx.warning(
+        at(role),
+        "record-not-to-choose",
+        `${role} may add ${article(model.name)}, which needs ${fields}, but may not read any ${models}: there is nothing to choose, so the form can never be saved.`,
+        `Grant ${role} "read" on ${models} (it opens the whole record, not only its name), let ${fields} be empty, or take "create" on ${model.name} from the role.`,
+      );
+    }
+}
+
 /**
  * The people a field may hold are given only to a role that may change everyone's records of its
  * model (docs/design/record-rules.md §6). A role that adds such records, or runs an action that asks
@@ -581,14 +632,9 @@ function checkPeopleToChoose(
       (f) =>
         f.name === name && f.type.kind === "relation" && !f.type.many && f.type.model === "User",
     );
-  // A role that opens no page meets no form: a program's, through the API.
-  const opens = (name: string) => {
-    const grants = auth.roles.find((r) => r.name === name)?.grants;
-    return grants === "all" || grants?.pages === "all" || !!grants?.pages?.length;
-  };
   const say = (roles: string[], model: ModelIR, does: string, fields: string[], or: string) => {
     const write = modelAccess(model, auth).write.roles;
-    for (const role of roles.filter((r) => !write.includes(r) && opens(r)))
+    for (const role of roles.filter((r) => !write.includes(r) && opensPages(r, auth)))
       ctx.warning(
         at(role),
         "person-not-to-choose",

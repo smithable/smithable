@@ -1393,6 +1393,63 @@ roles:
   expect(warned("User!", "create: [Task]")).toEqual([]);
 });
 
+test("a role that adds a record needing another it may never read is said (T7335)", () => {
+  const warned = (worker: string, { house = "House!", owned = "", rest = "" } = {}) => {
+    const { ir, diagnostics } = validateSpec({
+      path: "smithable.yml",
+      text: `smithable: 0.1
+app: { name: Repairs }
+models:
+  House:
+${owned}    fields: { name: string!, notes: text, keeper: User }
+  Issue: { fields: { title: string!, house: ${house} } }
+pages:
+  issues: { crud: Issue }
+  houses: { crud: House }
+`,
+    });
+    if (!ir) throw new Error(diagnostics.map((d) => d.message).join());
+    const { auth, diagnostics: said } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [google] }
+defaultAccess: private
+defaultRole: worker
+roles:
+  admin: all
+  foreman: { pages: all, create: all, read: all }
+  worker: { ${worker} }
+${rest}`,
+      },
+      ir,
+    );
+    // A warning, never an error: an app that has it goes on building.
+    expect(auth).toBeDefined();
+    return said.filter((d) => d.code === "record-not-to-choose");
+  };
+  const reports = "pages: [issues], create: [Issue]";
+  const [said, ...more] = warned(reports);
+  expect(more).toEqual([]);
+  expect(said).toMatchObject({
+    severity: "warning",
+    message:
+      "worker may add an Issue, which needs house, but may not read any House: there is nothing to choose, so the form can never be saved.",
+  });
+  expect(said?.hint).toContain("it opens the whole record, not only its name");
+  // Reading its own issues gives no house.
+  expect(warned(`${reports}, read: [Issue]`)).toHaveLength(1);
+  // Who reads houses, adds them or may be given one has something to choose.
+  expect(warned(`${reports}, read: [House]`)).toEqual([]);
+  expect(warned("pages: [issues], create: [Issue, House]")).toEqual([]);
+  expect(warned(reports, { owned: "    ownedBy: keeper\n" })).toEqual([]);
+  expect(warned(reports, { rest: "public: { read: [House] }\n" })).toEqual([]);
+  // A house may be left out; a role that opens no page has no form; one that adds nothing neither.
+  expect(warned(reports, { house: "House" })).toEqual([]);
+  expect(warned("create: [Issue]")).toEqual([]);
+  expect(warned("pages: [issues], read: [Issue]")).toEqual([]);
+});
+
 test("the onboarding a new user is led to and may not open is told", () => {
   const spec = `smithable: 0.1
 app: { name: X }
