@@ -13,17 +13,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { git } from "./git.js";
 import { execQuiet } from "./io.js";
 import { dropMissingPictures } from "./pictures.js";
 import {
+  advisoriesToken,
   capabilityFault,
   childOptions,
   copyBack,
   forgetProjectUserForTests,
   holdSecrets,
   holdSecretsFromJson,
+  holdsSecret,
   loadsNoProjectCode,
   modelKey,
   ownFolder,
@@ -38,7 +40,7 @@ import {
   takeBack,
 } from "./secrets.js";
 
-const NAMES = ["SMITHABLE_STUDIO_TOKEN", "SMITHABLE_MODEL_KEY"];
+const NAMES = ["SMITHABLE_STUDIO_TOKEN", "SMITHABLE_MODEL_KEY", "SMITHABLE_ADVISORIES_TOKEN"];
 const dirs: string[] = [];
 afterEach(() => {
   releaseSecretsForTests();
@@ -69,6 +71,22 @@ test("the two names leave the environment at start and are held for the engine a
   );
   // No project user given: the environment alone, and no uid or gid.
   expect(child).toEqual({ env: { HOME: "/home/someone", NO_COLOR: "1" } });
+});
+
+test("the host's token for advisory lists is held like them, and goes before a person's own", () => {
+  vi.stubEnv("GITHUB_TOKEN", "their-own");
+  expect(advisoriesToken()).toBe("their-own");
+  holdSecrets({ SMITHABLE_ADVISORIES_TOKEN: "" });
+  expect(advisoriesToken()).toBe("their-own");
+  expect(holdsSecret({})).toBe(false);
+  const env: NodeJS.ProcessEnv = { SMITHABLE_ADVISORIES_TOKEN: "the-host's", HOME: "/home/x" };
+  holdSecrets(env);
+  expect(env).toEqual({ HOME: "/home/x" });
+  expect(advisoriesToken()).toBe("the-host's");
+  // The project's plugins do not load in this process, and its children are not given it.
+  expect(holdsSecret({})).toBe(true);
+  expect(childOptions({ SMITHABLE_ADVISORIES_TOKEN: "the-host's" }).env).toEqual({});
+  vi.unstubAllEnvs();
 });
 
 test("children may run under a configured uid, with that user's home and name, and are not told it", () => {
@@ -338,9 +356,10 @@ test("every child process the CLI starts is given childOptions", () => {
   expect(missing).toEqual([]);
 });
 
-test("a command and git run without the two names", () => {
+test("a command and git run without the names", () => {
   process.env.SMITHABLE_STUDIO_TOKEN = "studio-token";
   process.env.SMITHABLE_MODEL_KEY = "model-key";
+  process.env.SMITHABLE_ADVISORIES_TOKEN = "advisories-token";
   holdSecrets();
   const dir = mkdtempSync(join(tmpdir(), "child-env-"));
   dirs.push(dir);
