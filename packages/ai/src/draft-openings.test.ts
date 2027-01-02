@@ -162,6 +162,17 @@ test("what the draft went with about closed days is kept by the app, or not said
   const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
   const paged = await drafted(bakery(days, ["Product"]), plain, [assumption]);
   expect(paged.assumptions).toMatchObject([{ chosen: assumption.chosen }]);
+  // With no order page no order is stopped, and an app that takes none may still close on some days.
+  const records = bakery(undefined, ["Product"]).filter(
+    ({ op }) => !/^(addOrderPage|setOrder|setPublic)$/.test(op),
+  );
+  const visits = {
+    ...assumption,
+    question: "When can people come?",
+    chosen: "Any weekday; the shop closes on some days",
+  };
+  const none = await drafted(records, plain, [assumption, visits]);
+  expect(none.assumptions).toMatchObject([{ chosen: visits.chosen }]);
   // A model of that name that is something else: nothing can be connected, so nothing is claimed.
   const taken = await drafted(bakery({ title: "string!", applyBy: "date" }, ["Product"]), plain, [
     assumption,

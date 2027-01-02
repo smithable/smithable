@@ -163,22 +163,23 @@ export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): P
 
 /** A page named in a sentence, the order page apart. */
 const A_PAGE = new RegExp(`${B}(?<!order )(?:pages?|sida|sidan)${E}`, "iu");
+/** Orders named in a sentence: an app that takes none may close on some days all the same. */
+const ORDERS = /(?<!\p{L})(?:order(?:s|ing)?(?!\p{L})|beställ|ordrar)/iu;
 
 /**
- * The choices a draft names, without one that says a closed day stops orders where none does, or
- * that it is written on a page of its own where staff write it at the sign above the orders.
+ * The choices a draft names, without one that says a closed day stops orders where none does (no
+ * order page, or one that no closing stops), or that it is written on a page of its own where staff
+ * write it at the sign above the orders.
  */
 export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): Assumption[] {
-  const ir = irOf(files);
-  const open = openPages(ir).length > 0;
-  const shown = (model?: string) =>
-    ir?.pages.some((p) => p.pattern.kind === "crud" && p.pattern.model === model);
-  const unpaged = ir?.pages.some(
-    ({ pattern }) => pattern.kind === "order" && pattern.opening && !shown(pattern.opening.model),
-  );
-  return assumptions.filter(
-    (a) =>
-      !closesSomeDays(`${a.question}\n${a.chosen}`) ||
-      !(open || (unpaged && A_PAGE.test(a.chosen))),
-  );
+  const pages = (irOf(files)?.pages ?? []).map((p) => p.pattern);
+  const orders = pages.flatMap((p) => (p.kind === "order" ? [p] : []));
+  const shown = (model?: string) => pages.some((p) => p.kind === "crud" && p.model === model);
+  return assumptions.filter(({ question, chosen }) => {
+    const said = `${question}\n${chosen}`;
+    if (!closesSomeDays(said)) return true;
+    if (!orders.length) return !ORDERS.test(said);
+    if (orders.some((p) => !p.opening)) return false;
+    return !A_PAGE.test(chosen) || orders.every((p) => shown(p.opening?.model));
+  });
 }
