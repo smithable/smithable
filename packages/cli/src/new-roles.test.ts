@@ -85,7 +85,7 @@ describe("the drafts whose staff could not see what they may change", () => {
     expect(app.grants("staff")).toMatchObject({ read: ["Loaf"], write: ["Loaf"] });
     expect(app.codes).not.toContain("write-without-read");
     expect(app.said).toContain(
-      "May staff see everyone's Loaf records? Yes: staff may change or delete them, so they see them too.",
+      "May staff see everyone's loafs? Yes: staff may change or delete them, so they see them too.",
     );
     expect(app.auth.public.read).toEqual([]);
     expect(modelAccess(app.ir.models[0] as never, app.auth).read.roles).toEqual(["admin", "staff"]);
@@ -122,7 +122,7 @@ describe("the drafts whose staff could not see what they may change", () => {
     expect(app.ir.pages.some((p) => p.pattern.kind === "users")).toBe(true);
     expect(app.grants("staff")).toMatchObject({ read: ["Boat"], write: ["Boat"] });
     expect(app.said).toContain(
-      "Who may join as staff? Only people you invite, since staff may change or delete everyone's Boat records.",
+      "Who may join as staff? Only people you invite, since staff may change or delete everyone's boats.",
     );
     expect(app.options).toContain("Anyone who signs up may join as staff");
     expect(app.closed).toBe(true);
@@ -166,9 +166,7 @@ pages:
     });
     expect(app.files["smithable.auth.yml"]).not.toContain("actions: none");
     expect(app.grants("member")).toEqual({ pages: "all", create: "all" });
-    expect(app.sharing?.chosen).toMatch(
-      / So member may change and delete only their own Loan records\.$/,
-    );
+    expect(app.sharing?.chosen).toMatch(/ So member may change and delete only their own loans\.$/);
     // The answer that opens them names what comes back: what the draft had granted, no more.
     expect(app.sharing?.options).toEqual([
       `${SHARED_ANSWER}, and member may change Loan and run giveBack for everyone`,
@@ -222,9 +220,7 @@ test("per role, as the person answered, the grants stay as they were told", () =
     INVITED,
   );
   const app = build(team, rules, "", "roles");
-  expect(app.sharing?.chosen).toContain(
-    "staff may change every Boat record but reads only their own",
-  );
+  expect(app.sharing?.chosen).toContain("staff may change all boats but sees only their own");
   expect(app.grants("staff")).toMatchObject({ write: ["Boat"], delete: ["Boat"] });
 });
 
