@@ -15,7 +15,7 @@ import {
   ShowBadgesHere,
   startingKind,
 } from "./AiBadge";
-import { api, type PictureStyles, type Project } from "./api";
+import { api, type LookChoices, type PictureStyles, type Project } from "./api";
 import { BADGE_WORDS, KIND_WORDS } from "./badge-words";
 import { openMenuPage as openMenuPageOf } from "./builder/menu-page";
 import {
@@ -32,6 +32,7 @@ import {
 import { SiteHeader } from "./builder/SiteHeader";
 import type { Spec } from "./engine";
 import {
+  areaThemes,
   draftAfterApply,
   draftIsEmpty,
   draftSteps,
@@ -236,6 +237,26 @@ export function LookPanel({
       active = false;
     };
   }, [lookProject, session]);
+  // The themes that suit the app, as the first look had them: on a checkout by its area.
+  const [choices, setChoices] = useState<LookChoices>({});
+  useEffect(() => {
+    let active = true;
+    api.lookChoices(lookProject).then(
+      (result) => active && setChoices(result),
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [lookProject]);
+  const area = spec.ux?.theme.area;
+  const subject = choices.subject ?? (area && humanize(area).toLowerCase());
+  const best =
+    choices.themes ??
+    areaThemes(
+      spec.ux?.theme,
+      project.themes.map((t) => t.name),
+    );
   // The hosted service's licensed styles that can dress every slot; none locally.
   const [licensed, setLicensed] = useState<LicensedStyle[]>([]);
   const slots = pictures?.slots;
@@ -859,6 +880,8 @@ export function LookPanel({
               themes={project.themes}
               preset={draft.preset ?? preset}
               inUse={preset}
+              best={best}
+              {...(subject ? { subject } : {})}
               onChoose={choose}
             />
           </ThemeList>

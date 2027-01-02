@@ -11,6 +11,8 @@ export function ThemeCards({
   themes,
   preset,
   inUse = preset,
+  best,
+  subject,
   onChoose,
   onCustomize,
 }: {
@@ -19,6 +21,10 @@ export function ThemeCards({
   preset: string;
   /** The app's own theme, when another is only tried on. */
   inUse?: string;
+  /** The themes that suit the app, the best first: shown before the rest, the app's own on top. */
+  best?: string[];
+  /** What they suit ("a bakery"). */
+  subject?: string;
   onChoose: (preset: string) => void;
   onCustomize?: (preset: string) => void;
 }) {
@@ -27,13 +33,19 @@ export function ThemeCards({
     ...themes.filter((t) => t.name === inUse),
     ...themes.filter((t) => t.name !== inUse),
   ];
-  return (
-    <ul aria-label="Themes" className="grid grid-cols-2 gap-2">
-      {ordered.map((t) => {
+  const first = best?.length
+    ? [inUse, ...best.filter((name) => name !== inUse)]
+        .slice(0, 3)
+        .flatMap((name) => ordered.filter((t) => t.name === name))
+    : [];
+  const list = (shown: Project["themes"], label: string, wide = false) => (
+    <ul aria-label={label} className="grid grid-cols-2 gap-2">
+      {shown.map((t, i) => {
         const current = t.name === preset;
-        const said = t.name === inUse ? "In use" : current ? "Trying on" : undefined;
+        const said =
+          t.name === inUse ? (wide ? "Chosen" : "In use") : current ? "Trying on" : undefined;
         return (
-          <li key={t.name}>
+          <li key={t.name} className={cx(wide && i === 0 && "sm:col-span-2")}>
             <button
               type="button"
               aria-label={`Use ${humanize(t.name)} theme`}
@@ -77,5 +89,17 @@ export function ThemeCards({
         );
       })}
     </ul>
+  );
+  if (!first.length) return list(ordered, "Themes");
+  return (
+    <>
+      <h4 className="mb-2 text-sm font-medium">Best for {subject ?? "your app"}</h4>
+      {list(first, "Best themes", true)}
+      <h4 className="mb-2 mt-5 text-sm font-medium">More themes</h4>
+      {list(
+        ordered.filter((t) => !first.includes(t)),
+        "More themes",
+      )}
+    </>
   );
 }

@@ -21,23 +21,23 @@ test("welcome stays up when construction finishes before Continue", () => {
   expect(voiceWelcome({ ...project, asMade: false, making: building })).toEqual({
     pending: true,
     visible: true,
-    lookFirst: false,
+    introduced: false,
   });
-  expect(voiceWelcome(project)).toEqual({ pending: true, visible: true, lookFirst: false });
+  expect(voiceWelcome(project)).toEqual({ pending: true, visible: true, introduced: false });
 });
 
-test("Continue unlocks the rest of making and the new look-first sequence", () => {
+test("Continue unlocks the rest of making and the introduced project", () => {
   for (const making of [building, undefined]) {
     expect(voiceWelcome({ ...project, making, completed: "first" })).toEqual({
       pending: false,
       visible: false,
-      lookFirst: true,
+      introduced: true,
     });
   }
   expect(voiceWelcome({ ...project, key: "next", completed: "first" })).toEqual({
     pending: false,
     visible: false,
-    lookFirst: false,
+    introduced: false,
   });
 });
 
@@ -51,7 +51,7 @@ test("build questions and failure take precedence without completing welcome", (
     expect(voiceWelcome({ ...project, making })).toEqual({
       pending: true,
       visible: false,
-      lookFirst: false,
+      introduced: false,
     });
   }
 });
@@ -61,7 +61,7 @@ test("existing projects and the onboarding opt-out retain their existing entry p
     expect(voiceWelcome({ ...project, ...state })).toEqual({
       pending: false,
       visible: false,
-      lookFirst: false,
+      introduced: false,
     });
   }
 });

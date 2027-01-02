@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { skipVoiceWelcome } from "./first-look-checks.mjs";
+import { pastPicker, skipVoiceWelcome } from "./first-look-checks.mjs";
 import { write } from "./studio-fixture.mjs";
 import { openStudioGuide } from "./studio-form-checks.mjs";
 
@@ -91,14 +91,11 @@ export async function checkStudioGuideSpeech(browser, base) {
       await route.fulfill({ response, json: body });
     });
     await page.goto(base);
-    // Smith's overlay first, then the look picker (T2465).
+    // The look picker first, then Smith's overlay (T7173).
+    await pastPicker(page);
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });
     await overlay.getByRole("button", { name: "Skip", exact: true }).click();
     await overlay.waitFor({ state: "detached" });
-    await page
-      .getByRole("dialog", { name: "Choose a look", exact: true })
-      .getByRole("button", { name: "Cancel", exact: true })
-      .click();
     const card = (anchor) => page.locator(`[data-guide-card="${anchor}"]:visible`);
     await card("preview").waitFor({ timeout: 30000 });
     await card("preview").getByText("Preview", { exact: true }).waitFor();

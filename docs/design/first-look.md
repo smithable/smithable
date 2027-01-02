@@ -16,17 +16,25 @@ Only then does the overlay open by itself. An app changed since it was made neve
 itself, in any browser; the browser's own mark (`lookPickerSeen:<app>`) stays as a second guard,
 so the overlay shows once per browser even while the app is still as made.
 
-The two steps:
+What it shows (Johan, 2026-12-31 and 2027-01-02, T7173; it replaced two steps for every app):
 
-1. **Theme.** The shipped themes as cards, the picked set first, in its order. Choosing a card
-   shows it in the preview at once, on the page being looked at, without changing the app. The
-   app's current theme is shown as chosen.
-2. **Pictures.** The image styles this app can have, as cards, each showing three of the app's
-   own pictures in that style, straight from the library. The chosen style is put into the
-   app once, when the look is kept.
+1. **Theme, always.** At most three themes that suit the app on top, the app's own first and marked,
+   every other theme below. Choosing a card shows it in the preview at once, on the page being
+   looked at, without changing the app.
+2. **The kind of pictures, only when it must be asked:** when real photographs that fit are missing.
+   One example of AI pictures that look real, with the badge, one of drawn ones, and "No pictures
+   for now"; nothing is chosen beforehand. On a phone the question takes the whole screen, since
+   nothing in the preview changes with it. Where the pictures are made after the choice it says so,
+   and that they are ready within a few minutes.
+3. Otherwise one line names the pictures in use, and **Change** opens **Looks**, one window with
+   Theme and Pictures: every kind, with the app's own subjects in it, the one in use first.
+
+Which themes suit, whether photographs are missing and the examples are told to Studio by whoever
+runs it (`GET /api/look-choices`, `LookChoices` in `api.ts`). With nothing told, as in a checkout,
+the themes of the app's area come first and nothing is asked.
 
 "Keep this look" makes the changes and closes it. "Cancel" closes it and changes nothing. Then
-Smith's presentation and the guide follow as today. For any app, new or not, Look in the top bar
+Smith's presentation and the guide follow, for a browser's first app and for every later one. For any app, new or not, Look in the top bar
 opens the Look panel beside the preview, without the presentation or the guide. Its theme cards
 try a theme on the same way, and "Apply theme" makes it the app's; closing the panel without it
 takes the tried theme off. Its other settings apply at once.
@@ -83,7 +91,7 @@ scrolled above it.
   page (an empty `smithable:theme-css`). There is nothing to undo, so nothing can undo another
   writer's work.
 - On a wide screen the overlay sits to one side, the preview beside it; on a phone it is a sheet
-  over the lower half.
+  over the lower half, and the question about pictures the whole screen.
 
 ## 4 Step 2: image style
 

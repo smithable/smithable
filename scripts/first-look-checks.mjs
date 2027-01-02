@@ -61,18 +61,19 @@ export async function asNewApp(target) {
 }
 
 /**
- * A new app opens on Smith's overlay, and the first look picker comes once it is closed
- * (T2465). For a check about the picker alone: skip the overlay when it comes first.
+ * A new app opens on the first look picker, and Smith presents the app once it is closed
+ * (T7173). For a check about what comes after: cancel the picker.
  */
-export async function pastOverlay(page) {
-  const overlay = page.getByRole("dialog", { name: /^Smith presents / });
+export async function pastPicker(page, options) {
   const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
-  await overlay.or(picker).first().waitFor();
-  if (await overlay.count()) {
-    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
-    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
-    await overlay.waitFor({ state: "detached" });
-  }
+  await picker.waitFor(options);
+  assert.equal(
+    await page.getByRole("dialog", { name: /^Smith presents / }).count(),
+    0,
+    "Smith presented before the look was chosen",
+  );
+  await picker.getByRole("button", { name: "Cancel", exact: true }).click();
+  await picker.waitFor({ state: "detached" });
 }
 
 /**
@@ -96,7 +97,6 @@ async function checkPickerAlone(browser, base, shot, phone = false) {
     page.locator("[data-window]:visible").evaluateAll((all) => all.map((w) => w.dataset.window));
   try {
     await page.goto(base);
-    await pastOverlay(page);
     const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
     await picker.waitFor();
     // The preview is its own box, not a [data-window]: beside the picker it is all that shows.
@@ -255,26 +255,10 @@ export async function checkFirstLook(browser, base, shot) {
       await asNewApp(context);
       await page.goto(base);
     }
-    // Smith presents the new app first; the picker waits until the overlay is closed (T2465).
+    // The look comes first for every new app; Smith presents it once the picker is closed (T7173).
     const overlay = page.getByRole("dialog", { name: /^Smith presents / });
-    await overlay.waitFor();
-    const openedOn = (await project()).revision;
-    assert.equal(await picker.count(), 0, "the look picker opened over Smith's overlay");
-    // While Smith presents there is nothing to type or say: no box, mic or call; they come with
-    // the app (T2347).
-    assert.equal(
-      await page.getByRole("textbox", { name: "Describe a change, or ask a question" }).count(),
-      0,
-      "the box shows while Smith presents",
-    );
-    assert.equal(
-      await page.getByRole("button", { name: /^(Start call|Mic: )/ }).count(),
-      0,
-      "the mic or the call shows while Smith presents",
-    );
-    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
-    await overlay.waitFor({ state: "detached" });
     await picker.waitFor();
+    const openedOn = (await project()).revision;
     // A change while the picker is open (as the build's own later writes, pictures and starter
     // content, made in T2465's case) moves the revision the page opened on.
     // Studio reads the project again on the change's event, as it does for any change.
@@ -297,8 +281,7 @@ export async function checkFirstLook(browser, base, shot) {
     tell((await asked.json()).revision);
     await reread;
     await picker.getByText("Hi, I’m Smith. Let’s give your app a look.", { exact: true }).waitFor();
-    await picker.getByRole("heading", { name: "Which look feels right?", exact: true }).waitFor();
-    assert.equal(await page.getByRole("dialog", { name: /^Smith presents / }).count(), 0);
+    assert.equal(await overlay.count(), 0, "Smith presented before the look was chosen");
     assert.equal(await page.getByRole("button", { name: "Pictures", exact: true }).count(), 0);
     const current = await picker.getByRole("button", { pressed: true }).getAttribute("aria-label");
     const first = picker.getByRole("list", { name: "Themes", exact: true }).getByRole("button");
@@ -380,8 +363,23 @@ export async function checkFirstLook(browser, base, shot) {
     );
     assert.deepEqual(sent, ["setTheme"], "Keep made other changes than one setTheme");
     const kept = await project();
-    // Keep applied (one setTheme, accepted above): the overlay does not come back after it.
-    assert.equal(await overlay.count(), 0, "Smith's overlay came back after the picker");
+    // Keep applied (one setTheme, accepted above): now Smith presents the app.
+    await overlay.waitFor();
+    // While Smith presents there is nothing to type or say: no box, mic or call; they come with
+    // the app (T2347).
+    assert.equal(
+      await page.getByRole("textbox", { name: "Describe a change, or ask a question" }).count(),
+      0,
+      "the box shows while Smith presents",
+    );
+    assert.equal(
+      await page.getByRole("button", { name: /^(Start call|Mic: )/ }).count(),
+      0,
+      "the mic or the call shows while Smith presents",
+    );
+    await overlay.getByRole("button", { name: "Skip", exact: true }).click();
+    await overlay.waitFor({ state: "detached" });
+    assert.equal(await picker.count(), 0, "the picker came back after Smith's overlay");
     // Look in the toolbar opens the panel beside the preview, independent of the presentation.
     await page.goto(`${base}/?guide=off`);
     const look = page.getByRole("button", { name: "Look", exact: true });

@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { YamlEditor } from "../packages/core/dist/index.js";
-import { pastOverlay, skipVoiceWelcome } from "./first-look-checks.mjs";
+import { skipVoiceWelcome } from "./first-look-checks.mjs";
 import { P } from "./patience.mjs";
 import { checkPorts } from "./ports.mjs";
 import { stop, studioEnv } from "./studio-fixture.mjs";
@@ -84,6 +84,7 @@ async function pictureLibrary() {
       entries,
       styles: ["lifelike", "pastel", "ink-wash"].map((id) => ({
         id,
+        kind: id === "lifelike" ? "ai-realistic" : "ai-drawn",
         generated: true,
         ...(id === "ink-wash" ? { washHue: 300 } : {}),
         words: {
@@ -200,9 +201,8 @@ export async function checkPicturePicker(port = 5840) {
         await picker.getByLabel("Image type", { exact: true }).waitFor();
         return { context, page, picker };
       }
-      await pastOverlay(page);
       const picker = page.getByRole("dialog", { name: "Choose a look", exact: true });
-      await picker.getByRole("button", { name: "Next: Pictures", exact: true }).waitFor();
+      await picker.getByRole("button", { name: "Change", exact: true }).waitFor();
       return { context, page, picker };
     };
     const requests = [];
@@ -212,40 +212,77 @@ export async function checkPicturePicker(port = 5840) {
       if (new URL(request.url()).pathname === "/api/op") requests.push(request.postDataJSON());
     });
     await opened.picker.locator('button[aria-pressed="false"]').first().click();
-    await opened.picker.getByRole("button", { name: "Next: Pictures", exact: true }).click();
-    await opened.picker
-      .getByRole("heading", { name: "Choose an image style", exact: true })
+    // Without the service's word that photographs are missing nothing is asked: Change opens Looks.
+    await opened.picker.getByRole("button", { name: "Change", exact: true }).click();
+    await page
+      .locator(".first-look")
+      .getByRole("heading", { name: "Looks", exact: true })
       .waitFor();
-    const pastel = opened.picker.getByRole("button", { name: "Use Pastel pictures", exact: true });
+    opened.picker = page.locator(".first-look");
+    const pastel = opened.picker.getByRole("button", { name: /AI pictures that are drawn/ });
     assert.equal(await pastel.locator("img").count(), 3);
     // The previews come through Studio (T951), so they load for a hosted owner too.
     await page.waitForFunction(() =>
-      [...document.querySelectorAll('button[aria-label="Use Pastel pictures"] img')].every(
+      [...document.querySelectorAll(".first-look ul img")].every(
         (img) =>
           img.complete && img.naturalWidth > 0 && new URL(img.src).origin === location.origin,
       ),
     );
-    assert.equal(
-      await opened.picker
-        .getByRole("button", { name: "Use Ink wash pictures", exact: true })
-        .count(),
-      0,
-    );
     await pastel.getByText("1 of your own picture stays.", { exact: true }).waitFor();
     await pastel.click();
+    // Ink wash misses a picture of this app: the kind has one style, so none is offered beside it.
+    assert.equal(
+      await opened.picker.getByRole("button", { name: "Ink wash", exact: true }).count(),
+      0,
+    );
     assert.equal(requests.filter((r) => r.name === "setPictureStyle").length, 0);
     await opened.picker.getByRole("button", { name: "Cancel", exact: true }).click();
     await opened.picker.waitFor({ state: "detached" });
     assert.deepEqual(requests, [], "a tried theme or style wrote something");
     assert.equal(readFileSync(join(dir, "smithable.ux.yml"), "utf8"), openingUx);
     await opened.context.close();
+    // Photographs are missing, says whoever runs Studio: the question is a phone's whole screen.
+    const phone = await browser.newContext({ viewport: { width: 390, height: 664 } });
+    await skipVoiceWelcome(phone);
+    await phone.route("**/api/look-choices?*", (route) =>
+      route.fulfill({
+        json: {
+          photographs: "missing",
+          examples: ["ai-realistic", "ai-drawn"].map((kind) => ({
+            kind,
+            src: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+            alt: kind,
+          })),
+        },
+      }),
+    );
+    page = await phone.newPage();
+    await page.goto(base);
+    await page.getByRole("button", { name: "Next: pictures", exact: true }).click();
+    const question = page.getByRole("dialog", { name: "Choose the pictures", exact: true });
+    assert.deepEqual(
+      await question.boundingBox(),
+      { x: 0, y: 0, width: 390, height: 664 },
+      "the question is not the phone's whole screen",
+    );
+    for (const answer of [
+      /AI pictures that look real/,
+      /AI pictures that are drawn/,
+      /^No pictures for now/,
+    ]) {
+      const box = await question.getByRole("button", { name: answer }).boundingBox();
+      const foot = await question.getByRole("button", { name: "Back", exact: true }).boundingBox();
+      assert.ok(box && foot && box.y + box.height <= foot.y, `${answer} is not in sight`);
+    }
+    await phone.close();
     // The library advances after cards were read. Keep must use the shown v1 pictures once.
     opened = await open(true);
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/op") requests.push(request.postDataJSON());
     });
-    await opened.picker.getByRole("button", { name: "Next: Pictures", exact: true }).click();
-    await opened.picker.getByRole("button", { name: "Use Pastel pictures", exact: true }).click();
+    await opened.picker.getByRole("button", { name: "Change", exact: true }).click();
+    opened.picker = page.locator(".first-look");
+    await opened.picker.getByRole("button", { name: /AI pictures that are drawn/ }).click();
     library.advance();
     const response = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/op",
@@ -264,6 +301,9 @@ export async function checkPicturePicker(port = 5840) {
     const manual = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/op",
     );
+    await opened.picker
+      .getByLabel("Kind of pictures", { exact: true })
+      .selectOption({ label: "AI pictures that look real" });
     await opened.picker
       .getByLabel("Image type", { exact: true })
       .selectOption({ label: "Lifelike" });
@@ -284,6 +324,9 @@ export async function checkPicturePicker(port = 5840) {
     const failed = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/op",
     );
+    await opened.picker
+      .getByLabel("Kind of pictures", { exact: true })
+      .selectOption({ label: "AI pictures that are drawn" });
     await opened.picker.getByLabel("Image type", { exact: true }).selectOption({ label: "Pastel" });
     assert.equal((await (await failed).json()).ok, false);
     await opened.picker.getByRole("alert").waitFor();
