@@ -1,5 +1,6 @@
 import { kitSources } from "@smithable/adapter-tanstack";
 import { expect, test, vi } from "vitest";
+import { rawErrorsAsPage } from "./preview-answer.js";
 import {
   BADGES_HIDDEN,
   framedLocally,
@@ -1155,11 +1156,16 @@ test("on a host the preview takes Studio's token on every request, requests and 
   try {
     process.env.SMITHABLE_PREVIEW_TOKEN_SHA256 = digest;
     smithableEditor({ token: true }).configureServer(dev);
-    expect(registered.length).toBe(4);
+    expect(registered.length).toBe(5);
     expect(typeof registered[0]).toBe("function");
     registered.length = 0;
     smithableEditor().configureServer(dev);
-    expect(registered).toEqual([framedLocally, picturesSandboxed, "/__smithable/settled"]);
+    expect(registered).toEqual([
+      framedLocally,
+      picturesSandboxed,
+      rawErrorsAsPage,
+      "/__smithable/settled",
+    ]);
     registered.length = 0;
     delete process.env.SMITHABLE_PREVIEW_TOKEN_SHA256;
     smithableEditor({ token: true }).configureServer(dev);
@@ -1635,6 +1641,95 @@ test("requests that load modules in a circle are answered when files change or t
     expect([seed, await run(seed, "emptied", true)]).toEqual([seed, "answered"]);
   // Without it Vite still hangs: when this fails, Vite has its own fix.
   expect(await run(12, "file", false)).toBe("hangs");
+});
+
+test("a request that needs the router while it loads gets it whole (T7326)", async () => {
+  const { createRequire } = await import("node:module");
+  const studio = createRequire(new URL("../../../apps/studio/package.json", import.meta.url));
+  const { ESModulesEvaluator, ModuleRunner } = await import(studio.resolve("vite/module-runner"));
+  const { moduleRunnerTransform } = await import(studio.resolve("vite"));
+  // TanStack Start's shape: the handler fetches the router at a request, and the router's pages use
+  // the library the handler is in.
+  const files: Record<string, string> = {
+    "/handler":
+      'import "/library"; export const answer = async () => (await import("/router")).getRouter();',
+    "/library": "export {};",
+    "/circle": 'import { back } from "/back"; await back();',
+    "/back": 'export const back = () => import("/circle");',
+    // What a module starts while it loads, and that goes on when it has loaded, asks from outside.
+    "/later":
+      'import "/slow"; const own = "whole"; export const read = () => own; export const again = new Promise((r) => globalThis.laterT7326.push(r)).then(() => import("/later")).then((m) => m.read());',
+    "/slow": "export {};",
+    "/router":
+      'import "/handler"; import "/page"; const listed = "whole"; export function getRouter() { return listed; }',
+    "/page": "export {};",
+  };
+  const run = async (guarded: boolean) => {
+    let go = () => {};
+    let reached = false;
+    const page = new Promise<void>((r) => {
+      go = r;
+    });
+    const begun: (() => void)[] = [];
+    vi.stubGlobal("laterT7326", begun);
+    let slow: Promise<void> | undefined;
+    let slowly = false;
+    const runner = new ModuleRunner(
+      {
+        hmr: { logger: false },
+        sourcemapInterceptor: false,
+        transport: {
+          connect: () => {},
+          async invoke({ data }: { data: { name: string; data: [string] } }) {
+            if (data.name === "getBuiltins") return { result: [] };
+            const [url] = data.data;
+            if (url === "/slow") {
+              slowly = slow !== undefined;
+              await slow;
+            }
+            if (url === "/page") {
+              reached = true;
+              await page;
+            }
+            const code = (await moduleRunnerTransform(files[url], null, url, files[url])).code;
+            return { result: { code, file: url, id: url, url, invalidate: false } };
+          },
+        },
+      },
+      new ESModulesEvaluator(),
+    );
+    if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    // A module that waits, while it loads, for an import of itself: a true circle, never a wait.
+    await runner.import("/circle");
+    // It loads again when what it began the first time goes on.
+    const { again } = await runner.import("/later");
+    let end = () => {};
+    slow = new Promise<void>((r) => {
+      end = r;
+    });
+    for (const url of ["/later", "/slow"])
+      runner.evaluatedModules.invalidateModule(runner.evaluatedModules.getModuleById(url));
+    const next = runner.import("/later");
+    await vi.waitFor(() => expect(slowly).toBe(true));
+    begun[0]?.();
+    const late = again.catch((e: Error) => e.message);
+    await Promise.race([late, new Promise((r) => setTimeout(r, 200))]);
+    end();
+    await next;
+    expect(await late).toMatch(guarded ? "whole" : /read is not a function/);
+    vi.unstubAllGlobals();
+    // The router is loading, and has loaded the handler on its way.
+    const router = runner.import("/router");
+    await vi.waitFor(() => expect(reached).toBe(true));
+    const answer = (await runner.import("/handler")).answer().catch((e: Error) => e.message);
+    await Promise.race([answer, new Promise((r) => setTimeout(r, 200))]);
+    go();
+    await router;
+    return answer;
+  };
+  expect(await run(true)).toBe("whole");
+  // Without it Vite still hands out the half: when this fails, Vite has its own fix.
+  expect(await run(false)).toMatch(/Cannot access 'listed' before initialization/);
 });
 
 test("a module changed while it loads is new for the next request (T4840)", async () => {

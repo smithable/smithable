@@ -32,6 +32,7 @@ export {
 export { holdFullReloads, listPerRound, reloadServer, unseen } from "./preview-reload.js";
 export { BADGES_HIDDEN, RUNTIME } from "./preview-runtime.js";
 
+import { rawErrorsAsPage } from "./preview-answer.js";
 import {
   framedLocally,
   guardUpgrades,
@@ -243,6 +244,7 @@ export function smithableEditor(
       }
       // Last of the headers, so a picture's policy is the one sent.
       server.middlewares.use(picturesSandboxed);
+      server.middlewares.use(rawErrorsAsPage);
       listPerRound(server);
       if (options.holdUpdates) holdFullReloads(server);
       const routesListed = keepRoutesListed(server, dir);
