@@ -38,6 +38,8 @@ interface App {
   auth: AuthIR;
   /** A kind of record, and a field or a choice of it, in the words the app shows. */
   word: (model: ModelIR, field?: string) => string;
+  /** An action's button, as it reads. */
+  button: (action: string) => string;
 }
 
 interface Offer {
@@ -64,7 +66,8 @@ function appOf(files: ProjectFiles): App | undefined {
     const label = field ? said?.fields[field]?.label : said?.label;
     return lowerLabel(label ?? humanize(field ?? model.name));
   };
-  return { ir, auth, word };
+  const button = (action: string) => content?.actions[action]?.label ?? humanize(action);
+  return { ir, auth, word, button };
 }
 
 /** The roles between the administrators and nobody: those a grant changes anything for. */
@@ -88,10 +91,15 @@ const granting = (role: RoleIR, what: "read" | "create" | "actions", names: stri
 /** Whether anyone at all gets the role by signing up. */
 const joins = ({ auth }: App, { name }: RoleIR) => name === auth.defaultRole && anyoneJoins(auth);
 
-/** What a record shows beside its name; a list on it holds records with a rule of their own. */
+/**
+ * What a record shows beside a plain name; a name that is an e-mail or a long text is shown too. A
+ * list on it holds records with a rule of their own.
+ */
 const beside = (model: ModelIR): FieldIR[] =>
   model.fields.filter(
-    (f) => f.name !== titleField(model) && !(f.type.kind === "relation" && f.type.many),
+    ({ name, type }) =>
+      !(type.kind === "relation" && type.many) &&
+      !(name === titleField(model) && type.kind === "scalar" && type.name === "string"),
   );
 const PLAIN = ["int", "decimal", "bool", "date", "datetime", "picture", "pictures"];
 /**
@@ -99,17 +107,28 @@ const PLAIN = ["int", "decimal", "bool", "date", "datetime", "picture", "picture
  * numbers, days and pictures. Told by the fields' types, never by what they are called: an address
  * has no type of its own, so any short text beside the name may be one.
  */
-const harmless = (model: ModelIR): boolean => {
-  const name = model.fields.find((f) => f.name === titleField(model));
-  return (
-    (!name || (name.type.kind === "scalar" && name.type.name === "string")) &&
-    beside(model).every(({ type }) =>
-      type.kind === "scalar"
-        ? PLAIN.includes(type.name)
-        : type.kind === "choice" || (type.kind === "relation" && type.model !== USER_MODEL),
-    )
+const harmless = (model: ModelIR): boolean =>
+  beside(model).every(({ type }) =>
+    type.kind === "scalar"
+      ? PLAIN.includes(type.name)
+      : type.kind === "choice" || (type.kind === "relation" && type.model !== USER_MODEL),
   );
-};
+
+const standard = (ir: SpecIR, model: ModelIR): StandardActionIR[] =>
+  ir.actions.filter((a): a is StandardActionIR => !a.custom && a.on === model.name);
+
+/** What a role holds on everyone's records of a kind and can use once it sees them, in words. */
+function held({ ir, auth, button }: App, { name, grants }: RoleIR, model: ModelIR, but?: string) {
+  const access = modelAccess(model, auth);
+  const may = (action: string) =>
+    grants === "all" || grants.actions === "all" || !!grants.actions?.includes(action);
+  const buttons = standard(ir, model).filter((a) => a.name !== but && may(a.name));
+  return [
+    ...(access.write.roles.includes(name) ? ["change it"] : []),
+    ...(access.delete.roles.includes(name) ? ["delete it"] : []),
+    ...buttons.map((a) => `use "${button(a.name)}" on it`),
+  ];
+}
 
 /** What a role must see to add a record of `model`, asked; whether or not it may add one now. */
 function choosing(app: App, role: RoleIR, model: ModelIR): (Offer & { free: boolean }) | undefined {
@@ -122,7 +141,8 @@ function choosing(app: App, role: RoleIR, model: ModelIR): (Offer & { free: bool
   const one = article(word(model));
   const whole = kinds.map((kind) => {
     const fields = beside(kind).map((f) => word(kind, f.name));
-    return `every ${word(kind)} whole${fields.length ? `, with its ${listed(fields)}` : ""}`;
+    const then = held(app, role, kind);
+    return `every ${word(kind)} whole${fields.length ? `, with its ${listed(fields)}` : ""}${then.length ? `, and may ${listed(then)}` : ""}`;
   });
   return {
     question: `To add ${one}, ${name} chooses ${listed(kinds.map((k) => article(word(k))))}, and so sees ${listed(whole)}. Is that fine?`,
@@ -136,12 +156,9 @@ function choosing(app: App, role: RoleIR, model: ModelIR): (Offer & { free: bool
       ),
       ...granting(role, "create", [model.name]),
     ],
-    free: kinds.every(harmless) && !joins(app, role),
+    free: kinds.every((k) => harmless(k) && !held(app, role, k).length) && !joins(app, role),
   };
 }
-
-const standard = (ir: SpecIR, model: ModelIR): StandardActionIR[] =>
-  ir.actions.filter((a): a is StandardActionIR => !a.custom && a.on === model.name);
 
 /**
  * Whether a model has someone responsible: a person chosen for a record, who neither owns it nor
@@ -162,16 +179,22 @@ const assigned = (ir: SpecIR, model: ModelIR): boolean =>
       ),
   );
 
-/** The action that brings a record to the last of its stages, and that stage in words. */
+/**
+ * The action that brings a record to the last of its stages, and that stage in words. Only one that
+ * does no more than is said: beside the stage it may put the time, or whoever presses it.
+ */
 function finishing({ ir }: App, model: ModelIR): { action: string; stage: string } | undefined {
-  for (const action of standard(ir, model)) {
-    if (action.merge || action.split || action.copy) continue;
-    for (const value of action.set) {
-      const type = model.fields.find((f) => f.name === value.field)?.type;
-      const last = type?.kind === "choice" ? type.values.at(-1) : undefined;
-      if (last !== undefined && "value" in value && value.value === last)
-        return { action: action.name, stage: lowerLabel(humanize(last)) };
-    }
+  for (const { name, set, add, asksRequired, merge, split, copy } of standard(ir, model)) {
+    if (merge || split || copy || add?.length || asksRequired?.length) continue;
+    const rest = set.filter(
+      (v) => !("me" in v || ("text" in v && /^(NOW|TODAY)\(\)$/.test(v.text))),
+    );
+    const [value] = rest;
+    if (rest.length !== 1 || !value || !("value" in value)) continue;
+    const type = model.fields.find((f) => f.name === value.field)?.type;
+    const last = type?.kind === "choice" ? type.values.at(-1) : undefined;
+    if (last !== undefined && value.value === last)
+      return { action: name, stage: lowerLabel(humanize(last)) };
   }
   return undefined;
 }
@@ -191,15 +214,22 @@ function seeing(app: App, role: RoleIR, model: ModelIR): Offer | undefined {
   // Where anyone may sign up, those who join are its customers, and its own people do the work.
   if (joins(app, role) || !assigned(ir, model)) return undefined;
   const read = readAccess(model, ir.models, auth);
-  if (read.public || read.roles.includes(name)) return undefined;
+  if ((read.public && !read.where) || read.roles.includes(name)) return undefined;
   if (!ir.pages.some((p) => pageModels(p).includes(model.name) && roleOpens(p, auth, name)))
     return undefined;
   const ends = role.actionsNone ? undefined : finishing(app, model);
   const adds = modelAccess(model, auth).create.roles.includes(name);
   const more = along(app, name, model).map((m) => `every ${word(m)} of it`);
+  const then = [
+    ...held(app, role, model, ends?.action),
+    ...(ends ? [`mark it as ${ends.stage}`] : []),
+  ];
+  const own = [...(adds ? ["those they added"] : []), ...(read.where ? ["those open to all"] : [])];
   return {
-    question: `May ${name} see every ${word(model)}${more.length ? `, with ${listed(more)},` : ""}${ends ? ` and mark it as ${ends.stage}` : ""}?`,
-    chosen: `${adds ? "Only those they added" : "No"}: ${article(word(model))} that is only assigned to them is not in their list.`,
+    question: more.length
+      ? `May ${name} see every ${word(model)}, with ${listed(more)}${then.length ? `, and ${listed(then)}` : ""}?`
+      : `May ${name} ${listed([`see every ${word(model)}`, ...then])}?`,
+    chosen: `${own.length ? `Only ${listed(own)}` : "No"}: ${article(word(model))} that is only assigned to them is not in their list.`,
     yes: "Yes, all of them",
     operations: [
       ...granting(role, "read", [model.name]),
@@ -230,17 +260,25 @@ export function settledChoosing(
   const assumptions: Assumption[] = [];
   let next = files;
   const first = appOf(files);
-  for (const { name } of first ? granted(first) : [])
-    for (const { name: kind } of first?.ir.models ?? []) {
-      // Read again each time: what one record's adding opened may be what the next one needs.
+  const pairs = (first ? granted(first) : []).flatMap(({ name }) =>
+    (first?.ir.models ?? []).map((m) => ({ name, kind: m.name })),
+  );
+  // Read again each time, and gone round until nothing changes: what one record's adding opened, or
+  // lost, may be what another one needs. Each step adds a reading or takes an adding, so it ends.
+  for (let before: ProjectFiles | undefined; before !== next; ) {
+    before = next;
+    for (const { name, kind } of pairs) {
       const app = appOf(next);
       const role = app?.auth.roles.find((r) => r.name === name);
       const model = app?.ir.models.find((m) => m.name === kind);
       if (!app || !role || !model || role.grants === "all") continue;
-      if (!modelAccess(model, app.auth).create.roles.includes(name)) continue;
+      const adding = modelAccess(model, app.auth).create;
+      if (!adding.roles.includes(name)) continue;
       const offer = choosing(app, role, model);
       if (!offer) continue;
       const free = offer.free && !answered;
+      // What visitors may add too is not the role's to lose: validate says what it lacks.
+      if (!free && adding.public) continue;
       const { create } = role.grants;
       const kept = (create === "all" ? app.ir.models.map((m) => m.name) : (create ?? [])).filter(
         (m) => m !== kind,
@@ -250,6 +288,7 @@ export function settledChoosing(
       next = result.files;
       if (!free) assumptions.push(asked(offer));
     }
+  }
   const app = answered ? undefined : appOf(next);
   for (const role of app ? granted(app) : [])
     for (const model of app?.ir.models ?? []) {
@@ -264,9 +303,9 @@ export function offeredChoosing(files: ProjectFiles, request: string): Steps | u
   // Most requests are none: the app is read only for one that could be.
   const app = request.includes("? Yes, ") ? appOf(files) : undefined;
   if (!app) return undefined;
-  for (const role of granted(app))
-    for (const model of app.ir.models)
-      for (const offer of [choosing(app, role, model), seeing(app, role, model)])
-        if (offer && request.trim() === `${offer.question} ${offer.yes}`) return offer.operations;
-  return undefined;
+  const meant = granted(app)
+    .flatMap((role) => app.ir.models.flatMap((m) => [choosing(app, role, m), seeing(app, role, m)]))
+    .filter((offer) => offer && request.trim() === `${offer.question} ${offer.yes}`);
+  // Two kinds of the same name: which one was meant is not to be guessed.
+  return meant.length === 1 ? meant[0]?.operations : undefined;
 }

@@ -9,7 +9,7 @@ import {
 } from "@smithable/core";
 import { expect, test } from "vitest";
 import { proposeByRule } from "./propose.js";
-import { settledChoosing } from "./role-choosing.js";
+import { offeredChoosing, settledChoosing } from "./role-choosing.js";
 
 /** The walk's maintenance list, its houses with these fields beside the name. */
 const app = (
@@ -184,4 +184,80 @@ test("records that belong to an issue come along with it, and the question names
   expect(settle({ ...files, spec }).asks).toEqual([
     "May worker see every issue, with every note of it, and mark it as done?",
   ]);
+});
+
+test("the question names all that the yes opens, and a button that does more is not offered", () => {
+  const asks = (files: ProjectFiles) => settle(files).asks;
+  const plain = app("");
+  const done = (set: string, more = "") => ({
+    ...plain,
+    spec: plain.spec
+      .replace("set: { status: done }", `set: { status: done${set} }${more}`)
+      .replace("status: open |", "payment: no | approved, doneAt: datetime, status: open |")
+      .replace("pages:", "  Bill: { fields: { title: string!, issue: Issue } }\npages:"),
+  });
+  expect(asks(done(", doneAt: NOW()"))).toEqual([ISSUES]);
+  const only = ["May worker see every issue?"];
+  expect(asks(done(", payment: approved"))).toEqual(only);
+  expect(asks(done("", ", add: { Bill: { title: Repair } }"))).toEqual(only);
+  // What the role holds already, and can use on everyone's once it sees them.
+  const worker = "pages: [issues], create: [Issue], actions: [reopen]";
+  expect(asks(app("", { worker }))).toEqual([
+    'May worker see every issue, use "Reopen" on it and mark it as done?',
+  ]);
+  expect(asks(app("", { worker: "pages: [issues], create: [Issue], write: [House]" }))).toContain(
+    "To add an issue, worker chooses a house, and so sees every house whole, and may change it. Is that fine?",
+  );
+});
+
+test("a name that is a long text is shown too, so the question names it", () => {
+  const files = app("notes: text!");
+  const spec = files.spec.replace("House: { fields: { name: string!, ", "House: { fields: { ");
+  expect(spec).not.toBe(files.spec);
+  expect(settle({ ...files, spec }).asks[0]).toBe(
+    "To add an issue, worker chooses a house, and so sees every house whole, with its notes. Is that fine?",
+  );
+});
+
+test("an adding that is taken away is counted for what needed it, in whatever order they stand", () => {
+  // Houses stand before issues, and issues need them: the other way round, and both are found too.
+  for (const estateFirst of [true, false]) {
+    const files = app("notes: text", { worker: "pages: [issues], create: [Issue, House]" });
+    const estate = "  Estate: { fields: { name: string!, notes: text } }\n";
+    const needs = files.spec.replace("notes: text }", "notes: text, estate: Estate! }");
+    const [, house] = /^( {2}House: .*\n)/m.exec(needs) ?? [];
+    const spec = estateFirst
+      ? needs.replace("models:\n", `models:\n${estate}`)
+      : needs.replace(house as string, "").replace("pages:", `${house}${estate}pages:`);
+    const { may: now, asks } = settle({ ...files, spec });
+    expect(now).toMatchObject({ adds: false, house: false, told: false });
+    expect(asks.slice(0, 2)).toEqual([
+      "To add a house, worker chooses an estate, and so sees every estate whole, with its notes. Is that fine?",
+      "To add an issue, worker chooses a house, and so sees every house whole, with its notes and estate. Is that fine?",
+    ]);
+  }
+});
+
+test("records that are open to all only in part are still asked about", () => {
+  const files = app("");
+  const auth = `${files.auth}public: { pages: [issues], read: [House, Issue: { where: { status: done } }] }\n`;
+  const { asks, assumptions } = settle({ ...files, auth });
+  expect(asks).toEqual([ISSUES]);
+  expect(assumptions[0]?.chosen).toMatch(/^Only those they added and those open to all: /);
+});
+
+test("a yes that two kinds of record fit is not guessed at", () => {
+  const files = settle(app()).files;
+  const spec = files.spec.replace(
+    "pages:",
+    "  Fault: { fields: { title: string!, house: House! } }\npages:",
+  );
+  const said = {
+    ...files,
+    spec,
+    content: "smithableContent: 0.1\nmodels: { Fault: { label: Issue } }\n",
+  };
+  const request = `${HOUSE} Yes, worker sees them and may add an issue`;
+  expect(offeredChoosing(files, request)).toHaveLength(2);
+  expect(offeredChoosing(said, request)).toBeUndefined();
 });
