@@ -39,15 +39,20 @@ const opens: Assumption = {
   chosen: "No, anyone may order",
   options: ["Yes"],
 };
+/** What the model was told. */
+let asked = "";
 async function drafted(operations: object[], assumptions = [opens]) {
   const provider = {
     name: "fake",
-    complete: async () => ({
-      text: JSON.stringify({ operations, assumptions }),
-      model: "fake",
-      inputTokens: 1,
-      outputTokens: 1,
-    }),
+    complete: async ({ system }: { system: string }) => {
+      asked = system;
+      return {
+        text: JSON.stringify({ operations, assumptions }),
+        model: "fake",
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    },
   } as unknown as Provider;
   const draft = await draftProjectByOperations({
     description: "A bakery's order form, paid in the shop.",
@@ -82,6 +87,14 @@ test("where the model promises the mail all the same, the app's own line comes a
   };
   const draft = await drafted(bakery(), [promise, opens]);
   expect(draft.assumptions).toEqual([promise, opens, line]);
+});
+
+test("the guidance turns a mail that was asked for to a moment it is sent at, and asks for none of its own", async () => {
+  await drafted(bakery());
+  const said = asked.slice(asked.indexOf("When a visitor adds a record"));
+  expect(said).toMatch(
+    /^When a visitor adds a record, the app does not mail the address typed on it:[^.]* where the description asks that they are told, [^.]*\. Add no mail that the description does not ask for\./,
+  );
 });
 
 test("two such mails are told of in one line", () => {
