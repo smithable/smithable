@@ -439,7 +439,10 @@ function PlanDialog({
                 invalid={wrong}
                 describedBy={`${id}help`}
                 timeZone={app.timeZone}
-                onChange={(value) => setTimes((t) => ({ ...t, [f.name]: String(value) }))}
+                onChange={(value) => {
+                  setWrong(false);
+                  setTimes((t) => ({ ...t, [f.name]: String(value) }));
+                }}
               />
             </div>
           ))}
