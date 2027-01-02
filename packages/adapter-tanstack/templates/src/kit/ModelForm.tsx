@@ -382,12 +382,18 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
 
   /**
    * A field is checked when it is left, with the message saving would give. One left empty is not reported before saving (tabbing past
-   * a field is no mistake), unless it already was.
+   * a field is no mistake), unless it already was. What the server refused stays said while the value
+   * is the one it refused.
    */
   function check(field: FieldUi, current = inputs) {
     const values = storedValues(ui, current, app.timeZone);
     const value = values[field.name];
-    const message = problems(values).messages[field.name];
+    const same = refused && refused.sent[field.name] === current[field.name];
+    const message =
+      problems(values).messages[field.name] ??
+      (same
+        ? wrongFields(ui.fields, refused.error, ui.label, app.timeZone)[field.name]
+        : undefined);
     if ((value === null || value === undefined || value === "") && !errors[field.name]) return;
     if (message && message !== errors[field.name]) announce(`${field.label}: ${message}`);
     setErrors(({ [field.name]: _, ...rest }) =>

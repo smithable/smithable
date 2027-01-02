@@ -827,6 +827,51 @@ test("a field's hint goes while the field is wrong, its help stays", async () =>
   expect(help()).toBe("As on the sign.");
 });
 
+test("what the server refused stays said at its field until the value is another", async () => {
+  const { ModelForm } = (await kitFile("ModelForm")) as { ModelForm: Component };
+  const field = { name: "name", label: "Name", kind: "string", hint: "Ann, say." };
+  const onSubmit = vi.fn().mockRejectedValue(new Error("outside-hours:name"));
+  const draw = () =>
+    render(ModelForm, {
+      ...formProps,
+      ui: { ...recordUi, fields: [field] },
+      schema: { safeParse: (data: unknown) => ({ success: true, data }) },
+      onSubmit,
+    });
+  const said = () =>
+    ["help", "error"].map((part) => {
+      const [shown] = childrenMatching(draw(), (e) =>
+        String(e.props.id).endsWith(`field-name-${part}`),
+      );
+      // An error has its icon first.
+      return [shown?.props.children].flat().at(-1);
+    });
+  const form = () => childrenMatching(draw(), (e) => e.type === "form")[0] as Element;
+  const leave = () => {
+    const box = { getAttribute: () => "name", contains: () => false };
+    (form().props.onBlur as (e: unknown) => void)({ target: { closest: () => box } });
+  };
+  const type = (value: string) => {
+    const [input] = childrenMatching(draw(), (e) => e.props.field === field && !!e.props.onChange);
+    if (!input) throw new Error("no input");
+    (input.props.onChange as (v: string) => void)(value);
+  };
+  vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null });
+  await (form().props.onSubmit as (e: unknown) => unknown)({ preventDefault: vi.fn() });
+  const refused = [undefined, "We are closed then: choose a time when we are open."];
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(said()).toEqual(refused);
+  leave();
+  expect(said()).toEqual(refused);
+  type("Another");
+  leave();
+  expect(said()).toEqual(["Ann, say.", undefined]);
+  // The refused value again: nothing has made it right.
+  type(twoRows[0]?.name as string);
+  leave();
+  expect(said()).toEqual(refused);
+});
+
 test.each([
   {
     file: "ModelForm",
