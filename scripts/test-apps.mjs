@@ -2721,12 +2721,12 @@ async function kioskFlow(dir, base) {
     write(dir, "update dishes set price = 1450 where name = 'Fish soup'");
     await waitFor("mail to staff", () => subjects(before).includes("New order 11"));
     // What was ordered stands in the mail, in short.
-    const told = mails()
+    const mailed = mails()
       .slice(before)
       .map((m) => quotedPrintable(readFileSync(join(outbox, m), "latin1")))
       .find((m) => m.includes("New order 11"));
-    if (!told?.includes("2 × Fish soup"))
-      throw new Error(`the mail to staff does not say what was ordered: ${told}`);
+    if (!mailed?.includes("2 × Fish soup"))
+      throw new Error(`the mail to staff does not say what was ordered: ${mailed}`);
     // And the text to staff's confirmed number: the title line and the link, written to the file
     // outbox (no SMS settings).
     await waitFor("a text to staff", () =>
