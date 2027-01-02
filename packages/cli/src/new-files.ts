@@ -126,6 +126,16 @@ export function withTimeZone(
 }
 
 /**
+ * What the draft says it chose, with the time zone the app gets: a zone the person's browser or
+ * `--timezone` gave stands over the model's guess (withTimeZone), in the words as in the spec.
+ */
+export function inZone(assumptions: Assumption[], zone: string): Assumption[] {
+  const named =
+    /\b(?:Africa|America|Asia|Atlantic|Australia|Europe|Indian|Pacific)\/[A-Za-z_]+(?:[/-][A-Za-z_]+)*/g;
+  return assumptions.map((a) => ({ ...a, chosen: a.chosen.replace(named, zone) }));
+}
+
+/**
  * A new app's look for the kind of app it is, when one is asked for: the area given (written to
  * theme.area), or the starter's own area when only a seed is given, and the first of its looks in
  * areaChoices' order, the same order Studio's picker shows. A body face the files already set is

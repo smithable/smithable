@@ -93,6 +93,7 @@ import {
   defaultAssumptions,
   exampleRecords,
   gitEmail,
+  inZone,
   knownZone,
   named,
   withArea,
@@ -1060,6 +1061,8 @@ async function createApp(
           auth: files["smithable.auth.yml"],
         }),
       ];
+    if (options.timezone && draft.assumptions)
+      draft.assumptions = inZone(draft.assumptions, options.timezone);
     if (!website) options.onDraft?.(files, draft.assumptions);
     websiteAssumptions = draft.assumptions;
     if (draft.assumptions?.length) options.onAssumptions?.(draft.assumptions);
