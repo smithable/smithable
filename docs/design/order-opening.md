@@ -132,3 +132,57 @@ new order apps start with the key and no decisions, following their hours.
 4. The key names a model and requires only choices, times and text.
 5. A custom banner alone cannot protect a pending order. Sharing the rule with
    the transaction also keeps the pickup hint and the refusal consistent.
+
+## From the first draft
+
+An owner says “I also need to be able to close a day when I'm ill”. The first draft
+made a model of closed days and a page to write them on, and did not name the model
+in the order page's `opening`. The owner wrote a closed day, and orders for it came in.
+
+**Nothing is connected by code on a guess.** A rule that looked for closed days in the
+owner's words was built and taken out. Every reading of it found a sentence it took
+wrongly, and the price is high: connecting shows the notes of the winning record to
+every customer, and a log of incidents can have the same four fields. Three things
+take its place.
+
+1. **The model is told how.** The drafting guidance describes `addOrderPage`, and says
+   that a shop which closes on some days, or whose owner wants to be able to close it,
+   gets `setOrder` with `opening: "Opening"`, and no model or page of closed days beside
+   it, since no order goes by those. Smith is told the same for a later request: when an
+   order page names no model, no record stops an order, so never say that one does, and
+   offer to connect it. What Smith reads of an order page says its hours and what closes
+   it, or that nothing does. Tried on three shops that close, twice each, the drafting
+   model made the connection itself every time.
+2. **One last step checks who holds the key.** It runs on the finished draft, in every
+   way of drafting, whoever made the connection, and reads the access rules alone. Where
+   anyone may sign up (`selfSignUp` with no `allowedDomains`) into a default role that
+   may create, write or delete the model's records, the page's `opening` is set to none.
+   The draft then says, as the first of its choices: “Closed days do not stop orders yet,
+   since anyone who signs up could close the shop. Let only staff add, change and delete
+   them, then connect them.” The records and their model stay. `validate` warns of the
+   same three rights in an app that runs, and changes nothing there.
+3. **A person decides the rest.** `validate` notes an order page with no `opening` beside
+   a model that has the shape for one, and offers `setOrder`. The note says that
+   customers will read the text of the record that holds. This is also the way back after
+   step 2, and all that ever happens to a log of incidents.
+
+`setOrder --opening` on a model that is there fits it: the choice may be empty, so that a
+message can stand alone, and the model leaves `public.read`. It refuses one that visitors
+may add to (`public.create`), since records they made would open and close the shop.
+
+What the draft says of itself is not searched for words either. Where step 2 took the
+connection away, its sentence comes first and is pinned. Where no order page names a
+model and nothing was taken away, the guidance alone keeps the draft from promising it.
+
+Left out on purpose:
+
+- Closing sign-up, or taking rights from a role, to keep the connection. Who may sign in
+  and what they may do is the owner's to say, and customers may be meant to sign up.
+- A question to the owner before the draft. The note and the sentence come at the moment
+  there is an app to look at.
+
+Done when these hold: the six saved drafts of shops that close stay connected and
+unchanged by step 2; a draft with open sign-up is not connected and says so, for each of
+the three rights, whoever connected it and in every way of drafting; a log of incidents
+with the four fields is never connected by code, whatever the description says; and in
+one new draft of a shop that closes, run as an app, an order for the closed day is refused.
