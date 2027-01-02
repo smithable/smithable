@@ -103,6 +103,11 @@ test("manual control, ties, optional hours and pickup lead and end", () => {
   // Without weekly hours nothing closes the shop once the plan is over.
   const always = ordering(plans, undefined, at("12:00"), "UTC");
   expect(always.refusal("wanted", at("20:00"))).toBeUndefined();
+  // Opened before the weekly hours, and a plan closes a little sooner: the last time is before it.
+  const sooner = [row(11, "open", "08:00", "10:00"), row(12, "closed", "09:45", "10:00")];
+  expect(ordering(sooner, hours, at("09:00"), "UTC").refusal("wanted", at("11:30"))).toBe(
+    "too-late:wanted:2027-01-01T09:40:00.000Z",
+  );
   // Ten minutes before the end and twenty ahead: no last time is promised that is refused too.
   const ending = ordering([row(3, "open", "08:00", "10:00")], hours, at("09:50"), "UTC", 20);
   expect(ending.refusal("wanted", at("10:30"))).toBe("outside-hours:wanted");
@@ -123,4 +128,48 @@ test("weekly boundaries include midnight and both clock changes in the app zone"
   expect(
     hoursChange({ fri: [[660, 1440]], sat: [[0, 60]] }, at("22:00"), "UTC").toISOString(),
   ).toBe("2027-01-02T01:00:00.000Z");
+});
+
+test("whatever decisions overlap, no time is taken or offered while closed, and none open is called closed", () => {
+  const spans = [
+    ["08:00", "10:00"],
+    ["09:00", "09:30"],
+    ["09:45", "10:00"],
+    ["11:30", "20:00"],
+    ["18:00", "20:00"],
+    ["19:00", "21:00"],
+    ["18:00", null],
+  ] as const;
+  const rows = (id: number) =>
+    spans.flatMap(([from, until]) => [
+      row(id, "open", from, until),
+      row(id, "closed", from, until),
+    ]);
+  const quarter = (i: number) => new Date(+at("08:00") + i * 900_000);
+  for (const first of rows(1))
+    for (const second of rows(2))
+      for (const weekly of [hours, undefined])
+        for (const now of [at("09:00"), at("18:30")]) {
+          // What holds at a time, read plainly: the decision begun last, or else the weekly hours.
+          const isOpen = (time: Date) => {
+            const on = [first, second]
+              .filter((r) => r.from <= time && (!r.until || r.until > time))
+              .sort((a, b) => +b.from - +a.from || b.id - a.id)[0];
+            return on
+              ? on.state === "open"
+              : !weekly || (time >= at("11:00") && time < at("20:00"));
+          };
+          if (!isOpen(now)) continue;
+          const shop = ordering([first, second], weekly, now, "UTC");
+          for (let i = 0; i < 60; i++) {
+            const time = quarter(i);
+            if (time < now) continue;
+            const said: string | undefined = shop.refusal("wanted", time);
+            const seen = JSON.stringify([first, second, !!weekly, now, time, said]);
+            if (!said) expect(isOpen(time) || isOpen(new Date(+time - 60_000)), seen).toBe(true);
+            if (said?.startsWith("outside-hours")) expect(isOpen(time), seen).toBe(false);
+            const offered = said?.split(":").slice(2).join(":");
+            if (offered) expect(shop.refusal("wanted", new Date(offered)), seen).toBeUndefined();
+          }
+        }
 });

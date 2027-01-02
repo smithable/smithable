@@ -59,6 +59,14 @@ export function ordering(
       (decision?.state === "open" && Number(decision.until) === +at);
     return closing && open(new Date(+at - 60_000));
   }
+  /** The last time up to `end` that can be had: `end`, or the last five minutes before a closing. */
+  function last(end: Date): Date | undefined {
+    if (+end < minimum) return undefined;
+    if (pickup(end)) return end;
+    const then = active(new Date(+end - 60_000));
+    const shut = then?.state === "closed" ? then.from : end;
+    return last(new Date(Math.ceil(+shut / 300_000 - 1) * 300_000));
+  }
   function earliest(at: Date) {
     if (pickup(at)) return at;
     const next = !open(at) && change(at);
@@ -87,8 +95,8 @@ export function ordering(
       if (!open(now)) return "order-closed";
       if (!field || !at || (+at >= minimum && pickup(at))) return undefined;
       const early = +at < minimum;
-      if (limit && at > limit && +limit >= minimum && pickup(limit))
-        return `too-late:${field}:${limit.toISOString()}`;
+      const end = limit && at > limit && last(limit);
+      if (end) return `too-late:${field}:${end.toISOString()}`;
       const next = earliest(early ? new Date(Math.ceil(minimum / 300_000) * 300_000) : at);
       return next
         ? `${early ? "too-early" : "outside-hours"}:${field}:${next.toISOString()}`
