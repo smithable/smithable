@@ -415,24 +415,25 @@ export function ModelTable<R extends Row>({
   const amount = others.find((f) => numeric(f.kind));
   const date = others.find((f) => isDate(f.kind));
   const dates = others.filter((f) => isDate(f.kind)).length > 1;
-  const secondary = others.find((f) => f !== status && f !== amount && f !== date);
+  // The card says these by the fields' kinds alone. The model's fields outside the columns count
+  // too where the page names no columns of its own: five default columns may have no room for a
+  // state or a reference declared after the fields around it. Rows carry them all.
+  const under = columns.map((f) => second(f)?.name);
+  const spare = chosen
+    ? []
+    : ui.fields.filter(
+        (f) => !columns.includes(f) && !said.includes(f.name) && !hide.includes(f.name as never),
+      );
+  // Every choice is a badge; one with a field under its value keeps its own line.
+  const states = [...others, ...spare].filter(
+    (f) => f.kind === "choice" && (f === status || (!second(f) && !under.includes(f.name))),
+  );
+  const secondary = others.find((f) => !states.includes(f) && f !== amount && f !== date);
+  // The record this one is about, unless the card shows one already.
+  const reference = [secondary, ...others.map(second)].some((f) => f?.kind === "relation")
+    ? undefined
+    : [...others, ...spare].find((f) => f.kind === "relation" && !under.includes(f.name));
   const description = ui.fields.find((f) => f.name === text);
-  // What the card says beside these, by the fields' kinds alone: the record this one is about,
-  // and, where the page names no columns of its own, the model's other choices, which the five
-  // default columns may have no room for (a state declared after the fields around it).
-  const reference = others.find((f) => f.kind === "relation" && f !== secondary);
-  const states = [
-    ...(status ? [status] : []),
-    ...(chosen
-      ? []
-      : ui.fields.filter(
-          (f) =>
-            f.kind === "choice" &&
-            !columns.includes(f) &&
-            !said.includes(f.name) &&
-            !(hide as string[]).includes(f.name),
-        )),
-  ];
   const phoneTitle =
     ui.fields.find((f) => f.name === ui.titleField && !(hide as string[]).includes(f.name)) ??
     title;
@@ -457,7 +458,7 @@ export function ModelTable<R extends Row>({
   // label, and the field under a column's value as one of its own.
   const told = [
     title,
-    status,
+    ...states,
     amount,
     date,
     secondary,
@@ -803,7 +804,12 @@ export function ModelTable<R extends Row>({
                   )}
                 </div>
                 {standardCard && states.length > 0 && (
-                  <div className={cn("flex shrink-0 flex-col items-end gap-1", wideDetails)}>
+                  <div
+                    className={cn(
+                      "flex shrink-0 flex-col items-end gap-1",
+                      phoneFields && "hidden md:flex",
+                    )}
+                  >
                     {states.map((f) => (
                       <span key={f.name} data-field={f.name}>
                         {cell(f, row)}

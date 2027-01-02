@@ -385,13 +385,14 @@ test("under Users the name heads its row, or the mail address where there is no 
 test("a card says every state and the record it is about, by the fields' kinds (T7339)", async () => {
   const repairs = {
     ...ui,
-    columns: ["name", "photo", "house", "urgency"],
+    columns: ["name", "photo", "urgency", "status"],
     fields: [
       field("name", "string", "Name"),
       field("photo", "string", "Photo"),
-      field("house", "relation", "House"),
       field("urgency", "choice", "Urgency"),
       field("status", "choice", "Status"),
+      field("kind", "choice", "Kind"),
+      field("house", "relation", "House"),
     ],
   };
   const repair = {
@@ -401,13 +402,21 @@ test("a card says every state and the record it is about, by the fields' kinds (
     house: "Bay 3",
     urgency: "Low",
     status: "Done",
+    kind: "Roof",
   };
   const card = async (more: Props = {}) => {
     const { cards } = await table({ ui: repairs, rows: [repair], ...more });
     return text(cards[0] as Element);
   };
-  expect(await card()).toContain("Done");
-  expect(await card()).toContain("Bay 3");
-  // A page that names its own columns shows those choices and no other.
-  expect(await card({ columns: ["name", "urgency"] })).not.toContain("Done");
+  // A card that opens and one that does not, each saying each thing once.
+  for (const more of [{ onOpen: () => {} }, {}])
+    for (const word of ["Low", "Done", "Roof", "Bay 3"])
+      expect((await card(more)).split(word)).toHaveLength(2);
+  // A page that names its own columns shows those and no other.
+  const own = await card({ columns: ["name", "urgency"] });
+  expect(own).not.toContain("Done");
+  expect(own).not.toContain("Bay 3");
+  // A reference already under another value is not said twice.
+  const stacked = await card({ columns: ["name", "photo"], below: { photo: "house" } });
+  expect(stacked.split("Bay 3")).toHaveLength(2);
 });
