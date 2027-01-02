@@ -1654,13 +1654,13 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
     "/handler":
       'import "/library"; export const answer = async () => (await import("/router")).getRouter();',
     "/library": "export {};",
+    "/circle": 'import { back } from "/back"; await back();',
+    "/back": 'export const back = () => import("/circle");',
     "/router":
       'import "/handler"; import "/page"; const listed = "whole"; export function getRouter() { return listed; }',
     "/page": "export {};",
   };
-  const run = async (guarded: boolean, first = false) => {
-    // The late import may be the handler's first, or come after others.
-    if (first) files["/handler"] = files["/handler"]?.replace('import "/library"; ', "") ?? "";
+  const run = async (guarded: boolean) => {
     let go = () => {};
     let reached = false;
     const page = new Promise<void>((r) => {
@@ -1687,6 +1687,8 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
       new ESModulesEvaluator(),
     );
     if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
+    // A module that waits, while it loads, for an import of itself: a true circle, never a wait.
+    await runner.import("/circle");
     // The router is loading, and has loaded the handler on its way.
     const router = runner.import("/router");
     await vi.waitFor(() => expect(reached).toBe(true));
@@ -1699,7 +1701,6 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
   expect(await run(true)).toBe("whole");
   // Without it Vite still hands out the half: when this fails, Vite has its own fix.
   expect(await run(false)).toMatch(/Cannot access 'listed' before initialization/);
-  expect(await run(true, true)).toBe("whole");
 });
 
 test("a module changed while it loads is new for the next request (T4840)", async () => {

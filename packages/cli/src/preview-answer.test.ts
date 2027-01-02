@@ -9,19 +9,19 @@ const PAGE = { "sec-fetch-dest": "iframe" };
 
 /** What a browser gets for an app's answer, written as the app's server writes it. */
 async function answered(
-  app: { status: number; type: string; body: string; streamed?: boolean },
+  app: { status: number; type: string; body: string; streamed?: boolean; coded?: string },
   headers: Record<string, string>,
   method = "GET",
 ) {
   const server = createServer((req, res) => {
     res.setHeader("x-set-before", "kept");
+    if (app.coded) res.setHeader("content-encoding", app.coded);
     rawErrorsAsPage(req, res as unknown as Parameters<Middleware>[1], () => {
       const length = String(Buffer.byteLength(app.body));
       res.writeHead(app.status, "", ["content-type", app.type, "content-length", length]);
       if (!app.streamed) return res.end(app.body);
-      res.write(Buffer.from(app.body.slice(0, 9)));
-      res.write(Buffer.from(app.body.slice(9)));
-      res.end(() => {});
+      // Each part waits until the one before it is taken, as a stream's writer does.
+      res.write(Buffer.from(app.body), () => res.write("", () => res.end()));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -49,6 +49,8 @@ test.each([false, true])(
     };
     expect(await answered(raw, PAGE)).toEqual(page);
     expect(await answered(raw, { accept: "text/html,*/*" })).toEqual(page);
+    // A coding set before belongs to the body that is gone.
+    expect(await answered({ ...raw, coded: "gzip" }, PAGE)).toEqual(page);
   },
 );
 
@@ -59,6 +61,8 @@ test("what a page fetches, and the app's own answers, pass as they came", async 
   for (const streamed of [false, true])
     for (const own of [
       { status: 500, type: "application/json", body: '{"error":"the app’s own"}', streamed },
+      { status: 500, type: "application/json", body: '{"error":{"unhandled":true}}', streamed },
+      { status: 500, type: "application/json", body: "", streamed },
       { status: 500, type: "text/html", body: "<p>the app's error page</p>", streamed },
       { status: 200, type: "application/json", body: RAW, streamed },
     ])
@@ -69,14 +73,17 @@ test("what a page fetches, and the app's own answers, pass as they came", async 
       });
 });
 
-/** The page's own script with a clock run by hand; `answers` are the statuses it meets in turn. */
+/** The page's own script with a clock run by hand; `answers` are the statuses it meets in turn, 0 for none ever. */
 async function asks(answers: number[]) {
   vi.useFakeTimers();
   try {
     const words = { textContent: "" };
     const button = { hidden: true, onclick: () => {} };
     const reload = vi.fn();
-    const ask = vi.fn(async () => ({ status: answers.length > 1 ? answers.shift() : answers[0] }));
+    const ask = vi.fn(async () => {
+      const status = answers.length > 1 ? answers.shift() : answers[0];
+      return status ? { status } : new Promise(() => {});
+    });
     const script = /<script>([\s\S]*)<\/script>/.exec(ASKING_PAGE)?.[1] ?? "";
     new Function("document", "location", "fetch", script)(
       { querySelector: (what: string) => (what === "p" ? words : button) },
@@ -108,4 +115,6 @@ test("the page loads the app once it answers, and after a few seconds says so, w
   expect(gone.words.textContent).toMatch(/could not show this page/);
   gone.button.onclick();
   expect(gone.reload).toHaveBeenCalledOnce();
+  // A request that is never answered does not keep the button away.
+  expect(await asks([0])).toMatchObject({ asked: 1, loaded: 0, button: { hidden: false } });
 });

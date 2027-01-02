@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { statSync } from "node:fs";
 import type { Middleware, UpgradeServer } from "./preview-guard.js";
 
@@ -5,23 +6,20 @@ import type { Middleware, UpgradeServer } from "./preview-guard.js";
 interface Loaded {
   promise?: Promise<unknown>;
   evaluated?: boolean;
+  meta?: { id?: string };
 }
 
 /** The parts of Vite's module runner the plugin uses. */
 export interface Runner {
-  evaluatedModules: {
-    clear(): void;
-    invalidateModule?(module: Loaded): void;
-    getModuleById?(id: string): Loaded | undefined;
-  };
+  evaluatedModules: { clear(): void; invalidateModule?(module: Loaded): void };
   import?(url: string): Promise<unknown>;
-  /** One import of a running module: `stack` is that module's own array, the ids it was loaded through. */
+  /** One import: `stack` is the ids its importer was loaded through, by which Vite sees a circle. */
   cachedRequest?(url: string, module: Loaded, stack?: string[], about?: unknown): Promise<unknown>;
+  /** One module's loading: its code runs in here. */
+  directRequest?(url: string, module: Loaded, stack: string[]): Promise<unknown>;
   /** Where the modules it runs register for hot updates. */
   hmrClient?: object;
 }
-
-type Request = Parameters<NonNullable<Runner["cachedRequest"]>>;
 
 /** The same object with maps of its own: what the original's hold now, or nothing. */
 function ownMaps<T extends object>(original: T, filled: boolean): T {
@@ -121,10 +119,11 @@ export function reloadServer(server: Pick<DevServer, "environments">) {
  * as they are, and when a module that is loading turns out stale, the list in use is emptied: the
  * loads under way end with what they began with, and the next request has the file as it is.
  *
- * And a module that has loaded keeps the names it was loaded through. What it imports later, as
- * TanStack Start's handler does with the router at a request, Vite still takes for a circle when one
- * of those names is loading again, and hands it out half loaded: a page answered a raw error 500
- * (T7326). Nothing waits for a module that has loaded, so such an import is no circle: it waits.
+ * And a module keeps the names it was first loaded through. What it imports later, as TanStack
+ * Start's handler does with the router at a request, Vite still took for a circle when one of those
+ * names was loading again, and handed it out half loaded: a page answered a raw error 500 (T7326).
+ * So the names are those of the modules being loaded in the same chain of calls: none for a
+ * request of its own, which waits; and a true circle, which would wait for itself, is still seen.
  */
 export function listPerRound(server: Pick<DevServer, "environments">) {
   for (const [name, environment] of Object.entries(server.environments ?? {})) {
@@ -133,27 +132,25 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
     if (!runner || !load) continue;
     const modules = runner.evaluatedModules;
     const clear = modules.clear;
-    const request = runner.cachedRequest;
-    const met = new WeakSet<string[]>();
-    const loaded = new WeakSet<string[]>();
-    /** Vite's own, but an import by a module that has loaded begins a stack of its own. */
-    function cachedRequest(this: Runner, ...[url, module, stack, about]: Request) {
-      const importer = stack?.at(-1);
-      if (stack && importer !== undefined && !met.has(stack)) {
-        met.add(stack);
-        const from = this.evaluatedModules.getModuleById?.(importer);
-        const done = () => loaded.add(stack);
-        if (from?.promise && !from.evaluated) from.promise.then(done, done);
-        else done();
-      }
-      const own = stack && loaded.has(stack) ? [] : stack;
-      return (request as NonNullable<typeof request>).call(this, url, module, own, about);
-    }
+    const { cachedRequest, directRequest } = runner;
+    const loading = new AsyncLocalStorage<string[]>();
+    const chains: Partial<Runner> =
+      cachedRequest && directRequest
+        ? {
+            cachedRequest(url, module, _stack, about) {
+              return cachedRequest.call(this, url, module, loading.getStore() ?? [], about);
+            },
+            directRequest(url, module, stack) {
+              const within = [...stack, module.meta?.id ?? url];
+              return loading.run(within, () => directRequest.call(this, url, module, stack));
+            },
+          }
+        : {};
     // The runner as one round's loads see it, with the modules it is fetching for them.
     const begin = (): Runner =>
       Object.assign(Object.create(runner), {
         concurrentModuleNodePromises: new Map(),
-        ...(request ? { cachedRequest } : {}),
+        ...chains,
       });
     let round = begin();
     runner.import = (url) => load.call(round, url);

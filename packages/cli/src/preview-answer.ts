@@ -28,14 +28,20 @@ button { font: inherit; padding: 0.5rem 1rem; }
 const words = document.querySelector("p");
 const button = document.querySelector("button");
 button.onclick = () => location.reload();
-const until = Date.now() + ${ASKING.for};
+let over = false;
+const late = setTimeout(() => {
+  over = true;
+  words.textContent = "The app could not show this page just now. Nothing you have made is lost.";
+  button.hidden = false;
+}, ${ASKING.for});
 const ask = async () => {
   const answered = await fetch(location.href, { cache: "no-store", headers: { accept: "text/html" } })
     .then((r) => r.status < 500, () => false);
-  if (answered) return location.reload();
-  if (Date.now() < until) return setTimeout(ask, ${ASKING.every});
-  words.textContent = "The app could not show this page just now. Nothing you have made is lost.";
-  button.hidden = false;
+  if (answered) {
+    clearTimeout(late);
+    return location.reload();
+  }
+  if (!over) setTimeout(ask, ${ASKING.every});
 };
 setTimeout(ask, ${ASKING.every});
 </script>
@@ -51,42 +57,56 @@ function opensPage(req: GuardedRequest & { method?: string }): boolean {
   return String(req.headers.accept ?? "").includes("text/html");
 }
 
+/** The server's own words for an error nothing caught (h3's), by the first part of its body. */
+function isRaw(part: unknown): boolean {
+  if (typeof part !== "string" && !(part instanceof Uint8Array)) return false;
+  try {
+    return JSON.parse(Buffer.from(part as string).toString())?.unhandled === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * An error the app's server did not catch, such as a file met while it was being changed, is
  * answered as raw JSON. Where a page was asked for, Studio's own page goes out in its place, with
- * the same status; every other answer passes untouched.
+ * the same status. Only the head of a JSON 500 waits, until the first part of its body tells whose
+ * it is; an app's own answer is then written by Node's own functions, as it came.
  */
 export const rawErrorsAsPage: Middleware = (req, res, next) => {
   if (!opensPage(req)) return next();
   const answer = res as unknown as ServerResponse;
-  const { writeHead, end } = answer;
-  const begin = writeHead as (...args: unknown[]) => ServerResponse;
+  const { writeHead, write, end, flushHeaders } = answer;
+  type Call = (...args: unknown[]) => unknown;
+  const begin = writeHead as Call;
   answer.writeHead = ((...head: unknown[]) => {
     const json = /"content-type"[,:]"application\/json/i.test(JSON.stringify(head.slice(1)));
     if (head[0] !== 500 || !json) return begin.apply(answer, head);
-    // Its body tells whether it is the server's own; an app's own JSON goes out as it came.
-    const body: Buffer[] = [];
-    const keep = (part: unknown) => {
-      if (typeof part === "string" || part instanceof Uint8Array) body.push(Buffer.from(part));
-    };
-    answer.write = ((part: unknown) => {
-      keep(part);
-      return true;
-    }) as ServerResponse["write"];
-    answer.end = ((...args: unknown[]) => {
-      keep(args[0]);
-      const raw = Buffer.concat(body);
-      const own = raw.includes('"unhandled":true');
-      if (own)
+    const first = (go: Call) =>
+      ((...args: unknown[]) => {
+        if (!isRaw(args[0])) {
+          Object.assign(answer, { writeHead, write, end, flushHeaders });
+          begin.apply(answer, head);
+          return go.apply(answer, args);
+        }
+        // What is still written of the raw answer goes nowhere, and its writer is told it is done.
+        const rest = (...more: unknown[]) => {
+          const done = more.findLast((arg) => typeof arg === "function") as Call | undefined;
+          if (done) process.nextTick(done);
+          return true;
+        };
+        Object.assign(answer, { writeHead, flushHeaders, write: rest, end: rest });
+        for (const name of ["content-length", "content-encoding"]) answer.removeHeader(name);
         begin.call(answer, 500, {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
         });
-      else begin.apply(answer, head);
-      const done = args.find((arg) => typeof arg === "function") as (() => void) | undefined;
-      // The end Node has of its own writes by itself, not through the one above.
-      return end.call(answer, own ? ASKING_PAGE : raw, "utf8", done);
-    }) as ServerResponse["end"];
+        end.call(answer, ASKING_PAGE, "utf8");
+        return rest(...args);
+      }) as never;
+    answer.write = first(write as Call);
+    answer.end = first(end as Call);
+    answer.flushHeaders = () => {};
     return answer;
   }) as ServerResponse["writeHead"];
   next();
