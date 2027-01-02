@@ -9,9 +9,10 @@ import type { ModelIR } from "@smithable/core";
 // Only the domain makes an address real, so that alone is read and rewritten: an @ and the labels
 // after it, the last starting with two letters ("2 pcs @2.50" is a price). Whatever stands before
 // the @, quoted or accented, stays as written. Not a domain: what follows an @ right after a slash
-// (a profile's link), and what another @ follows, with or without a closing quote (a quoted name).
+// (a profile's link), and what another @ follows. A quoted name before an @ is passed over whole (the
+// first group), so a domain inside it stays too.
 const DOMAIN =
-  /(?<!\/)@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{N}]|"?@)/gu;
+  /((?<![\p{L}\p{N}])"(?:[^"\\\r\n]|\\.)*"(?=@))|(?<!\/)@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)(?![\p{L}\p{M}\p{N}-]|\.[\p{L}\p{N}]|@)/gu;
 const RESERVED = /^(?:[\p{L}\p{M}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
 
 /** The n-th domain that is nobody's: the three reserved ones, then names under the first. */
@@ -58,11 +59,11 @@ export function safeContacts(
   const fold = (domain: string) => domain.normalize("NFC").toLowerCase();
   const domains = new Map<string, string>();
   const used = new Set<string>();
-  for (const [, domain = ""] of JSON.stringify(written ?? null).matchAll(DOMAIN))
+  for (const [, , domain = ""] of JSON.stringify(written ?? null).matchAll(DOMAIN))
     if (RESERVED.test(domain)) used.add(fold(domain));
   let next = 0;
-  const address = (found: string, domain: string) => {
-    if (RESERVED.test(domain)) return found;
+  const address = (found: string, quoted: string | undefined, domain: string) => {
+    if (quoted !== undefined || RESERVED.test(domain)) return found;
     let made = domains.get(fold(domain));
     if (made === undefined) {
       do made = nobodys(next++);

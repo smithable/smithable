@@ -274,7 +274,7 @@ pages:
       fake({
         Note: [
           { note: "https://www.tiktok.com/@anna.smith" },
-          { note: '"sales@mail.firm.se"@other.fi' },
+          { note: '"sales@mail.firm.se team"@other.fi' },
           { note: 'Write to "anna@mail.firm.se".' },
         ],
       }),
@@ -282,7 +282,7 @@ pages:
   });
   expect(drafted.samples.Note).toEqual([
     { note: "https://www.tiktok.com/@anna.smith" },
-    { note: '"sales@mail.firm.se"@example.com' },
+    { note: '"sales@mail.firm.se team"@example.com' },
     { note: 'Write to "anna@example.org".' },
   ]);
 });
