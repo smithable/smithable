@@ -15,6 +15,7 @@ import { DOCUMENT_FILE, documentRoute } from "./document.js";
 import { landingRoute } from "./landing.js";
 import { legalRoute } from "./legal.js";
 import { listRoute } from "./list.js";
+import { withSigns } from "./opening-sign.js";
 import { orderRoute } from "./order.js";
 import { allTrashRoute, detailRoute, newRoute, recordPageRoute, trashRoute } from "./record.js";
 import { usersRoute } from "./users.js";
@@ -48,7 +49,7 @@ export const PAGE_GENERATORS: {
   };
 } = {
   order: {
-    kit: ["src/kit/OrderPage.tsx", "src/kit/hours.ts"],
+    kit: ["src/kit/OrderPage.tsx", "src/kit/hours.ts", "src/kit/opening-refresh.ts"],
     routes: (page, ctx) => ({ "index.tsx": orderRoute(page, ctx) }),
   },
   crud: {
@@ -186,7 +187,10 @@ export const PAGE_GENERATORS: {
  * own (docs/design/page-sections.md §2) gets them from a module beside its route (a "-" file,
  * which is no route), around its own component.
  */
-export function pageRoutes(page: PageIR, ctx: GenContext): Record<string, string> {
+export const pageRoutes = (page: PageIR, ctx: GenContext): Record<string, string> =>
+  withSigns(page, routesWithParts(page, ctx), ctx.ir);
+
+function routesWithParts(page: PageIR, ctx: GenContext): Record<string, string> {
   const generator = PAGE_GENERATORS[page.pattern.kind] as (typeof PAGE_GENERATORS)["crud"];
   const files = generator.routes(page as PageOf<"crud">, ctx);
   const index = files["index.tsx"];

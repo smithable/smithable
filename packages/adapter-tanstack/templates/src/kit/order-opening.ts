@@ -3,7 +3,8 @@
 import { type Hours, openAt, wantedOpen } from "./hours";
 import { dayAfter, instantOf, wallTime } from "./zoned";
 
-interface Opening {
+/** A staff record: a decision to open or close, or without a state a message alone. */
+export interface Opening {
   id: number;
   state: string | null;
   from: Date;

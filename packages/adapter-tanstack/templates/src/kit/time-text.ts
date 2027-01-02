@@ -162,15 +162,24 @@ export function dateText(when: When, shown: DateShown = {}): string {
   return shown.time ? `${date}, ${clockText(when.hour, when.minute)}` : date;
 }
 
-/** On the order page, compare calendar days in the same zone as the displayed clock. */
-export function orderTime(instant: string, asOf: string, appZone?: string): string {
+/** An instant beside another: its clock, and its day when that is today or tomorrow in the zone shown. */
+export function timeBeside(instant: string, asOf: string, appZone?: string) {
   const zone = shownZone(appZone);
   const today = wallTime(new Date(asOf), zone).slice(0, 10);
   const wall = wallTime(new Date(instant), zone);
   const date = wall.slice(0, 10);
   const when = whenOf(wall);
-  const time = clockText(when.hour, when.minute);
-  if (date === today) return w.orderToday(time);
-  if (date === dayAfter(today, 1)) return w.orderTomorrow(time);
+  return {
+    when,
+    time: clockText(when.hour, when.minute),
+    day: date === today ? "today" : date === dayAfter(today, 1) ? "tomorrow" : undefined,
+  } as const;
+}
+
+/** On the order page, compare calendar days in the same zone as the displayed clock. */
+export function orderTime(instant: string, asOf: string, appZone?: string): string {
+  const { when, time, day } = timeBeside(instant, asOf, appZone);
+  if (day === "today") return w.orderToday(time);
+  if (day === "tomorrow") return w.orderTomorrow(time);
   return dateText(when, { weekday: "long", time: true });
 }

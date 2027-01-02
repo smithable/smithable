@@ -10,6 +10,7 @@ const element = () => null;
 vi.mock("react", () => ({
   useState: (v: unknown) => [v, () => {}],
   useEffect: (run: () => void) => run(),
+  useEffectEvent: (run: unknown) => run,
 }));
 vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fragment" }));
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));

@@ -16,6 +16,7 @@ import { moneyText } from "./format";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
 import type { Once } from "./once";
+import { useOpeningRefresh } from "./opening-refresh";
 import { clockText, dateText, orderTime, whenAt } from "./time-text";
 import { w } from "./words";
 
@@ -110,22 +111,7 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   // The tab's basket is read once the page is in the browser: until then, its step is not known.
   const [read, setRead] = useState(false);
   const router = useRouter();
-  useEffect(() => {
-    if (placed || menu.until === undefined) return;
-    const refresh = () => {
-      if (!document.hidden) void router.invalidate();
-    };
-    const poll = window.setInterval(refresh, 30_000);
-    const delay = menu.until ? Date.parse(menu.until) - Date.now() : 0;
-    const timer =
-      delay > 0 ? window.setTimeout(refresh, Math.min(delay + 100, 2_147_483_647)) : undefined;
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.clearTimeout(timer);
-      window.clearInterval(poll);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [menu.until, placed, router]);
+  useOpeningRefresh(placed ? undefined : menu.until, () => router.invalidate());
   // The details are a step in the browser's history, so Back leads to what was chosen.
   // `from` is the record a link came from, chosen as the page opens.
   const search: { step?: string; from?: number } = useSearch({ strict: false });
