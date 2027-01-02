@@ -171,7 +171,12 @@ test("what the draft went with about closed days is kept by the app, or not said
     question: "When can people come?",
     chosen: "Any weekday; the shop closes on some days",
   };
-  const none = await drafted(records, plain, [assumption, visits]);
+  const worded = [
+    "The order page rejects orders on days we are closed",
+    "While the bakery is shut, customers cannot place an order",
+    "Beställningar tas inte emot när det är stängt",
+  ].map((chosen) => ({ ...assumption, chosen }));
+  const none = await drafted(records, plain, [assumption, visits, ...worded]);
   expect(none.assumptions).toMatchObject([{ chosen: visits.chosen }]);
   // A model of that name that is something else: nothing can be connected, so nothing is claimed.
   const taken = await drafted(bakery({ title: "string!", applyBy: "date" }, ["Product"]), plain, [
@@ -238,6 +243,8 @@ test.each([
   ["Staff need to be able to close some days", true],
   ["Vi har öppet mån-fre 11-14 men har stängt vissa dagar, till exempel när vi är sjuka", true],
   ["The order page then stops taking orders for it", true],
+  ["The order page rejects orders on days we are closed", true],
+  ["Inga beställningar på dagar då butiken är stängd", true],
   // Something else that is closed: its records are not the shop's sign.
   ["Staff close private incidents after a few days", false],
   ["We log incidents that are closed for some days", false],

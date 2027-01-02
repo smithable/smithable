@@ -39,9 +39,10 @@ const LEADING = new RegExp(
 );
 const CLOSER = new RegExp(String.raw`(?:^|${B}(?:${SHOP}|and|but|och|men)) *$`, "iu");
 
-// "no orders on closed days", "add a closed period on the Openings page": days, said beside the shop.
+// "no orders on closed days", "add a closed period on the Openings page", "on days we are closed":
+// days, said beside the shop.
 const CLOSED_DAYS = new RegExp(
-  String.raw`${B}(?:closed|closing|stängda?) (?:days?|periods?|dates?|dag(?:ar)?|perioder|period)${E}`,
+  String.raw`${B}(?:closed|closing|stängda?) (?:days?|periods?|dates?|dag(?:ar)?|perioder|period)${E}|${B}(?:days?|dates?|dag(?:ar)?) (?:(?:when|that|som|då|när) )?(?:(?:the|our) )?(?:${SHOP})(?: (?:is|are|am|har|är)|['’](?:re|m))? (?:closed|shut|stängd?t?)${E}`,
   "iu",
 );
 const ABOUT_ORDERS = new RegExp(
@@ -166,10 +167,14 @@ const A_PAGE = new RegExp(`${B}(?<!order )(?:pages?|sida|sidan)${E}`, "iu");
 /** Orders named in a sentence: an app that takes none may close on some days all the same. */
 const ORDERS = /(?<!\p{L})(?:order(?:s|ing)?(?!\p{L})|beställ|ordrar)/iu;
 
+/** Any word of closing, whatever is said with it. */
+const ANY_CLOSING = new RegExp(CLOSING, "iu");
+
 /**
  * The choices a draft names, without one that says a closed day stops orders where none does (no
  * order page, or one that no closing stops), or that it is written on a page of its own where staff
- * write it at the sign above the orders.
+ * write it at the sign above the orders. With no order page at all, or one without hours too,
+ * nothing closed stops an order: there every choice that speaks of both goes, however it is worded.
  */
 export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): Assumption[] {
   const pages = (irOf(files)?.pages ?? []).map((p) => p.pattern);
@@ -177,8 +182,9 @@ export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): As
   const shown = (model?: string) => pages.some((p) => p.kind === "crud" && p.model === model);
   return assumptions.filter(({ question, chosen }) => {
     const said = `${question}\n${chosen}`;
-    if (!closesSomeDays(said)) return true;
-    if (!orders.length) return !ORDERS.test(said);
+    if (!orders.some((p) => p.opening || p.hours) && ORDERS.test(said) && ANY_CLOSING.test(said))
+      return false;
+    if (!closesSomeDays(said) || !orders.length) return true;
     if (orders.some((p) => !p.opening)) return false;
     return !A_PAGE.test(chosen) || orders.every((p) => shown(p.opening?.model));
   });
