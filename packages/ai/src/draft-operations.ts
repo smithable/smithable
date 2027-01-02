@@ -998,13 +998,21 @@ export async function draftProjectByOperations(options: {
         // The first answer's choices; a correction round repeats them or not, it does not matter.
         if (assumptions.length === 0) assumptions = assumptionsOf(answer);
       } catch (error) {
-        if (error instanceof PausedError)
-          return { kind: "failed", message: error.message, paused: error.paused, usage };
+        // A pause keeps a draft by the same rule as any other error, but asks no model again.
+        const paused = error instanceof PausedError ? error.paused : undefined;
         problem = error instanceof Error ? error.message : String(error);
+        const stopped: Draft = {
+          kind: "failed",
+          message: problem,
+          ...(paused ? { paused } : {}),
+          usage,
+        };
+        const kept = (draft: Draft) =>
+          paused ? (draft.kind === "draft" ? { ...draft, paused } : stopped) : draft;
         // The round about a valid draft's flaws failing leaves the draft as it was, and what it
         // lacks is still to be added.
-        if (nextWaiting()) continue;
-        if (told.size > 0 && done.length > seeded) return draftOf(droppedBefore);
+        if (!paused && nextWaiting()) continue;
+        if (told.size > 0 && done.length > seeded) return kept(draftOf(droppedBefore));
         if (done.length > seeded) {
           const applied = { files, done: [...done], refused, unsent, assumptions, businessSubject };
           if (!best) files = mended(files, done);
@@ -1018,10 +1026,11 @@ export async function draftProjectByOperations(options: {
               .filter((r) => !isNotice(r.step) && r.step.op !== "grant")
               .map(droppedText);
             const draft = draftOf([...droppedBefore, ...left]);
-            if (draft.kind === "draft") return draft;
+            if (draft.kind === "draft") return kept(draft);
           }
           unfinished = applied;
         }
+        if (paused) return stopped;
         break;
       }
       const read = operationsOf(answer);
