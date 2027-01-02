@@ -132,8 +132,8 @@
     "Service",
     "A dentist with online booking",
     { "businessSubject": "dentist" },
-    ["dental-checkup-b", "beauty-2-sq"],
-    ["dental-checkup-b", "beauty-2-sq"]
+    ["dental-checkup-b", "dental-chair-b"],
+    ["dental-checkup-b", "dental-chair-b"]
   ],
   [
     "Greenhand",
@@ -276,8 +276,8 @@
     "Service",
     "Clients book a cleaner for their home",
     { "businessSubject": "home cleaning" },
-    [null, "beauty-2-sq"],
-    [null, "beauty-2-sq"]
+    [null, null],
+    [null, null]
   ],
   [
     "Alma",
@@ -300,8 +300,8 @@
     "Service",
     "Book a photographer for your wedding",
     { "businessSubject": "wedding photographer" },
-    ["wedding-flowers-p", "beauty-2-sq"],
-    ["wedding-flowers-p", "beauty-2-sq"]
+    ["wedding-flowers-p", null],
+    ["wedding-flowers-p", null]
   ],
   [
     "Vet",

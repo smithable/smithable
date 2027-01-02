@@ -12,6 +12,7 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
+import { safeContacts } from "./sample-contacts.js";
 
 /** Rows by model name, each a mapping of field names to values as a sample file writes them. */
 export type DraftedSamples = Record<string, Record<string, string | number | boolean>[]>;
@@ -20,6 +21,7 @@ const SYSTEM = `You write sample records for a new web app, so its first preview
 For each model you get its fields, write plausible records a real business of this kind would have: real-sounding names, prices, dates and descriptions, varied, never numbered placeholders ("Item 1", "Dish 8").
 Write every text in the language of the app's texts (its name and labels, else the description's).
 A reference names a record of the other model by the field its description names, exactly as you wrote it there. Dates are YYYY-MM-DD, dates with times YYYY-MM-DD HH:MM, money is an amount (24.5).
+Only a field of type email or phone holds an e-mail address or a telephone number: write none in any other field.
 Answer with JSON only.`;
 
 /** A field the sample file can hold that a person would fill in; undefined when it cannot. */
@@ -214,6 +216,7 @@ ${lines.join("\n")}`;
       usage,
     )) as Record<string, unknown>;
     const samples: DraftedSamples = {};
+    const safe = safeContacts(options.ir.app.currency, answer);
     for (const { model, fields } of shapes) {
       const rows = answer?.[model.name];
       if (!Array.isArray(rows)) continue;
@@ -233,7 +236,7 @@ ${lines.join("\n")}`;
               ]
             : [],
         );
-      const unique = uniqueRows(model, kept);
+      const unique = uniqueRows(model, safe(model, kept));
       if (unique.length) samples[model.name] = unique;
     }
     return { samples, usage };

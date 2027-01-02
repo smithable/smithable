@@ -5,7 +5,8 @@ import { cx } from "./ui";
 
 /**
  * The same theme cards in Look settings and the first-look picker: the app's own theme first
- * (T1195, T4530), then the rest in the gallery's order. Trying one on moves no card.
+ * (T1195, T4530), then those that suit the app, then the rest in the gallery's order. Trying one
+ * on moves no card.
  */
 export function ThemeCards({
   themes,
@@ -29,10 +30,13 @@ export function ThemeCards({
   onCustomize?: (preset: string) => void;
 }) {
   const codeMode = useCodeModeOn();
-  const ordered = [
-    ...themes.filter((t) => t.name === inUse),
-    ...themes.filter((t) => t.name !== inUse),
-  ];
+  const rank = (name: string) => {
+    if (name === inUse) return -1;
+    const at = best?.indexOf(name) ?? -1;
+    return at < 0 ? themes.length : at;
+  };
+  // A stable sort: themes of one rank keep the gallery's order.
+  const ordered = [...themes].sort((a, b) => rank(a.name) - rank(b.name));
   const first = best?.length
     ? [inUse, ...best.filter((name) => name !== inUse)]
         .slice(0, 3)

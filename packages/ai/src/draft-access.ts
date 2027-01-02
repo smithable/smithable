@@ -1,5 +1,6 @@
 import {
   applyOperation,
+  humanize,
   LANGUAGE_DATA,
   type OperationArgs,
   type PageIR,
@@ -188,6 +189,47 @@ export function openButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
     }
   }
   return next;
+}
+
+/**
+ * A public page's button with no words of its own says "Get started", also when it opens an order
+ * page or a form. Where the button names a page visitors open, or a part of one, it is given the
+ * words for that: the page's title, a part's own title, else for a form "Contact us". A button that
+ * names nothing leads into the app and keeps "Get started". Decided by what is opened, never by a
+ * name; written to the draft's texts, so no built app changes.
+ */
+export function nameButtons(files: ProjectFiles, done: Step[]): ProjectFiles {
+  const ir = validateSpec({ path: "smithable.yml", text: files.spec }).ir;
+  const auth = ir && validateAuth({ path: "smithable.auth.yml", text: files.auth ?? "" }, ir).auth;
+  if (!ir || !auth) return files;
+  const { content } = validateContent(
+    { path: "smithable.content.yml", text: files.content ?? "" },
+    ir,
+  );
+  const open = (id: string) => auth.signIn === "none" || auth.public.pages.includes(id);
+  const texts: Record<string, string> = {};
+  for (const page of ir.pages) {
+    if (page.pattern.kind !== "landing" || !open(page.id)) continue;
+    for (const section of partSections(page)) {
+      if (section.kind !== "hero" && section.kind !== "callToAction") continue;
+      const to = ir.pages.find((p) => p.id === section.button);
+      if (section.hideButton || !to || !open(to.id)) continue;
+      if (content?.pages[page.id]?.sections?.[section.name]?.button) continue;
+      const own = content?.pages[to.id];
+      const part = partSections(to).find((s) => s.name === section.buttonSection);
+      const partTitle = part && own?.sections?.[part.name]?.title;
+      const form = part?.kind === "contact" && part.form;
+      const text = !section.buttonSection
+        ? (own?.title ?? humanize(to.id))
+        : (partTitle ?? (form ? LANGUAGE_DATA[content?.language ?? "en"].contactUs : undefined));
+      if (text) texts[`pages.${page.id}.${section.name}.button`] = text;
+    }
+  }
+  if (Object.keys(texts).length === 0) return files;
+  const result = applyOperation(files, "setTexts", { texts });
+  if (!result.ok) return files;
+  done.push({ op: "setTexts", args: { texts } });
+  return result.files;
 }
 
 /** Fields an app must not hold whatever the description says: card data, passwords and keys. */

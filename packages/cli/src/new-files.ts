@@ -49,25 +49,29 @@ export const sampleModel = (path: string) => path.replace(/^.*[\\/]/, "").replac
 export function sampleFiles(
   samples: DraftedSamples,
   ir: SpecIR,
-  pictures: { file: string; alt: string; model?: string; generated?: boolean }[],
+  pictures: { file: string; alt: string; model?: string; generated?: boolean; rows?: number[] }[],
   fromPage = false,
 ): { path: string; text: string }[] {
   return Object.entries(samples).flatMap(([name, rows]) => {
     const model = ir.models.find((m) => m.name === name);
     if (!model) return [];
+    const own = pictures.filter((p) => p.model === name);
     const pool = fromPage
       ? pictures.map((p) => ({ file: p.file, alt: p.alt }))
-      : pictures
-          .filter((p) => p.model === name)
-          .map((p) => ({
-            file: p.file.replace(/^samples\//, ""),
-            alt: p.alt,
-            // A photograph kept from the old records stays one; a library pick is generated.
-            generated: p.generated ?? true,
-          }));
+      : own.map((p) => ({
+          file: p.file.replace(/^samples\//, ""),
+          alt: p.alt,
+          // A photograph kept from the old records stays one; a library pick is generated.
+          generated: p.generated ?? true,
+        }));
     const records = rows.map((row, i) => {
       const record: Record<string, unknown> = { ...row };
-      const picture = pool[i % (pool.length || 1)];
+      // A picture that says which records it is of is theirs alone (T7338).
+      const at =
+        !fromPage && own.some((p) => p.rows)
+          ? own.findIndex((p) => p.rows?.includes(i))
+          : i % (pool.length || 1);
+      const picture = pool[at];
       if (picture)
         for (const field of model.fields) {
           if (field.type.kind !== "scalar") continue;

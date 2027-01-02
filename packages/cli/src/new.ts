@@ -75,6 +75,7 @@ import {
   publicNote,
   publicRecords,
   starterFor,
+  withNamedButtons,
   withOpenButtons,
 } from "./new-access.js";
 import { build, KEPT_THEME, STOPPED_AFTER_PASS, STOPPED_UNCHANGED } from "./new-build.js";
@@ -971,7 +972,8 @@ async function createApp(
         io.err(`${header.refused}\n`);
         return 1;
       }
-      files = header.files;
+      // And a button that opens a page visitors have says what it opens (T7338).
+      files = withNamedButtons(header.files);
       if (header.dropped) draft.dropped = [...(draft.dropped ?? []), header.dropped];
       const closed = noSignInAssumption(files, description);
       if (closed) draft.assumptions = [...(draft.assumptions ?? []), closed];
@@ -1158,6 +1160,7 @@ async function createApp(
         ir,
         ...(texts ? { content: texts } : {}),
         drafted: new Set(Object.keys(draftedSamples)),
+        rows: draftedSamples,
         files,
         io,
         onPicked: (picked) => {

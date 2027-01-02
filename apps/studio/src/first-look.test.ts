@@ -349,6 +349,11 @@ describe("the themes that suit the app's area", () => {
         areaChoices("trades", seed)[0].preset,
       );
   });
+  test("the themes made for a trade follow its two suggestions (T7338)", () => {
+    const food = [...offered, "restaurant", "spore", "arcade", "cafe", "warm-service"];
+    const names = areaThemes(theme({ area: "food" }), food);
+    expect(names).toEqual(["restaurant", "spore", "cafe", "warm-service"]);
+  });
   test("a theme not offered is left out", () => {
     expect(areaThemes(theme({ area: "trades" }), ["craft"])).toEqual(["craft"]);
   });

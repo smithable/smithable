@@ -12,8 +12,13 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type PictureCredit, type PictureEntry, pickPictures } from "@smithable/ai";
-import { type ContentIR, kebab, type SpecIR, YamlEditor } from "@smithable/core";
+import {
+  type DraftedSamples,
+  type PictureCredit,
+  type PictureEntry,
+  pickPictures,
+} from "@smithable/ai";
+import { type ContentIR, kebab, type SpecIR, titleField, YamlEditor } from "@smithable/core";
 import type { Io } from "./io.js";
 import {
   creditLine,
@@ -105,6 +110,8 @@ export interface PlacedPicture {
   credit?: PictureCredit;
   /** The model whose sample records name it (samples/<model>-<n>.webp). */
   model?: string;
+  /** The records it is the picture of, by their place; absent: the model's records in turn. */
+  rows?: number[];
   /** The library entry's tags that the app's words said: why it was picked (a content run shows it). */
   why?: string[];
   sourceUrl?: string;
@@ -112,6 +119,34 @@ export interface PlacedPicture {
   record?: Omit<PictureRecord, "generated">;
   /** The version's own entry, to prove which words about the picture are the library's (T3692). */
   entry?: VersionEntry;
+}
+
+/** Each drafted record as its own words: its name, its choices, the other texts. */
+function ownWords(ir: SpecIR, rows: DraftedSamples): Record<string, string[][]> {
+  return Object.fromEntries(
+    ir.models.flatMap((model) => {
+      const drafted = rows[model.name];
+      if (!drafted) return [];
+      const title = titleField(model);
+      const choices = new Set(
+        model.fields.filter((f) => f.type.kind === "choice").map((f) => f.name),
+      );
+      const said = (row: Record<string, unknown>, keep: (key: string) => boolean) =>
+        Object.entries(row)
+          .flatMap(([key, value]) => (keep(key) && typeof value === "string" ? [value] : []))
+          .join(" ");
+      return [
+        [
+          model.name,
+          drafted.map((row) => [
+            said(row, (key) => key === title),
+            said(row, (key) => choices.has(key)),
+            said(row, (key) => key !== title && !choices.has(key)),
+          ]),
+        ],
+      ];
+    }),
+  );
 }
 
 /** Whether an index entry was made by an image model: an index from before photographs says nothing. */
@@ -151,6 +186,8 @@ export async function addLibraryPictures(options: {
   content?: ContentIR;
   /** The models whose records come from a sample file rather than generated rows. */
   drafted?: ReadonlySet<string>;
+  /** The drafted records themselves: each then gets the picture its own words name, or none. */
+  rows?: DraftedSamples;
   files: Record<string, string>;
   io: Io;
   fetchFn?: Fetch;
@@ -193,6 +230,7 @@ export async function addLibraryPictures(options: {
     ...(options.heroSubject === undefined ? {} : { heroSubject: options.heroSubject }),
     ...(options.businessSubject ? { businessSubject: options.businessSubject } : {}),
     ...(options.seed ? { seed: options.seed } : {}),
+    ...(options.rows ? { records: ownWords(options.ir, options.rows) } : {}),
   });
   if (options.website) {
     picked.logo = undefined;
@@ -238,7 +276,9 @@ export async function addLibraryPictures(options: {
       const bytes = await libraryBytes(sample.url, fetchFn);
       if (!bytes) continue;
       n += 1;
+      const rows = picked.records?.[model]?.flatMap((e, i) => (e === sample ? [i] : []));
       written.push({
+        ...(rows ? { rows } : {}),
         file: `samples/${kebab(model)}-${n}.webp`,
         alt: sample.alt,
         bytes,
