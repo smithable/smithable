@@ -1394,15 +1394,15 @@ roles:
 });
 
 test("a role that adds a record needing another it may never read is said (T7335)", () => {
-  const warned = (worker: string, { house = "House!", owned = "", rest = "" } = {}) => {
+  const warned = (worker: string, { house = "House!", owned = "", rest = "", site = "" } = {}) => {
     const { ir, diagnostics } = validateSpec({
       path: "smithable.yml",
       text: `smithable: 0.1
 app: { name: Repairs }
 models:
   House:
-${owned}    fields: { name: string!, notes: text, keeper: User }
-  Issue: { fields: { title: string!, house: ${house} } }
+${owned}    fields: { name: string!, notes: text, keeper: User${site && ", site: Site!"} }
+${site}  Issue: { fields: { title: string!, house: ${house} } }
 pages:
   issues: { crud: Issue }
   houses: { crud: House }
@@ -1434,7 +1434,7 @@ ${rest}`,
   expect(said).toMatchObject({
     severity: "warning",
     message:
-      "worker may add an Issue, which needs house, but may not read any House: there is nothing to choose, so the form can never be saved.",
+      "worker may add an Issue, which needs house, but may neither read every House nor add one: unless it has some of its own from before, there is nothing to choose and the form cannot be saved.",
   });
   expect(said?.hint).toContain("it opens the whole record, not only its name");
   // Reading its own issues gives no house.
@@ -1444,6 +1444,13 @@ ${rest}`,
   expect(warned("pages: [issues], create: [Issue, House]")).toEqual([]);
   expect(warned(reports, { owned: "    ownedBy: keeper\n" })).toEqual([]);
   expect(warned(reports, { rest: "public: { read: [House] }\n" })).toEqual([]);
+  // A house it may add needs a site it may not: said once, of the house, whose mending mends both.
+  const chain = warned("pages: all, create: [Issue, House]", {
+    site: "  Site: { fields: { name: string! } }\n",
+  });
+  expect(chain.map((d) => d.message.slice(0, 48))).toEqual([
+    "worker may add a House, which needs site, but ma",
+  ]);
   // A house may be left out; a role that opens no page has no form; one that adds nothing neither.
   expect(warned(reports, { house: "House" })).toEqual([]);
   expect(warned("create: [Issue]")).toEqual([]);

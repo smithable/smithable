@@ -71,7 +71,6 @@ import {
   REPAIRS,
   type Usage,
 } from "./provider.js";
-import { offeredChoosing } from "./role-choosing.js";
 import { offeredReading } from "./role-reading.js";
 import { smallTalk } from "./small-talk.js";
 import { withoutUnwritten } from "./unwritten-actions.js";
@@ -432,12 +431,8 @@ export function proposeByRule(
       usage: [],
       generator: "owner mail",
     };
-  // So is a yes to who sees everyone's records, asked once the app was made (T3290), and to what
-  // a role must see to add a record, or to see those given to it (T7335).
-  const reading =
-    ir && !offered && !mail
-      ? (offeredReading(files, bare) ?? offeredChoosing(files, bare))
-      : undefined;
+  // So is a yes to who sees everyone's records, asked once the app was made (T3290).
+  const reading = ir && !offered && !mail ? offeredReading(files, bare) : undefined;
   const pressed = Boolean(offered || mail || reading);
   // Tier 0: a request worded like one of the everyday changes needs no model at all. Its
   // operations get the same dry run and host check; when they do not apply, a model reads it.
