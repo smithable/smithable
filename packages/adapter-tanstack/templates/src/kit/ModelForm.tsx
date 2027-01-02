@@ -295,9 +295,10 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
     event.preventDefault();
     if (hold || working) return;
     const { result, messages, ok, missing } = problems(storedValues(ui, inputs, app.timeZone));
-    setErrors(ok ? messages : { ...stillRefused(inputs), ...messages });
+    const said = ok ? messages : { ...stillRefused(inputs), ...messages };
+    setErrors(said);
     setFailure(missing && w.notYoursToFill(missing.label));
-    const wrong = ui.fields.filter((f) => messages[f.name]).map((f) => f.name);
+    const wrong = ui.fields.filter((f) => said[f.name]).map((f) => f.name);
     setSummary(wrong);
     if (ok && result.success) {
       // A row that cannot be saved says why; the form is not saved without it, and stays.

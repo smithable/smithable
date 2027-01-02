@@ -875,6 +875,9 @@ test("what the server refused stays said at its field until the value is another
   await send();
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(said()).toEqual(refused);
+  const [summary] = childrenMatching(draw(), (e) => e.props["data-part"] === "error-summary");
+  const listed = childrenMatching(summary, (e) => e.type === "a");
+  expect(listed.map((e) => e.props.children)).toHaveLength(2);
   issues = undefined;
   type("Another");
   leave();

@@ -52,12 +52,12 @@ export function ordering(
     if (limit && at > limit) return false;
     const then = active(at);
     if (then) return then.state === "open";
-    // The weekly closing time may be wanted too, unless the staff have closed up to it.
-    return (
-      open(at) ||
-      (!!hours && wantedOpen(hours, at, zone) && open(new Date(+at - 60_000))) ||
-      (decision?.state === "open" && Number(decision.until) === +at)
-    );
+    if (open(at)) return true;
+    // A closing time may be wanted too, unless the staff have closed up to it.
+    const closing =
+      (!!hours && wantedOpen(hours, at, zone)) ||
+      (decision?.state === "open" && Number(decision.until) === +at);
+    return closing && open(new Date(+at - 60_000));
   }
   function earliest(at: Date) {
     if (pickup(at)) return at;
