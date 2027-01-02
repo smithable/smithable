@@ -182,7 +182,7 @@ test("latest undo previews new records by key and refuses without current confir
   });
   const confirmation = preview?.confirmation;
   expect(confirmation).toBeTruthy();
-  expect(io.stdout).toContain("Undo also drops 4 records");
+  expect(io.stdout).toContain("Undo also loses 4 records");
   expect(await undoChange(dir, io, head, { yes: true, requirePreview: true })).toBe(1);
   sql("INSERT INTO customers VALUES (4, 'later')");
   expect(await undoLatest(dir, io, { confirmation, onPreview })).toBe(1);
@@ -212,10 +212,10 @@ test("latest undo without added rows does not ask, and --yes accepts a reported 
   later.sql("INSERT INTO customers VALUES (3, 'new')");
   const asked: Outcome = {};
   expect(await undoLatest(later.dir, io, { outcome: asked })).toBe(1);
-  expect(io.stderr).toContain("Undo also drops 1 record");
+  expect(io.stderr).toContain("Undo also loses 1 record");
   expect(asked).toEqual({
     needsConfirm: true,
-    summary: "Undo also drops 1 record added since the snapshot (customers: 1).",
+    summary: "Undo also loses 1 record added since this change (customers: 1).",
   });
   expect(await undoLatest(later.dir, io, { yes: true })).toBe(0);
 });
@@ -357,12 +357,12 @@ test.each([
   {
     since: "a record added",
     text: "INSERT INTO customers VALUES (9, 'new', NULL, NULL, 2000, 2000)",
-    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+    says: "Undo also loses 1 record added since this change (customers: 1).",
   },
   {
     since: "an imported record edited",
     text: "UPDATE customers SET name = 'Acme AB', updated_at = 2000 WHERE name = 'Acme'",
-    says: "Undo also drops 1 record added since the snapshot (customers: 1).",
+    says: "Undo also loses 1 record added since this change (customers: 1).",
   },
   {
     since: "a record from before edited",
@@ -381,7 +381,7 @@ test("undo of an import that did not say which records are its own asks about th
   const { dir } = importHistory(false);
   const io = captureIo();
   expect(await undoLatest(dir, io)).toBe(1);
-  expect(io.stderr).toContain("Undo also drops 2 records");
+  expect(io.stderr).toContain("Undo also loses 2 records");
 });
 
 test("the changes that can be undone, newest first, without the start of history", () => {

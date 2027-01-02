@@ -38,6 +38,7 @@ import {
   uncommittedRefusal,
 } from "./git.js";
 import { exec, type Io } from "./io.js";
+import { leftRecords } from "./leaves-records.js";
 import { runtimeDrift } from "./maintenance.js";
 import { isManaged, managedOnDisk, SPEC_FILES, showAt, validateManaged } from "./managed.js";
 import {
@@ -98,7 +99,10 @@ interface Change {
   sha: string;
   /** Without "smithable: ". */
   subject: string;
+  /** The copy of the database to put back: none for a change that left the records alone. */
   snapshot?: string;
+  /** It touched nothing of the database (leaves-records.ts), so its undo touches nothing there either. */
+  left?: true;
   /** The operation it recorded (Smithable-Op). */
   op?: string;
   runtime?: true;
@@ -176,10 +180,12 @@ export function undoableChanges(dir: string): Change[] {
       recorded = JSON.parse(trailer(body, "Smithable-Op") ?? "{}");
     } catch {}
     const imported = importedRows(body);
+    const left = leftRecords(body);
     changes.push({
       sha,
       subject: subject.slice(11),
-      ...(snapshot && snapshot !== "none" ? { snapshot } : {}),
+      ...(snapshot && snapshot !== "none" && !left ? { snapshot } : {}),
+      ...(left ? { left } : {}),
       ...(recorded.op ? { op: recorded.op } : {}),
       ...(trailer(body, "Smithable-Runtime") ? { runtime: true } : {}),
       ...(imported ? { imported } : {}),
@@ -643,6 +649,7 @@ function recordsAfter(
  * operation with a migration whose copy is gone: the values it deletes are asked about there.
  */
 function forwardOnly(dir: string, change: Change): boolean {
+  if (change.left) return false;
   const copied = change.snapshot !== undefined && hasSnapshot(dir, change.snapshot);
   if (change.op && !copied && existsSync(databasePath(dir)) && carriesMigration(dir, change.sha))
     return true;
@@ -665,8 +672,8 @@ export async function undoLatest(dir: string, io: Io, flags: UndoFlags = {}): Pr
 /**
  * `smithable undo`: reverts the most recent operation that is not undone yet. The revert is
  * a new commit, so an undo can itself be undone with Git. The dev database goes back to
- * its snapshot from before the operation. The operation's migration stays, with one after it that
- * takes it back (revertNewest).
+ * its snapshot from before the operation, unless that left the records alone. The operation's
+ * migration stays, with one after it that takes it back (revertNewest).
  */
 export async function undo(
   dir: string,
@@ -807,7 +814,7 @@ async function undoLocked(
       const warningFor = (label: (name: string) => string, loss = "") =>
         [
           added
-            ? `Undo also drops ${records(added)} added since the snapshot (${per("added", label)}).`
+            ? `Undo also loses ${records(added)} added since this change (${per("added", label)}).`
             : "",
           changed
             ? `It puts back the earlier values of ${records(changed)} edited since (${per("changed", label)}).`
@@ -951,7 +958,9 @@ async function undoLocked(
       ? ` ${gone}`
       : restored
         ? " The dev database is back as it was before."
-        : "";
+        : target.left
+          ? " It touched no records, so they are as they were."
+          : "";
   io.out(
     `Undid: ${target.subject}.${records}${signInsGoneText(ended)}${keeps ? ` ${KEEPS}` : ""}${again}\n`,
   );

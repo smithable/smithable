@@ -83,6 +83,7 @@ import {
 import type { InkWashColours } from "./ink-wash-raster.js";
 import { type Io, lap, lapFrom } from "./io.js";
 import { keptAtFirst } from "./kept-run.js";
+import { leavesRecords, RECORDS_LEFT } from "./leaves-records.js";
 import {
   choicesInUse,
   choicesJoined,
@@ -589,7 +590,8 @@ export async function applyAndCheckpoint(
   }
   const after = specOf({ ...result.files, plugins: files.plugins }) as SpecIR;
   // A mended file with nothing to compare with: core asks first, and nothing here is counted.
-  const before = specBefore(files, specOptions(files))?.ir ?? after;
+  const known = specBefore(files, specOptions(files))?.ir;
+  const before = known ?? after;
   // What was edited by hand before this change would go into its migration, unasked. A change that
   // puts back what the edit took is the way on.
   const byHand = handEdits(dir, before);
@@ -1338,7 +1340,13 @@ export async function applyAndCheckpoint(
       name === "applyTheme" ||
       name === "removeLookOverride" ||
       ((pageChoices || plan?.filesOnly) && migration.outcome !== "applied");
-    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan?.body ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
+    // One that touched nothing of the database: its undo leaves the records as they are.
+    const recordsLeft =
+      !wrote &&
+      migration.outcome === undefined &&
+      !!writes &&
+      leavesRecords(writes.changedPaths(), { ir: known, auth }, { ir: after, auth: authAfter });
+    const message = `${plan ? plan.subject : `smithable: ${result.description}`}\n\n${plan?.body ? `${plan.body}\n\n` : ""}Smithable-Op: ${JSON.stringify({ op: recordedName, args: recorded })}\n${applied}Smithable-Snapshot: ${snapshot && !lookOnly ? id : "none"}\n${recordsLeft ? RECORDS_LEFT : ""}${imported ? `Smithable-Imported: ${JSON.stringify(imported)}\n` : ""}Smithable-Duration: ${Date.now() - started} ms\n${flags.setup ? "Smithable-Setup: yes\n" : ""}${flags.trailer ? `${flags.trailer}\n` : ""}`;
     // The log is only ever added to, and the route tree is Studio's generated file, which the
     // preview may have written first (uncommittedRefusal): both as they are now.
     const commit: ReturnType<ProjectWrites["commitWritten"]> = writes

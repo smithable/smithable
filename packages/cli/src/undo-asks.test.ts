@@ -62,6 +62,8 @@ async function op(dir: string, name: string, args: Record<string, unknown>): Pro
   return git(dir, ["rev-parse", "HEAD"]).out;
 }
 const later = (dir: string) => op(dir, "editSpec", { path: ["app", "name"], value: "Store" });
+/** A change the records may hold something of, so its undo compares them. */
+const wider = (dir: string) => op(dir, "changeField", type("level", "low | mid | top"));
 /** What the undo tells the migration to do with the records' values. */
 const migrated = () => vi.mocked(generate).mock.calls.at(-1)?.[2]?.migration?.values;
 const type = (field: string, to: string) => ({ model: "Customer", field, type: to });
@@ -172,7 +174,7 @@ test("an agent is asked before records added since are lost, and goes on with wh
   for (const args of [{}, { confirm: false }, { confirm: true }]) {
     const asked = await undo(args);
     expect(asked.failed).toBe(true);
-    expect(asked.says).toContain("Undo also drops 1 record added since");
+    expect(asked.says).toContain("Undo also loses 1 record added since");
     expect(asked.says).toContain('Undoing "');
     expect(asked.says).toContain("to undo it, once the user has agreed to this.");
     plan = planIn(asked.says);
@@ -188,7 +190,7 @@ test("an agent is asked before records added since are lost, and goes on with wh
   const moved = await undo({ confirm: true, plan });
   expect(moved.failed).toBe(true);
   expect(moved.says).toContain(`This is not what plan ${plan} was shown for; nothing was changed.`);
-  expect(moved.says).toContain("Undo also drops 2 records added since");
+  expect(moved.says).toContain("Undo also loses 2 records added since");
   expect(planIn(moved.says)).not.toBe(plan);
   expect(head()).toBe(start);
   expect(names()).toHaveLength(3);
@@ -284,7 +286,7 @@ test("a name that goes back to one of the app's own columns takes no column with
 test("a database that cannot be compared refuses the undo and says why", async () => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
-  const change = await later(dir);
+  const change = await wider(dir);
   writeFileSync(databasePath(dir), "not a database, ".repeat(100));
   const io = captureIo();
   expect(await undoChange(dir, io, change, { yes: true })).toBe(1);
@@ -313,7 +315,7 @@ test.each([
 ])("a refused compare never repeats the words of %s", async (_, thrown) => {
   const dir = project();
   records(dir, [["Ada", 7, "low"]]);
-  const change = await later(dir);
+  const change = await wider(dir);
   const db = new DatabaseSync(databasePath(dir));
   db.exec(`INSERT INTO "${columnOf("Customer", "id").table}" (name) VALUES ('Grace')`);
   db.close();

@@ -13862,6 +13862,21 @@ async function operationsFlow(dir, port) {
     if (!existsSync(join(folder, `${last}.db`))) throw new Error("the latest snapshot was pruned");
     expectOk(smithable(dir, "undo", "--yes"));
   });
+  step("undo of a text asks nothing and keeps the record added since", () => {
+    const all = () => query(dir, "select * from customers order by id");
+    expectOk(smithable(dir, "op", "setText", "Clients", "pages", "customers", "title"));
+    const before = all();
+    // The email is unique and may be empty; the id comes from the table.
+    const names = Object.keys(before[0]).filter((name) => name !== "id" && name !== "email");
+    const columns = names.map((name) => `"${name}"`).join(", ");
+    write(dir, `insert into customers (${columns}) select ${columns} from customers limit 1`);
+    const undone = smithable(dir, "undo");
+    expectOk(undone);
+    if (!undone.out.includes("It touched no records")) throw new Error(undone.out);
+    if (all().length !== before.length + 1) throw new Error("the record added since is gone");
+    write(dir, "delete from customers where id = (select max(id) from customers)");
+    if (JSON.stringify(all()) !== JSON.stringify(before)) throw new Error("the records differ");
+  });
   step("op addTheme writes themes/<name>.yml, --use applies it, and undo removes the file", () => {
     const file = `${dir}-forest.yml`;
     writeFileSync(
@@ -13943,7 +13958,7 @@ async function operationsFlow(dir, port) {
     sameFile(before, "in the second refusal");
     write(dir, `update __drizzle_migrations set hash = '${last}' where hash = 'unknown'`);
     const asked = smithable(dir, "undo");
-    if (asked.code === 0 || !asked.out.includes("drops 1 record added")) throw new Error(asked.out);
+    if (asked.code === 0 || !asked.out.includes("loses 1 record added")) throw new Error(asked.out);
     expectOk(smithable(dir, "undo", "--yes"));
     // The records as before the change; the list as before it, then the change's migration and the
     // undo's, each once (a published app may have run the first).

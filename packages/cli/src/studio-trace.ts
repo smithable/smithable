@@ -7,6 +7,7 @@ import {
 } from "@smithable/core";
 import { describeChange } from "@smithable/index";
 import { git, history, standing, trailer } from "./git.js";
+import { leftRecords } from "./leaves-records.js";
 import { milestones } from "./milestones.js";
 
 /** One entry of the change trace (ARCHITECTURE §9.7), from the project's Git history. */
@@ -194,7 +195,10 @@ function readTrace(dir: string, named: Map<string, string>): TraceEntry[] {
         files: changed(sha),
         rewritten: rewritten(sha),
         ...(model?.request ? { request: model.request } : {}),
-        snapshot: !isUndo && (trailer(body, "Smithable-Snapshot") ?? "none") !== "none",
+        snapshot:
+          !isUndo &&
+          !leftRecords(body) &&
+          (trailer(body, "Smithable-Snapshot") ?? "none") !== "none",
         ...(named.has(sha) ? { milestone: named.get(sha) } : {}),
         ...(numbers.has(sha) ? { number: numbers.get(sha) } : {}),
         ...(numbers.has(revertedBy.get(sha) ?? "")

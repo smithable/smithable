@@ -248,7 +248,7 @@ export function useChanges({
       setPending({
         name: "undo",
         args: {},
-        impact: `Undo “${result.undoPreview.subject}”? ${result.undoPreview.warning}`,
+        impact: `Undo “${entry ? said(entry) : result.undoPreview.subject}”? ${result.undoPreview.warning}`,
         undoes: result.undoPreview.change,
         undoConfirmation: result.undoPreview.confirmation,
       });

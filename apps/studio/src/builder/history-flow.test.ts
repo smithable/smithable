@@ -18,6 +18,8 @@ const daemon = vi.hoisted(() => ({
   offline: false,
   refusal: "",
   warning: "",
+  /** What the undo itself asks, once. */
+  asks: "",
   /** What the check says an earlier change's undo does to the records, by its id. */
   loses: {} as Record<string, string>,
   /** The changes whose check does not come through, or refuses, by their id. */
@@ -63,6 +65,11 @@ vi.mock("../api", () => ({
     undoChange: async (id: string, _confirm?: boolean, token?: string) => {
       daemon.undo(id);
       daemon.token(token);
+      if (daemon.asks) {
+        const undoPreview = { subject: "pages.home.x", warning: daemon.asks, confirmation: "new" };
+        daemon.asks = "";
+        return { ok: false, output: "", needsConfirm: true, undoPreview };
+      }
       return daemon.refusal ? { ok: false, output: daemon.refusal } : { ok: true, output: "" };
     },
   },
@@ -107,6 +114,7 @@ beforeEach(() => {
     offline: false,
     refusal: "",
     warning: "",
+    asks: "",
     loses: {},
     unchecked: {},
   });
@@ -152,6 +160,16 @@ test("Builder shows the data-loss guidance with its own confirmation buttons", a
   flow(before).interrupt("yes");
   await settled();
   expect(daemon.undo).toHaveBeenCalledWith(id(92));
+});
+
+test("a question that comes with the undo itself names the change as the window does", async () => {
+  flow(before).take("undo #92");
+  await settled();
+  daemon.asks = "Undo also loses 1 record added since this change (enquiries: 1).";
+  flow(before).interrupt("yes");
+  await settled();
+  expect(said(before)).toContain("Undo “#92 Change 92”? Undo also loses 1 record");
+  expect(said(before)).not.toContain("pages.home");
 });
 
 test("a change undone elsewhere while its confirmation waited is said by number, though the old history is shown", async () => {

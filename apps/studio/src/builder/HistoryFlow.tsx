@@ -441,7 +441,8 @@ export function useHistoryFlow({
       }));
       if (result.needsConfirm && result.undoPreview) {
         const { subject, warning, confirmation } = result.undoPreview;
-        return askAgain(at, subject, warning, confirmation);
+        const e = entries.find((x) => x.id === id);
+        return askAgain(at, e ? label([e]) : subject, warning, confirmation);
       }
       if (!result.ok) {
         refused = byNumbers(result.output, entries);
