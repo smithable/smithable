@@ -25,6 +25,14 @@ export function lookSeed(search: string): number | undefined {
 }
 
 /**
+ * Other themes made for a trade, after the area's two suggestions: they come before the rest of
+ * the gallery (T7338: a bakery's café themes stood after Arcade).
+ */
+const ALSO_FITS: Partial<Record<string, string[]>> = {
+  food: ["cafe", "warm-service", "street-food"],
+};
+
+/**
  * The themes the picker shows first for the app's area (theme.area), in areaChoices' order: the
  * order `smithable new --area` takes its first from, so the same area and seed give the same first
  * theme. Only those offered, each once.
@@ -35,7 +43,8 @@ export function areaThemes(
   seed?: number,
 ): string[] {
   if (!theme?.area) return [];
-  const names = areaChoices(theme.area, seed).map((choice) => choice.preset);
+  const names: string[] = areaChoices(theme.area, seed).map((choice) => choice.preset);
+  names.push(...(ALSO_FITS[theme.area] ?? []));
   return [...new Set(names)].filter((name) => offered.includes(name));
 }
 
