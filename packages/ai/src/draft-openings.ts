@@ -20,10 +20,10 @@ import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
 
 /**
- * How a draft came to be: its applied steps, with those `connectsOther` kept out, or the starter
- * its files were written from.
+ * How a draft came to be: its applied steps, with the models `connectsOther` kept an order page
+ * from, by their names in the end, or the starter its files were written from.
  */
-type Made = { steps: Step[]; refused?: Step[] } | { starter: ProjectFiles };
+type Made = { steps: Step[]; refused?: string[] } | { starter: ProjectFiles };
 
 const irOf = (files: ProjectFiles) => validateSpec({ path: "smithable.yml", text: files.spec }).ir;
 
@@ -72,6 +72,13 @@ export function connectsOther(files: ProjectFiles, { op, args }: Step): boolean 
   );
 }
 
+/** What a model is called once these steps are applied. */
+export const renamed = (model: string, steps: Step[]): string =>
+  steps.reduce(
+    (name, { op, args }) => (op === "renameModel" && args.from === name ? String(args.to) : name),
+    model,
+  );
+
 /** Whether setOrder made the model for the order page and nothing has touched or used it since. */
 function ownOpening(files: ProjectFiles, page: string, model: string, made: Made): boolean {
   const ir = irOf(files);
@@ -104,23 +111,21 @@ export function finishOpenings(
   let next = files;
   const told: Assumption[] = [];
   const off: Step[] = [];
-  // What the draft asked for and was refused, where the page still goes by nothing.
-  const asked = ("steps" in made ? (made.refused ?? []) : []).flatMap(({ args }, i, all) => {
-    const page = ir?.pages.find((p) => p.id === args.page);
-    const last = !all.slice(i + 1).some((later) => later.args.page === args.page);
-    return last &&
-      page?.pattern.kind === "order" &&
-      !page.pattern.opening &&
-      ir?.models.some((m) => m.name === args.opening)
-      ? [{ page, model: args.opening as string }]
-      : [];
-  });
-  for (const { page, model } of ir ? [...orderPages(ir), ...asked] : []) {
-    const rights = auth ? signUpRights(model, auth) : [];
-    const connected = page.pattern.kind === "order" && !!page.pattern.opening;
-    const own = connected && ownOpening(files, page.id, model, made);
-    if (own && !rights.length) continue;
-    if (connected) {
+  const connected = ir ? orderPages(ir) : [];
+  // Closed days were asked for and refused: every order page that goes by nothing is told of.
+  const refused = "steps" in made ? made.refused?.at(-1) : undefined;
+  const bare = (refused ? (ir?.pages ?? []) : []).filter(
+    (page) => page.pattern.kind === "order" && !page.pattern.opening,
+  );
+  for (const { page, model } of [
+    ...connected,
+    ...bare.map((page) => ({ page, model: refused as string })),
+  ]) {
+    const connects = !bare.includes(page);
+    const rights = new Set(auth ? signUpRights(model, auth) : []);
+    const own = connects && ownOpening(files, page.id, model, made);
+    if (own && !rights.size) continue;
+    if (connects) {
       const step: Step = { op: "setOrder", args: { page: page.id, opening: "none" } };
       const result = applyOperation(next, step.op, step.args);
       if (!result.ok) throw new Error(`The order page ${page.id} kept ${model}: ${result.message}`);
@@ -129,19 +134,26 @@ export function finishOpenings(
     }
     const name = humanize(page.id);
     const records = humanize(plural(model)).toLowerCase();
+    const visitors = !!auth?.public.create.includes(model);
+    const so = `${records}, and so open or close the shop`;
     const why = [
-      rights.length &&
-        `anyone who signs up may ${rightsText(rights)} ${records}, and so open or close the shop`,
+      visitors && `visitors may add ${so}`,
+      rights.size && `anyone who signs up may ${rightsText([...rights])} ${so}`,
       !own &&
         `customers would read the notes of ${model}, which the app may also use for something else`,
     ].filter(Boolean);
+    const staffOnly = rightsText(
+      (["create", "write", "delete"] as const).filter(
+        (right) => rights.has(right) || (right === "create" && visitors),
+      ),
+    );
     told.push({
       part: "pages",
       question: "Do closed days stop orders?",
       chosen: `Closed days do not stop orders on the page ${name} yet: ${why.join(", and ")}.`,
       options: [
-        rights.length
-          ? `Let only staff ${rightsText(rights)} ${records}, then connect them to the page ${name}${own ? "" : ", where customers read the note of the one that holds"}`
+        staffOnly
+          ? `Let only staff ${staffOnly} ${records},${visitors ? " look through those already there," : ""} then connect them to the page ${name}${own ? "" : ", where customers read the note of the one that holds"}`
           : `Connect ${model} to the page ${name} all the same`,
       ],
     });

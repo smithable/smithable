@@ -240,6 +240,49 @@ test("a log that is not connected stays as it was: its choice, and who reads it"
   expect(read(made.files).visitors).toEqual(["Product", "Opening"]);
 });
 
+test("the person is told of refused closed days, whatever the log is called in the end", async () => {
+  const shop = [...bakery(undefined, ["Product"]), log, connect];
+  const renamed = op("renameModel", { from: "Opening", to: "Incident" });
+  const made = await drafted([...shop, renamed]);
+  expect(made.operations).toContainEqual(renamed);
+  expect(made.assumptions?.[0]?.chosen).toContain("would read the notes of Incident");
+  // Connected, taken off and connected again in the same words.
+  const off = op("setOrder", { page: "order", opening: "none" });
+  const again = await drafted([...bakery(undefined, ["Product"]), connect, off, connect]);
+  expect(read(again.files).opening).toBeUndefined();
+  expect(again.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+});
+
+test("closed days refused for another reason are no log that customers would read", async () => {
+  const wrong = op("setOrder", { page: "order", opening: "Opening", hours: "whenever" });
+  const made = await drafted([...bakery(undefined, ["Product"]), wrong]);
+  expect(made.operations).not.toContainEqual(wrong);
+  expect(read(made.files).models).not.toContain("Opening");
+  expect(made.assumptions).toBeUndefined();
+});
+
+test("a log that visitors may add to is never offered as it is", async () => {
+  const shop = bakery(undefined, ["Product"]);
+  const visitors = op("setPublic", { create: ["Order", "Opening"] });
+  const reads = ", where customers read the note of the one that holds";
+  const so = "openings, and so open or close the shop";
+  const made = await drafted([...shop, log, visitors, connect]);
+  expect(made.operations).toContainEqual(visitors);
+  expect(made.assumptions).toEqual(
+    told(
+      `visitors may add ${so}, and ${LOG}`,
+      `Let only staff add openings, look through those already there, then connect them to the page Order${reads}`,
+    ),
+  );
+  const both = await drafted([...shop, log, visitors, connect, ...member("write"), anyone]);
+  expect(both.assumptions).toEqual(
+    told(
+      `visitors may add ${so}, and anyone who signs up may change ${so}, and ${LOG}`,
+      `Let only staff add and change openings, look through those already there, then connect them to the page Order${reads}`,
+    ),
+  );
+});
+
 test("refused closed days go back to the model, and one that setOrder makes instead is kept", async () => {
   const shop = bakery(undefined, ["Product"]);
   const late = op("setOrder", { page: "order", opening: "Closing" });

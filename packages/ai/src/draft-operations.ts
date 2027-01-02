@@ -43,7 +43,7 @@ import {
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
 import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
-import { connectsOther, finishOpenings } from "./draft-openings.js";
+import { connectsOther, finishOpenings, renamed } from "./draft-openings.js";
 import {
   ADD,
   answerSchema,
@@ -193,9 +193,9 @@ function applyAll(
   start: ProjectFiles,
   done: Step[],
   steps: Step[],
-): { files: ProjectFiles; refused: { step: Step; message: string }[] } {
+): { files: ProjectFiles; refused: Refusal[] } {
   let files = start;
-  const refused: { step: Step; message: string }[] = [];
+  const refused: Refusal[] = [];
   const queue: Step[] = steps.map((raw) => ({ op: raw.op, args: raw.args ?? {} }));
   /** Steps put back once for a model added later; a second time they are refused, not looped. */
   const deferred = new Set<string>();
@@ -204,19 +204,20 @@ function applyAll(
   while (queue.length) {
     const step = queue.shift() as Step;
     waiting = waiting.filter((w) => !replaces(step, w.step));
-    if (done.some((d) => JSON.stringify(d) === JSON.stringify(step))) continue;
-    // User is built in: a model of that name is dropped, references to it then mean users.
-    if (step.op === "addModel" && step.args.model === "User") continue;
     // The rest of such a step is applied; the person is told of the closed days (finishOpenings).
     if (connectsOther(files, step)) {
       const { page, opening, ...rest } = step.args;
       refused.push({
         step: { op: "setOrder", args: { page, opening } },
         message: `${opening} is there already, and customers would read its notes. An order page goes by a model that setOrder makes: name one that is not there yet, or leave this out.`,
+        at: done.length,
       });
       if (Object.keys(rest).length) queue.unshift({ op: "setOrder", args: { page, ...rest } });
       continue;
     }
+    if (done.some((d) => JSON.stringify(d) === JSON.stringify(step))) continue;
+    // User is built in: a model of that name is dropped, references to it then mean users.
+    if (step.op === "addModel" && step.args.model === "User") continue;
     let result = applyOperation(files, step.op, step.args);
     let applied = step;
     if (!result.ok) {
@@ -951,9 +952,9 @@ export async function draftProjectByOperations(options: {
     let unsent: Refusal[] = unfinished?.unsent ?? [];
     // Grants and closed days refused, and how many steps were applied by then: one that no later
     // step of the kept draft sets instead is told, never missing without a word (T7180).
-    const isTold = ({ op, args }: Step) => op === "grant" || (op === "setOrder" && !!args.opening);
+    const isTold = ({ step, at }: Refusal) => step.op === "grant" || at !== undefined;
     const untold = (from: Refusal[]) =>
-      from.filter((r) => isTold(r.step)).map((refusal) => ({ refusal, at: done.length }));
+      from.filter(isTold).map((refusal) => ({ refusal, at: refusal.at ?? done.length }));
     const lost = untold(unfinished?.refused ?? []);
     const unsentNames = () =>
       unsent.map(({ step, message }) => `addOutgoing ${step.args.outgoing}: ${message}`);
@@ -969,11 +970,11 @@ export async function draftProjectByOperations(options: {
       const failure = options.fullWebsiteImport && websiteDraftProblem(selected);
       if (failure) return { kind: "failed", message: failure, usage };
       const steps = [...(best ? done.slice(0, best.count) : done)];
-      const closed: Step[] = [];
+      const closed: string[] = [];
       for (const { refusal, at } of lost)
         if (at <= steps.length && !steps.slice(at).some((s) => replaces(s, refusal.step)))
           if (refusal.step.op === "grant") dropped.push(droppedText(refusal));
-          else closed.push(refusal.step);
+          else closed.push(renamed(String(refusal.step.args.opening), steps.slice(at)));
       const { files: chosen, assumptions: kept } = finishOpenings(
         applyAll(
           offerTransitions(selected, steps),
@@ -1040,9 +1041,7 @@ export async function draftProjectByOperations(options: {
           const opens = ir?.pages.some((p) => p.pattern.kind !== "users");
           if (opens && !checkSpecFiles(toFiles(files)).length) {
             // A refused notice is named by draftOf.
-            const left = refused
-              .filter((r) => !isNotice(r.step) && !isTold(r.step))
-              .map(droppedText);
+            const left = refused.filter((r) => !isNotice(r.step) && !isTold(r)).map(droppedText);
             const draft = draftOf([...droppedBefore, ...left]);
             if (draft.kind === "draft") return kept(draft);
           }

@@ -185,7 +185,7 @@ shop. It lets the choice be empty, so that a message can stand alone. In an app 
 `validate` warns where step 2's second test fails, and changes nothing.
 
 **What the person is told.** Each page that step 2 disconnected, or that was refused a
-model and goes by none in the end, gets one sentence, first
+model and goes by none in the end, gets one sentence, by the name the model has then, first
 among the draft's choices, with the page and the reason:
 
 - *Not only staff hold the key.* “Closed days do not stop orders on the page Order yet:
@@ -195,6 +195,9 @@ among the draft's choices, with the page and the reason:
 - *The model is not `setOrder`'s own.* “Closed days do not stop orders on the page Order
   yet: customers would read the notes of Opening, which the app may also use for something
   else.” The offer: connect it all the same.
+- *Visitors may add to a log.* Their right is named first, as “visitors may add openings,
+  and so open or close the shop”, and the offer says to look through the records already
+  there before they are connected.
 - *Both.* One sentence with both reasons, the rights first. The only offer is the first
   one, and it says that customers will read the notes. “Connect it all the same” is never
   offered while anyone who signs up holds the key.
