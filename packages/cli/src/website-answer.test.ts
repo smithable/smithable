@@ -100,6 +100,7 @@ test("a word of a picture's label stays a model's, field's and page's name in a 
         },
       },
       { op: "addPage", args: { page: "booking", model: "Booking", route: "/booking" } },
+      { op: "setOrder", args: { page: "menu", opening: "Booking" } },
       { op: "grant", args: { role: "member", what: "create", names: ["Booking"] } },
       {
         op: "addAction",

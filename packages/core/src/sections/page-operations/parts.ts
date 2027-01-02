@@ -5,7 +5,7 @@ import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { PageIR } from "../../ir.js";
 import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
 import { noSuch, taken } from "../../plain.js";
-import { NAME_PATTERN, nameRule } from "../names.js";
+import { MODEL_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
 import { hoursArg } from "../schedule-operations.js";
 import { addToMainMenu } from "./shared.js";
 
@@ -297,6 +297,7 @@ const setOrder: Operation<{
   price?: string;
   available?: string;
   quantity?: string;
+  opening?: string;
   hours?: string | Record<string, string | string[]>;
   lead?: number;
   wanted?: string;
@@ -309,6 +310,8 @@ const setOrder: Operation<{
     "smithable.yml:pages.*.order.price",
     "smithable.yml:pages.*.order.available",
     "smithable.yml:pages.*.order.quantity",
+    "smithable.yml:pages.*.order.opening",
+    "smithable.yml:models.*",
     "smithable.yml:pages.*.order.hours",
     "smithable.yml:pages.*.order.hours.*",
     "smithable.yml:pages.*.order.hours.*.*",
@@ -335,6 +338,11 @@ const setOrder: Operation<{
         type: "string",
         description:
           'The whole-number field of a line that is how many; none for one of each, "" infers it again.',
+      },
+      opening: {
+        type: "string",
+        description:
+          "Model for staff decisions and messages shown to customers. Created if missing. Use none to detach it and keep its records.",
       },
       hours: {
         type: ["string", "object"],
@@ -363,12 +371,24 @@ const setOrder: Operation<{
   positional: ["page"],
   describe: ({ page }) => `Change the ${page} order page`,
   destructive: () => false,
-  apply({ spec }, { page, price, available, quantity, hours, lead, wanted, group }, ir) {
+  apply({ spec }, { page, price, available, quantity, opening, hours, lead, wanted, group }, ir) {
     const found = pageOfKind(ir, page, "order", "an order page");
+    if (opening !== undefined && opening !== "none" && !ir.models.some((m) => m.name === opening)) {
+      if (!MODEL_NAME_PATTERN.test(opening)) throw new OperationError(nameRule("model", opening));
+      spec.add(["models"], opening, {
+        fields: {
+          state: { type: "open | closed", default: "none" },
+          from: "datetime!",
+          until: "datetime",
+          note: "text",
+        },
+      });
+    }
     const parts = given({
       price: orRemoved(price, [""]),
       available: orRemoved(available, [""]),
       quantity: orRemoved(quantity, [""]),
+      opening: orRemoved(opening, ["none"]),
       hours: hours === undefined ? null : hours === "none" ? undefined : hoursArg(hours),
       lead: lead === undefined ? null : lead || undefined,
       wanted: orRemoved(wanted, [""]),
@@ -376,7 +396,7 @@ const setOrder: Operation<{
     });
     if (!Object.keys(parts).length)
       throw new OperationError(
-        "Say what to change: --price, --available, --quantity, --hours, --lead, --wanted or --group.",
+        "Say what to change: --price, --available, --quantity, --opening, --hours, --lead, --wanted or --group.",
       );
     setParts(spec, found, "order", parts, false);
     return [];

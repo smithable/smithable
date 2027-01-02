@@ -1185,7 +1185,10 @@ const PATTERN_WORDS: { [K in PatternKind]: (pattern: PatternOf<K>) => string } =
   users: () => "who has access: invite people, change roles, remove users",
   calendar: (p) => `a calendar of ${several(humanize(p.model)).toLowerCase()} by week or month`,
   order: (p) =>
-    `where visitors choose ${several(humanize(p.from)).toLowerCase()} and send ${article(humanize(p.into).toLowerCase())}${p.hours ? `; open ${hoursText(p.hours)}` : ""}`,
+    `where visitors choose ${several(humanize(p.from)).toLowerCase()} and send ${article(humanize(p.into).toLowerCase())}${p.hours ? `; open ${hoursText(p.hours)}` : ""}` +
+    (p.opening
+      ? `. Staff can open or close orders using ${p.opening.model}. A message without a decision leaves ordering unchanged`
+      : ""),
   articles: (p) =>
     `${several(humanize(p.model)).toLowerCase()} as articles, newest first, each on its own page`,
   review: (p) =>

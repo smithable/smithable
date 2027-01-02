@@ -442,7 +442,9 @@ export interface PageIR extends SemanticText {
         into: string;
         /** into's fields the customer fills, in this order. */
         ask: string[];
-        /** When orders are taken; without hours, always. */
+        /** Staff decisions and public messages, resolved by field shape. */
+        opening?: { model: string; state: string; from: string; until: string; note: string };
+        /** When orders are taken in the absence of a decision; without hours, always. */
         hours?: Hours;
         /** Minutes from now to the earliest time a customer may want the order. */
         lead?: number;

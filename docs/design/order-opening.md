@@ -10,7 +10,7 @@ The basket stays in the tab. When the kitchen restocks early, staff can open aga
 models:
   Opening:
     fields:
-      state: { type: open | closed, required: true }
+      state: { type: open | closed, default: none }
       from: datetime!
       until: datetime
       note: text
@@ -24,13 +24,17 @@ pages:
 ```
 
 As with a schedule's `away`, the value names an ordinary model. Its four stored
-fields are a required choice of open or closed, the required start, the optional
+fields are an optional choice of open or closed, the required start, the optional
 end and optional public text. Resolve them by type and requiredness. Refuse an
 incompatible model or public access to it. Only the active message is public.
 The editor labels the note “Shown to customers” for both states.
 
-At any instant, take the live record with the latest start that has begun and
-has no end or ends strictly later. Break ties by greatest record id. Otherwise
+A record without a state carries a message only. “New winter menu” can stay up
+all week without opening the shop at night. Show the winning decision’s note
+if given, otherwise the latest active message, using the same tie break.
+
+Consider decisions that have started and have no end or end strictly later.
+Use the one that began last. Break ties by greatest record id. Otherwise
 use the weekly hours in `app.timezone`, or always open if omitted. To say when
 the state changes, consider starts, ends and weekly boundaries in order. Skip
 boundaries that leave it unchanged. A closure ending at midnight on Saturday
@@ -47,7 +51,9 @@ opening. Never promise a time when none is known.
   changes. A planned closure has a future start and an end after it.
 - **By hand.** A decision without an end holds across weekly changes. A timed
   exception can temporarily cover it. Switching back to hours ends all active
-  decisions and keeps future closures. Each press runs in one transaction,
+  decisions and keeps messages and future closures. Opening now ends a planned
+  closure already under way. Warn first, e.g. “This ends the closing until Friday”.
+  Each press runs in one transaction,
   ending superseded decisions and recording the new one. Serialize concurrent
   presses so the last wins, even within a clock tick. At most one decision
   without an end may remain. Keep ordinary record history and write checks.

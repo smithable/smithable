@@ -834,3 +834,16 @@ outgoing:
     "the bookings whose session's “Begins” falls within 13 days from now, or earlier, with session.",
   );
 });
+
+test("the order summary distinguishes a message from a decision", async () => {
+  const { default: text } = await import("../../../examples/kiosk/smithable.yml?raw");
+  const ir = validateSpec({ path: "smithable.yml", text }).ir;
+  if (!ir) throw new Error("invalid kiosk");
+  expect(
+    summarize(ir)
+      .find((s) => s.concept === "pages")
+      ?.sentences.join(" "),
+  ).toContain(
+    "Staff can open or close orders using Opening. A message without a decision leaves ordering unchanged",
+  );
+});

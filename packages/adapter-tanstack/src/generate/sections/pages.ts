@@ -13,6 +13,7 @@ import { hasSite } from "../site.js";
 export const pages: SectionGenerator = {
   // A page pattern's kit files, only when a page uses the pattern.
   kit: [
+    { files: ["src/kit/order-opening.ts"] },
     {
       // List controls are also used by the admin pages the adapter supplies.
       files: ["src/kit/SearchBox.tsx", "src/kit/ImportDialog.tsx", "src/kit/Overflow.tsx"],

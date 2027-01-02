@@ -57,6 +57,14 @@ models:
       message: { type: text!, locked: true }
       status: { type: new | contacted | booked | closed, default: new, by: app }
       followUpOn: { type: date, default: TODAY(), by: app }
+  Opening:
+    fields:
+      state:
+        type: open | closed
+        default: none
+      from: datetime!
+      until: datetime
+      note: text
 
 pages:
   menu:
@@ -67,6 +75,7 @@ pages:
       ask: [name, phone, email, wanted, note]
       hours: { mon-thu: "11:00-20:00", fri-sat: "11:00-22:00" }
       lead: 20
+      opening: Opening
   orders:
     crud: Order
     filters: [status]

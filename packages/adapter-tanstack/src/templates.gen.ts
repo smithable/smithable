@@ -178,6 +178,7 @@ import template_src$2f$kit$2f$now$2e$ts from "./template-payloads/src/kit/_now.t
 import template_src$2f$kit$2f$number$2d$display$2e$ts from "./template-payloads/src/kit/_number-display.ts.gen.js";
 import template_src$2f$kit$2f$once$2e$server$2e$ts from "./template-payloads/src/kit/_once.server.ts.gen.js";
 import template_src$2f$kit$2f$once$2e$ts from "./template-payloads/src/kit/_once.ts.gen.js";
+import template_src$2f$kit$2f$order$2d$opening$2e$ts from "./template-payloads/src/kit/_order-opening.ts.gen.js";
 import template_src$2f$kit$2f$origin$2e$ts from "./template-payloads/src/kit/_origin.ts.gen.js";
 import template_src$2f$kit$2f$outgoing$2e$server$2e$ts from "./template-payloads/src/kit/_outgoing.server.ts.gen.js";
 import template_src$2f$kit$2f$outgoing$2e$ts from "./template-payloads/src/kit/_outgoing.ts.gen.js";
@@ -424,6 +425,7 @@ export const TEMPLATES: Record<string, string> = {
   "src/kit/number-display.ts": template_src$2f$kit$2f$number$2d$display$2e$ts,
   "src/kit/once.server.ts": template_src$2f$kit$2f$once$2e$server$2e$ts,
   "src/kit/once.ts": template_src$2f$kit$2f$once$2e$ts,
+  "src/kit/order-opening.ts": template_src$2f$kit$2f$order$2d$opening$2e$ts,
   "src/kit/origin.ts": template_src$2f$kit$2f$origin$2e$ts,
   "src/kit/outgoing.server.ts": template_src$2f$kit$2f$outgoing$2e$server$2e$ts,
   "src/kit/outgoing.ts": template_src$2f$kit$2f$outgoing$2e$ts,

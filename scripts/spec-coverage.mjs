@@ -277,6 +277,7 @@ const checks = [
     "invoice-state",
     ["smithable.yml.payments", "smithable.yml.payments.*.when"],
   ],
+  ["kiosk", "kioskFlow", "order-opening", ["smithable.yml.pages.*.order.opening"]],
   ["kiosk", "kioskPaymentFlow", "order-amount", ["smithable.yml.payments.*.amount"]],
   [
     "crm",

@@ -3,7 +3,7 @@
 // records stay placed in the app's zone, and the API and exports answer ISO.
 import { FORMATS } from "./formats";
 import { w } from "./words";
-import { wallTime } from "./zoned";
+import { dayAfter, wallTime } from "./zoned";
 
 /** A person's own time zone and clock; what they leave out is the app's. */
 export interface Person {
@@ -160,4 +160,17 @@ export function dateText(when: When, shown: DateShown = {}): string {
           .filter(Boolean)
           .join(" ");
   return shown.time ? `${date}, ${clockText(when.hour, when.minute)}` : date;
+}
+
+/** On the order page, compare calendar days in the same zone as the displayed clock. */
+export function orderTime(instant: string, asOf: string, appZone?: string): string {
+  const zone = shownZone(appZone);
+  const today = wallTime(new Date(asOf), zone).slice(0, 10);
+  const wall = wallTime(new Date(instant), zone);
+  const date = wall.slice(0, 10);
+  const when = whenOf(wall);
+  const time = clockText(when.hour, when.minute);
+  if (date === today) return w.orderToday(time);
+  if (date === dayAfter(today, 1)) return w.orderTomorrow(time);
+  return dateText(when, { weekday: "long", time: true });
 }

@@ -2928,6 +2928,10 @@
                 },
                 "description": "The order's fields the customer fills, in this order (name, phone, wanted, note)."
               },
+              "opening": {
+                "type": "string",
+                "description": "The staff model for opening, closing and customer messages. It has an optional open | closed choice, required start and optional end date-times and optional text."
+              },
               "hours": {
                 "type": "object",
                 "description": "When orders are taken, in the app's time zone: a day or a range of days to a span or a list of spans, e.g. { mon-thu: \"11:00-20:00\", sat: [\"10:00-14:00\", \"17:00-22:00\"] }. Without hours, always.",

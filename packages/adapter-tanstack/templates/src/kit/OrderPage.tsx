@@ -4,7 +4,7 @@
 // shown before that are for choosing: the server reads them again when the order is placed.
 
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { Minus, Plus } from "lucide-react";
+import { CircleMinus, Megaphone, Minus, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { z } from "zod";
 import { Button } from "#/components/ui/button";
@@ -16,7 +16,7 @@ import { moneyText } from "./format";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
 import type { Once } from "./once";
-import { clockText, dateText, whenAt } from "./time-text";
+import { clockText, dateText, orderTime, whenAt } from "./time-text";
 import { w } from "./words";
 
 /** One thing to choose, as the menu gives it. */
@@ -38,6 +38,11 @@ export interface Menu {
   open: boolean;
   /** When they are next taken, while closed (an ISO time). */
   opens: string | null;
+  /** When staff can override hours, refresh at a change and while the page is in use. */
+  until?: string | null;
+  /** The server time used for "today" and "tomorrow", also during hydration. */
+  asOf?: string;
+  note?: string | null;
   /** The earliest time an order may be wanted for (an ISO time), when the page holds one to it. */
   earliest?: string | null;
 }
@@ -105,6 +110,22 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
   // The tab's basket is read once the page is in the browser: until then, its step is not known.
   const [read, setRead] = useState(false);
   const router = useRouter();
+  useEffect(() => {
+    if (placed || menu.until === undefined) return;
+    const refresh = () => {
+      if (!document.hidden) void router.invalidate();
+    };
+    const poll = window.setInterval(refresh, 30_000);
+    const delay = menu.until ? Date.parse(menu.until) - Date.now() : 0;
+    const timer =
+      delay > 0 ? window.setTimeout(refresh, Math.min(delay + 100, 2_147_483_647)) : undefined;
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [menu.until, placed, router]);
   // The details are a step in the browser's history, so Back leads to what was chosen.
   // `from` is the record a link came from, chosen as the page opens.
   const search: { step?: string; from?: number } = useSearch({ strict: false });
@@ -174,9 +195,11 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
         ),
       };
   const opens = menu.opens
-    ? (({ weekday, hour, minute }) => `${w.weekdays[weekday]} ${clockText(hour, minute)}`)(
-        whenAt(menu.opens, app.timeZone),
-      )
+    ? menu.asOf
+      ? orderTime(menu.opens, menu.asOf, app.timeZone)
+      : (({ weekday, hour, minute }) => `${w.weekdays[weekday]} ${clockText(hour, minute)}`)(
+          whenAt(menu.opens, app.timeZone),
+        )
     : undefined;
 
   if (placed)
@@ -215,16 +238,50 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     <div ref={root} data-kit="order">
       <div className="mx-auto max-w-2xl pb-5">
         <PageHeader title={title} />
-        {!menu.open && (
-          <p role="status" className="mx-5 rounded-md border bg-muted p-3 text-sm">
-            {w.orderClosed(opens)}
-          </p>
-        )}
+        {menu.until === undefined
+          ? !menu.open && (
+              <p role="status" className="mx-5 rounded-md border bg-muted p-3 text-sm">
+                {w.orderClosed(opens)}
+              </p>
+            )
+          : (!menu.open || menu.note) && (
+              <div
+                role="status"
+                className={`mx-5 flex gap-3 rounded-md border p-4 ${menu.open ? "bg-card text-card-foreground" : "border-foreground bg-foreground text-background"}`}
+              >
+                {menu.open ? (
+                  <Megaphone aria-hidden className="size-7 shrink-0 text-primary" />
+                ) : (
+                  <CircleMinus aria-hidden className="size-7 shrink-0" />
+                )}
+                <div className="min-w-0 wrap-anywhere">
+                  <strong className={menu.open ? "text-sm" : "text-lg"}>
+                    {menu.open ? w.orderMessage(app.name) : w.orderClosedForOrders}
+                  </strong>
+                  {!menu.open && opens && <p className="text-sm">{w.orderReopens(opens)}</p>}
+                  {menu.note && (
+                    <p
+                      className={
+                        menu.open
+                          ? "whitespace-pre-wrap"
+                          : "mt-2 border-t border-current/35 pt-2 whitespace-pre-wrap"
+                      }
+                    >
+                      {menu.note}
+                    </p>
+                  )}
+                  {!menu.open && step === "details" && (
+                    <p className="mt-2 text-sm">{w.orderKept}</p>
+                  )}
+                </div>
+              </div>
+            )}
         {step === "details" ? (
           <div className="space-y-3 p-5">
             <h2 className="text-lg">{w.orderDetails}</h2>
             <ModelForm
               ui={form}
+              hold={!menu.open}
               app={app}
               schema={schema}
               submitLabel={pays ? w.payAmount(money(total)) : w.orderPlace}
