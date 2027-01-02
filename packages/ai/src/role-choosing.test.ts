@@ -196,14 +196,16 @@ test("the question names all that the yes opens, and a button that does more is 
       .replace("status: open |", "payment: no | approved, doneAt: datetime, status: open |")
       .replace("pages:", "  Bill: { fields: { title: string!, issue: Issue } }\npages:"),
   });
-  expect(asks(done(", doneAt: NOW()"))).toEqual([ISSUES]);
+  expect(asks(done(", doneAt: NOW()"))).toEqual([
+    "May worker see every issue and mark it as done (sets its done at to the time)?",
+  ]);
   const only = ["May worker see every issue?"];
   expect(asks(done(", payment: approved"))).toEqual(only);
   expect(asks(done("", ", add: { Bill: { title: Repair } }"))).toEqual(only);
   // What the role holds already, and can use on everyone's once it sees them.
   const worker = "pages: [issues], create: [Issue], actions: [reopen]";
   expect(asks(app("", { worker }))).toEqual([
-    'May worker see every issue, use "Reopen" on it and mark it as done?',
+    'May worker see every issue, use "Reopen" on it (sets its status to open) and mark it as done?',
   ]);
   expect(asks(app("", { worker: "pages: [issues], create: [Issue], write: [House]" }))).toContain(
     "To add an issue, worker chooses a house, and so sees every house whole, and may change it. Is that fine?",
@@ -260,4 +262,37 @@ test("a yes that two kinds of record fit is not guessed at", () => {
   const request = `${HOUSE} Yes, worker sees them and may add an issue`;
   expect(offeredChoosing(files, request)).toHaveLength(2);
   expect(offeredChoosing(said, request)).toBeUndefined();
+});
+
+test("what a held button sets, asks for or adds is said", () => {
+  const files = app("", { worker: "pages: [issues], create: [Issue], actions: [reopen]" });
+  const spec = files.spec
+    .replace(
+      "set: { status: open } }",
+      "set: { status: open, due: TODAY(), why: , reopener: ME() }, add: { Bill: { title: Repair } } }",
+    )
+    .replace("status: open |", "due: date, why: string, reopener: User, status: open |")
+    .replace("pages:", "  Bill: { fields: { title: string!, issue: Issue } }\npages:");
+  const auth = files.auth?.replace("create: [Issue]", "create: [Issue, Bill]") ?? "";
+  expect(settle({ ...files, spec, auth }).asks).toEqual([
+    'May worker see every issue, use "Reopen" on it (sets its status to open, sets its due to the time, asks for its why, puts who pressed it as its reopener and adds a bill) and mark it as done?',
+  ]);
+});
+
+test("a yes that would open more than three things opens the seeing alone", () => {
+  const worker = "pages: [issues], create: [Issue], write: [Issue], delete: [Issue]";
+  const { files, asks } = settle(app("", { worker }));
+  expect(asks).toEqual(["May worker see every issue and only see it?"]);
+  expect(press(files, asks[0] as string, "Yes, all of them")).toMatchObject({
+    issue: true,
+    finishes: false,
+  });
+  const auth = (offeredChoosing(files, `${asks[0]} Yes, all of them`) ?? []).map(
+    ({ args }) => args,
+  );
+  expect(auth).toEqual([
+    { role: "worker", what: "read", names: ["House", "Issue"] },
+    { role: "worker", what: "write", names: [] },
+    { role: "worker", what: "delete", names: [] },
+  ]);
 });

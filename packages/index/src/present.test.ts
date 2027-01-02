@@ -344,3 +344,45 @@ navigation: [orders, bookings]
     "This is the bookings page.",
   ]);
 });
+
+test("the short presentation tells who sees a list only to choose from it (T7335)", () => {
+  const { ir } = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: House Repairs }
+models:
+  House: { fields: { name: string! } }
+  Issue: { fields: { title: string!, house: House! } }
+pages:
+  issues: { crud: Issue }
+  houses: { crud: House }
+  team: { users: manage }
+`,
+  });
+  const said = (worker: string) => {
+    const { auth } = validateAuth(
+      {
+        path: "smithable.auth.yml",
+        text: `smithableAuth: 0.1
+signIn: { providers: [email], selfSignUp: false }
+defaultAccess: private
+roles:
+  admin: all
+  foreman: { pages: all, create: all, read: all, write: all }
+  worker: { ${worker} }
+defaultRole: worker
+admins: [owner@example.com]
+`,
+      },
+      ir,
+    );
+    if (!ir || !auth) throw Error("the app is not valid");
+    return brief(ir, auth)[0]?.text;
+  };
+  const told = "Workers see every house, to choose one.";
+  expect(said("pages: [issues], read: [House], create: [Issue]")).toContain(told);
+  expect(said("pages: [issues], read: [House], write: [House], create: [Issue]")).not.toContain(
+    told,
+  );
+  expect(said("pages: [issues], read: [House]")).not.toContain(told);
+});

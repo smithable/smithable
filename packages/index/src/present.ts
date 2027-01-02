@@ -16,7 +16,7 @@ import {
   publicSitePages,
   type SpecIR,
 } from "@smithable/core";
-import { grantWords, pagesNamed, pageTitle, wordsFor } from "./summary.js";
+import { grantWords, pagesNamed, pageTitle, roleWord, wordsFor } from "./summary.js";
 
 /** One part of the presentation, in Smith's words. */
 export interface Part {
@@ -256,12 +256,44 @@ export function brief(ir: SpecIR, auth?: AuthIR, content: ContentIR = emptyConte
   return [
     {
       part: "app",
-      text: who ? `${app.text} ${who}` : app.text,
+      text: [app.text, who, ...choosers(ir, auth, content)].filter(Boolean).join(" "),
       concepts: [...new Set(full.flatMap((p) => p.concepts))],
       expression: "happy",
       covers: full.map((p) => p.part),
     },
   ];
+}
+
+/**
+ * A role that sees everyone's records of a kind only to choose one, for a record it adds: said, since
+ * a first build may give it that without a question (T7335).
+ */
+function choosers(ir: SpecIR, auth: AuthIR | undefined, content: ContentIR): string[] {
+  return (auth?.roles ?? []).flatMap(({ name, grants }) => {
+    if (name === "admin" || grants === "all" || !Array.isArray(grants.read)) return [];
+    const has = (names: string[] | "all" | undefined, kind: string) =>
+      names === "all" || !!names?.includes(kind);
+    const needed = ir.models
+      .filter((m) => has(grants.create, m.name))
+      .flatMap((m) => m.fields)
+      .flatMap((f) =>
+        f.required && f.type.kind === "relation" && !f.type.many ? f.type.model : [],
+      );
+    const kinds = ir.models.filter(
+      ({ name: kind }) =>
+        needed.includes(kind) &&
+        has(grants.read, kind) &&
+        ![grants.create, grants.write, grants.delete].some((names) => has(names, kind)),
+    );
+    if (!kinds.length) return [];
+    const every = kinds.map(
+      (m) => `every ${lowerLabel(content.models[m.name]?.label ?? humanize(m.name))}`,
+    );
+    const people = roleWord(humanize(name).toLowerCase());
+    return [
+      `${people.charAt(0).toUpperCase()}${people.slice(1)} see ${listed(every)}, to choose one.`,
+    ];
+  });
 }
 
 /** Who uses the app, in one sentence: the role names as they are (no plurals to get wrong). */
