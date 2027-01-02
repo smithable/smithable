@@ -44,6 +44,8 @@ const senders = {
   questions: [],
 };
 let asked = 0;
+/** The model each call named, and whether it was for the draft itself. */
+let named: { model: string; draft: boolean }[] = [];
 const paused = { reason: "day", until: "2027-01-02T00:00:00Z" } as const;
 let pauseModel = false;
 let dir = "";
@@ -69,7 +71,7 @@ const project = async () =>
     described?: string;
   };
 
-async function start(replaceable = false) {
+async function start(replaceable = false, env: Record<string, string> = {}) {
   studio = startStudioFixture(
     [bin, "studio", dir, "--port", String(port), ...(replaceable ? ["--replaceable"] : [])],
     {
@@ -78,6 +80,7 @@ async function start(replaceable = false) {
         SMITHABLE_MODEL: "stand-in",
         SMITHABLE_MODEL_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`,
         SMITHABLE_NO_PICTURES: "1",
+        ...env,
       },
     },
   );
@@ -111,6 +114,10 @@ beforeAll(async () => {
     asked++;
     let body = "";
     for await (const part of req) body += part;
+    named.push({
+      model: (JSON.parse(body) as { model: string }).model,
+      draft: body.includes("You design the first version of a web app"),
+    });
     // Only the questions about a description that names a form ask for the senders.
     if (pauseModel) {
       res.writeHead(402, { "content-type": "application/json" });
@@ -212,6 +219,26 @@ test("what the questions step read of a form's senders goes with the draft", asy
   expect(readMark(dir)?.to).toMatchObject({ teamSendsForm: true });
   await stop();
   rmSync(join(dir, MAKING), { force: true });
+}, 90_000);
+
+test("a waiting workspace's draft is made by the drafting model, its questions by the small one (T7316)", async () => {
+  named = [];
+  await start(true, { SMITHABLE_DESCRIBE_MODEL: "larger", SMITHABLE_DESCRIBE_PRICE: "3/9" });
+  const describe = "Visitors read our news and our new drivers can fill in the feedback form";
+  await call("/api/project/replace", {
+    method: "POST",
+    body: JSON.stringify({ describe, wait: false, ask: true }),
+  });
+  await until(async () => {
+    const { making } = await project();
+    if (making?.stage === "asking")
+      await call("/api/making/answer", { method: "POST", body: JSON.stringify({ answers: [] }) });
+    return named.some((n) => n.draft);
+  });
+  await stop();
+  rmSync(join(dir, MAKING), { force: true });
+  expect(named.filter((n) => n.draft).map((n) => n.model)).toEqual(["larger"]);
+  expect(named.filter((n) => !n.draft).map((n) => n.model)).toEqual(["stand-in"]);
 }, 90_000);
 
 test("a pause in Studio's questions goes straight to the starter", async () => {
