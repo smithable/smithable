@@ -239,9 +239,13 @@ pages:
   const drafted = await draftSamples({
     description: "Notes",
     ir: notes,
-    providers: [fake({ Note: [{ note: "Write to sales!@company.com or o'hara@firm.se." }] })],
+    providers: [
+      fake({
+        Note: [{ note: `Write to sales!@company.com, o'hara@firm.se or "sales team"@firm.se.` }],
+      }),
+    ],
   });
   expect(drafted.samples.Note).toEqual([
-    { note: "Write to sales!@example.com or o'hara@example.com." },
+    { note: `Write to sales!@example.com, o'hara@example.com or "sales team"@example.com.` },
   ]);
 });
