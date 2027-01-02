@@ -19,19 +19,40 @@ const OPENING = "Opening";
 
 const B = String.raw`(?<!\p{L})`;
 const E = String.raw`(?!\p{L})`;
-const CLOSING = String.raw`${B}(?:clos(?:e|es|ed|ing|ings|ure|ures)|shut|stäng(?:er|a|d|t|da|s|ning|ningar)?)${E}`;
-const REST = String.raw`[^.!?;\n]{0,80}?`;
+/** The shop, in the words its owner uses for it, and whoever may close it. */
+const SHOP = String.raw`we|i|us|it|owner|staff|shop|store|bakery|caf[eé]|restaurant|kitchen|truck|stand|kiosk|business|place|vi|jag|oss|man|det|ägaren|personalen|butiken|affären|bageriet|kafeet|restaurangen|köket|vagnen|kiosken`;
+const CLOSING = String.raw`${B}(?:clos(?:e|es|ed|ing)|shut|stäng(?:er|a|d|t|da|s)?)${E}`;
+/** What may stand between the closing and its days: the shop, and no other thing that is closed. */
+const ITSELF = String.raw`(?: (?:${SHOP}|down|up|for|on|during|when|whenever|if|while|the|our|my|am|are|is|be|sometimes|also|orders|ordering|för|på|under|när|om|är|också|ibland|beställningar(?:na)?|['’]m|['’]re)(?:['’](?:m|re))?){0,6} `;
 /** Words for days the shop is closed beside its weekly hours, in English and Swedish. */
 const SOME_DAYS = [
   // "close a day when I'm ill", "closes on some days", "stängt vissa dagar"
-  String.raw`${CLOSING}${REST}${B}(?:a|an|any|some|certain|extra|single|odd|special|specific|individual|particular|enstaka|vissa|någon|några|en|extra)(?: \p{L}+)? (?:days?|dag(?:ar)?|dates?|datum)${E}(?! (?:before|ahead|earlier|in advance|innan|före))`,
+  String.raw`${CLOSING}${ITSELF}(?:a|an|any|some|certain|extra|single|odd|special|specific|individual|particular|enstaka|vissa|någon|några|en)(?: \p{L}+)? (?:days?|dag(?:ar)?|dates?|datum)${E}(?! (?:before|ahead|earlier|later|after|in advance|innan|före|senare|efter))`,
   // "close when we are away", "closed for the holidays", "stängt när jag är sjuk"
-  String.raw`${CLOSING}${REST}${B}(?:ill|sick|away|on leave|holidays?|vacations?|sjuk|sjuka|borta|lediga?|semester|helgdag(?:ar)?)${E}`,
-  // "closed days", "a closed period", "stängda dagar"
-  String.raw`${B}(?:closed|closing|stängda?|stängd) (?:days?|periods?|dates?|dag(?:ar)?|perioder|period)${E}`,
-  // "stop taking orders", "pausa beställningarna"
-  String.raw`${B}(?:stop|pause|stoppa|pausa) (?:taking |accepting |ta emot )?(?:new |nya )?(?:orders?|ordering|beställning\p{L}*|ordrar)${E}`,
-].map((one) => new RegExp(one, "iu"));
+  String.raw`${CLOSING}${ITSELF}(?:ill|sick|away|on leave|holidays?|vacations?|sjuk|sjuka|borta|lediga?|semester|helgdag(?:ar)?)${E}`,
+].map((one) => new RegExp(one, "giu"));
+
+/** Just before a closing, after who or what closes: "we also need to be able to", "the shop is". */
+const LEADING = new RegExp(
+  String.raw`(?:(?:${B}(?:am|is|are|be|being|to|able|need|needs|want|wants|can|could|may|might|must|will|would|should|have|has|also|sometimes|often|usually|then|open|or|är|blir|att|behöver|behöva|vill|kan|kunna|måste|ska|har|håller|också|ibland|ofta|öppna|eller)|['’](?:m|re|ll|d|ve)) +)+$`,
+  "iu",
+);
+const CLOSER = new RegExp(String.raw`(?:^|${B}(?:${SHOP}|and|but|och|men)) *$`, "iu");
+
+// "no orders on closed days", "add a closed period on the Openings page": days, said beside the shop.
+const CLOSED_DAYS = new RegExp(
+  String.raw`${B}(?:closed|closing|stängda?) (?:days?|periods?|dates?|dag(?:ar)?|perioder|period)${E}`,
+  "iu",
+);
+const ABOUT_ORDERS = new RegExp(
+  String.raw`${B}(?:order|orders|ordering|opening|openings|shop|store|bakery|beställ\p{L}*|ordrar|butiken)${E}`,
+  "iu",
+);
+// "stop taking orders", "pausa beställningarna"
+const NO_ORDERS = new RegExp(
+  String.raw`${B}(?:stops?|pauses?|stoppar?|pausar?) (?:taking |accepting |ta emot )?(?:new |nya )?(?:orders?|ordering|beställning\p{L}*|ordrar)${E}`,
+  "iu",
+);
 
 /** Said just before them: "we never close on a holiday", "no closed days"; not "no orders on closed days". */
 const NOT = new RegExp(
@@ -39,11 +60,21 @@ const NOT = new RegExp(
   "iu",
 );
 
-/** Whether a text says that the shop is closed on some days beside its weekly hours. */
+/**
+ * Whether a text says that the shop is closed on some days beside its weekly hours: the shop, and
+ * not something it keeps ("staff close incidents after some days"), since the words decide which
+ * records every customer is shown.
+ */
 export function closesSomeDays(text: string): boolean {
   return text.split(/[.!?;\n]/).some((one) => {
-    const found = SOME_DAYS.map((words) => words.exec(one)).find(Boolean);
-    return !!found && !NOT.test(one.slice(0, found.index));
+    const said = (at: number | undefined) => at !== undefined && !NOT.test(one.slice(0, at));
+    if (said(NO_ORDERS.exec(one)?.index)) return true;
+    if (ABOUT_ORDERS.test(one) && said(CLOSED_DAYS.exec(one)?.index)) return true;
+    return SOME_DAYS.some((words) =>
+      [...one.matchAll(words)].some(
+        ({ index }) => said(index) && CLOSER.test(one.slice(0, index).replace(LEADING, "")),
+      ),
+    );
   });
 }
 

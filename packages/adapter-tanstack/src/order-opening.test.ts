@@ -71,6 +71,9 @@ test("manual control, ties, optional hours and pickup lead and end", () => {
   expect(open.refusal("wanted", at("09:19"))).toBe("too-early:wanted:2027-01-01T09:20:00.000Z");
   expect(open.refusal("wanted", at("10:00"))).toBeUndefined();
   expect(open.refusal("wanted", at("11:30"))).toBe("too-late:wanted:2027-01-01T10:00:00.000Z");
+  // Ten minutes before the end and twenty ahead: no last time is promised that is refused too.
+  const ending = ordering([row(3, "open", "08:00", "10:00")], hours, at("09:50"), "UTC", 20);
+  expect(ending.refusal("wanted", at("10:30"))).toBe("outside-hours:wanted");
   // Opened outside the weekly hours until ten: those are not what an order now goes by.
   expect(open.menu(true).byHand).toBe(true);
   expect(

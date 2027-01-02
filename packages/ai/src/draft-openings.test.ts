@@ -102,7 +102,8 @@ test("a shop that says it closes on some days gets the staff's sign when the dra
 
 test("a model of the same shape is not connected on its shape alone", async () => {
   const log = { state: "open | closed", from: "datetime!", until: "datetime", note: "text" };
-  const shop = "A bakery where people order bread. We keep a private log of incidents in the shop.";
+  const shop =
+    "A bakery where people order bread. Staff close private incidents after a few days, in a log of their own.";
   const { files } = await drafted(bakery(log, ["Product"]), shop);
   expect(read(files)).toMatchObject({ opening: undefined, visitors: ["Product"] });
   // One whose field says more than its kind is not rewritten.
@@ -194,6 +195,18 @@ test.each([
   ["Vi behöver kunna stänga enstaka dagar", true],
   ["Det är stängt när jag är sjuk", true],
   ["Jag vill kunna pausa beställningarna", true],
+  ["We sometimes close the shop for a day", true],
+  ["The café is closed when we're on vacation", true],
+  ["Staff need to be able to close some days", true],
+  ["Vi har öppet mån-fre 11-14 men har stängt vissa dagar, till exempel när vi är sjuka", true],
+  ["The order page then stops taking orders for it", true],
+  // Something else that is closed: its records are not the shop's sign.
+  ["Staff close private incidents after a few days", false],
+  ["We log incidents that are closed for some days", false],
+  ["Tickets are closed on certain dates", false],
+  ["We close tickets when the customer is away", false],
+  ["A private log of incidents with their closed dates", false],
+  ["Ärenden stängs efter några dagar", false],
   ["We are closed on Sundays and Mondays", false],
   ["Vi har stängt på söndagar", false],
   ["Orders close a day before pickup", false],
