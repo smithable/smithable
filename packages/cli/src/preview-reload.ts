@@ -21,6 +21,20 @@ export interface Runner {
   hmrClient?: object;
 }
 
+/** A module being loaded, within the one that asked for it. What it starts, a timer too, stays in it. */
+interface Loading {
+  id: string;
+  within?: Loading;
+  over?: boolean;
+}
+
+/** The ids still being loaded in a chain of calls, the outermost first. */
+function stillLoading(from: Loading | undefined): string[] {
+  const ids: string[] = [];
+  for (let at = from; at; at = at.within) if (!at.over) ids.unshift(at.id);
+  return ids;
+}
+
 /** The same object with maps of its own: what the original's hold now, or nothing. */
 function ownMaps<T extends object>(original: T, filled: boolean): T {
   const own = Object.assign(Object.create(Object.getPrototypeOf(original)), original);
@@ -133,16 +147,20 @@ export function listPerRound(server: Pick<DevServer, "environments">) {
     const modules = runner.evaluatedModules;
     const clear = modules.clear;
     const { cachedRequest, directRequest } = runner;
-    const loading = new AsyncLocalStorage<string[]>();
+    const loading = new AsyncLocalStorage<Loading>();
     const chains: Partial<Runner> =
       cachedRequest && directRequest
         ? {
             cachedRequest(url, module, _stack, about) {
-              return cachedRequest.call(this, url, module, loading.getStore() ?? [], about);
+              return cachedRequest.call(this, url, module, stillLoading(loading.getStore()), about);
             },
-            directRequest(url, module, stack) {
-              const within = [...stack, module.meta?.id ?? url];
-              return loading.run(within, () => directRequest.call(this, url, module, stack));
+            async directRequest(url, module, stack) {
+              const one: Loading = { id: module.meta?.id ?? url, within: loading.getStore() };
+              try {
+                return await loading.run(one, () => directRequest.call(this, url, module, stack));
+              } finally {
+                one.over = true;
+              }
             },
           }
         : {};

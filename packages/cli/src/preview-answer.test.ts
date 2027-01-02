@@ -9,7 +9,14 @@ const PAGE = { "sec-fetch-dest": "iframe" };
 
 /** What a browser gets for an app's answer, written as the app's server writes it. */
 async function answered(
-  app: { status: number; type: string; body: string; streamed?: boolean; coded?: string },
+  app: {
+    status: number;
+    type: string;
+    body: string;
+    streamed?: boolean;
+    coded?: string;
+    cut?: number;
+  },
   headers: Record<string, string>,
   method = "GET",
 ) {
@@ -21,7 +28,8 @@ async function answered(
       res.writeHead(app.status, "", ["content-type", app.type, "content-length", length]);
       if (!app.streamed) return res.end(app.body);
       // Each part waits until the one before it is taken, as a stream's writer does.
-      res.write(Buffer.from(app.body), () => res.write("", () => res.end()));
+      const at = app.cut ?? app.body.length;
+      res.write(app.body.slice(0, at), () => res.write(app.body.slice(at), () => res.end()));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -65,6 +73,8 @@ test("what a page fetches, and the app's own answers, pass as they came", async 
       { status: 500, type: "application/json", body: "", streamed },
       { status: 500, type: "text/html", body: "<p>the app's error page</p>", streamed },
       { status: 200, type: "application/json", body: RAW, streamed },
+      // The server writes its error in one piece; one in two is not waited for, and passes whole.
+      { status: 500, type: "application/json", body: RAW, streamed: true, cut: 9 },
     ])
       expect(await answered(own, PAGE)).toMatchObject({
         status: own.status,

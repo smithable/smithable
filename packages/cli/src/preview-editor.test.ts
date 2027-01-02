@@ -1656,6 +1656,10 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
     "/library": "export {};",
     "/circle": 'import { back } from "/back"; await back();',
     "/back": 'export const back = () => import("/circle");',
+    // What a module starts while it loads, and that goes on when it has loaded, asks from outside.
+    "/later":
+      'import "/slow"; const own = "whole"; export const read = () => own; export const again = new Promise((r) => globalThis.laterT7326.push(r)).then(() => import("/later")).then((m) => m.read());',
+    "/slow": "export {};",
     "/router":
       'import "/handler"; import "/page"; const listed = "whole"; export function getRouter() { return listed; }',
     "/page": "export {};",
@@ -1666,6 +1670,10 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
     const page = new Promise<void>((r) => {
       go = r;
     });
+    const begun: (() => void)[] = [];
+    vi.stubGlobal("laterT7326", begun);
+    let slow: Promise<void> | undefined;
+    let slowly = false;
     const runner = new ModuleRunner(
       {
         hmr: { logger: false },
@@ -1675,6 +1683,10 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
           async invoke({ data }: { data: { name: string; data: [string] } }) {
             if (data.name === "getBuiltins") return { result: [] };
             const [url] = data.data;
+            if (url === "/slow") {
+              slowly = slow !== undefined;
+              await slow;
+            }
             if (url === "/page") {
               reached = true;
               await page;
@@ -1689,6 +1701,23 @@ test("a request that needs the router while it loads gets it whole (T7326)", asy
     if (guarded) listPerRound({ environments: { ssr: { hot: { send: () => {} }, runner } } });
     // A module that waits, while it loads, for an import of itself: a true circle, never a wait.
     await runner.import("/circle");
+    // It loads again when what it began the first time goes on.
+    const { again } = await runner.import("/later");
+    let end = () => {};
+    slow = new Promise<void>((r) => {
+      end = r;
+    });
+    for (const url of ["/later", "/slow"])
+      runner.evaluatedModules.invalidateModule(runner.evaluatedModules.getModuleById(url));
+    const next = runner.import("/later");
+    await vi.waitFor(() => expect(slowly).toBe(true));
+    begun[0]?.();
+    const late = again.catch((e: Error) => e.message);
+    await Promise.race([late, new Promise((r) => setTimeout(r, 200))]);
+    end();
+    await next;
+    expect(await late).toMatch(guarded ? "whole" : /read is not a function/);
+    vi.unstubAllGlobals();
     // The router is loading, and has loaded the handler on its way.
     const router = runner.import("/router");
     await vi.waitFor(() => expect(reached).toBe(true));
