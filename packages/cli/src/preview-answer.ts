@@ -6,7 +6,8 @@ export const ASKING = { every: 500, for: 8000 };
 
 /**
  * Studio's page in place of an app's raw error (T7326): it asks for its own address until the app
- * answers, then loads it; after a few seconds it says so, with a button.
+ * answers, then loads it; after a few seconds it says so, with a button. Those seconds are kept over
+ * its own reloads, so an app that answers it and never the browser is not loaded again for ever.
  */
 export const ASKING_PAGE = `<!doctype html>
 <html lang="en">
@@ -27,17 +28,33 @@ button { font: inherit; padding: 0.5rem 1rem; }
 <script>
 const words = document.querySelector("p");
 const button = document.querySelector("button");
-button.onclick = () => location.reload();
+const KEY = "smithable:asking:" + location.pathname;
+let until = Date.now() + ${ASKING.for};
+let stored = true;
+try {
+  const kept = Number(sessionStorage.getItem(KEY));
+  if (kept > Date.now() - ${ASKING.for}) until = kept;
+  sessionStorage.setItem(KEY, until);
+} catch {
+  stored = false;
+}
+button.onclick = () => {
+  if (stored) sessionStorage.removeItem(KEY);
+  location.reload();
+};
 let over = false;
-const late = setTimeout(() => {
+const say = () => {
   over = true;
   words.textContent = "The app could not show this page just now. Nothing you have made is lost.";
   button.hidden = false;
-}, ${ASKING.for});
+};
+const late = setTimeout(say, until - Date.now());
 const ask = async () => {
+  if (over) return;
   const answered = await fetch(location.href, { cache: "no-store", headers: { accept: "text/html" } })
     .then((r) => r.status < 500, () => false);
   if (answered) {
+    if (!stored) return say();
     clearTimeout(late);
     return location.reload();
   }

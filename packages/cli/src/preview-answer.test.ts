@@ -84,22 +84,39 @@ test("what a page fetches, and the app's own answers, pass as they came", async 
 });
 
 /** The page's own script with a clock run by hand; `answers` are the statuses it meets in turn, 0 for none ever. */
-async function asks(answers: number[]) {
+async function asks(answers: number[], browser = 200, stores = true) {
   vi.useFakeTimers();
   try {
     const words = { textContent: "" };
     const button = { hidden: true, onclick: () => {} };
-    const reload = vi.fn();
+    // The browser's own load of the page: the app, or this page again, a moment later.
+    const reload = vi.fn(() => {
+      if (browser >= 500) setTimeout(open, 100);
+    });
+    const kept = new Map<string, string>();
+    const sessionStorage = {
+      getItem: (key: string) => {
+        if (!stores) throw new Error("refused");
+        return kept.get(key) ?? null;
+      },
+      setItem: (key: string, value: unknown) => kept.set(key, String(value)),
+      removeItem: (key: string) => kept.delete(key),
+    };
     const ask = vi.fn(async () => {
       const status = answers.length > 1 ? answers.shift() : answers[0];
       return status ? { status } : new Promise(() => {});
     });
     const script = /<script>([\s\S]*)<\/script>/.exec(ASKING_PAGE)?.[1] ?? "";
-    new Function("document", "location", "fetch", script)(
-      { querySelector: (what: string) => (what === "p" ? words : button) },
-      { href: "http://localhost/auth", reload },
-      ask,
-    );
+    const open = () => {
+      button.hidden = true;
+      new Function("document", "location", "fetch", "sessionStorage", script)(
+        { querySelector: (what: string) => (what === "p" ? words : button) },
+        { href: "http://localhost/auth", pathname: "/auth", reload },
+        ask,
+        sessionStorage,
+      );
+    };
+    open();
     await vi.advanceTimersByTimeAsync(ASKING.for * 3);
     return {
       asked: ask.mock.calls.length,
@@ -127,4 +144,13 @@ test("the page loads the app once it answers, and after a few seconds says so, w
   expect(gone.reload).toHaveBeenCalledOnce();
   // A request that is never answered does not keep the button away.
   expect(await asks([0])).toMatchObject({ asked: 1, loaded: 0, button: { hidden: false } });
+});
+
+test("an app that answers the page and never the browser is not loaded again for ever", async () => {
+  const looping = await asks([200], 500);
+  expect(looping.button.hidden).toBe(false);
+  expect(looping.loaded).toBeGreaterThan(1);
+  expect(looping.loaded).toBeLessThanOrEqual(ASKING.for / ASKING.every);
+  // Where nothing can be kept, the person loads it.
+  expect(await asks([200], 500, false)).toMatchObject({ loaded: 0, button: { hidden: false } });
 });
