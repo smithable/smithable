@@ -381,3 +381,33 @@ test("under Users the name heads its row, or the mail address where there is no 
   for (const [at, weight] of ["font-medium", "font-normal", "font-normal"].entries())
     expect(classes(heads[at]).sort()).toEqual([...`${cell} text-left ${weight}`.split(" ")].sort());
 });
+
+test("a card says every state and the record it is about, by the fields' kinds (T7339)", async () => {
+  const repairs = {
+    ...ui,
+    columns: ["name", "photo", "house", "urgency"],
+    fields: [
+      field("name", "string", "Name"),
+      field("photo", "string", "Photo"),
+      field("house", "relation", "House"),
+      field("urgency", "choice", "Urgency"),
+      field("status", "choice", "Status"),
+    ],
+  };
+  const repair = {
+    id: 1,
+    name: "Gutter",
+    photo: "p",
+    house: "Bay 3",
+    urgency: "Low",
+    status: "Done",
+  };
+  const card = async (more: Props = {}) => {
+    const { cards } = await table({ ui: repairs, rows: [repair], ...more });
+    return text(cards[0] as Element);
+  };
+  expect(await card()).toContain("Done");
+  expect(await card()).toContain("Bay 3");
+  // A page that names its own columns shows those choices and no other.
+  expect(await card({ columns: ["name", "urgency"] })).not.toContain("Done");
+});

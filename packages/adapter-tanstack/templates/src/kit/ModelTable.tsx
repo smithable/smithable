@@ -417,6 +417,22 @@ export function ModelTable<R extends Row>({
   const dates = others.filter((f) => isDate(f.kind)).length > 1;
   const secondary = others.find((f) => f !== status && f !== amount && f !== date);
   const description = ui.fields.find((f) => f.name === text);
+  // What the card says beside these, by the fields' kinds alone: the record this one is about,
+  // and, where the page names no columns of its own, the model's other choices, which the five
+  // default columns may have no room for (a state declared after the fields around it).
+  const reference = others.find((f) => f.kind === "relation" && f !== secondary);
+  const states = [
+    ...(status ? [status] : []),
+    ...(chosen
+      ? []
+      : ui.fields.filter(
+          (f) =>
+            f.kind === "choice" &&
+            !columns.includes(f) &&
+            !said.includes(f.name) &&
+            !(hide as string[]).includes(f.name),
+        )),
+  ];
   const phoneTitle =
     ui.fields.find((f) => f.name === ui.titleField && !(hide as string[]).includes(f.name)) ??
     title;
@@ -446,6 +462,7 @@ export function ModelTable<R extends Row>({
     date,
     secondary,
     secondary && second(secondary),
+    reference,
     description,
   ];
   const rest =
@@ -755,6 +772,14 @@ export function ModelTable<R extends Row>({
                       {lines(row)?.detail}
                     </p>
                   )}
+                  {standardCard && reference && (
+                    <div
+                      data-part="card-reference"
+                      className={cn("break-words text-sm", wideDetails)}
+                    >
+                      {cell(reference, row)}
+                    </div>
+                  )}
                   {standardCard && secondary && (!contact || view === "cards") && (
                     <div
                       className={cn(
@@ -777,8 +802,14 @@ export function ModelTable<R extends Row>({
                     </p>
                   )}
                 </div>
-                {standardCard && status && (
-                  <div className={cn("shrink-0", wideDetails)}>{cell(status, row)}</div>
+                {standardCard && states.length > 0 && (
+                  <div className={cn("flex shrink-0 flex-col items-end gap-1", wideDetails)}>
+                    {states.map((f) => (
+                      <span key={f.name} data-field={f.name}>
+                        {cell(f, row)}
+                      </span>
+                    ))}
+                  </div>
                 )}
                 {heart(row)}
                 {onOpen && !saved && (!status || phoneFields) && (
