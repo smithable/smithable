@@ -24,20 +24,28 @@ function nobodys(n: number): string {
 
 type Row = Record<string, string | number | boolean>;
 
-/** The number of one country's fiction range that stands for the n-th number written. */
-function fictional(number: string, n: number, currency: string | undefined): string | undefined {
+/**
+ * The number of one country's fiction range that stands for a written one. `nth` counts what that
+ * range has given out; past its end a range begins again, as a repeat harms nobody and a number
+ * left as written could be a person's.
+ */
+function fictional(
+  number: string,
+  nth: (range: "se" | "uk" | "us") => number,
+  currency: string | undefined,
+): string | undefined {
   const plain = number.replace(/[^\d+]/g, "").replace(/^00/, "+");
-  const two = String(5 + (n % 95)).padStart(2, "0");
-  if (plain.startsWith("+46")) return `+46 70 174 06 ${two}`;
-  if (plain.startsWith("+44")) return `+44 1632 960${String(n % 1000).padStart(3, "0")}`;
-  const us = `555-01${String(n % 100).padStart(2, "0")}`;
-  if (plain.startsWith("+1")) return `+1 202 ${us}`;
+  const se = () => String(5 + (nth("se") % 95)).padStart(2, "0");
+  const uk = () => `960${String(nth("uk") % 1000).padStart(3, "0")}`;
+  const us = () => `555-01${String(nth("us") % 100).padStart(2, "0")}`;
+  if (plain.startsWith("+46")) return `+46 70 174 06 ${se()}`;
+  if (plain.startsWith("+44")) return `+44 1632 ${uk()}`;
+  if (plain.startsWith("+1")) return `+1 202 ${us()}`;
   if (plain.startsWith("+")) return undefined;
   // Without a country code the app's currency says whose national form it is.
-  if (currency === "SEK" && plain.startsWith("0")) return `070-174 06 ${two}`;
-  if (currency === "GBP" && plain.startsWith("0"))
-    return `01632 960${String(n % 1000).padStart(3, "0")}`;
-  if (currency === "USD" && plain.length >= 10) return `202-${us}`;
+  if (currency === "SEK" && plain.startsWith("0")) return `070-174 06 ${se()}`;
+  if (currency === "GBP" && plain.startsWith("0")) return `01632 ${uk()}`;
+  if (currency === "USD" && plain.length >= 10) return `202-${us()}`;
   return undefined;
 }
 
@@ -66,10 +74,11 @@ export function safeContacts(currency: string | undefined, written: unknown) {
     return `${name}${made}`;
   };
   const numbers = new Map<string, string>();
+  const given = { se: 0, uk: 0, us: 0 };
   const phone = (written: string) => {
     let made = numbers.get(written);
     if (made === undefined) {
-      made = fictional(written, numbers.size, currency) ?? written;
+      made = fictional(written, (range) => given[range]++, currency) ?? written;
       numbers.set(written, made);
     }
     return made;

@@ -223,3 +223,34 @@ pages:
   ]);
   expect(drafted.samples.Person?.[0]?.note).toBe(note);
 });
+
+test("each country's range counts for itself and begins again past its end (T7338)", async () => {
+  const people = validateSpec({
+    path: "smithable.yml",
+    text: `smithable: 0.1
+app: { name: Calls, currency: SEK }
+models:
+  Line:
+    fields: { phone: phone! }
+pages:
+  lines: { crud: Line }
+`,
+  }).ir;
+  if (!people) throw new Error("invalid");
+  const drafted = await draftSamples({
+    description: "A call list",
+    ir: people,
+    count: 98,
+    providers: [
+      fake({
+        Line: [
+          { phone: "+44 20 7946 0000" },
+          ...Array.from({ length: 96 }, (_, i) => ({ phone: `070-400 00 ${i}` })),
+        ],
+      }),
+    ],
+  });
+  const numbers = drafted.samples.Line?.map((r) => r.phone) ?? [];
+  expect(numbers.slice(0, 2)).toEqual(["+44 1632 960000", "070-174 06 05"]);
+  expect(numbers.slice(-2)).toEqual(["070-174 06 99", "070-174 06 05"]);
+});
