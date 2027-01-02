@@ -25,7 +25,7 @@ import { declaredPlugins } from "./plugins.js";
 import { projectCommand } from "./project-command.js";
 import { withProjectWrites } from "./project-writes.js";
 import { beginChecks, recordChecks, releaseRevision } from "./release-review.js";
-import { childOptions, readTreeOrNone } from "./secrets.js";
+import { advisoriesToken, childOptions, readTreeOrNone } from "./secrets.js";
 import { outsideLine } from "./surface-check.js";
 import { refusedCode } from "./unlisted.js";
 import { isDirectory, loadSpec } from "./validate.js";
@@ -371,7 +371,7 @@ export async function published(
   const lists = fresh
     ? kept.read
     : await read(packages, {
-        token: process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN,
+        token: advisoriesToken(),
         cacheDir: advisoriesCacheDir(),
       });
   if (!fresh && !lists.unread.length) {

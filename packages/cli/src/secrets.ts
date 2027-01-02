@@ -1,7 +1,8 @@
-// Studio's token and the model key (T991): taken out of process.env when a smithable process
-// starts, so no child it runs inherits them (pnpm and its scripts, git and its hooks, the
-// project's tests, the preview's dev server), and handed only to the engine's own calls that need
-// them. Every child's options are built by childOptions, which leaves both out whatever it is given.
+// Studio's token, the model key (T991) and the host's token for advisory lists: taken out of
+// process.env when a smithable process starts, so no child it runs inherits them (pnpm and its
+// scripts, git and its hooks, the project's tests, the preview's dev server), and handed only to
+// the engine's own calls that need them. Every child's options are built by childOptions, which
+// leaves them out whatever it is given.
 
 import type { Stats } from "node:fs";
 import {
@@ -26,14 +27,18 @@ import {
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
-const NAMES = ["SMITHABLE_STUDIO_TOKEN", "SMITHABLE_MODEL_KEY"] as const;
+const NAMES = [
+  "SMITHABLE_STUDIO_TOKEN",
+  "SMITHABLE_MODEL_KEY",
+  "SMITHABLE_ADVISORIES_TOKEN",
+] as const;
 type SecretName = (typeof NAMES)[number];
 
 const held: Partial<Record<SecretName, string>> = {};
 /** The values came on standard input, as only a hosted workspace's start passes them. */
 let fromStdin = false;
 
-/** At start: the two names out of the environment, into this module only. Idempotent. */
+/** At start: the names out of the environment, into this module only. Idempotent. */
 export function holdSecrets(env: NodeJS.ProcessEnv = process.env): void {
   for (const name of NAMES) {
     const value = env[name];
@@ -72,14 +77,23 @@ export const studioToken = (): string | undefined => held.SMITHABLE_STUDIO_TOKEN
 export const modelKey = (): string | undefined => held.SMITHABLE_MODEL_KEY;
 
 /**
- * Whether this process holds a value it must keep from the project's code: Studio's token, values
- * given on standard input, or anything held in a hosted workspace (SMITHABLE_HOSTED_LEVEL set).
- * Such a process loads no code the project can write: no plugin, and the app's own tools only in
- * the project worker. A model key from the environment alone, on someone's own machine, is the
- * local product (docs/ai.md): the key is theirs and so is the project's code, so plugins load.
+ * The token GitHub's advisory lists are read with: the host's own, held here so that nothing of the
+ * project's gets it, else the one in the person's environment, which is theirs.
+ */
+export const advisoriesToken = (): string | undefined =>
+  held.SMITHABLE_ADVISORIES_TOKEN || (process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN);
+
+/**
+ * Whether this process holds a value it must keep from the project's code: Studio's token, the
+ * host's token for advisory lists (an empty one is none), values given on standard input, or
+ * anything held in a hosted workspace (SMITHABLE_HOSTED_LEVEL set). Such a process loads no code
+ * the project can write: no plugin, and the app's own tools only in the project worker. A model key
+ * from the environment alone, on someone's own machine, is the local product (docs/ai.md): the key
+ * is theirs and so is the project's code, so plugins load.
  */
 export const holdsSecret = (env: NodeJS.ProcessEnv = process.env): boolean =>
   held.SMITHABLE_STUDIO_TOKEN !== undefined ||
+  Boolean(held.SMITHABLE_ADVISORIES_TOKEN) ||
   (NAMES.some((name) => held[name] !== undefined) &&
     (fromStdin || Boolean(env.SMITHABLE_HOSTED_LEVEL?.trim())));
 
@@ -136,7 +150,7 @@ function childEnv(base: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv): NodeJS.Pro
 }
 
 /**
- * A child's options, spread into every spawn: its environment without the two secrets, and, where
+ * A child's options, spread into every spawn: its environment without the secrets, and, where
  * this process was given a project user, that user's uid, gid, home and name, so nothing the
  * project runs runs as this process's own user. On someone's own machine, the environment alone.
  */
