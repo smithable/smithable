@@ -26,19 +26,6 @@ type Made = { steps: Step[] } | { starter: ProjectFiles };
 
 const irOf = (files: ProjectFiles) => validateSpec({ path: "smithable.yml", text: files.spec }).ir;
 
-/** Words on the screen, which name no model whatever they say. */
-const WORDS = new Set(["label", "title", "description", "help", "text"]);
-
-/** Whether a value names the model anywhere in it: as itself, a field's type or a key. */
-function names(value: unknown, model: string): boolean {
-  if (typeof value === "string") return value.replace(/(?:\[\])?!?$/, "") === model;
-  if (Array.isArray(value)) return value.some((one) => names(one, model));
-  if (typeof value !== "object" || value === null) return false;
-  return Object.entries(value).some(
-    ([key, one]) => key === model || (!WORDS.has(key) && names(one, model)),
-  );
-}
-
 const modelText = (files: ProjectFiles, model: string) =>
   JSON.stringify(new YamlEditor(files.spec).get(["models", model]) ?? null);
 
@@ -51,12 +38,11 @@ const orderPages = (ir: SpecIR | undefined) =>
       : [],
   );
 
-/** Whether nothing of the app but the order pages' `opening` uses the model. */
-function unused(ir: SpecIR, model: string): boolean {
-  const pages = ir.pages.map((page) =>
-    page.pattern.kind === "order" ? { ...page, pattern: { ...page.pattern, opening: null } } : page,
-  );
-  return !names({ ...ir, models: ir.models.filter((m) => m.name !== model), pages }, model);
+/** Whether nothing of the app but the order pages' `opening` names the model, as a rename finds it. */
+function unused(files: ProjectFiles, model: string): boolean {
+  const { ir, references } = validateSpec({ path: "smithable.yml", text: files.spec });
+  const names = references.filter((r) => r.kind === "model" && r.name === model);
+  return names.length === orderPages(ir).filter((p) => p.model === model).length;
 }
 
 /**
@@ -75,8 +61,7 @@ export function connectsOther(files: ProjectFiles, { op, args }: Step): boolean 
 
 /** Whether setOrder made the model for the order page and nothing has touched or used it since. */
 function ownOpening(files: ProjectFiles, page: string, model: string, made: Made): boolean {
-  const ir = irOf(files);
-  if (!ir || !unused(ir, model)) return false;
+  if (!unused(files, model)) return false;
   // By steps every connection was made with its model (connectsOther), and follows a new name.
   if ("steps" in made)
     return modelText(files, model) === JSON.stringify({ fields: OPENING_FIELDS });
@@ -90,22 +75,24 @@ function ownOpening(files: ProjectFiles, page: string, model: string, made: Made
 function offer(model: string, page: string, auth: AuthIR | undefined) {
   const rights = new Set(auth ? signUpRights(model, auth) : []);
   const visitors = !!auth?.public.create.includes(model);
+  const closed = !auth || auth.signIn === "none";
   const records = recordsOf(model);
   const then = `${records}, and could then open or close the shop`;
   const held = rightsText(
     (["create", "write", "delete"] as const).filter(
-      (right) => rights.has(right) || (right === "create" && visitors),
+      (right) => closed || rights.has(right) || (right === "create" && visitors),
     ),
   );
   const first = visitors ? " look through those already there," : "";
   const shown = "their notes are then shown to every customer";
   return {
     why: [
+      ...(closed ? ["nobody signs in to the app, and only staff may open and close the shop"] : []),
       ...(visitors ? [`visitors may add ${then}`] : []),
       ...(rights.size ? [`anyone who signs up may ${rightsText([...rights])} ${then}`] : []),
     ],
     option: held
-      ? `Let only staff ${held} ${records},${first} then connect them to the page ${page}: ${shown}`
+      ? `${closed ? "Turn on sign-in, let" : "Let"} only staff ${held} ${records},${first} then connect them to the page ${page}: ${shown}`
       : `Connect ${records} to the page ${page}: ${shown}`,
   };
 }

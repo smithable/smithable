@@ -195,6 +195,8 @@ the page, the model and why they are not connected:
   the rights that are held: add, change or delete. Where visitors may add to the model,
   they are named first. The offer: let only staff do that, look through what visitors may
   have added, then connect them.
+- *There is no sign-in.* “… nobody signs in to the app, and only staff may open and close
+  the shop.” The offer begins with turning it on.
 - *Nobody has said what the model is.* “Closed days do not stop orders on the page Order
   yet: nobody has said that openings are the shop's closed days.” The offer: connect them.
 - *Several such models.* The sentence names them all, with the rights held on each, and
