@@ -423,11 +423,15 @@ export function ModelTable<R extends Row>({
     : ui.fields.filter(
         (f) => !columns.includes(f) && !said.includes(f.name) && !hide.includes(f.name as never),
       );
-  const secondary = others.find((f) => f.kind !== "choice" && f !== amount && f !== date);
-  // Of the values under another, a card that opens draws only the one under this line.
+  // A choice is a badge, not the card's line, unless a value stands under it: only the line draws
+  // that value on a card that opens.
+  const secondary = others.find(
+    (f) => f !== status && f !== amount && f !== date && (f.kind !== "choice" || second(f)),
+  );
   const stackedUnder = secondary && second(secondary);
-  // Every choice is a badge.
-  const states = [...others, ...spare].filter((f) => f.kind === "choice" && f !== stackedUnder);
+  const states = [...others, ...spare].filter(
+    (f) => f.kind === "choice" && f !== secondary && f !== stackedUnder,
+  );
   // The record this one is about, unless the line says one already.
   const reference =
     secondary?.kind === "relation" || stackedUnder?.kind === "relation"
