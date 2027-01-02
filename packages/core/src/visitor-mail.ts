@@ -6,13 +6,16 @@ import { modelAccess } from "./access.js";
 import type { AuthIR } from "./auth.js";
 import { channelsOf, type ModelIR, type OutgoingIR, type SpecIR } from "./ir.js";
 
-/** Whether the entry goes to an address or a number that is no user's own. */
+/**
+ * Whether the entry goes to an address or a number written on the record itself. One on a related
+ * record (`customer.email`) is nothing the visitor typed, and one the app fills in neither.
+ */
 function toWritten(o: OutgoingIR, model: ModelIR): boolean {
   const to = o.recipient;
   if (!channelsOf(o) || !to) return false;
   if (to.kind === "owner") return model.ownerKind === "address";
-  const at = to.kind === "list" ? to.each : to;
-  return at.kind === "field" && at.via !== "user";
+  if (to.kind !== "field" || to.via === "user" || to.path.length > 1) return false;
+  return !model.fields.find((f) => f.name === to.path[0])?.byApp;
 }
 
 /**
