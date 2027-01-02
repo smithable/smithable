@@ -11,6 +11,8 @@ export interface LeftOut {
   at: number;
 }
 
+type Told = (page: unknown, model: unknown) => boolean;
+
 const ORDER = new Set(["addOrderPage", "setOrder"]);
 
 /** Steps followed from the round they are refused in, though they go back to the model. */
@@ -104,7 +106,7 @@ function renamed(refused: LeftOut[], steps: Step[]): Map<unknown, unknown> {
 }
 
 /** What is said of the order pages: a page that never came, or the parts one is without. */
-function orderTexts(left: LeftOut[], steps: Step[]): string[] {
+function orderTexts(left: LeftOut[], steps: Step[], told: Told): string[] {
   const of = (op: string) => left.filter((l) => l.refusal.step.op === op);
   const became = renamed(of("addOrderPage"), steps);
   const pages = new Map<unknown, string>();
@@ -136,6 +138,7 @@ function orderTexts(left: LeftOut[], steps: Step[]): string[] {
         from.some((s) => s.op === "addOrderPage" && s.args.page === page);
       const lacking = [...parts].filter(([part, one]) => {
         const value = one.refusal.step.args[part];
+        if (part === "opening" && told(page, value)) return false;
         const now = sets(steps, part).at(-1)?.args[part];
         // Set since to something else is mended, but not where one is there and the other is gone.
         if (sets(after(one, steps), part).length && isOff(now) === isOff(value)) return false;
@@ -160,13 +163,15 @@ function orderTexts(left: LeftOut[], steps: Step[]): string[] {
   ];
 }
 
-/** The refused steps that the applied ones of the kept draft did not make good, each said once. */
-export function leftOut(all: LeftOut[], steps: Step[]): string[] {
-  // A round after the kept draft is not in it.
-  const left = all.filter(({ refusal, at }) => at <= steps.length && !isNotice(refusal.step));
+/**
+ * The refused steps that the applied ones of the kept draft did not make good, each said once.
+ * `told`: whether the draft says of itself that a page does not go by a model (finishOpenings).
+ */
+export function leftOut(all: LeftOut[], steps: Step[], told: Told): string[] {
+  const left = all.filter(({ refusal }) => !isNotice(refusal.step));
   const others = left.filter(({ refusal }) => !ORDER.has(refusal.step.op));
   return [
-    ...orderTexts(left, steps),
+    ...orderTexts(left, steps, told),
     ...others
       .filter((one, i) => {
         const again = others.slice(i + 1).map((l) => l.refusal.step);

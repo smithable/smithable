@@ -3,7 +3,7 @@
 // it was.
 import { applyOperations } from "@smithable/core";
 import { expect, test } from "vitest";
-import { lostAccess } from "./access-loss.js";
+import { lostAccess, lostByOpening } from "./access-loss.js";
 
 const spec = Object.values(
   import.meta.glob("../../../examples/crm/smithable.yml", {
@@ -124,4 +124,52 @@ test("a public read withdrawn names each role left without it, so two plans read
     "visitors can no longer read Customer records",
     "sales can no longer read Customer records other than their own",
   ]);
+});
+
+test("only visitors' sight of the records a shop is now closed by is a loss the plan needs", () => {
+  const [kiosk, kioskAuth] = ["smithable", "smithable.auth"].map(
+    (name) =>
+      Object.entries(
+        import.meta.glob("../../../examples/kiosk/smithable*.yml", {
+          query: "?raw",
+          import: "default",
+          eager: true,
+        }),
+      ).find(([path]) => path.endsWith(`/${name}.yml`))?.[1] as string,
+  );
+  const after = { spec: kiosk as string, auth: kioskAuth as string };
+  const unconnected = { ...after, spec: after.spec.replace("      opening: Opening\n", "") };
+  const opened = applyOperations(unconnected, [
+    { op: "setDefaultAccess", args: { access: "private" } },
+    { op: "setPublic", args: { read: ["Opening"] } },
+    { op: "setRoles", args: { roles: { staff: "", guest: "" }, defaultRole: "guest" } },
+    { op: "grant", args: { role: "staff", what: "read", names: ["Opening"] } },
+  ]);
+  if (!opened.ok) throw new Error(opened.message);
+  const before = opened.files;
+  const visitors = "visitors can no longer read Opening records";
+  // A guest read them only as every visitor did.
+  const guest = "guest can no longer read Opening records other than their own";
+  expect(lostByOpening(before, after, [visitors])).toBe(true);
+  expect(lostByOpening(before, after, [visitors, guest])).toBe(true);
+  for (const lines of [
+    [],
+    [visitors, "staff can no longer read Opening records"],
+    [visitors, "guest can no longer write Opening records"],
+    ["visitors can no longer create Opening records"],
+    ["visitors can no longer read Order records"],
+  ])
+    expect(lostByOpening(before, after, lines)).toBe(false);
+  // A role by that name may have lost a right of its own.
+  const role = applyOperations(before, [
+    {
+      op: "setRoles",
+      args: { roles: { staff: "", guest: "", visitors: "" }, defaultRole: "guest" },
+    },
+    { op: "grant", args: { role: "visitors", what: "read", names: ["Opening"] } },
+  ]);
+  if (!role.ok) throw new Error(role.message);
+  expect(lostByOpening(role.files, after, [visitors])).toBe(false);
+  // Connected before the plan: nothing in it needs the loss.
+  expect(lostByOpening(after, after, [visitors])).toBe(false);
 });

@@ -9,6 +9,7 @@ import {
   type AccessOperation,
   modelAccess,
   type ProjectFiles,
+  type SpecIR,
   validateAuth,
   validateSpec,
 } from "@smithable/core";
@@ -102,6 +103,32 @@ export function lostAccess(
   }
   const said = answers.findLast((a) => a.loss)?.loss;
   return said && lossYes(said) === lossYes(lines) ? [] : lines;
+}
+
+/**
+ * Whether all that is lost is visitors' sight of the records an order page is opened and closed by
+ * from now on, which must be closed to them: telling the model to keep it would undo the plan. A
+ * role that read them only as every visitor did loses it with them; a right of its own is no part.
+ * Where a role is called visitors, a line does not say which of the two lost it.
+ */
+export function lostByOpening(before: ProjectFiles, after: ProjectFiles, lines: string[]): boolean {
+  const was = parsed(before);
+  const named = (ir: SpecIR | undefined) =>
+    (ir?.pages ?? []).flatMap(({ pattern }) =>
+      pattern.kind === "order" && pattern.opening ? [pattern.opening.model] : [],
+    );
+  if (was.auth?.roles.some((r) => r.name === "visitors")) return false;
+  const had = named(was.ir);
+  const closed = named(parsed(after).ir).flatMap((name) => {
+    const model = was.ir?.models.find((m) => m.name === name);
+    if (had.includes(name) || !model || !was.auth) return [];
+    const { read } = modelAccess(model, was.auth);
+    if (!read.public) return [];
+    const as = was.auth.roles.map((r) => r.name).filter((role) => !read.roles.includes(role));
+    return ["visitors", ...as].map((who) => `${who} can no longer read ${name} records`);
+  });
+  const all = (line: string) => line.replace(/ other than their own$/, "");
+  return lines.length > 0 && lines.every((line) => closed.includes(all(line)));
 }
 
 /** The question a loss is put as, when the model keeps proposing it. */

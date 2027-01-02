@@ -11,7 +11,9 @@ export {
   readAccess,
   readingRoles,
   reviewRoles,
+  rightsText,
   roleMay,
+  signUpRights,
   uniqueScope,
 } from "./access.js";
 export { writeActionGrants } from "./action-grants.js";
@@ -305,6 +307,7 @@ export {
   snake,
   words,
 } from "./naming.js";
+export { OPENING_FIELDS, unconnectedOpenings } from "./opening-model.js";
 export type { AnyOperation, ArgRef, Effect, OperationArgs } from "./operation.js";
 export { convertsField, forModels, OperationError, refusedArgs } from "./operation.js";
 export { linkedSections, pageModel, pageModels, partSections, patternInfo } from "./patterns.js";

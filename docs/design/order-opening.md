@@ -132,3 +132,106 @@ new order apps start with the key and no decisions, following their hours.
 4. The key names a model and requires only choices, times and text.
 5. A custom banner alone cannot protect a pending order. Sharing the rule with
    the transaction also keeps the pickup hint and the refusal consistent.
+
+## From the first draft
+
+An owner says “I also need to be able to close a day when I'm ill”. The first draft
+made a model of closed days and a page to write them on, and did not name the model
+in the order page's `opening`. The owner wrote a closed day, and orders for it came in.
+
+**Nothing is connected by code on a guess.** A rule that looked for closed days in the
+owner's words was built and taken out. Every reading of it found a sentence it took
+wrongly, and the price is high: connecting shows the note of the winning record to
+every customer, and a log of incidents can have the same four fields. Three things
+take its place.
+
+1. **The model is told how.** The drafting guidance describes `addOrderPage`, and says
+   that a shop which closes on some days, or whose owner wants to be able to close it,
+   gets `setOrder` with `opening: "Opening"`. That step makes the model. The draft adds
+   no model and no page of closed days itself. Smith is told for a later request that
+   when an order page names no model, no record stops an order, so never to say that one
+   does, and to offer to connect it. What Smith reads of an order page says its hours and
+   what closes it, or that nothing does. Tried on three shops that close, twice each, the
+   drafting model made the connection every time, and `setOrder` made the model.
+2. **One last step checks the finished draft**, in every way of drafting, whoever made
+   the connection. It reads the structure and the access rules, never words, and sets a
+   page's `opening` to none unless both hold:
+   - *`setOrder` made the model, for this.* While a draft is made, a `setOrder` that names
+     a model that is there, and that no order page goes by, is refused for that part before
+     it is applied. So a page only ever goes by a model made by that very step, and a log
+     that was asked for stays as it was, its choice and its readers with it. At the end the
+     model must still have the fields `setOrder` gave it, and nothing else may use it: no
+     page, field or action of the draft. So the notes of a log, whatever it is called, never
+     reach customers by a draft. A draft written as whole files has no steps. It keeps the
+     connection only where the starter it began from had the same page go by the same model,
+     with the model unchanged and nothing else using it.
+   - *Only staff hold the key.* Nobody who signs up by themselves may create, write or
+     delete its records. This is the effective right of the default role, as the app
+     enforces it: “all” or a named grant. (Changing a record of one's own takes the right
+     to add one, which is counted.) Sign-up
+     is open when `selfSignUp` holds and no `allowedDomains` are written. An empty list
+     lets nobody new in, in the app as here.
+3. **A person decides the rest.** `validate` notes an order page with no `opening` beside
+   a model that has the shape for one, and offers `setOrder`. The note says that
+   customers will read the text of the record that holds. This is also the way back after
+   step 2. That note and the sentence below are all that ever happens to a log of incidents.
+
+Visitors never hold the key. `validate` refuses an `opening` whose model is in
+`public.read` or `public.create`, or an app without sign-in, as an error: a draft cannot
+be finished with one, and no later step can add it, in whatever order they come.
+`setOrder --opening` on a model that is there takes it out of `public.read`, and refuses
+it while it is in `public.create`, since records visitors made would open and close the
+shop. It lets the choice be empty, so that a message can stand alone. In an app that runs,
+`validate` warns where step 2's second test fails, and changes nothing.
+
+**What the person is told** is read from the finished draft, not from how it was made.
+For each order page that goes by nothing, while a model with the shape of openings stands
+in the draft that no order page goes by, one sentence comes first among the draft's
+choices. It is the same pair that `validate` notes, found by the same function. It gives
+the page, the model and why they are not connected:
+
+- *Not only staff hold the key.* “Closed days do not stop orders on the page Order yet:
+  anyone who signs up may add openings, and could then open or close the shop.” It names
+  the rights that are held: add, change or delete. Where visitors may add to the model,
+  they are named first. The offer: let only staff do that, look through what visitors may
+  have added, then connect them.
+- *There is no sign-in.* “… nobody signs in to the app, and only staff may open and close
+  the shop.” The offer begins with turning it on.
+- *Nobody has said what the model is.* “Closed days do not stop orders on the page Order
+  yet: nobody has said that openings are the shop's closed days.” The offer: connect them.
+- *Several such models.* The sentence names them all, with the rights held on each, and
+  there is one offer for each. The person chooses; nothing is guessed.
+
+A log of that shape may be private. So every offer says plainly what connecting does: “Connect
+incidents to the page Order: their notes are then shown to every customer.” It is never offered
+without “let only staff …” first for a model that anyone but staff may write in.
+
+This tells of every such model, asked for or not, in every way of drafting. A model of
+another shape that a `setOrder` named is not found this way.
+
+Connecting later says both things again, whoever asks for it and by whatever way. The
+answer to `setOrder --opening` on a model that is there names what customers will read,
+and, while the rights are open, that anyone who signs up can open or close the shop.
+
+A page that stays connected gets none. The draft's own choices may say that closed days
+stop orders, which is then untrue. They are not searched for words. Where a page is told
+of, the draft's choices about pages are left out, and the sentence stands in their place: a
+choice too few is a smaller fault than a wrong promise.
+
+Left out on purpose:
+
+- Closing sign-up, or taking rights from a role, to keep the connection. Who may sign in
+  and what they may do is the owner's to say, and customers may be meant to sign up.
+- A question to the owner before the draft. The note and the sentence come at the moment
+  there is an app to look at.
+- A domain in `allowedDomains` where anyone can get an address. The owner named it.
+
+Done when these hold: the six saved drafts of shops that close stay connected and
+unchanged by step 2; a draft with open sign-up is not connected and says so, for each of
+the three rights, whoever connected it and in every way of drafting; a log of incidents
+with the four fields is not connected in a draft, with a page or without, named `Opening`
+or not and whatever the description says; where others than staff may write in it, only the
+safe offer is made; with two order pages and two logs, each page is told of and both logs
+are named; a draft cannot add the model to `public.create` before or
+after connecting; and in one new draft of a shop that closes, run as an app, an order for
+the closed day is refused.

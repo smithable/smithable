@@ -8,8 +8,10 @@ import {
   pageAccess,
   readAccess,
   readingRoles,
+  rightsText,
   roleMay,
   runnerIn,
+  signUpRights,
   uniqueScope,
 } from "./access.js";
 import { readCondition } from "./condition.js";
@@ -1362,6 +1364,16 @@ function checkAgainstSpec(
         accessAt,
         "invalid-value",
         `${model} controls ordering. Require sign-in for its records and keep it out of public.read and public.create.`,
+      );
+    // Who opens and closes the shop is staff, not everyone with an account. Changing or deleting a
+    // colleague's record does it as well as adding one.
+    const rights = signUpRights(model, auth);
+    if (rights.length)
+      ctx.warning(
+        accessAt,
+        "opening-open-access",
+        `Anyone who signs up may ${rightsText(rights)} ${model} records, and so open and close the shop for orders.`,
+        `Let only staff sign in ("selfSignUp: false"), or leave ${model} out of what the role ${auth.defaultRole} may create, write and delete.`,
       );
   }
   // "unique: owner" is per owner, which an app without sign-in has none of.

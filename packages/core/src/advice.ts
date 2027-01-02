@@ -7,6 +7,7 @@ import type { ParseContext } from "./context.js";
 import { type Expr, fieldsUsed } from "./formula.js";
 import type { Condition, FieldIR, ModelIR, SpecIR } from "./ir.js";
 import { article, listed, plural, uncapitalize } from "./naming.js";
+import { unconnectedOpenings } from "./opening-model.js";
 import { pageModel } from "./patterns.js";
 
 /** The one reference of `from` to `to`, if there is exactly one and no list back. */
@@ -210,4 +211,15 @@ export function advise(ctx: ParseContext, ir: SpecIR): void {
       `Add "filters: [${choices.join(", ")}]" to the page: each becomes a row of chips over the list.`,
     );
   }
+  // A record of a closed day that no order page goes by: orders for that day come in all the same.
+  const { pages, models } = unconnectedOpenings(ir);
+  for (const page of pages)
+    for (const { name } of models)
+      ctx.note(
+        ctx.at(`page:${page.id}`),
+        "opening-unconnected",
+        `The order page ${page.id} does not go by ${name}: if that says when the shop is open or closed, an order for a closed day is taken all the same.`,
+        { op: "setOrder", args: { page: page.id, opening: name } },
+        `If it does, and only staff may add, change and delete its records, connect it (smithable op setOrder ${page.id} --opening ${name}), which also fits the model and closes its records to visitors. Customers then read the text of the record that holds.`,
+      );
 }
