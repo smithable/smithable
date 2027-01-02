@@ -53,7 +53,7 @@ export function FirstLook({
   // What writes a theme's CSS is loaded beside the picker, without the rest of the adapter.
   const [adapter] = useState(() => import("@smithable/adapter-tanstack/themes"));
   const [pictures, setPictures] = useState<PictureStyles>();
-  const [pictureStep, setPictureStep] = useState(false);
+  const [atPictures, setAtPictures] = useState(false);
   // The person's own answer, going without (no style) included; none until they give one.
   const [picked, setPicked] = useState<{ style: string | undefined }>();
   const [pictureError, setPictureError] = useState<string>();
@@ -64,8 +64,20 @@ export function FirstLook({
   const [told, setTold] = useState(false);
   useEffect(() => {
     let active = true;
-    let late = false;
+    let waiting = true;
+    let suits: LookChoices = {};
     setTold(false);
+    // Once, with what was said in time; the question opens only when both answers were. What comes
+    // later changes nothing under a hand, and a failed answer leaves none of an earlier app's.
+    const settle = (both: boolean) => {
+      if (!active || !waiting) return;
+      waiting = false;
+      clearTimeout(long);
+      const { photographs: _, ...rest } = suits;
+      setChoices(both ? suits : rest);
+      setTold(true);
+    };
+    const long = setTimeout(() => settle(false), TOLD_MS);
     const id = project.lookProject ?? "";
     const styles = api.pictureStyles(id).then(
       (result) => {
@@ -75,16 +87,13 @@ export function FirstLook({
         if (active) setPictures({ styles: [], error: reason.message });
       },
     );
-    const suits = api.lookChoices(id).then(
-      // After the wait the window goes on as if nothing was said: no question opens under a hand.
-      (result) => active && !late && setChoices(result),
+    const said = api.lookChoices(id).then(
+      (result) => {
+        suits = result;
+      },
       () => undefined,
     );
-    const long = setTimeout(() => {
-      late = true;
-      setTold(true);
-    }, TOLD_MS);
-    void Promise.all([styles, suits]).then(() => active && setTold(true));
+    void Promise.all([styles, said]).then(() => settle(true));
     return () => {
       active = false;
       clearTimeout(long);
@@ -95,6 +104,7 @@ export function FirstLook({
   // the looks window, which holds both and is opened from the line over the buttons.
   const asked = havePictures && choices.photographs === "missing";
   const [all, setAll] = useState(false);
+  const pictureStep = atPictures && (asked || all);
   // The app can change while the window is open: an answer stays while its style is offered.
   const answer =
     picked && (!picked.style || pictures?.styles.some((s) => s.id === picked.style))
@@ -111,7 +121,7 @@ export function FirstLook({
   const heading = useRef<HTMLHeadingElement>(null);
   /** Another step: its heading is read, and the focus never stays on a button that went away. */
   const show = (pictures: boolean) => {
-    flushSync(() => setPictureStep(pictures));
+    flushSync(() => setAtPictures(pictures));
     heading.current?.focus();
   };
   useEffect(() => {
@@ -249,7 +259,7 @@ export function FirstLook({
                 ["pictures", "Pictures"],
               ]}
               value={pictureStep ? "pictures" : "theme"}
-              onChange={(tab) => setPictureStep(tab === "pictures")}
+              onChange={(tab) => setAtPictures(tab === "pictures")}
             />
           </div>
         ) : (

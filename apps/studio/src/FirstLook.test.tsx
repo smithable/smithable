@@ -133,19 +133,25 @@ const style = (id: string, kind: PictureStyles["styles"][number]["kind"], kept =
   previews: [{ src: `/${id}.webp`, alt: id }],
 });
 /** The picker as it stands once the service has said what suits the app. */
-async function opened(choices: LookChoices | Promise<LookChoices>, current = "photographs") {
+async function opened(
+  choices: LookChoices | Promise<LookChoices>,
+  current = "photographs",
+  styles: Promise<unknown> = Promise.resolve(),
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const answers = (offered?: string[]) => {
-    vi.mocked(api.pictureStyles).mockResolvedValueOnce({
-      offer: "o",
-      current,
-      styles: [
-        style("photographs", "photograph"),
-        style("lifelike", "ai-realistic"),
-        style("pastel", "ai-drawn", 1),
-      ].filter((s) => !offered || offered.includes(s.id)),
-    });
-    vi.mocked(api.lookChoices).mockReturnValueOnce(Promise.resolve(choices));
+  const answers = (offered?: string[], suits = Promise.resolve(choices)) => {
+    vi.mocked(api.pictureStyles).mockReturnValueOnce(
+      styles.then(() => ({
+        offer: "o",
+        current,
+        styles: [
+          style("photographs", "photograph"),
+          style("lifelike", "ai-realistic"),
+          style("pastel", "ai-drawn", 1),
+        ].filter((s) => !offered || offered.includes(s.id)),
+      })),
+    );
+    vi.mocked(api.lookChoices).mockReturnValueOnce(suits);
   };
   answers();
   vi.mocked(api.choosePictureStyle).mockClear();
@@ -174,8 +180,8 @@ async function opened(choices: LookChoices | Promise<LookChoices>, current = "ph
   await act(async () => draw("r0"));
   /** The app changed under the open window, as the build's own later writes do. */
   let changes = 0;
-  const change = (offered?: string[]) => {
-    answers(offered);
+  const change = (offered?: string[], suits?: Promise<LookChoices>) => {
+    answers(offered, suits);
     return act(async () => draw(`r${++changes}`));
   };
   const window = container.querySelector(".first-look") as HTMLElement;
@@ -247,6 +253,41 @@ test("Keep waits for what suits the app, so that a slow answer still asks, and o
   await act(async () => tell({ photographs: "missing", examples }));
   expect(slow.button("Next: pictures")).toBeUndefined();
   expect(slow.button("Change")).toBeDefined();
+});
+
+test("picture styles that come after the wait open no question either", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let come: (value?: unknown) => void = () => {};
+  const { button } = await opened(
+    { photographs: "missing", examples },
+    "photographs",
+    new Promise((resolve) => {
+      come = resolve;
+    }),
+  );
+  expect(button("Keep this look")?.disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTime(TOLD_MS));
+  expect(button("Keep this look")?.disabled).toBe(false);
+  await act(async () => come());
+  expect(button("Next: pictures")).toBeUndefined();
+  expect(button("Keep this look")?.disabled).toBe(false);
+  expect(button("Change")).toBeDefined();
+});
+
+test("another app under the open window, and no word of what suits it: the old question goes", async () => {
+  const { window, button, press, change } = await opened({
+    subject: "a painting firm",
+    photographs: "missing",
+    examples,
+  });
+  await press("Next: pictures");
+  expect(window.textContent).toContain("a painting firm");
+  await change(undefined, Promise.reject(new Error("No such address.")));
+  expect(window.textContent).not.toContain("a painting firm");
+  expect(window.querySelector("h2")?.textContent).toBe("Choose a look");
+  expect(button("Next: pictures")).toBeUndefined();
+  expect(button("Keep this look")?.disabled).toBe(false);
 });
 
 test("the focus goes to the heading of each step, once it says that step", async () => {
