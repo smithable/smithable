@@ -574,11 +574,27 @@ function opensPages(name: string, auth: AuthIR): boolean {
 }
 
 /**
- * A reference a record needs is chosen among the records the role may read. A role that adds the
- * one and can have none of the other meets a form with nothing to choose, never saved (T7335). One
- * that may add the other chooses among its own, and where a field says whose they are it may be
- * given some: neither is said here.
+ * The references a record needs and a role can never fill in: each is chosen among the records the
+ * role may read, and it can have none of these (T7335). One that may add the other chooses among
+ * its own, and where a field says whose they are it may be given some: neither is here.
  */
+export function shutReferences(
+  model: ModelIR,
+  ir: SpecIR,
+  auth: AuthIR,
+  role: string,
+): { field: string; to: ModelIR }[] {
+  return model.fields.flatMap((f) => {
+    if (!f.required || f.byApp || f.type.kind !== "relation" || f.type.many) return [];
+    const name = f.type.model;
+    const to = ir.models.find((m) => m.name === name);
+    if (!to || to.ownedBy || readingRoles(to, ir.models, auth).includes(role)) return [];
+    const { read, create } = modelAccess(to, auth);
+    return read.public || create.roles.includes(role) ? [] : [{ field: f.name, to }];
+  });
+}
+
+/** A role that adds records it can never save, for want of something to choose, is told. */
 function checkRecordsToChoose(
   ctx: ParseContext,
   auth: AuthIR,
@@ -587,17 +603,10 @@ function checkRecordsToChoose(
 ): void {
   for (const model of ir.models)
     for (const role of modelAccess(model, auth).create.roles.filter((r) => opensPages(r, auth))) {
-      const shut = model.fields.flatMap((f) => {
-        if (!f.required || f.byApp || f.type.kind !== "relation" || f.type.many) return [];
-        const name = f.type.model;
-        const to = ir.models.find((m) => m.name === name);
-        if (!to || to.ownedBy || readingRoles(to, ir.models, auth).includes(role)) return [];
-        const { read, create } = modelAccess(to, auth);
-        return read.public || create.roles.includes(role) ? [] : [{ field: f.name, to: to.name }];
-      });
+      const shut = shutReferences(model, ir, auth, role);
       if (!shut.length) continue;
       const fields = shut.map((s) => s.field).join(" and ");
-      const models = [...new Set(shut.map((s) => s.to))].join(" and ");
+      const models = [...new Set(shut.map((s) => s.to.name))].join(" and ");
       ctx.warning(
         at(role),
         "record-not-to-choose",
