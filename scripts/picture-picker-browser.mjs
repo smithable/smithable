@@ -219,7 +219,7 @@ export async function checkPicturePicker(port = 5840) {
       .getByRole("heading", { name: "Looks", exact: true })
       .waitFor();
     opened.picker = page.locator(".first-look");
-    const pastel = opened.picker.getByRole("button", { name: /^AI pictures that are drawn/ });
+    const pastel = opened.picker.getByRole("button", { name: /AI pictures that are drawn/ });
     assert.equal(await pastel.locator("img").count(), 3);
     // The previews come through Studio (T951), so they load for a hosted owner too.
     await page.waitForFunction(() =>
@@ -248,7 +248,7 @@ export async function checkPicturePicker(port = 5840) {
     });
     await opened.picker.getByRole("button", { name: "Change", exact: true }).click();
     opened.picker = page.locator(".first-look");
-    await opened.picker.getByRole("button", { name: /^AI pictures that are drawn/ }).click();
+    await opened.picker.getByRole("button", { name: /AI pictures that are drawn/ }).click();
     library.advance();
     const response = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/op",
