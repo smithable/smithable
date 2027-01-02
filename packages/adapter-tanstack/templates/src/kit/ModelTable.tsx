@@ -418,21 +418,21 @@ export function ModelTable<R extends Row>({
   // The card says these by the fields' kinds alone. The model's fields outside the columns count
   // too where the page names no columns of its own: five default columns may have no room for a
   // state or a reference declared after the fields around it. Rows carry them all.
-  const under = columns.map((f) => second(f)?.name);
   const spare = chosen
     ? []
     : ui.fields.filter(
         (f) => !columns.includes(f) && !said.includes(f.name) && !hide.includes(f.name as never),
       );
-  // Every choice is a badge; one with a field under its value keeps its own line.
-  const states = [...others, ...spare].filter(
-    (f) => f.kind === "choice" && (f === status || (!second(f) && !under.includes(f.name))),
-  );
-  const secondary = others.find((f) => !states.includes(f) && f !== amount && f !== date);
-  // The record this one is about, unless the card shows one already.
-  const reference = [secondary, ...others.map(second)].some((f) => f?.kind === "relation")
-    ? undefined
-    : [...others, ...spare].find((f) => f.kind === "relation" && !under.includes(f.name));
+  const secondary = others.find((f) => f.kind !== "choice" && f !== amount && f !== date);
+  // Of the values under another, a card that opens draws only the one under this line.
+  const stackedUnder = secondary && second(secondary);
+  // Every choice is a badge.
+  const states = [...others, ...spare].filter((f) => f.kind === "choice" && f !== stackedUnder);
+  // The record this one is about, unless the line says one already.
+  const reference =
+    secondary?.kind === "relation" || stackedUnder?.kind === "relation"
+      ? undefined
+      : [...others, ...spare].find((f) => f.kind === "relation");
   const description = ui.fields.find((f) => f.name === text);
   const phoneTitle =
     ui.fields.find((f) => f.name === ui.titleField && !(hide as string[]).includes(f.name)) ??

@@ -416,6 +416,10 @@ test("a card says every state and the record it is about, by the fields' kinds (
   const own = await card({ columns: ["name", "urgency"] });
   expect(own).not.toContain("Done");
   expect(own).not.toContain("Bay 3");
+  // A value under a number the card shows alone is still said; under the line, not twice.
+  const opens = { onOpen: () => {} };
+  const lost = await card({ ...opens, columns: ["name", "kind"], below: { kind: "urgency" } });
+  expect(lost).toContain("Roof");
   // A reference already under another value is not said twice.
   const stacked = await card({ columns: ["name", "photo"], below: { photo: "house" } });
   expect(stacked.split("Bay 3")).toHaveLength(2);
