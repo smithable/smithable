@@ -2774,6 +2774,35 @@ async function kioskFlow(dir, base) {
     const toCustomer = textsNow().find((t) => t.startsWith("To: +358401112222")) ?? "";
     if (/\/orders\//.test(toCustomer))
       throw new Error(`the customer's text has a link: ${JSON.stringify(toCustomer)}`);
+    // Staff close orders on the sign above them: a customer reads why, and on Open orders go on.
+    const sign = page.locator('[data-kit="opening-sign"]');
+    const visitor = await browser.newPage();
+    await sign.getByRole("button", { name: "Closed", exact: true }).click();
+    const asking = page.locator('dialog[data-part="opening"]');
+    await asking.getByLabel("Message to customers").fill("The fryer is broken");
+    await asking.getByRole("button", { name: "Close orders", exact: true }).click();
+    await asking.waitFor({ state: "detached", timeout: 15000 * P });
+    await sign.getByText(/Closed by .+ today at /).waitFor({ timeout: 15000 * P });
+    await open(visitor, `${base}/`);
+    await visitor
+      .locator('[data-kit="order"] [role="status"]')
+      .filter({ hasText: "Closed for orders" })
+      .filter({ hasText: "The fryer is broken" })
+      .waitFor({ timeout: 15000 * P });
+    await sign.getByRole("button", { name: "Open", exact: true }).click();
+    await asking.getByRole("button", { name: "Open up", exact: true }).click();
+    await asking.waitFor({ state: "detached", timeout: 15000 * P });
+    await sign
+      .getByText("Opening hours not active - change by hand.")
+      .waitFor({ timeout: 15000 * P });
+    await open(visitor, `${base}/`);
+    if (await visitor.getByText("The fryer is broken").count())
+      throw new Error("the message of a closing stayed after staff opened up");
+    if (await visitor.getByRole("button", { name: "Add Fish soup" }).isDisabled())
+      throw new Error("staff opened up but nothing can be chosen");
+    await visitor.close();
+    // Back to the opening hours, so that the rest of the walk finds the shop as it was.
+    write(dir, "delete from openings");
     // Each row's buttons say whose row it is, and a click beside its checkbox ticks it.
     const orderRow = page.getByRole("row", { name: /Pia Wall/ });
     const told = await orderRow
@@ -2827,7 +2856,7 @@ async function kioskFlow(dir, base) {
     if (!sorry.includes("this time. The fish soup is sold out today."))
       throw new Error(`the mail of a declined order said ${JSON.stringify(sorry.slice(-600))}`);
     console.log(
-      "  ✓ kiosk: a visitor orders two fish soups, kept through a reload, Back and Forward, is refused a time already past, and gets number 11 at the price of the moment; staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; Decline asks why and mails the customer the reason; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
+      "  ✓ kiosk: a visitor orders two fish soups, kept through a reload, Back and Forward, is refused a time already past, and gets number 11 at the price of the moment; staff are mailed, pushed (decrypted as a browser would) and texted; a dish sold out in the basket is refused in words; Accept mails and texts the customer; staff close on the sign above the orders and the customer reads why; Decline asks why and mails the customer the reason; a row's buttons name the order, a click beside its checkbox ticks it, and on a phone an order's lines show every column",
     );
   } catch (error) {
     console.log(

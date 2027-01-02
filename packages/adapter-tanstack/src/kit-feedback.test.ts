@@ -32,6 +32,7 @@ vi.mock("react", () => {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useEffectEvent: (run: unknown) => run,
     useLayoutEffect: () => {},
     useImperativeHandle: () => {},
     useId: () => "kit-test-list",

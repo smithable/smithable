@@ -41,7 +41,7 @@ boundaries that leave it unchanged. A closure ending at midnight on Saturday
 in the example means “Open again Monday at 11:00”. Show a date for a distant
 opening. Never promise a time when none is known.
 
-## What staff and customers see
+## What staff see
 
 > yes, they can always override that, and they can also switch between automatic open on open hours or manual so they always select when they open and close.
 
@@ -66,6 +66,33 @@ again Friday at 11:00”. Show the source and note. Keep the status in view on a
 phone on arrival. Only staff with create and write access to the opening model
 get controls. Check those grants on the server for every press. Refresh on a
 boundary, on return to the tab and periodically for changes by a colleague.
+
+### The staff's sign
+
+The status is a sign with two sides, Open and Closed, above the heading. The side
+that holds is filled. Beside it stands why, in one sentence:
+
+- “Orders are open until 22:00, by the opening hours.”
+- “Orders are closed until 11:00 tomorrow. Closed by Aino Virtanen today at 13:40.”,
+  and under it “Customers see: …” with the text.
+- Without a known end there is no time: “Opening hours not active - change by hand.”,
+  “No opening hours set.”, or who closed and when.
+
+Pressing the other side asks for how long, with what follows from each choice, and for
+a message. **Customize** has the message, by the opening hours or by hand, and the
+closings ahead. What the dialog promises is worked out with the same rule the menu uses,
+on the records as the press would leave them.
+
+The sign is shown to whoever may read all of the model's records. Who can only read gets
+the state and no buttons; visitors and customers get nothing. A press reads the records
+in its own transaction, so of two at once the later holds. It writes ordinary records
+through the model's own functions: rights, history and hooks are those of any change.
+A planned closing that is taken away ends where it would have begun and stays in the history.
+
+A decision's own text goes with the decision. “Sold out today” is gone when the shop
+opens again, while a message posted by itself stays until it is changed.
+
+## What customers see
 
 > On the order page I think there could be a message from the shop shown as a notification where it says the reason for why not being open that the owner can put in.
 > This is especially for when not open during regular open hours, but it can always be used and should perhaps even say that it's closed for orders by default if we don't have that already.
