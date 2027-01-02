@@ -381,3 +381,57 @@ test("under Users the name heads its row, or the mail address where there is no 
   for (const [at, weight] of ["font-medium", "font-normal", "font-normal"].entries())
     expect(classes(heads[at]).sort()).toEqual([...`${cell} text-left ${weight}`.split(" ")].sort());
 });
+
+test("a card says every state and the record it is about, by the fields' kinds (T7339)", async () => {
+  const repairs = {
+    ...ui,
+    columns: ["name", "photo", "urgency", "status"],
+    fields: [
+      field("name", "string", "Name"),
+      field("photo", "string", "Photo"),
+      field("urgency", "choice", "Urgency"),
+      field("status", "choice", "Status"),
+      field("kind", "choice", "Kind"),
+      field("house", "relation", "House"),
+    ],
+  };
+  const repair = {
+    id: 1,
+    name: "Gutter",
+    photo: "p",
+    house: "Bay 3",
+    urgency: "Low",
+    status: "Done",
+    kind: "Roof",
+  };
+  const card = async (more: Props = {}) => {
+    const { cards } = await table({ ui: repairs, rows: [repair], ...more });
+    return text(cards[0] as Element);
+  };
+  // A card that opens and one that does not, each saying each thing once.
+  for (const more of [{ onOpen: () => {} }, {}])
+    for (const word of ["Low", "Done", "Roof", "Bay 3"])
+      expect((await card(more)).split(word)).toHaveLength(2);
+  // A page that names its own columns shows those and no other.
+  const own = await card({ columns: ["name", "urgency"] });
+  expect(own).not.toContain("Done");
+  expect(own).not.toContain("Bay 3");
+  // A value under a choice stays on the card's line, also where a card opens and draws no more.
+  const opens = { onOpen: () => {} };
+  const under = await card({
+    ...opens,
+    columns: ["name", "status", "kind"],
+    below: { kind: "house" },
+  });
+  for (const word of ["Done", "Roof", "Bay 3"]) expect(under.split(word)).toHaveLength(2);
+  // A status under the line is said once.
+  const once = await card({
+    ...opens,
+    columns: ["name", "photo", "status"],
+    below: { photo: "status" },
+  });
+  expect(once.split("Done")).toHaveLength(2);
+  // A reference already under another value is not said twice.
+  const stacked = await card({ columns: ["name", "photo"], below: { photo: "house" } });
+  expect(stacked.split("Bay 3")).toHaveLength(2);
+});

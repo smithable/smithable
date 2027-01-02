@@ -39,7 +39,7 @@ export function visitorsUntold(files: ProjectFiles, assumptions: Assumption[]): 
     {
       part: "visitors",
       question: "E-mail in this app, whatever else is said here",
-      chosen: `${said.join(" ")} When a visitor sends something, the app does not write to the address typed on it, so that nobody can make it write to a stranger.`,
+      chosen: `${said.join(" ")} When a visitor sends such a one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.`,
       options: [],
     },
   ];

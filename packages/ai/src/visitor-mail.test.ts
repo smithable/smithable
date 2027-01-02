@@ -61,7 +61,7 @@ const line = {
   part: "visitors",
   question: "E-mail in this app, whatever else is said here",
   chosen:
-    "A visitor who sends an order does not get the mail “Order received”. It goes only for an order that somebody signed in adds. When a visitor sends something, the app does not write to the address typed on it, so that nobody can make it write to a stranger.",
+    "A visitor who sends an order does not get the mail “Order received”. It goes only for an order that somebody signed in adds. When a visitor sends such a one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.",
   options: [],
 };
 
@@ -100,6 +100,24 @@ outgoing:
   expect(said?.chosen).toMatch(
     /^A visitor who sends an order does not get the mail “Order received”\. A visitor who sends an enquiry does not get the mail “Thanks”\. When a visitor/,
   );
+});
+
+test("a mail on an order held for its payment goes once it is paid, and the line does not speak of it", () => {
+  const spec = `smithable: 0.1
+app: { name: A, currency: EUR }
+models:
+  Order: { fields: { name: string!, email: email, total: money } }
+  Enquiry: { fields: { name: string!, email: email } }
+pages: { orders: { crud: Order }, enquiries: { crud: Enquiry } }
+payments:
+  pay: { on: Order, when: created, amount: total }
+outgoing:
+  orderReceived: { when: Order created, to: mail, recipient: email }
+  thanks: { when: Enquiry created, to: mail, recipient: email }
+`;
+  expect(visitorsUntold({ spec }, []).map(({ chosen }) => chosen)).toEqual([
+    "A visitor who sends an enquiry does not get the mail “Thanks”. When a visitor sends such a one, the app does not write to the address typed on it, so that nobody can make it write to a stranger.",
+  ]);
 });
 
 test("where only people who sign in add one, the draft's choices are its own", async () => {
