@@ -126,6 +126,29 @@ export function withTimeZone(
 }
 
 /**
+ * What the draft says it chose, with the time zone the app gets: a zone the person's browser or
+ * `--timezone` gave stands over the model's guess (withTimeZone), in the words as in the spec.
+ * The guess is the zone the draft's spec has, and only that is replaced; where it set none, any
+ * zone the words name is.
+ */
+export function inZone(
+  assumptions: Assumption[],
+  zone: string,
+  files: Record<string, string>,
+): Assumption[] {
+  const guessed = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir
+    ?.app.timezone;
+  const words =
+    /(?<![\w/])(?:[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+|(?:UTC|GMT)(?!\s*[+\u2212\u2013-]\s*\d))(?![\w/])/g;
+  return assumptions.map((a) => ({
+    ...a,
+    chosen: a.chosen.replace(words, (said) =>
+      (guessed ? said === guessed : knownZone(said)) ? zone : said,
+    ),
+  }));
+}
+
+/**
  * A new app's look for the kind of app it is, when one is asked for: the area given (written to
  * theme.area), or the starter's own area when only a seed is given, and the first of its looks in
  * areaChoices' order, the same order Studio's picker shows. A body face the files already set is
