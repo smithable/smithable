@@ -3,8 +3,18 @@
 
 import type { YamlEditor, YamlValue } from "../../edit.js";
 import type { PageIR } from "../../ir.js";
-import { type AnyOperation, type Operation, OperationError, refTo } from "../../operation.js";
+import { humanize, plural } from "../../naming.js";
+import { openingModel } from "../../opening-model.js";
+import {
+  type AnyOperation,
+  type Note,
+  type Operation,
+  OperationError,
+  refTo,
+} from "../../operation.js";
 import { noSuch, taken } from "../../plain.js";
+import { withLong } from "../model-operations/field-rules.js";
+import { fieldPath } from "../model-operations/shared.js";
 import { MODEL_NAME_PATTERN, NAME_PATTERN, nameRule } from "../names.js";
 import { hoursArg } from "../schedule-operations.js";
 import { addToMainMenu } from "./shared.js";
@@ -305,13 +315,16 @@ const setOrder: Operation<{
 }> = {
   name: "setOrder",
   summary:
-    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), the minutes from now to the earliest wanted time (lead) and which field that time is (wanted), and the choice field the records are shown under (group).",
+    "Change an order page: which field of what is chosen is its price and which says it can be ordered (available), which field of a line is how many (quantity), when orders are taken (hours), the days or hours staff close or open it beside those and what customers then read (opening: until it names a model, no record of a closed day stops an order), the minutes from now to the earliest wanted time (lead) and which field that time is (wanted), and the choice field the records are shown under (group).",
   sets: [
     "smithable.yml:pages.*.order.price",
     "smithable.yml:pages.*.order.available",
     "smithable.yml:pages.*.order.quantity",
     "smithable.yml:pages.*.order.opening",
     "smithable.yml:models.*",
+    "smithable.yml:models.*.fields.*.default",
+    "smithable.auth.yml:public.read",
+    "smithable.auth.yml:public.create",
     "smithable.yml:pages.*.order.hours",
     "smithable.yml:pages.*.order.hours.*",
     "smithable.yml:pages.*.order.hours.*.*",
@@ -342,7 +355,7 @@ const setOrder: Operation<{
       opening: {
         type: "string",
         description:
-          "Model for staff decisions and messages shown to customers. Created if missing. Use none to detach it and keep its records.",
+          "Model for staff decisions and messages shown to customers, e.g. Opening. Created if missing, with the fields it needs. One that is there is fitted: its open | closed choice may be empty, and visitors no longer read or add its records. Use none to detach it and keep its records.",
       },
       hours: {
         type: ["string", "object"],
@@ -371,9 +384,34 @@ const setOrder: Operation<{
   positional: ["page"],
   describe: ({ page }) => `Change the ${page} order page`,
   destructive: () => false,
-  apply({ spec }, { page, price, available, quantity, opening, hours, lead, wanted, group }, ir) {
+  apply(
+    { spec, auth },
+    { page, price, available, quantity, opening, hours, lead, wanted, group },
+    ir,
+  ) {
     const found = pageOfKind(ir, page, "order", "an order page");
-    if (opening !== undefined && opening !== "none" && !ir.models.some((m) => m.name === opening)) {
+    const notes: Note[] = [];
+    const source = ir.models.find((m) => m.name === opening);
+    if (source) {
+      const read = openingModel(source);
+      // A choice that always holds a value cannot carry a message alone.
+      if (read?.state)
+        withLong(
+          spec,
+          fieldPath(source.name, read.parts.state, ir),
+          (long) => {
+            long.type = String(long.type).replace(/\s*[=!].*$/, "");
+            long.default = "none";
+          },
+          true,
+        );
+      // Only the decision that holds and its message reach the customer, never the records.
+      const closed = read && auth ? closeToVisitors(auth, source.name) : [];
+      if (closed.length)
+        notes.push({
+          note: `visitors can no longer ${closed.join(" or ")} ${humanize(plural(source.name)).toLowerCase()}: the order page tells them what holds`,
+        });
+    } else if (opening !== undefined && opening !== "none") {
       if (!MODEL_NAME_PATTERN.test(opening)) throw new OperationError(nameRule("model", opening));
       spec.add(["models"], opening, {
         fields: {
@@ -399,9 +437,24 @@ const setOrder: Operation<{
         "Say what to change: --price, --available, --quantity, --opening, --hours, --lead, --wanted or --group.",
       );
     setParts(spec, found, "order", parts, false);
-    return [];
+    return notes;
   },
 };
+
+/** Takes a model out of what visitors read and add: which of the two they could before. */
+function closeToVisitors(auth: YamlEditor, model: string): string[] {
+  return (["read", "create"] as const).flatMap((key) => {
+    const path = ["public", key];
+    const before = auth.get(path);
+    if (!Array.isArray(before)) return [];
+    const named = (item: unknown) =>
+      item === model || (!!item && typeof item === "object" && model in item);
+    const left = before.filter((item) => !named(item)) as YamlValue[];
+    if (left.length === before.length) return [];
+    auth.put(path, left.length ? left : undefined, { prune: 0 });
+    return [key === "read" ? "read" : "add"];
+  });
+}
 
 /** Operations of the calendar pattern. */
 export const calendarOperations: AnyOperation[] = [addCalendarPage, setCalendar];

@@ -22,12 +22,14 @@ import {
 } from "@smithable/core";
 import type { Step } from "./draft-access.js";
 import { completeDraftJson } from "./draft-json.js";
+import { connectOpenings } from "./draft-openings.js";
 import {
   BUSINESS_SUBJECT_GUIDANCE,
   BUSINESS_SUBJECT_LANGUAGE,
   cleanBusinessSubject,
 } from "./draft-subject.js";
 import { languageNote } from "./language.js";
+import { asked } from "./promises.js";
 import { type Paused, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 /** Same cached guidance for both draft formats. Imports keep the source site's look. */
@@ -406,7 +408,13 @@ export async function draftProject(options: {
       }
       if (errors.length === 0) {
         kept["smithable.yml"] = closesBookings(kept["smithable.yml"] ?? "");
-        kept["smithable.yml"] = offerTransitions(toProject(kept), []).spec;
+        const project = connectOpenings(
+          offerTransitions(toProject(kept), []),
+          [],
+          options.fromWebsite ? "" : asked(options.description),
+        );
+        kept["smithable.yml"] = project.spec;
+        if (project.auth !== undefined) kept["smithable.auth.yml"] = project.auth;
         return {
           kind: "draft",
           files: kept,

@@ -43,6 +43,7 @@ import {
 import { assumptionsOf } from "./draft-assumptions.js";
 import { completeDraftJson } from "./draft-json.js";
 import { isNotice, missingNotices, type Refusal } from "./draft-notices.js";
+import { connectOpenings, keptClosings } from "./draft-openings.js";
 import {
   ADD,
   answerSchema,
@@ -70,7 +71,7 @@ import {
 } from "./draft-subject.js";
 import { untranslated } from "./draft-translations.js";
 import { languageNote, otherLanguages, textLanguage } from "./language.js";
-import { A_FORM, type Longer, REACHES, unkeptPromises } from "./promises.js";
+import { A_FORM, asked, type Longer, REACHES, unkeptPromises } from "./promises.js";
 import { ModelTimeoutError, PausedError, type Provider, REPAIRS, type Usage } from "./provider.js";
 
 export {
@@ -144,7 +145,7 @@ export function draftOperations(): AnyOperation[] {
  * the landing page's texts are written) follows the operations.
  */
 const DRAFT_GUIDANCE = `You design the first version of a web app as a list of Smithable operations, applied in order to an empty app. Smithable generates the whole app from the result.
-Order: setApp (name, one-sentence description, currency, timezone); addModel for each kind of record with its fields; addPage for the records people manage (one crud page per model, the first page is the app's start); addLandingPage only for an app with public visitors (it already has a hero and a footer; addSection adds other sections, and its texts are written as said after the operations), and with it addPrivacyPage (a privacy page written from the app; the operator's details come later); addDataPage or addUsersPage only for administrators' tools; setDefaultAccess only to change the access the app starts with (shared: a team works on the same records; private: each person sees only their own); setRoles when the app has more than one kind of user, then grant for each role (pages, create, write, delete, actions: "all" or a list; the member role already opens every page and adds every kind of record, so grant it less when the description says so, e.g. { role: "member", what: "create", names: ["Booking"] }); setOwner when a record belongs to someone other than whoever created it ("each customer has an account manager", "the salesperson who handles the order": add a field that refers to User, then setOwner with it, and "owner" in the access means that person); setPublic for what visitors may open, read or create; setTheme for the look; setText for the landing page's texts; addAction with "on", "set" and usually "when" for a button that moves a record to its next state (resolve an incident, mark an invoice paid, cancel a booking), e.g. { action: "resolve", on: "Incident", when: { status: "investigating | identified" }, set: { status: "resolved", resolvedAt: "NOW()" }, add: { "IncidentUpdate.at": "NOW()", "IncidentUpdate.status": "resolved", "IncidentUpdate.message": "" } }: "add" also creates a related record (a model that refers to this one), and an empty value asks the person for it when they press the button; "copy" (with "with" for its lists) makes a new record from this one ("duplicate invoice"), and "ME()" sets a User field to whoever presses the button ("take ticket"). Never add a custom action (one without "on") unless the description asks for something only code can do: it does nothing until someone writes its code. Booking a place needs no action: the booking refers to what is booked ("session: Session!", with "unique" only when bookings are private, as in the booking starter, where it means one place per person; in a shared app "unique" would allow one booking per session in all) and setCapacity limits the bookings per session to its places ("session.capacity"); the Book button and the places left come with it. A "when" compares choice and yes/no fields only, never numbers. addOutgoing only when the description says someone is told of something ("send a confirmation when a booking is made", "mail the customer when the order ships"): { outgoing: "bookingMade", when: "Booking created", recipient: "owner" } (when: "<Model> created | changed | deleted" or an action's name; recipient: "owner", a role, an email field, or one reference away as "customer.email"; "where" for "becomes shipped"). setRecordList with look "thread" for a record with messages under it (replies, comments or notes: a model with a long text field and a reference back, listed on the record as "Message[]"), e.g. { page: "cases", field: "messages", look: "thread" }: the record's page shows them as a conversation with a reply box, so they need no page of their own.
+Order: setApp (name, one-sentence description, currency, timezone); addModel for each kind of record with its fields; addPage for the records people manage (one crud page per model, the first page is the app's start); addLandingPage only for an app with public visitors (it already has a hero and a footer; addSection adds other sections, and its texts are written as said after the operations), and with it addPrivacyPage (a privacy page written from the app; the operator's details come later); addDataPage or addUsersPage only for administrators' tools; setDefaultAccess only to change the access the app starts with (shared: a team works on the same records; private: each person sees only their own); setRoles when the app has more than one kind of user, then grant for each role (pages, create, write, delete, actions: "all" or a list; the member role already opens every page and adds every kind of record, so grant it less when the description says so, e.g. { role: "member", what: "create", names: ["Booking"] }); setOwner when a record belongs to someone other than whoever created it ("each customer has an account manager", "the salesperson who handles the order": add a field that refers to User, then setOwner with it, and "owner" in the access means that person); setPublic for what visitors may open, read or create; setTheme for the look; setText for the landing page's texts; addAction with "on", "set" and usually "when" for a button that moves a record to its next state (resolve an incident, mark an invoice paid, cancel a booking), e.g. { action: "resolve", on: "Incident", when: { status: "investigating | identified" }, set: { status: "resolved", resolvedAt: "NOW()" }, add: { "IncidentUpdate.at": "NOW()", "IncidentUpdate.status": "resolved", "IncidentUpdate.message": "" } }: "add" also creates a related record (a model that refers to this one), and an empty value asks the person for it when they press the button; "copy" (with "with" for its lists) makes a new record from this one ("duplicate invoice"), and "ME()" sets a User field to whoever presses the button ("take ticket"). Never add a custom action (one without "on") unless the description asks for something only code can do: it does nothing until someone writes its code. Booking a place needs no action: the booking refers to what is booked ("session: Session!", with "unique" only when bookings are private, as in the booking starter, where it means one place per person; in a shared app "unique" would allow one booking per session in all) and setCapacity limits the bookings per session to its places ("session.capacity"); the Book button and the places left come with it. A "when" compares choice and yes/no fields only, never numbers. addOutgoing only when the description says someone is told of something ("send a confirmation when a booking is made", "mail the customer when the order ships"): { outgoing: "bookingMade", when: "Booking created", recipient: "owner" } (when: "<Model> created | changed | deleted" or an action's name; recipient: "owner", a role, an email field, or one reference away as "customer.email"; "where" for "becomes shipped"). addOrderPage where visitors choose things and send them as one order (a shop, a bakery, a kitchen), with setOrder for the hours said and the time the order is wanted: visitors who may only create the order's records have no page to order on. When the shop closes on some days beside its weekly hours, or the owner wants to be able to close it, also setOrder { page: "order", opening: "Opening" }. It makes the model itself, and staff then open, close and plan closed days at the sign above the orders; make no model and no page of closed days, since no order goes by them. setRecordList with look "thread" for a record with messages under it (replies, comments or notes: a model with a long text field and a reference back, listed on the record as "Message[]"), e.g. { page: "cases", field: "messages", look: "thread" }: the record's page shows them as a conversation with a reply box, so they need no page of their own.
 When a starter is given, it is the example of shape and naming for this kind of app: reuse its models, fields, pages, standard actions (those with "on"; never its custom ones), roles and access that fit the description, under the same names, leave out what does not fit, and add what the description needs. The app already starts with the starter's default access. A role opens only the pages and adds only the records its grants name, and changes or deletes only its own records unless granted "write" or "delete" on a model: grant as the starter does, and as the description says. The starter's app name, its people, places and texts are sample content: never reuse them.
 When an available logo spells out the name, it can replace the visible hero title (setSectionLook with key mark and value logo). A quiet picture can sit behind text, call to action or features sections if the words stay easy to read. A features item can show its subject. Use only known app-relative picture files. Never guess an image path or attach a picture from an unrelated section.
 Choose each look separately. For a short text with a short heading, put the heading beside it (setSectionLook, key heading, value aside). Use setSiteButton for a filled button in the header when there is one main thing for visitors to do. Choose a destination already on the public site. Never widen access for a button.
@@ -904,6 +905,15 @@ export async function draftProjectByOperations(options: {
     }
     let round = 0;
     let assumptions: Assumption[] = unfinished?.assumptions ?? [];
+    /** A site's own words are no request; what the draft said it went with is what the person reads. */
+    const mend = (from: ProjectFiles) =>
+      connectOpenings(
+        mended(from, done),
+        done,
+        imported
+          ? ""
+          : [asked(options.description), ...assumptions.map((a) => a.chosen)].join("\n"),
+      );
     let businessSubject = unfinished?.businessSubject;
     let refused: Refusal[] = [];
     // Whether a call was made again after a passing failure: once for each model.
@@ -965,13 +975,14 @@ export async function draftProjectByOperations(options: {
         steps,
         others.map((other) => ({ op: "addLanguage", args: { language: other } })),
       ).files;
+      const kept = keptClosings(chosen, assumptions);
       return {
         kind: "draft",
         files: toFiles(chosen),
         usage,
         operations: steps,
         ...(dropped.length ? { dropped } : {}),
-        ...(assumptions.length ? { assumptions } : {}),
+        ...(kept.length ? { assumptions: kept } : {}),
         ...(businessSubject ? { businessSubject } : {}),
       };
     };
@@ -1015,7 +1026,7 @@ export async function draftProjectByOperations(options: {
         if (told.size > 0 && done.length > seeded) return kept(draftOf(droppedBefore));
         if (done.length > seeded) {
           const applied = { files, done: [...done], refused, unsent, assumptions, businessSubject };
-          if (!best) files = mended(files, done);
+          if (!best) files = mend(files);
           // An app has a page at least, beside the team page a mend adds: a name and records nobody
           // can open are no draft yet.
           const { ir } = validateSpec({ path: "smithable.yml", text: files.spec });
@@ -1055,7 +1066,7 @@ export async function draftProjectByOperations(options: {
         // In a correction round an empty answer drops what was refused; a first answer with
         // nothing in it is no draft.
         if (done.length > seeded) {
-          if (!best) files = mended(files, done);
+          if (!best) files = mend(files);
           return draftOf(droppedBefore);
         }
         problem = refused.length
@@ -1105,7 +1116,7 @@ export async function draftProjectByOperations(options: {
           ...refused.filter((r) => lastRoundDrops(r.step)).map(droppedText),
         ];
         if (done.length > seeded) {
-          files = mended(files, done);
+          files = mend(files);
           // Whatever the steps and the mends did, a promise is never kept by changing access, nor
           // by bringing a flaw, whose own round might.
           const brought = adding

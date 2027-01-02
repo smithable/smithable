@@ -114,6 +114,7 @@ export function ordering(
         open: taking,
         opens: taking ? null : until,
         until,
+        byHand: (decision && !decision.until) || undefined,
         note: decision?.note?.trim() || active(now, true)?.note?.trim() || null,
         ...(wanted
           ? {

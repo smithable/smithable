@@ -84,8 +84,12 @@ test("a wanted time past, too soon or outside the hours is refused, and one with
   expect(refused("2026-10-12T08:20:00Z", now, 20)).toBe(early);
   expect(refused("2026-10-12T08:21:00Z", now, 20)).toBeUndefined();
   expect(refused("2026-10-12T11:00:00Z", now, 20)).toBeUndefined();
-  expect(refused("2026-10-12T11:01:00Z", now, 20)).toBe("outside-hours:wanted");
-  expect(refused("2026-10-13T09:00:00Z", now, 20)).toBe("outside-hours:wanted");
+  expect(refused("2026-10-12T11:01:00Z", now, 20)).toBe(
+    "outside-hours:wanted:2026-10-12T14:00:00.000Z",
+  );
+  expect(refused("2026-10-13T09:00:00Z", now, 20)).toBe(
+    "outside-hours:wanted:2026-10-19T08:00:00.000Z",
+  );
   expect(refused("2026-10-19T09:00:00Z", now, 20)).toBeUndefined();
   // Without hours the lead still holds, and any later time will do.
   expect(kit.wantedRefusal("wanted", new Date(now), undefined, new Date(now), ZONE, 20)).toBe(

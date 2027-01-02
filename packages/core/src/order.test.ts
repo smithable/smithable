@@ -303,3 +303,48 @@ public: { pages: [menu], ${grants} }
       }),
     );
 });
+
+/** The kiosk with its opening model as a first draft wrote it (T7336): the choice always set,
+ * visitors reading it, and the order page not going by it. */
+const DRAFTED = KIOSK.replace(
+  "models:\n",
+  "models:\n  Opening:\n    fields:\n      state: closed | open\n      from: datetime!\n      until: datetime\n      note: text\n",
+);
+const draftedAuth = `smithableAuth: 0.1
+signIn: { providers: [email] }
+defaultAccess: shared
+roles: { staff: { pages: all } }
+public: { pages: [menu], read: [Dish, Opening], create: [Order] }
+`;
+
+test("an order page that no closing stops is noted, with the operation that connects it", () => {
+  const notes = (spec: string) =>
+    read(spec).diagnostics.filter((d) => d.code === "opening-unconnected");
+  expect(notes(DRAFTED)).toMatchObject([
+    { fix: { op: "setOrder", args: { page: "menu", opening: "Opening" } } },
+  ]);
+  expect(notes(KIOSK)).toEqual([]);
+  expect(notes(DRAFTED.replace("from: datetime!", "from: string!"))).toEqual([]);
+});
+
+test("setOrder --opening fits the model that is there and takes it from visitors", () => {
+  const result = applyOperation({ spec: DRAFTED, auth: draftedAuth }, "setOrder", {
+    page: "menu",
+    opening: "Opening",
+  });
+  if (!result.ok) throw new Error(result.message);
+  expect(pattern(result.files.spec).opening).toEqual({
+    model: "Opening",
+    state: "state",
+    from: "from",
+    until: "until",
+    note: "note",
+  });
+  expect(result.files.auth).toContain("read: [Dish]");
+  const closed = "visitors can no longer read openings: the order page tells them what holds";
+  expect(result.description).toContain(closed);
+  // Nothing to fit, nothing to say.
+  const again = applyOperation(result.files, "setOrder", { page: "menu", opening: "Opening" });
+  expect(again).toMatchObject({ ok: true, files: result.files });
+  expect(again.ok && again.description).not.toContain("visitors");
+});

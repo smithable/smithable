@@ -469,8 +469,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
       !inline && !settled && requiredNow(field, storedValues(ui, inputs, app.timeZone));
     // A control of several parts, or a slider, cannot say it is required: its label does.
     const inLabel = Boolean(field.input) || field.control === "slider";
+    const help = [field.help, !error && field.hint].filter(Boolean).join(" ");
     const described =
-      [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+      [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
     const input = (
       <FieldInput
         field={field}
@@ -565,9 +566,9 @@ export function ModelForm<S extends z.ZodType>(props: ModelFormProps<S>) {
             {field.label}
           </Label>
         )}
-        {field.help && (
+        {help && (
           <p id={`${id}-help`} data-part="help" className="text-sm text-muted-foreground">
-            {field.help}
+            {help}
           </p>
         )}
         {error && (

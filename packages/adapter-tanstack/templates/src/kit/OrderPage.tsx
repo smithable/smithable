@@ -13,11 +13,12 @@ import { AiMarked, type PictureKind } from "./AiMark";
 import { PageHeader } from "./AppShell";
 import { useStepFocus } from "./focus";
 import { moneyText } from "./format";
+import { type Hours, hoursText } from "./hours";
 import { ModelForm } from "./ModelForm";
 import type { AppUi, ModelUi } from "./model";
 import type { Once } from "./once";
 import { useOpeningRefresh } from "./opening-refresh";
-import { clockText, dateText, orderTime, whenAt } from "./time-text";
+import { clockText, dateText, orderTime, shownZone, whenAt } from "./time-text";
 import { w } from "./words";
 
 /** One thing to choose, as the menu gives it. */
@@ -44,6 +45,8 @@ export interface Menu {
   /** The server time used for "today" and "tomorrow", also during hydration. */
   asOf?: string;
   note?: string | null;
+  /** Staff open and close by hand now: the weekly hours change nothing. */
+  byHand?: boolean;
   /** The earliest time an order may be wanted for (an ISO time), when the page holds one to it. */
   earliest?: string | null;
 }
@@ -92,6 +95,10 @@ interface OrderPageProps<S extends z.ZodType> {
   most: number;
   /** The field that says when the order is wanted. */
   wanted?: string;
+  /** When orders are taken, in the app's time zone. */
+  hours?: Hours;
+  /** Whose shop it is and where, for who comes for the order. */
+  shop?: { name: string; address: string };
   place: (
     values: z.output<S>,
     lines: { id: number; quantity: number }[],
@@ -104,10 +111,15 @@ interface OrderPageProps<S extends z.ZodType> {
 }
 
 export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
-  const { title, menu, sections, app, ui, schema, least, most, wanted, place, pays, ownDetails } =
-    props;
+  const { title, menu, sections, app, ui, schema, least, most, wanted, hours, shop } = props;
+  const { place, pays, ownDetails } = props;
   const [chosen, setChosen] = useState<Record<number, number>>({});
-  const [placed, setPlaced] = useState<{ number: string; lines: PlacedLine[] }>();
+  const [placed, setPlaced] = useState<{
+    number: string;
+    lines: PlacedLine[];
+    /** When it is wanted, as the customer sent it. */
+    at?: string | Date;
+  }>();
   // The tab's basket is read once the page is in the browser: until then, its step is not known.
   const [read, setRead] = useState(false);
   const router = useRouter();
@@ -163,23 +175,25 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
     const next = by > 0 ? Math.min(most, Math.max(least, now + 1)) : now - 1;
     choose(next < least ? rest : { ...rest, [id]: next });
   };
-  const earliest = menu.earliest ? whenAt(menu.earliest, app.timeZone) : undefined;
-  const form = !earliest
-    ? ui
-    : {
-        ...ui,
-        fields: ui.fields.map((f) =>
-          f.name === wanted
-            ? {
-                ...f,
-                earliest: menu.earliest ?? undefined,
-                help: [f.help, w.orderEarliest(dateText(earliest, { time: true }))]
-                  .filter(Boolean)
-                  .join(" "),
-              }
-            : f,
-        ),
-      };
+  const day = (at: string | Date) =>
+    dateText(whenAt(at, app.timeZone), { weekday: "short", time: true });
+  // The hours are the shop's clock: not beside a field that takes the person's own.
+  const open =
+    hours && !menu.byHand && shownZone(app.timeZone) === app.timeZone ? hoursText(hours) : "";
+  const wish = ui.fields.find((f) => f.name === wanted);
+  const form = {
+    ...ui,
+    fields: ui.fields.map((f) =>
+      f === wish
+        ? {
+            ...f,
+            earliest: menu.earliest ?? undefined,
+            help: [f.help, open && w.orderHours(open)].filter(Boolean).join(" ") || undefined,
+            hint: menu.earliest ? w.orderEarliest(day(menu.earliest)) : undefined,
+          }
+        : f,
+    ),
+  };
   const opens = menu.opens
     ? menu.asOf
       ? orderTime(menu.opens, menu.asOf, app.timeZone)
@@ -211,6 +225,24 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
             </li>
           </ul>
         </Card>
+        {(placed.at || shop) && (
+          <Card>
+            <dl data-part="pickup" className="divide-y divide-divider">
+              {placed.at && (
+                <div className="flex justify-between gap-3 p-3">
+                  <dt>{wish?.label}</dt>
+                  <dd className="text-right font-semibold">{day(placed.at)}</dd>
+                </div>
+              )}
+              {shop && (
+                <div className="flex justify-between gap-3 p-3">
+                  <dt>{shop.name}</dt>
+                  <dd className="text-right whitespace-pre-line wrap-anywhere">{shop.address}</dd>
+                </div>
+              )}
+            </dl>
+          </Card>
+        )}
       </div>
     );
 
@@ -292,7 +324,8 @@ export function OrderPage<S extends z.ZodType>(props: OrderPageProps<S>) {
                   return;
                 }
                 setChosen({});
-                setPlaced({ number: String(made.number), lines: made.lines });
+                const at = wanted && (values as Record<string, string | Date | null>)[wanted];
+                setPlaced({ number: String(made.number), lines: made.lines, at: at || undefined });
               }}
             />
           </div>

@@ -1,0 +1,182 @@
+import { applyOperations, type SpecIR, validateAuth, validateSpec } from "@smithable/core";
+import { buildContext, buildIndex } from "@smithable/index";
+import { expect, test } from "vitest";
+import { checkSpecFiles, type SpecFiles, toProject } from "./draft.js";
+import { closesSomeDays } from "./draft-openings.js";
+import { draftProjectByOperations } from "./draft-operations.js";
+import { proposeChange } from "./propose.js";
+import type { Provider } from "./provider.js";
+
+/** The bakery of T7330, as a new person described it. */
+const BAKERY =
+  "Hi! I run a small bakery called Kringlan. I want people to order bread, buns and cakes online and come and pick them up in the shop, they pay when they come. We are closed on Sundays and Mondays and I also need to be able to close a day when I'm ill or away.";
+
+const op = (name: string, args: Record<string, unknown>) => ({ op: name, args });
+/** Its draft as the model made it: a model of closings, if any, that the order page does not name. */
+const bakery = (opening: object | undefined, read: string[]) => [
+  op("setApp", { name: "Kringlan", currency: "SEK", timezone: "Europe/Stockholm" }),
+  op("addModel", { model: "Product", fields: { name: "string!", price: "money!" } }),
+  op("addModel", {
+    model: "Order",
+    fields: { number: "int!", name: "string!", wanted: "datetime!" },
+  }),
+  op("setFieldRules", { model: "Order", field: "number", sequence: true }),
+  op("addModel", {
+    model: "OrderLine",
+    fields: { order: "Order!", product: "Product!", quantity: "int! = 1", unitPrice: "money!" },
+  }),
+  op("addField", { model: "Order", field: "lines", type: "OrderLine[]" }),
+  ...(opening
+    ? [
+        op("addModel", { model: "Opening", fields: opening }),
+        op("addPage", { page: "openings", model: "Opening" }),
+      ]
+    : []),
+  op("addPage", { page: "orders", model: "Order" }),
+  op("addOrderPage", { page: "order", from: "Product", into: "Order", ask: ["name", "wanted"] }),
+  op("setOrder", { page: "order", hours: "tue-sat 07:00-17:00", lead: 60 }),
+  op("setPublic", { pages: ["order"], read, create: ["Order"] }),
+];
+
+async function drafted(operations: object[], description = BAKERY, assumptions: object[] = []) {
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 0, output: 0 },
+    async complete() {
+      const text = JSON.stringify({ operations, assumptions });
+      operations = [];
+      return { text, model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const draft = await draftProjectByOperations({ description, providers: [provider] });
+  if (draft.kind !== "draft") throw new Error(draft.message);
+  return draft;
+}
+function read(files: SpecFiles) {
+  expect(checkSpecFiles(files)).toEqual([]);
+  const ir = validateSpec({ path: "smithable.yml", text: files["smithable.yml"] ?? "" }).ir;
+  if (!ir) throw new Error("no spec");
+  const pattern = ir.pages.find((p) => p.id === "order")?.pattern;
+  const text = files["smithable.auth.yml"] ?? "";
+  return {
+    opening: pattern?.kind === "order" ? pattern.opening : undefined,
+    models: ir.models.map((m) => m.name),
+    visitors: validateAuth({ path: "smithable.auth.yml", text }, ir).auth?.public.read,
+  };
+}
+const parts = { state: "state", from: "from", until: "until", note: "note" };
+
+test("a draft's own closed days are connected to its order page, and visitors do not read them", async () => {
+  const { files } = await drafted(
+    bakery({ state: "closed | open", from: "datetime!", until: "datetime", note: "text" }, [
+      "Product",
+      "Opening",
+    ]),
+  );
+  expect(read(files)).toMatchObject({
+    opening: { model: "Opening", ...parts },
+    visitors: ["Product"],
+  });
+});
+
+test("days written as dates are fitted: the draft has no records yet", async () => {
+  const { files } = await drafted(
+    bakery({ state: "closed | open", from: "date!", until: "date!", note: "string" }, ["Product"]),
+  );
+  expect(read(files).opening).toEqual({ model: "Opening", ...parts });
+});
+
+test("a shop that says it closes on some days gets the staff's sign when the draft forgot it", async () => {
+  const { files } = await drafted(bakery(undefined, ["Product"]));
+  expect(read(files).opening).toEqual({ model: "Opening", ...parts });
+  // One that says nothing of it does not.
+  const plain = await drafted(
+    bakery(undefined, ["Product"]),
+    "A bakery where people order bread. We are closed on Sundays and Mondays.",
+  );
+  expect(read(plain.files)).toMatchObject({ opening: undefined });
+  expect(read(plain.files).models).not.toContain("Opening");
+});
+
+test("what the draft went with about closed days is kept by the app, or not said", async () => {
+  const assumption = {
+    part: "pages",
+    question: "How do you close a day?",
+    chosen:
+      "Add a closed period on the Openings page; the order page then stops taking orders for it",
+    options: ["Write it on the front page"],
+  };
+  const plain = "A bakery where people order bread.";
+  const made = await drafted(bakery(undefined, ["Product"]), plain, [assumption]);
+  expect(read(made.files).opening).toEqual({ model: "Opening", ...parts });
+  expect(made.assumptions).toMatchObject([{ chosen: assumption.chosen }]);
+  // A model of that name that is something else: nothing can be connected, so nothing is claimed.
+  const taken = await drafted(bakery({ title: "string!", applyBy: "date" }, ["Product"]), plain, [
+    assumption,
+  ]);
+  expect(read(taken.files).opening).toBeUndefined();
+  expect(taken.assumptions).toBeUndefined();
+});
+
+test("asked later, Smith connects the closed days there are, and the person is asked at once", async () => {
+  const { files } = await drafted(bakery(undefined, ["Product"]));
+  // As the walk of T7330 had it: the choice always set, visitors reading it, and no page going by it.
+  const before = applyOperations(toProject(files), [
+    op("setOrder", { page: "order", opening: "none" }),
+    op("setFieldDefault", { model: "Opening", field: "state", remove: true }),
+    op("setPublic", { read: ["Product", "Opening"] }),
+  ]);
+  if (!before.ok) throw new Error(before.message);
+  const ir = validateSpec({ path: "smithable.yml", text: before.files.spec }).ir as SpecIR;
+  const request =
+    "we are closed on 6 January but people can still order for that day. Make the order page say no on days we are closed";
+  const asked: string[] = [];
+  const provider: Provider = {
+    name: "fake",
+    tier: "frontier",
+    location: "eu",
+    price: { input: 0, output: 0 },
+    async complete({ system, user }) {
+      asked.push(`${system}\n${user}`);
+      const operations = [op("setOrder", { page: "order", opening: "Opening" })];
+      const text = JSON.stringify({ kind: "operations", operations, leaves: [] });
+      return { text, model: "fake", inputTokens: 1, outputTokens: 1 };
+    },
+  };
+  const index = buildIndex({ ir, generated: {}, custom: [] });
+  const result = await proposeChange({
+    request,
+    files: before.files,
+    context: buildContext(index, request),
+    providers: [provider],
+  });
+  // Once: what visitors lose is what the plan is for, so the model is not told to keep it.
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("no record or page of closed days stops an order");
+  expect(asked[0]).toContain("opening: none, so no record of a closed day stops an order");
+  expect(asked[0]).toMatch(/- setOrder \{[^\n]*opening\?:/);
+  expect(result).toMatchObject({
+    kind: "question",
+    question: expect.stringContaining("visitors can no longer read Opening records"),
+  });
+});
+
+test.each([
+  ["I also need to be able to close a day when I'm ill", true],
+  ["The bakery closes on some days", true],
+  ["Sometimes we shut for holidays.", true],
+  ["No orders on closed days, please", true],
+  ["I want to stop taking orders when the bread is gone", true],
+  ["Vi behöver kunna stänga enstaka dagar", true],
+  ["Det är stängt när jag är sjuk", true],
+  ["Jag vill kunna pausa beställningarna", true],
+  ["We are closed on Sundays and Mondays", false],
+  ["Vi har stängt på söndagar", false],
+  ["Orders close a day before pickup", false],
+  ["We are never closed on holidays", false],
+  ["A cafe close to the harbour, open every day", false],
+])("closed on some days: %s is %s", (text, says) => {
+  expect(closesSomeDays(text)).toBe(says);
+});

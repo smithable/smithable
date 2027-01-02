@@ -39,6 +39,7 @@ export function buildContext(
   options: ContextOptions = {},
 ): ContextSlice {
   const concepts = shortlist(index, request, options.limit ?? 6);
+  const inMenus = new Set(index.menus.flatMap((m) => m.pages));
   const semantic = [
     `Request: ${request}`,
     "",
@@ -47,7 +48,13 @@ export function buildContext(
       : "No part of the app matches the request; the app:",
     ...(concepts.length
       ? concepts
-      : index.concepts.filter((c) => c.concept === "app" || c.concept.startsWith("model:"))
+      : // A page no menu names, an order page say, is named nowhere else here.
+        index.concepts.filter(
+          (c) =>
+            c.concept === "app" ||
+            c.concept.startsWith("model:") ||
+            (c.concept.startsWith("page:") && !inMenus.has(c.concept.slice("page:".length))),
+        )
     ).map(conceptText),
     "",
     `Menus: ${index.menus.map((m) => `${m.name}: [${m.pages.join(", ")}]`).join("; ")}`,

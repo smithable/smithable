@@ -38,6 +38,8 @@ export interface FieldUi {
   /** Computed by a formula: shown, never entered. */
   computed?: boolean;
   help?: string;
+  /** Said after the help while nothing is wrong with the value: an error then says it better. */
+  hint?: string;
   /** A choice's tone colors its badge by meaning; without one it is neutral. */
   choices?: { value: string; label: string; tone?: "success" | "warning" | "danger" }[];
   /** For a reference: the related record's key in a row, and the field that names it. */

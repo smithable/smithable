@@ -1,5 +1,7 @@
 // Smithable app kit: opening hours (docs/design/orders.md §3), in the app's time zone: whether
-// a moment is open, when it next opens, and the times an order may be wanted for.
+// a moment is open, when it next opens, the times an order may be wanted for, and the hours in words.
+import { clockText } from "./time-text";
+import { w } from "./words";
 import { instantOf, wallTime } from "./zoned";
 
 /** Minutes after midnight, [opens, closes). */
@@ -55,7 +57,8 @@ export function earliestWanted(
 
 /**
  * Why an order may not be wanted at a moment, as the form says it at the field (refusal.ts): sooner
- * than `lead` minutes from now, or outside the hours; undefined when it may.
+ * than `lead` minutes from now, or outside the hours, each with the next time that can be wanted;
+ * undefined when it may.
  */
 export function wantedRefusal(
   field: string,
@@ -69,5 +72,24 @@ export function wantedRefusal(
     const earliest = earliestWanted(hours, now, timeZone, lead);
     if (earliest) return `too-early:${field}:${earliest.toISOString()}`;
   }
-  return !hours || wantedOpen(hours, at, timeZone) ? undefined : `outside-hours:${field}`;
+  if (!hours || wantedOpen(hours, at, timeZone)) return undefined;
+  const next = nextOpening(hours, at, timeZone);
+  return `outside-hours:${field}${next ? `:${next.toISOString()}` : ""}`;
+}
+
+/** "Monday to Thursday 11:00 to 20:00, Friday and Saturday 11:00 to 22:00". */
+export function hoursText(hours: Hours): string {
+  const clock = (m: number) => clockText(Math.floor(m / 60) % 24, m % 60);
+  const spans = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) =>
+    (hours[day] ?? []).map(([a, b]) => w.opening.span(clock(a), clock(b))).join(", "),
+  );
+  return spans
+    .flatMap((text, first) => {
+      if (!text || spans[first - 1] === text) return [];
+      let last = first;
+      while (spans[last + 1] === text) last++;
+      const [from, until] = [w.weekdays[first] as string, w.weekdays[last] as string];
+      return `${last > first ? w.opening.days(from, until, last === first + 1) : from} ${text}`;
+    })
+    .join(", ");
 }

@@ -62,6 +62,11 @@ test("manual control, ties, optional hours and pickup lead and end", () => {
     opens: null,
   });
   expect(ordering([], undefined, at("09:00")).refusal()).toBeUndefined();
+  // With no end, the weekly hours change nothing until staff decide again, and are not said.
+  expect(ordering(rows, hours, at("09:00"), "UTC").menu(false).byHand).toBe(true);
+  expect(
+    ordering([row(4, "closed", "08:00", "20:00")], hours, at("12:00"), "UTC").menu(false).byHand,
+  ).toBeUndefined();
   const open = ordering([row(3, "open", "08:00", "10:00")], hours, at("09:00"), "UTC", 20);
   expect(open.refusal("wanted", at("09:19"))).toBe("too-early:wanted:2027-01-01T09:20:00.000Z");
   expect(open.refusal("wanted", at("10:00"))).toBeUndefined();

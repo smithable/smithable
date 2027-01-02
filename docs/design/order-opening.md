@@ -121,8 +121,17 @@ unless an explicit closure applies. Use the same rules for the earliest hint.
 
 Hours remain optional. Existing pages without `opening` work as before. Smith
 and Studio use `setOrder menu --opening Opening` to attach the model, creating
-it if missing. Detaching with `--opening none` keeps the records. The kiosk and
+it if missing and fitting one that is there. Detaching with `--opening none` keeps the records. The kiosk and
 new order apps start with the key and no decisions, following their hours.
+
+A first draft is connected by rule, with no model asked: to the one model of this shape
+it has, or to a new one when the description says the shop closes on some days
+beside its weekly hours. A model of closed days that no order page names stops no
+order, so `validate` notes it and Smith is told never to say that it does.
+
+Where the time is chosen, the form says the weekly hours and the earliest time. A
+refused time gets one sentence: too soon or closed then, and the next possible time.
+A planned closing is not told ahead. The receipt names the time and the address.
 
 ## The five questions in [Architecture §2.4](../ARCHITECTURE.md#24-growing-the-dsl)
 

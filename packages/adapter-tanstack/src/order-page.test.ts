@@ -83,6 +83,19 @@ test("a wanted time is held to the lead and the hours on the server, and the for
   expect(free).toContain("const HOURS: Hours | undefined = undefined;");
 });
 
+test("the order page is given the hours and where the shop is", () => {
+  const route = file("src/routes/index.tsx");
+  expect(route).toContain("hours={HOURS}");
+  expect(route).not.toContain("shop={{");
+  const business = { name: "Kiosken", address: "Torget 1\n22100 Mariehamn" };
+  const made = generateApp(ir, {
+    smithableVersion: "0.0.0",
+    auth,
+    content: { ...emptyContent(), business },
+  }).find((f) => f.path === "src/routes/index.tsx")?.content;
+  expect(made).toContain('shop={{ name: "Kiosken", address: "Torget 1\\n22100 Mariehamn" }}');
+});
+
 test("the customer is told the lines as they were stored", () => {
   const route = file("src/routes/index.tsx");
   expect(route).toContain(

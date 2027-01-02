@@ -801,6 +801,30 @@ const formProps = {
   submitLabel: "Save",
   onSubmit: vi.fn(),
 };
+test("a field's hint goes while the field is wrong, its help stays", async () => {
+  const { ModelForm } = (await kitFile("ModelForm")) as { ModelForm: Component };
+  const field = {
+    name: "name",
+    label: "Name",
+    kind: "string",
+    help: "As on the sign.",
+    hint: "Ann, say.",
+  };
+  const issues = [{ path: ["name"], message: "Too long" }];
+  const draw = () =>
+    render(ModelForm, {
+      ...formProps,
+      ui: { ...recordUi, fields: [field] },
+      schema: { safeParse: () => ({ success: false, error: { issues } }) },
+    });
+  const help = () =>
+    childrenMatching(draw(), (e) => e.props.id === "f-name-help")[0]?.props.children;
+  expect(help()).toBe("As on the sign. Ann, say.");
+  const [form] = childrenMatching(draw(), (e) => e.type === "form") as [Element];
+  await (form.props.onSubmit as (e: unknown) => unknown)({ preventDefault: vi.fn() });
+  expect(help()).toBe("As on the sign.");
+});
+
 test.each([
   {
     file: "ModelForm",
@@ -1561,9 +1585,9 @@ async function orderPage(props: Props = {}, kept = new Map<string, string>()) {
     if (!button.props.disabled) (button.props.onClick as () => void)();
   };
   const form = () => childrenMatching(draw(), (e) => e.type === ModelForm)[0];
-  const submit = async () =>
+  const submit = async (values = {}) =>
     (form()?.props.onSubmit as ((v: unknown, once: object) => Promise<void>) | undefined)?.(
-      {},
+      values,
       ONCE,
     );
   return { draw, press, form, submit, kept };
@@ -1674,7 +1698,8 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   page.press("Order");
   const { fields = [] } = (page.form()?.props.ui ?? {}) as { fields?: Props[] };
   expect(fields[0]).toMatchObject({ earliest: at });
-  expect(fields[0]?.help).toMatch(/^The earliest time is .*Oct.*, 11:25.*\.$/);
+  expect(fields[0]?.help).toBeUndefined();
+  expect(fields[0]?.hint).toMatch(/^The earliest time is Mon.*Oct.*, 11:25\.$/);
   const path: string = "../templates/src/kit/refusal.ts";
   const { refusalText, wrongFields } = (await import(path)) as {
     refusalText: (e: unknown, fallback: string, on?: object) => string;
@@ -1682,10 +1707,60 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   };
   const said = (code: string) =>
     wrongFields(fields, new Error(code), "Order", "Europe/Helsinki").wanted;
-  expect(said(`too-early:wanted:${at}`)).toBe(fields[0]?.help);
-  expect(said("outside-hours:wanted")).toBe("We are closed then. Choose a time when we are open.");
+  // One sentence: what is wrong, and the next time that can be had.
+  expect(said(`too-early:wanted:${at}`)).toMatch(
+    /^That is too soon: the next possible time is Mon.*Oct.*, 11:25\.$/,
+  );
+  expect(said(`outside-hours:wanted:${at}`)).toMatch(
+    /^We are closed then: the next possible time is Mon.*Oct.*, 11:25\.$/,
+  );
+  expect(said("outside-hours:wanted")).toBe("We are closed then: choose a time when we are open.");
   expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
   expect(refusalText(new Error("order-closed"), "")).toBe("Closed");
+});
+
+const bakery = (menu: Props = {}) => {
+  const day = [[420, 1020]];
+  return {
+    menu: {
+      open: true,
+      opens: null,
+      earliest: null,
+      choices: [{ id: 1, name: "Bun", price: 900, available: true }],
+      ...menu,
+    },
+    hours: { tue: day, wed: day, thu: day, fri: day, sat: day },
+    shop: { name: "Kringlan", address: "Storgatan 5\n123 45 Norrtälje" },
+    place: vi.fn().mockResolvedValue({
+      number: 1009,
+      lines: [{ name: "Bun", quantity: 1, price: 900 }],
+    }),
+  };
+};
+/** The bakery's page at its details, and what its field for the time says under it. */
+async function bakeryDetails(menu?: Props) {
+  const page = await orderPage(bakery(menu));
+  page.press("Add Bun");
+  page.press("Order");
+  const ui = page.form()?.props.ui as { fields: Props[] } | undefined;
+  return { ...page, help: ui?.fields[0]?.help };
+}
+
+test("the form says the opening hours before a time is chosen, and the receipt the time and the place", async () => {
+  const page = await bakeryDetails();
+  expect(page.help).toBe("Open Tuesday to Saturday 07:00 to 17:00.");
+  await page.submit({ wanted: new Date("2027-01-05T08:00:00Z") });
+  const receipt = childrenMatching(page.draw(), (e) => e.type === "dt" || e.type === "dd");
+  expect(receipt.map((e) => e.props.children)).toEqual([
+    "Wanted",
+    expect.stringMatching(/^Tue.*Jan.*, 10:00$/),
+    "Kringlan",
+    "Storgatan 5\n123 45 Norrtälje",
+  ]);
+});
+
+test("opened and closed by hand, the form does not say the weekly hours", async () => {
+  expect((await bakeryDetails({ byHand: true })).help).toBeUndefined();
 });
 
 test("a choice from a search keeps its name when the next search does not include it", async () => {
