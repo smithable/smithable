@@ -906,14 +906,9 @@ export async function draftProjectByOperations(options: {
     let round = 0;
     let assumptions: Assumption[] = unfinished?.assumptions ?? [];
     /** A site's own words are no request; what the draft said it went with is what the person reads. */
-    const mend = (from: ProjectFiles) =>
-      connectOpenings(
-        mended(from, done),
-        done,
-        imported
-          ? ""
-          : [asked(options.description), ...assumptions.map((a) => a.chosen)].join("\n"),
-      );
+    const words = () =>
+      imported ? "" : [asked(options.description), ...assumptions.map((a) => a.chosen)].join("\n");
+    const mend = (from: ProjectFiles) => connectOpenings(mended(from, done), done, words());
     let businessSubject = unfinished?.businessSubject;
     let refused: Refusal[] = [];
     // Whether a call was made again after a passing failure: once for each model.
@@ -975,7 +970,7 @@ export async function draftProjectByOperations(options: {
         steps,
         others.map((other) => ({ op: "addLanguage", args: { language: other } })),
       ).files;
-      const kept = keptClosings(chosen, assumptions);
+      const kept = keptClosings(chosen, assumptions, words());
       return {
         kind: "draft",
         files: toFiles(chosen),

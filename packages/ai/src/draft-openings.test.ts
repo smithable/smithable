@@ -36,6 +36,8 @@ const bakery = (opening: object | undefined, read: string[]) => [
   op("addOrderPage", { page: "order", from: "Product", into: "Order", ask: ["name", "wanted"] }),
   op("setOrder", { page: "order", hours: "tue-sat 07:00-17:00", lead: 60 }),
   op("setPublic", { pages: ["order"], read, create: ["Order"] }),
+  op("addUsersPage", {}),
+  op("setSignUp", { who: "invited" }),
 ];
 
 async function drafted(operations: object[], description = BAKERY, assumptions: object[] = []) {
@@ -128,6 +130,29 @@ test("a shop that closes and keeps a log of the same shape does not get the log 
     op("addPage", { page: "incidents", model: "Incident" }),
   ]);
   expect(read(both.files).opening).toEqual({ model: "Opening", ...parts });
+});
+
+test("where anyone may sign up and add openings, closed days are not connected, and the person is told", async () => {
+  const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
+  const told = [
+    {
+      question: "Do the shop's closed days stop orders?",
+      chosen: "Not yet, since anyone who signs up could then close the shop.",
+    },
+  ];
+  for (const model of [days, undefined]) {
+    const open = [...bakery(model, ["Product"]), op("setSignUp", { who: "anyone" })];
+    const made = await drafted(open);
+    expect(read(made.files).opening).toBeUndefined();
+    expect(made.assumptions).toMatchObject(told);
+    // Nothing of closed days was asked for: nothing is said of them.
+    const plain = await drafted(open, "A bakery where people order bread.");
+    expect(plain.assumptions).toBeUndefined();
+  }
+  // Only staff sign in: connected, and nothing to tell.
+  const staff = await drafted(bakery(days, ["Product"]));
+  expect(read(staff.files).opening).toEqual({ model: "Opening", ...parts });
+  expect(staff.assumptions).toBeUndefined();
 });
 
 test("closed days visitors could add in the draft are closed to them before they count", async () => {

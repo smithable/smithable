@@ -1368,7 +1368,7 @@ function checkAgainstSpec(
     if (found && open && roleMay(modelAccess(found, auth).create, auth.defaultRole))
       ctx.warning(
         accessAt,
-        "open-access",
+        "opening-open-access",
         `Anyone who signs up may add ${model} records, and so open and close the shop for orders.`,
         `Let only staff sign in ("selfSignUp: false"), or leave ${model} out of what the role ${auth.defaultRole} may create.`,
       );

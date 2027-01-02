@@ -88,7 +88,7 @@ const openPages = (ir: SpecIR | undefined) =>
 const authOf = (files: ProjectFiles, ir: SpecIR) =>
   files.auth === undefined
     ? undefined
-    : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
+    : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir);
 
 /** Whether a field of a model says more than its kind (a rule, a description), which fitting it would lose. */
 function saysMore(files: ProjectFiles, model: string): boolean {
@@ -102,65 +102,84 @@ function saysMore(files: ProjectFiles, model: string): boolean {
 }
 
 /**
- * Connects the order pages of a draft to the staff's model of openings and closings, where what was
- * `said` (the description, and what the draft went with) has the shop closed on some days: the one
- * the draft has, fitted where a field is not of the kind it takes, or a new one. Its shape alone
- * says nothing: a log of incidents may have it, and its notes would be read by every customer. The
- * applied operations are added to `done`.
+ * What connects an order page to the staff's model of openings and closings, and the draft with it:
+ * the model it has, fitted where a field is not of the kind it takes, or a new one. `anyone` is
+ * whether everyone who signs up could then close the shop (validate's opening-open-access).
  */
-export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): ProjectFiles {
-  let next = files;
+function connection(files: ProjectFiles, page: string) {
   const ir = irOf(files);
-  if (!ir || !closesSomeDays(said)) return files;
-  for (const page of openPages(ir)) {
-    // One of another name may be a log of something else, whose notes every customer would read:
-    // whether the page goes by it is the person's to say (the note opening-unconnected offers it).
-    const own = ir.models.filter((m) => openingModel(m));
-    const model = own.find((m) => m.name === OPENING);
-    if (own.length && !model) continue;
-    const read = model && openingModel(model);
-    const connect: Step = {
-      op: "setOrder",
-      args: { page: page.id, opening: model?.name ?? OPENING },
-    };
-    // A date for a date-time, or a required end: a draft holds no records yet, so they are rewritten.
-    const fit: Step[] =
-      model && read && !read.fits && !read.state
-        ? [
-            {
-              op: "editSpec",
-              args: {
-                path: ["models", model.name, "fields"],
-                value: {
-                  [read.parts.state]: { type: "open | closed", default: "none" },
-                  [read.parts.from]: "datetime!",
-                  [read.parts.until]: "datetime",
-                  [read.parts.note]: "text",
-                },
+  if (!ir) return undefined;
+  // One of another name may be a log of something else, whose notes every customer would read:
+  // whether the page goes by it is the person's to say (the note opening-unconnected offers it).
+  const own = ir.models.filter((m) => openingModel(m));
+  const model = own.find((m) => m.name === OPENING);
+  if (own.length && !model) return undefined;
+  const read = model && openingModel(model);
+  const connect: Step = { op: "setOrder", args: { page, opening: OPENING } };
+  // A date for a date-time, or a required end: a draft holds no records yet, so they are rewritten.
+  const fit: Step[] =
+    model && read && !read.fits && !read.state
+      ? [
+          {
+            op: "editSpec",
+            args: {
+              path: ["models", model.name, "fields"],
+              value: {
+                [read.parts.state]: { type: "open | closed", default: "none" },
+                [read.parts.from]: "datetime!",
+                [read.parts.until]: "datetime",
+                [read.parts.note]: "text",
               },
             },
-          ]
-        : [];
-    if (fit.length && model && saysMore(next, model.name)) continue;
-    // A draft holds no records yet, so none of a visitor's is among them.
-    const create = authOf(next, ir)?.public.create ?? [];
-    const closed: Step[] =
-      model && create.includes(model.name)
-        ? [{ op: "setPublic", args: { create: create.filter((name) => name !== model.name) } }]
-        : [];
-    const steps = [...fit, ...closed, connect];
-    let tried: ProjectFiles | undefined = next;
-    for (const step of steps) {
-      const result: ReturnType<typeof applyOperation> | undefined =
-        tried && applyOperation(tried, step.op, step.args);
-      tried = result?.ok ? { ...tried, ...result.files } : undefined;
-    }
-    if (!tried) continue;
-    next = tried;
-    done.push(...steps);
+          },
+        ]
+      : [];
+  if (fit.length && model && saysMore(files, model.name)) return undefined;
+  // A draft holds no records yet, so none of a visitor's is among them.
+  const create = authOf(files, ir)?.auth?.public.create ?? [];
+  const closed: Step[] =
+    model && create.includes(model.name)
+      ? [{ op: "setPublic", args: { create: create.filter((name) => name !== model.name) } }]
+      : [];
+  const steps = [...fit, ...closed, connect];
+  let next = files;
+  for (const step of steps) {
+    const result = applyOperation(next, step.op, step.args);
+    if (!result.ok) return undefined;
+    next = { ...next, ...result.files };
+  }
+  const after = irOf(next);
+  const anyone =
+    !!after && !!authOf(next, after)?.diagnostics.some((d) => d.code === "opening-open-access");
+  return { files: next, steps, anyone };
+}
+
+/**
+ * Connects the order pages of a draft to the staff's openings and closings, where what was `said`
+ * (the description, and what the draft went with) has the shop closed on some days. A model's shape
+ * alone says nothing: a log of incidents may have it, and its notes would be read by every customer.
+ * Where everyone who signs up could then close the shop it is left to the person, and said
+ * (keptClosings). The applied operations are added to `done`.
+ */
+export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): ProjectFiles {
+  if (!closesSomeDays(said)) return files;
+  let next = files;
+  for (const page of openPages(irOf(files))) {
+    const made = connection(next, page.id);
+    if (!made || made.anyone) continue;
+    next = made.files;
+    done.push(...made.steps);
   }
   return next;
 }
+
+/** Said of a draft whose closed days were not connected, since who signs up is not only staff. */
+const NOT_YET: Assumption = {
+  part: "pages",
+  question: "Do the shop's closed days stop orders?",
+  chosen: "Not yet, since anyone who signs up could then close the shop.",
+  options: [],
+};
 
 /** A page named in a sentence, the order page apart. */
 const A_PAGE = new RegExp(`${B}(?<!order )(?:pages?|sida|sidan)${E}`, "iu");
@@ -175,12 +194,17 @@ const ANY_CLOSING = new RegExp(CLOSING, "iu");
  * order page, or one that no closing stops), or that it is written on a page of its own where staff
  * write it at the sign above the orders. With no order page at all, or one without hours too,
  * nothing closed stops an order: there every choice that speaks of both goes, however it is worded.
+ * Where the `words` ask for closed days and only who signs up stands in the way, that is said.
  */
-export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): Assumption[] {
+export function keptClosings(
+  files: ProjectFiles,
+  assumptions: Assumption[],
+  words = "",
+): Assumption[] {
   const pages = (irOf(files)?.pages ?? []).map((p) => p.pattern);
   const orders = pages.flatMap((p) => (p.kind === "order" ? [p] : []));
   const shown = (model?: string) => pages.some((p) => p.kind === "crud" && p.model === model);
-  return assumptions.filter(({ question, chosen }) => {
+  const kept = assumptions.filter(({ question, chosen }) => {
     const said = `${question}\n${chosen}`;
     if (!orders.some((p) => p.opening || p.hours) && ORDERS.test(said) && ANY_CLOSING.test(said))
       return false;
@@ -188,4 +212,8 @@ export function keptClosings(files: ProjectFiles, assumptions: Assumption[]): As
     if (orders.some((p) => !p.opening)) return false;
     return !A_PAGE.test(chosen) || orders.every((p) => shown(p.opening?.model));
   });
+  const waits =
+    closesSomeDays(words) &&
+    openPages(irOf(files)).some((page) => connection(files, page.id)?.anyone);
+  return waits ? [...kept, NOT_YET] : kept;
 }
