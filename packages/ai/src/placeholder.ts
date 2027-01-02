@@ -31,20 +31,21 @@ const ASKED_FOR =
 const MARK = /^<[^<>]{1,60}>$/u;
 
 /** The firm's details are facts only the person knows, so there a word for "not known" counts too. */
-const FACTS: Record<string, string> = {
-  name: "name",
-  address: "address",
-  phone: "phone number",
-  email: "email address",
-  hours: "opening hours",
+const FACTS: Record<string, { said: string; label: string }> = {
+  name: { said: "name", label: "name" },
+  address: { said: "address", label: "address" },
+  phone: { said: "phone number", label: "(?:tele)?phone(?: number)?|number" },
+  email: { said: "email address", label: "e-?mail(?: address)?" },
+  hours: { said: "opening hours", label: "(?:opening )?hours" },
 };
 const NOT_KNOWN = only(
   "unknown|not (?:given|known|provided|specified)|to be (?:added|announced|confirmed|decided)|tb[acd]|todo|n/?a",
 );
 /** A gap, or the detail's own name: the request says these without meaning them as the value. */
-const GAP = only(
-  `${STAND_IN}|\\.{3}|…|_{3,}|x{3,}|(?:(?:your|our|the) )?(?:firm |company |business )?(?:name|address|phone|telephone|number|(?:tele)?phone number|e-?mail(?: address)?|(?:opening )?hours)(?: here)?`,
-);
+const isGap = (text: string, label: string) =>
+  only(
+    `${STAND_IN}|\\.{3}|…|_{3,}|x{3,}|(?:(?:your|our|the) )?(?:firm |company |business )?(?:${label})(?: here)?`,
+  ).test(text);
 
 const quotes = (asked: string, text: string) =>
   [`"${text}"`, `'${text}'`, `“${text}”`, `‘${text}’`, `”${text}”`, `«${text}»`].some((q) =>
@@ -90,11 +91,12 @@ export function missingFacts(operations: { op?: string; args?: unknown }[], aske
     if (op !== "setBusiness" || !args || typeof args !== "object") return [];
     return Object.entries(args).flatMap(([key, value]) => {
       const fact = FACTS[key];
-      const text = typeof value === "string" ? value.trim() : "";
+      if (!fact || typeof value !== "string") return [];
+      const text = value.trim();
       const missing =
         ((MARK.test(text) || NOT_KNOWN.test(text)) && !says(asked, text)) ||
-        (GAP.test(text) && !quotes(asked, text));
-      return fact && missing ? [fact] : [];
+        (isGap(text, fact.label) && !quotes(asked, text));
+      return missing ? [fact.said] : [];
     });
   });
 }

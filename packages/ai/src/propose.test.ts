@@ -883,6 +883,18 @@ describe("a value nobody gave (T7333)", () => {
     expect(result.kind).toBe("change");
   });
 
+  test("a firm whose name is another detail's word keeps it", async () => {
+    const files = { spec, content: 'smithableContent: 0.1\nbusiness:\n  name: "Old"\n' };
+    const said = "We are called The Address now";
+    const result = await proposeChange({
+      request: said,
+      files,
+      context: buildContext(index, said),
+      providers: [scripted([firm({ name: "The Address" })])],
+    });
+    expect(result.kind).toBe("change");
+  });
+
   test("a mark for it in any other change goes back to the model, with what to do", async () => {
     const marked = {
       kind: "operations",
