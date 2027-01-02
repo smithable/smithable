@@ -343,8 +343,40 @@ test("setOrder --opening fits the model that is there and takes it from visitors
   expect(result.files.auth).toContain("read: [Dish]");
   const closed = "visitors can no longer read openings: the order page tells them what holds";
   expect(result.description).toContain(closed);
+  expect(result.description).toContain(
+    "openings already there hold for the order page from now on",
+  );
   // Nothing to fit, nothing to say.
   const again = applyOperation(result.files, "setOrder", { page: "menu", opening: "Opening" });
   expect(again).toMatchObject({ ok: true, files: result.files });
-  expect(again.ok && again.description).not.toContain("visitors");
+  expect(again.ok && again.description).not.toMatch(/visitors|already there/);
+});
+
+test("records visitors may add never open or close the shop, and everyone who signs up is said", () => {
+  const files = {
+    spec: DRAFTED,
+    auth: draftedAuth.replace("create: [Order]", "create: [Order, Opening]"),
+  };
+  const refused = applyOperation(files, "setOrder", { page: "menu", opening: "Opening" });
+  expect(refused).toMatchObject({
+    ok: false,
+    message:
+      "Visitors may add openings, and those already there would open and close the shop. Take Opening out of public.create, look through its records, then connect it.",
+  });
+  const warned = (auth: string) => {
+    const done = applyOperation({ spec: DRAFTED, auth }, "setOrder", {
+      page: "menu",
+      opening: "Opening",
+    });
+    if (!done.ok || !done.files.auth) throw new Error("not connected");
+    const ir = read(done.files.spec).ir;
+    return validateAuth(
+      { path: "smithable.auth.yml", text: done.files.auth },
+      ir,
+    ).diagnostics.filter((d) => d.message.startsWith("Anyone who signs up may add Opening")).length;
+  };
+  const staff = draftedAuth.replace("{ pages: all }", "{ pages: all, create: all }");
+  expect(warned(staff)).toBe(1);
+  expect(warned(staff.replace("[email] }", "[email], allowedDomains: [shop.example] }"))).toBe(0);
+  expect(warned(draftedAuth)).toBe(0);
 });

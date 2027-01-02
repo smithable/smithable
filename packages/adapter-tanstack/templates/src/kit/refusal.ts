@@ -203,13 +203,18 @@ function schemaProblems(fields: readonly Named[], error: unknown) {
 /** An order's wanted time refused ("too-early:wanted:<the next time, ISO>", "outside-hours:wanted"): its field and why. */
 function wrongTime(error: unknown, timeZone?: string) {
   const [, why, name, next] =
-    /^(too-early|outside-hours):(\w+)(?::(.+))?$/.exec(
+    /^(too-early|too-late|outside-hours):(\w+)(?::(.+))?$/.exec(
       error instanceof Error ? error.message : "",
     ) ?? [];
   if (!name) return undefined;
   if (!next) return { name, text: w.orderOutsideHours };
   const time = dateText(whenAt(next, timeZone), { weekday: "short", time: true });
-  return { name, text: (why === "too-early" ? w.orderTooSoon : w.orderClosedThen)(time) };
+  const said = {
+    "too-early": w.orderTooSoon,
+    "too-late": w.orderTooLate,
+    "outside-hours": w.orderClosedThen,
+  }[why as string];
+  return { name, text: said?.(time) ?? w.orderOutsideHours };
 }
 
 /** The fields a refused change names, each with what is wrong with it, to mark only those. */

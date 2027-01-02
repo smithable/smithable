@@ -24,14 +24,15 @@ export function openAt(hours: Hours, now: Date, timeZone?: string): boolean {
   return (hours[dayOf(wall.slice(0, 10))] ?? []).some(([a, b]) => minute >= a && minute < b);
 }
 
-/** The next moment the hours open after `now`, within a week; undefined when they never do. */
+/** The next moment the hours open after `now`; undefined when they never do. */
 export function nextOpening(hours: Hours, now: Date, timeZone?: string): Date | undefined {
   const today = wallTime(now, timeZone).slice(0, 10);
-  for (let d = 0; d <= 7; d++) {
+  for (let d = 0; d <= 14; d++) {
     const date = addDays(today, d);
     for (const [opens] of hours[dayOf(date)] ?? []) {
       const at = instantOf(`${date}T${clock(opens)}`, timeZone);
-      if (at > now) return at;
+      // Opening in the hour the clocks skip, the day may have no open minute at all.
+      if (at > now && openAt(hours, at, timeZone)) return at;
     }
   }
   return undefined;

@@ -124,13 +124,17 @@ and Studio use `setOrder menu --opening Opening` to attach the model, creating
 it if missing and fitting one that is there. Detaching with `--opening none` keeps the records. The kiosk and
 new order apps start with the key and no decisions, following their hours.
 
-A first draft is connected by rule, with no model asked: to the one model of this shape
-it has, or to a new one when the description says the shop closes on some days
-beside its weekly hours. A model of closed days that no order page names stops no
+Where the description, or what the draft says it went with, has the shop closed on
+some days beside its weekly hours, a first draft is connected by rule, with no model
+asked: to the one model of this shape it has, or to a new one. The shape alone connects
+nothing, since a log of something else may have it and its texts are shown to
+customers. Records visitors may add are never connected in an app that runs, and
+`validate` warns when everyone who signs up may add them. A model of closed days that no order page names stops no
 order, so `validate` notes it and Smith is told never to say that it does.
 
 Where the time is chosen, the form says the weekly hours and the earliest time. A
-refused time gets one sentence: too soon or closed then, and the next possible time.
+refused time gets one sentence: too soon or closed then, and the next possible time,
+or too late for an opening by hand, and the last one.
 A planned closing is not told ahead. The receipt names the time and the address.
 
 ## The five questions in [Architecture §2.4](../ARCHITECTURE.md#24-growing-the-dsl)

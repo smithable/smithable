@@ -100,6 +100,28 @@ test("a shop that says it closes on some days gets the staff's sign when the dra
   expect(read(plain.files).models).not.toContain("Opening");
 });
 
+test("a model of the same shape is not connected on its shape alone", async () => {
+  const log = { state: "open | closed", from: "datetime!", until: "datetime", note: "text" };
+  const shop = "A bakery where people order bread. We keep a private log of incidents in the shop.";
+  const { files } = await drafted(bakery(log, ["Product"]), shop);
+  expect(read(files)).toMatchObject({ opening: undefined, visitors: ["Product"] });
+  // One whose field says more than its kind is not rewritten.
+  const own = { ...log, from: "date!", note: { type: "string", max: 80 } };
+  const kept = await drafted(bakery(own, ["Product"]));
+  expect(read(kept.files).opening).toBeUndefined();
+  expect(kept.files["smithable.yml"]).toContain("max: 80");
+});
+
+test("closed days visitors could add in the draft are closed to them before they count", async () => {
+  const days = { state: "closed | open", from: "datetime!", until: "datetime", note: "text" };
+  const { files } = await drafted([
+    ...bakery(days, ["Product"]),
+    op("setPublic", { create: ["Order", "Opening"] }),
+  ]);
+  expect(read(files).opening).toEqual({ model: "Opening", ...parts });
+  expect(files["smithable.auth.yml"]).not.toMatch(/create:.*Opening/);
+});
+
 test("what the draft went with about closed days is kept by the app, or not said", async () => {
   const assumption = {
     part: "pages",

@@ -7,7 +7,9 @@ import {
   openingModel,
   type ProjectFiles,
   type SpecIR,
+  validateAuth,
   validateSpec,
+  YamlEditor,
 } from "@smithable/core";
 import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
@@ -51,20 +53,38 @@ const irOf = (files: ProjectFiles) => validateSpec({ path: "smithable.yml", text
 const openPages = (ir: SpecIR | undefined) =>
   (ir?.pages ?? []).filter((p) => p.pattern.kind === "order" && !p.pattern.opening);
 
+const authOf = (files: ProjectFiles, ir: SpecIR) =>
+  files.auth === undefined
+    ? undefined
+    : validateAuth({ path: "smithable.auth.yml", text: files.auth }, ir).auth;
+
+/** Whether a field of a model says more than its kind (a rule, a description), which fitting it would lose. */
+function saysMore(files: ProjectFiles, model: string): boolean {
+  const fields = new YamlEditor(files.spec).get(["models", model, "fields"]);
+  return Object.values((fields ?? {}) as Record<string, unknown>).some(
+    (field) =>
+      !!field &&
+      typeof field === "object" &&
+      Object.keys(field).some((key) => !["type", "default"].includes(key)),
+  );
+}
+
 /**
- * Connects the order pages of a draft to the staff's model of openings and closings: the one the
- * draft has, fitted where a field is not of the kind it takes, or a new one where what was `said`
- * (the description, and what the draft went with) has the shop closed on some days. The applied
- * operations are added to `done`.
+ * Connects the order pages of a draft to the staff's model of openings and closings, where what was
+ * `said` (the description, and what the draft went with) has the shop closed on some days: the one
+ * the draft has, fitted where a field is not of the kind it takes, or a new one. Its shape alone
+ * says nothing: a log of incidents may have it, and its notes would be read by every customer. The
+ * applied operations are added to `done`.
  */
 export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): ProjectFiles {
   let next = files;
   const ir = irOf(files);
+  if (!ir || !closesSomeDays(said)) return files;
   for (const page of openPages(ir)) {
     // Two such models: which of them the page goes by is the person's to say.
-    const own = (ir?.models ?? []).filter((m) => openingModel(m));
+    const own = ir.models.filter((m) => openingModel(m));
     const [model] = own;
-    if (own.length > 1 || (!model && !closesSomeDays(said))) continue;
+    if (own.length > 1) continue;
     const read = model && openingModel(model);
     const connect: Step = {
       op: "setOrder",
@@ -88,15 +108,23 @@ export function connectOpenings(files: ProjectFiles, done: Step[], said = ""): P
             },
           ]
         : [];
+    if (fit.length && model && saysMore(next, model.name)) continue;
+    // A draft holds no records yet, so none of a visitor's is among them.
+    const create = authOf(next, ir)?.public.create ?? [];
+    const closed: Step[] =
+      model && create.includes(model.name)
+        ? [{ op: "setPublic", args: { create: create.filter((name) => name !== model.name) } }]
+        : [];
+    const steps = [...fit, ...closed, connect];
     let tried: ProjectFiles | undefined = next;
-    for (const step of [...fit, connect]) {
+    for (const step of steps) {
       const result: ReturnType<typeof applyOperation> | undefined =
         tried && applyOperation(tried, step.op, step.args);
       tried = result?.ok ? { ...tried, ...result.files } : undefined;
     }
     if (!tried) continue;
     next = tried;
-    done.push(...fit, connect);
+    done.push(...steps);
   }
   return next;
 }

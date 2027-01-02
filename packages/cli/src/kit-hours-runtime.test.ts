@@ -63,6 +63,11 @@ test("the next opening is after now: later today, or up to a week from it", () =
   expect(next("2026-10-12T08:00:00Z", {})).toBeUndefined();
 });
 
+test("an opening in the hour the clocks skip is not offered: the next one that is open is", () => {
+  // 03:15 to 03:45 on Sundays; on 28 March 2027 Helsinki goes from 03:00 to 04:00.
+  expect(next("2027-03-27T12:00:00Z", { sun: [[195, 225]] })).toBe("2027-04-04T00:15:00.000Z");
+});
+
 test("the earliest wanted time is the lead from now, or when the hours next open after it", () => {
   // Asked at 11:01, 20 minutes ahead: 11:25, on a five-minute step.
   expect(earliest("2026-10-12T08:01:00Z", 20)).toBe("2026-10-12T08:25:00.000Z");

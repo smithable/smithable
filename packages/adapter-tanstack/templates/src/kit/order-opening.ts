@@ -114,7 +114,7 @@ export function ordering(
         open: taking,
         opens: taking ? null : until,
         until,
-        byHand: (decision && !decision.until) || undefined,
+        byHand: (decision && (!decision.until || !!limit)) || undefined,
         note: decision?.note?.trim() || active(now, true)?.note?.trim() || null,
         ...(wanted
           ? {
@@ -128,6 +128,7 @@ export function ordering(
       if (!open(now)) return "order-closed";
       if (!field || !at || (+at >= minimum && pickup(at))) return undefined;
       const early = +at < minimum;
+      if (limit && at > limit) return `too-late:${field}:${limit.toISOString()}`;
       const next = earliest(early ? new Date(Math.ceil(minimum / 300_000) * 300_000) : at);
       return next
         ? `${early ? "too-early" : "outside-hours"}:${field}:${next.toISOString()}`

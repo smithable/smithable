@@ -1316,6 +1316,16 @@ function checkAgainstSpec(
         "invalid-value",
         `${model} controls ordering. Require sign-in for its records and keep it out of public.read and public.create.`,
       );
+    // Who opens and closes the shop is staff, not everyone with an account.
+    const found = ir.models.find((m) => m.name === model);
+    const open = auth.signIn !== "none" && auth.signIn.selfSignUp && !auth.signIn.allowedDomains;
+    if (found && open && roleMay(modelAccess(found, auth).create, auth.defaultRole))
+      ctx.warning(
+        accessAt,
+        "open-access",
+        `Anyone who signs up may add ${model} records, and so open and close the shop for orders.`,
+        `Let only staff sign in ("selfSignUp: false"), or leave ${model} out of what the role ${auth.defaultRole} may create.`,
+      );
   }
   // "unique: owner" is per owner, which an app without sign-in has none of.
   if (auth.signIn === "none")

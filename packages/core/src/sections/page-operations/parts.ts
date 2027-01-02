@@ -324,7 +324,6 @@ const setOrder: Operation<{
     "smithable.yml:models.*",
     "smithable.yml:models.*.fields.*.default",
     "smithable.auth.yml:public.read",
-    "smithable.auth.yml:public.create",
     "smithable.yml:pages.*.order.hours",
     "smithable.yml:pages.*.order.hours.*",
     "smithable.yml:pages.*.order.hours.*.*",
@@ -355,7 +354,7 @@ const setOrder: Operation<{
       opening: {
         type: "string",
         description:
-          "Model for staff decisions and messages shown to customers, e.g. Opening. Created if missing, with the fields it needs. One that is there is fitted: its open | closed choice may be empty, and visitors no longer read or add its records. Use none to detach it and keep its records.",
+          "Model for staff decisions and messages shown to customers, e.g. Opening. Created if missing, with the fields it needs. One that is there is fitted: its open | closed choice may be empty, and visitors no longer read its records. Use none to detach it and keep its records.",
       },
       hours: {
         type: ["string", "object"],
@@ -406,10 +405,17 @@ const setOrder: Operation<{
           true,
         );
       // Only the decision that holds and its message reach the customer, never the records.
-      const closed = read && auth ? closeToVisitors(auth, source.name) : [];
-      if (closed.length)
+      const records = humanize(plural(source.name)).toLowerCase();
+      // What a visitor wrote would open and close the shop at once, and be read by everyone.
+      if (read && auth && inPublic(auth, "create", source.name))
+        throw new OperationError(
+          `Visitors may add ${records}, and those already there would open and close the shop. Take ${source.name} out of public.create, look through its records, then connect it.`,
+        );
+      if (found.pattern.kind === "order" && found.pattern.opening?.model !== source.name)
+        notes.push({ note: `${records} already there hold for the order page from now on` });
+      if (read && auth && closeToReaders(auth, source.name))
         notes.push({
-          note: `visitors can no longer ${closed.join(" or ")} ${humanize(plural(source.name)).toLowerCase()}: the order page tells them what holds`,
+          note: `visitors can no longer read ${records}: the order page tells them what holds`,
         });
     } else if (opening !== undefined && opening !== "none") {
       if (!MODEL_NAME_PATTERN.test(opening)) throw new OperationError(nameRule("model", opening));
@@ -441,19 +447,22 @@ const setOrder: Operation<{
   },
 };
 
-/** Takes a model out of what visitors read and add: which of the two they could before. */
-function closeToVisitors(auth: YamlEditor, model: string): string[] {
-  return (["read", "create"] as const).flatMap((key) => {
-    const path = ["public", key];
-    const before = auth.get(path);
-    if (!Array.isArray(before)) return [];
-    const named = (item: unknown) =>
-      item === model || (!!item && typeof item === "object" && model in item);
-    const left = before.filter((item) => !named(item)) as YamlValue[];
-    if (left.length === before.length) return [];
-    auth.put(path, left.length ? left : undefined, { prune: 0 });
-    return [key === "read" ? "read" : "add"];
-  });
+const names = (model: string) => (item: unknown) =>
+  item === model || (!!item && typeof item === "object" && model in item);
+
+/** Whether a list of the public section names a model. */
+function inPublic(auth: YamlEditor, key: "read" | "create", model: string): boolean {
+  const list = auth.get(["public", key]);
+  return Array.isArray(list) && list.some(names(model));
+}
+
+/** Takes a model out of what visitors read, and says whether they could. */
+function closeToReaders(auth: YamlEditor, model: string): boolean {
+  if (!inPublic(auth, "read", model)) return false;
+  const path = ["public", "read"];
+  const left = (auth.get(path) as YamlValue[]).filter((item) => !names(model)(item));
+  auth.put(path, left.length ? left : undefined, { prune: 0 });
+  return true;
 }
 
 /** Operations of the calendar pattern. */

@@ -1716,6 +1716,9 @@ test("a wanted time is said at its field: the earliest beforehand, and why one i
   expect(said(`outside-hours:wanted:${at}`)).toMatch(
     /^We are closed then: the next possible time is Mon.*Oct.*, 11:25\.$/,
   );
+  expect(said(`too-late:wanted:${at}`)).toMatch(
+    /^That is too late: the last possible time is .+\.$/,
+  );
   expect(said("outside-hours:wanted")).toBe("We are closed then: choose a time when we are open.");
   expect(refusalText(new Error("order-item"), "")).toMatch(/no longer offered/);
   expect(refusalText(new Error("order-closed"), "")).toBe("Closed");

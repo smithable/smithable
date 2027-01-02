@@ -1,4 +1,4 @@
 {
-  "limit": 137,
-  "reason": "Resolve timed decisions, notices, clock changes and pickup times using one server time through hydration. 137: whether staff open and close by hand, so the weekly hours are not said (T7336)."
+  "limit": 138,
+  "reason": "Resolve timed decisions, notices, clock changes and pickup times using one server time through hydration. 138: an opening or closing by hand, when the weekly hours are not said, and its last time (T7336)."
 }

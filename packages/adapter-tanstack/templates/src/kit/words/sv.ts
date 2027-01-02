@@ -1374,6 +1374,7 @@ export const w = {
   orderEarliest: (time: string) => `Tidigast ${time}.`,
   orderHours: (hours: string) => `Öppet ${hours}.`,
   orderTooSoon: (time: string) => `Det är för tidigt: nästa möjliga tid är ${time}.`,
+  orderTooLate: (time: string) => `Det är för sent: sista möjliga tid är ${time}.`,
   orderClosedThen: (time: string) => `Då har vi stängt: nästa möjliga tid är ${time}.`,
   orderOutsideHours: "Då har vi stängt: välj en tid när vi har öppet.",
   orderGone: "Något du valde finns inte längre. Se över beställningen och skicka den igen.",
