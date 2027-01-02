@@ -423,6 +423,8 @@ export function keptPrivate(
         : {}),
     };
   const kinds = called(files, read);
+  // An option is sent back as the next instruction: it keeps the models' own names.
+  const models = read.join(", ");
   const { pages, steps, untouched } = closedParts(
     ir,
     auth.public.pages,
@@ -471,7 +473,7 @@ export function keptPrivate(
       part: "visitors",
       question: `Who may see the ${kinds} without signing in?`,
       chosen: `Nobody: kept private until you choose to show them. To open them: Who can, under No code.${opened ? ` ${opened}` : ""}`,
-      options: [`Visitors may see the ${kinds}`],
+      options: [`Visitors may read the ${models} records`],
     },
   };
 }
