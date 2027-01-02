@@ -102,10 +102,24 @@
     gap: 0.5rem;
     padding: 1rem;
   }
+  [data-chat="notice-header"] {
+    position: sticky;
+    top: 0;
+    display: flex;
+    justify-content: flex-end;
+    background: var(--chat-surface);
+  }
   [data-chat="close"] {
     justify-self: start;
     text-decoration: underline;
     cursor: pointer;
+  }
+  [data-chat="notice-header"] [data-chat="close"] {
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 0.375rem;
+    font-size: 1.5rem;
+    text-decoration: none;
   }
   /* The shared panel (T3977). Colours are the host's --chat-* properties; --chat-header and
      --chat-header-fg colour the header, the surface and text when the host gives none. */

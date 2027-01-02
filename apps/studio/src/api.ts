@@ -680,6 +680,8 @@ export interface AskAround {
   dictated?: boolean;
   /** Names this request in the "closer" event. */
   turn?: string;
+  /** The question it answers and the option chosen: an answer about access counts only so (T3291). */
+  answer?: { id: string; option: string };
 }
 
 /** The owner's own code, as `smithable own --list` writes it. */
@@ -1029,6 +1031,7 @@ export const api = {
       sendChange<
         Result & {
           rest?: Proposal;
+          testing?: string;
           again?: string;
           /** Of a question asked again: the reason, in a sentence of its own. */
           why?: string;

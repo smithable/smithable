@@ -58,6 +58,7 @@ import {
   runtimeDependencyBackup,
   stillCutOff,
 } from "./op-recovery.js";
+import { markUndoTests } from "./own-tests.js";
 import { otherData, pendingStops } from "./pending-first.js";
 import { loadPlugins } from "./plugins.js";
 import { ProjectBusyError, ProjectLockError, withProjectMutation } from "./project-mutation.js";
@@ -938,6 +939,7 @@ async function undoLocked(
   const restored = target.snapshot !== undefined && hasSnapshot(dir, target.snapshot);
   if (restored) flags.onRestored?.();
   const again = updateAgain(dir, target);
+  markUndoTests(dir, io, !!flags.studio);
   if (flags.outcome)
     Object.assign(flags.outcome, {
       summary: `Undid: ${target.subject}.${again}`,

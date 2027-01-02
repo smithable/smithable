@@ -134,6 +134,16 @@ function addressKey(address) {
     .join(":")}::/64`;
 }
 
+function picturePath(path) {
+  try {
+    const decoded = decodeURIComponent(path);
+    return /^\/(images|media|uploads)\//.test(decoded) || /\.svg$/i.test(decoded);
+  } catch {
+    // When the path cannot be read, use the policy for pictures.
+    return true;
+  }
+}
+
 /**
  * The most a request may carry, 1 MB (a picture's limit too), and 10 MB for a document
  * (src/kit/uploads.ts FILE_MAX_BYTES) sent to a record: by its page before saving (POST /files/…)
@@ -239,14 +249,7 @@ serve({
         response.headers.set("Content-Type", "application/manifest+json");
 
       // A picture opened on its own runs nothing: an SVG with a script in it is only a picture.
-      const path = new URL(request.url).pathname;
-      if (
-        response.ok &&
-        (path.startsWith("/images/") ||
-          path.startsWith("/media/") ||
-          path.startsWith("/uploads/") ||
-          path.endsWith(".svg"))
-      ) {
+      if (response.ok && picturePath(new URL(request.url).pathname)) {
         response.headers.set(
           "Content-Security-Policy",
           "sandbox; default-src 'none'; style-src 'unsafe-inline'",

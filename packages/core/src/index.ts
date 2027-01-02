@@ -114,6 +114,14 @@ export { cutoutLayout } from "./cutout.js";
 export { dataDiffSql, restoreOrder } from "./data-diff.js";
 export type { Diagnostic } from "./diagnostics.js";
 export { diagnosticPlace, formatDiagnostic, hasErrors } from "./diagnostics.js";
+export {
+  type DrawingIR,
+  type DrawingNode,
+  drawingNamed,
+  parseDrawing,
+  partsOf,
+} from "./drawing.js";
+export { undrawable } from "./drawn-section.js";
 export type { YamlValue } from "./edit.js";
 export { EditError, YamlEditor } from "./edit.js";
 export { editAsOperations } from "./edit-words.js";
@@ -131,6 +139,7 @@ export type {
   ActionExampleIR,
   ActionIR,
   ActionValueIR,
+  AskedIR,
   CalculatorIR,
   CapacityIR,
   Channel,
@@ -308,6 +317,7 @@ export { builtInKey, resolvePlugin } from "./plugin-load.js";
 export { type PreviewPage, previewPages, previewRecordPath } from "./preview-pages.js";
 export { privacyCheck } from "./privacy-check.js";
 export { readProject } from "./read-project.js";
+export { landingCardFields, onlyChoiceValue } from "./record-card.js";
 export { type SummaryPart, summaryEligible } from "./record-emphasis.js";
 export { recordNames, type StoredRow } from "./record-name.js";
 export { type ImportRefusal, parseCsv, readRecords } from "./records.js";

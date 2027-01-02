@@ -1,8 +1,10 @@
 import {
   type Assumption,
   closestStarter,
+  mailFor,
   noticeMissing,
   openButtons,
+  ownerMailOffer,
   ownWords,
   readDescription,
   readSharing,
@@ -15,17 +17,22 @@ import {
   type AuthIR,
   applyOperations,
   humanize,
+  LANGUAGE_DATA,
   modelAccess,
   pageModel,
+  pageModels,
   partSections,
   patternInfo,
   rolesWithoutPages,
   type SpecIR,
+  siteButton,
+  siteTarget,
   stagePage,
   validateAuth,
   validateContent,
   validateSpec,
   validateUx,
+  withBusiness,
 } from "@smithable/core";
 import { noSignIn } from "@smithable/index";
 import { OFFERED_STARTERS, STARTERS } from "./starters.gen.js";
@@ -467,6 +474,83 @@ export function keptPrivate(
   };
 }
 
+/**
+ * After the draft's access choices and visitor form are settled, the header can lead to
+ * an enquiry or a list of the same records, then to a way to contact the business. A site
+ * frame alone doesn't give visitors access. Never open a page to keep a button.
+ */
+export function publicHeaderButton(files: Record<string, string>): {
+  files: Record<string, string>;
+  dropped?: string;
+  refused?: string;
+} {
+  const spec = files["smithable.yml"] ?? "";
+  const ir = validateSpec({ path: "smithable.yml", text: spec }).ir;
+  if (!ir?.siteButton) return { files };
+  const rules = files["smithable.auth.yml"] ?? "";
+  const auth = validateAuth({ path: "smithable.auth.yml", text: rules }, ir).auth;
+  if (!auth || auth.signIn === "none") return { files };
+  const ux = files["smithable.ux.yml"];
+  const layout = ux ? validateUx({ path: "smithable.ux.yml", text: ux }, ir).ux : undefined;
+  const { page } = siteTarget(ir.siteButton);
+  const target = ir.pages.find((p) => p.id === page);
+  if (!target || auth.public.pages.includes(target.id)) return { files };
+
+  const text = files["smithable.content.yml"];
+  const content = validateContent({ path: "smithable.content.yml", text: text ?? "" }, ir).content;
+  const shown = content && withBusiness(content, ir).content;
+  const models = pageModels(target);
+  const pages = ir.pages.filter(
+    (p) =>
+      auth.public.pages.includes(p.id) && siteButton({ ...ir, siteButton: p.id }, auth, layout),
+  );
+  const contacts = pages.flatMap((p) =>
+    partSections(p).flatMap((s) => {
+      if (s.kind !== "contact") return [];
+      const details = shown?.pages[p.id]?.sections?.[s.name];
+      const form = s.form && auth.public.create.includes(s.form) ? s.form : undefined;
+      return form || details?.phone || details?.email || details?.address
+        ? [{ page: p.id, section: s.name, form }]
+        : [];
+    }),
+  );
+  const list = pages.find(
+    (p) =>
+      ["crud", "articles", "calendar"].includes(p.pattern.kind) &&
+      pageModels(p).some((m) => models.includes(m) && auth.public.read.includes(m)),
+  );
+  const same = contacts.find((c) => c.form && models.includes(c.form));
+  const contact = same ?? (list ? undefined : (contacts.find((c) => c.form) ?? contacts[0]));
+  const to = contact
+    ? { page: contact.page, section: contact.section }
+    : { page: list?.id ?? "none" };
+  // The old words may promise a booking where the visitor can now only enquire.
+  const label = contact ? LANGUAGE_DATA[content?.language ?? "en"].contactUs : "";
+  const result = applyOperations({ spec, auth: rules, content: text, ux }, [
+    { op: "setSiteButton", args: to },
+    ...(label || content?.menus.button?.label
+      ? [{ op: "setTexts", args: { texts: { "menus.button.label": label } } }]
+      : []),
+  ]);
+  if (!result.ok)
+    return { files, refused: `Could not change the header button: ${result.message}` };
+  return {
+    files: {
+      ...files,
+      "smithable.yml": result.files.spec,
+      ...(result.files.content !== undefined
+        ? { "smithable.content.yml": result.files.content }
+        : {}),
+    },
+    ...(to.page === "none"
+      ? {
+          dropped:
+            "The header button led to a page visitors cannot open and there was no public alternative.",
+        }
+      : {}),
+  };
+}
+
 /** A first build's files with no button of a public page to a page visitors cannot open (openButtons). */
 export function withOpenButtons(files: Record<string, string>): Record<string, string> {
   const project = {
@@ -610,11 +694,24 @@ export function noNoticeAssumption(
   const missing = ir && noticeMissing(description, ir);
   if (!missing && !dropped.some((left) => left.startsWith("addOutgoing "))) return undefined;
   const what = missing?.mail ? "mail" : "notice";
+  // Where the words say who and when, one press sets it up (T7307), and nobody has to say it again.
+  const label = ownerMailOffer(
+    {
+      spec: files["smithable.yml"] ?? "",
+      auth: files["smithable.auth.yml"],
+      content: files["smithable.content.yml"],
+    },
+    description,
+  );
   return {
     part: "app",
     question: `Your description asks for a ${what}. Is it set up?`,
-    chosen: `No, that ${what} is not set up yet. You can ask me for it after this: say who gets it and when.`,
-    options: [],
+    chosen: `No, that ${what} is not set up yet. ${
+      label
+        ? `One press sets it up: the app's administrators get a mail for each new ${label.toLowerCase()}.`
+        : "You can ask me for it after this: say who gets it and when."
+    }`,
+    options: label ? [mailFor(label)] : [],
     pinned: true,
   };
 }

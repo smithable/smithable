@@ -17,6 +17,7 @@ import {
   validateSpec,
   visitorWarnings,
 } from "@smithable/core";
+import type { AccessAnswer, AccessQuestion } from "./access-answer.js";
 import { formOpen, isMessage, offersForm, reaches, wantsForm } from "./visitor-form.js";
 
 const parsed = (files: ProjectFiles) => {
@@ -55,40 +56,41 @@ function opened(
 }
 
 /** The answers, naming the records: a yes counts only for those, as a loss's does (T3269). */
-export const gapYes = (models: string[]) => `Yes, let visitors read every ${listed(models)} record`;
-export const gapNo = (models: string[]) => `No, keep ${listed(models)} records closed to visitors`;
+const gapYes = (models: string[]) => `Yes, let visitors read every ${listed(models)} record`;
+const gapNo = (models: string[]) => `No, keep ${listed(models)} records closed to visitors`;
+/** The two as a question offers them, with what each stands for. */
+const offered = (models: string[], noFirst: boolean): Omit<AccessQuestion, "question"> => {
+  const both = [
+    { says: gapYes(models), means: { opens: models } },
+    { says: gapNo(models), means: { closes: models } },
+  ];
+  if (noFirst) both.reverse();
+  return { options: both.map((b) => b.says), means: both.map((b) => b.means) };
+};
 
-const ANSWER = String.raw`(?:Yes, let visitors read every ([\w, ()]+?) record|No, keep ([\w, ()]+?) records closed to visitors)`;
+const ANSWER = String.raw`(?:Yes, let visitors read every [\w, ()]+? record|No, keep [\w, ()]+? records closed to visitors)`;
 const ANSWERS = new RegExp(String.raw`\s*\(${ANSWER}\)`, "g");
 
 /** The request without these answers: what the rules that read its words are given. */
 export const withoutGapAnswer = (request: string) => request.replace(ANSWERS, "").trim();
 
-/** The answer to a loss (access-loss.ts), which names a renamed model in brackets too. */
-const LOSS_ANSWER = /^\((?:No, keep it|Yes, take it away: (?:[^()]|\([^()]*\))*)\)$/;
-
 /**
- * The person's last answer, by the records it names; undefined when none was given. It counts at
- * the request's end, as Studio sends an option, "… (answer)", or alone. Said in other words, or
- * with any after it but the answer to a loss, it may be taken back, so then it names none.
+ * The person's last answer, by the records it names; undefined when none was given. A request that
+ * only holds the words of one, typed or with more said after them, names none: it opens nothing,
+ * and the question is asked.
  */
-function answered(request: string): { yes: string[]; no: string[] } | undefined {
-  const said = request.trim();
-  const last = [...said.matchAll(new RegExp(ANSWER, "g"))].at(-1);
-  if (!last) return undefined;
-  const before = said.slice(0, last.index);
-  const after = said.slice(last.index + last[0].length);
-  const rest = after.slice(1).trim();
-  const whole =
-    (before === "" && after === "") ||
-    (before.endsWith("(") && after.startsWith(")") && (rest === "" || LOSS_ANSWER.test(rest)));
-  const names = (text?: string) => (text && whole ? text.split(/, | and /) : []);
-  return { yes: names(last[1]), no: names(last[2]) };
+function answered(
+  request: string,
+  answers: readonly AccessAnswer[],
+): { yes: string[]; no: string[] } | undefined {
+  const last = answers.findLast((a) => a.opens || a.closes);
+  if (!last && !new RegExp(ANSWER).test(request)) return undefined;
+  return { yes: last?.opens ?? [], no: last?.closes ?? [] };
 }
 
 export type VisitorGap =
   /** Not settled: the person is asked. */
-  | { question: string; options: string[] }
+  | AccessQuestion
   /** The person said yes: the step that opens these records, added to the plan. */
   | { add: { op: string; args: OperationArgs } }
   /** The plan opens records the person's answer did not: for the model to put right. */
@@ -105,6 +107,7 @@ export function visitorGap(
   after: ProjectFiles,
   effects: readonly Effect[],
   request: string,
+  answers: readonly AccessAnswer[],
   apply: (step: { op: string; args: OperationArgs }) => ProjectFiles | undefined,
 ): VisitorGap {
   const was = parsed(before);
@@ -118,7 +121,7 @@ export function visitorGap(
     return first === name ? name : `${name} (was ${first})`;
   };
   // What the person answered holds for what the model plans as well.
-  const said = answered(request);
+  const said = answered(request, answers);
   if (said) {
     const now = renamed(effects);
     const had = was?.auth.public.read.map((m) => now("rename-model", m)) ?? [];
@@ -147,7 +150,7 @@ export function visitorGap(
       const all = names.map(named);
       return {
         question: `A form lets visitors send ${listed(all)} records. This would also let every visitor read them, with how to reach whoever sent each. Should visitors be able to read every ${listed(all)} record?`,
-        options: [gapNo(all), gapYes(all)],
+        ...offered(all, true),
       };
     }
   }
@@ -186,13 +189,12 @@ export function visitorGap(
   const personal = is.ir.models.some(
     (m) => models.includes(m.name) && is.auth.public.create.includes(m.name) && reaches(m),
   );
-  const answers = [gapYes(names), gapNo(names)];
   return {
     question: [
       `Visitors could open the ${listed(pages)} ${pages.length > 1 ? "pages" : "page"}, but ${listed(names)} records are closed to them, so they would find none there. Should visitors be able to read every ${listed(names)} record?`,
       ...shows.map((w) => `If so: ${w.says}`),
     ].join(" "),
-    options: personal ? answers.reverse() : answers,
+    ...offered(names, personal),
   };
 }
 

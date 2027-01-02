@@ -46,11 +46,12 @@ export function sourceDigests(dir: string): Record<string, string> {
   if (existsSync(join(dir, KEPT_PATH))) names.add(KEPT_PATH);
   for (const name of readdirSync(dir))
     if (/^smithable\.content\.[a-z]+\.ya?ml$/.test(name)) names.add(name);
-  const themes = join(dir, "themes");
-  if (existsSync(themes)) {
-    if (!lstatSync(themes).isDirectory() || lstatSync(themes).isSymbolicLink())
-      throw new Error("The themes folder must be a directory inside this project.");
-    for (const name of readdirSync(themes)) if (/\.ya?ml$/.test(name)) names.add(`themes/${name}`);
+  for (const folder of ["themes", "drawings"]) {
+    const at = join(dir, folder);
+    if (!existsSync(at)) continue;
+    if (!lstatSync(at).isDirectory() || lstatSync(at).isSymbolicLink())
+      throw new Error(`The ${folder} folder must be a directory inside this project.`);
+    for (const name of readdirSync(at)) if (/\.ya?ml$/.test(name)) names.add(`${folder}/${name}`);
   }
   const digests: Record<string, string> = {};
   for (const name of [...names].sort()) {

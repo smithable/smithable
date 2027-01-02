@@ -5,7 +5,11 @@ import { afterEach, expect, test, vi } from "vitest";
 type Props = Record<string, unknown>;
 type Element = { type: unknown; props: Props; key?: unknown };
 type Drawn = { type: string; props: Props; parent?: Drawn; children: Drawn[] };
-type Blocker = { shouldBlockFn: () => Promise<boolean>; enableBeforeUnload: () => boolean };
+type Blocker = {
+  withResolver?: boolean;
+  shouldBlockFn: () => Promise<boolean>;
+  enableBeforeUnload: () => boolean;
+};
 const hooks = vi.hoisted(() => ({
   values: new Map<string, unknown>(),
   at: "",
@@ -32,6 +36,8 @@ vi.mock("react", () => {
     Suspense: "div",
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useLayoutEffect: () => {},
+    useImperativeHandle: () => {},
     useId: () => `${hooks.at}#${hooks.cursor++}`,
     // Run once: what a row or a form does when it is first shown.
     useEffect: (effect: () => unknown) => void useState(effect),
@@ -51,7 +57,7 @@ vi.mock("lucide-react", () =>
 );
 vi.mock("@tanstack/react-router", () => ({
   useBlocker: (blocker: Blocker) => {
-    hooks.blocker = blocker;
+    if (blocker.withResolver) hooks.blocker = blocker;
     return { status: "idle" };
   },
 }));

@@ -63,7 +63,9 @@ export function SearchBox({
           onChange={(e) => setText(e.target.value)}
           onBlur={() => setOpened(false)}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
+            if (e.key !== "Escape" || !open) return;
+            e.preventDefault();
+            e.stopPropagation();
             flushSync(() => {
               setText("");
               setOpened(false);

@@ -90,6 +90,18 @@ test.each([
   ["planner: { custom: Planner, input: { photo: picture } }", "not picture"],
   ["planner: { custom: Planner, input: { at: datetime } }", "not datetime"],
   ["planner: { custom: Planner, input: { Day: date } }", "lowercase letter"],
+  ["planner: { custom: Planner, input: { a: { type: bool } } }", "false or left out"],
+  [
+    "planner: { custom: Planner, input: { a: { type: bool, address: true } } }",
+    "false or left out",
+  ],
+  ["planner: { custom: Planner, input: { a: { address: false } } }", "must be a non-empty text"],
+  ["planner: { custom: Planner, input: { a: { type: Visit, address: false } } }", "not Visit"],
+  ["planner: { custom: Planner, input: { a: { type: bool, address: false, x: 1 } } }", 'key "x"'],
+  [
+    "planner: { sections: { a: { custom: A, input: { on: bool } }, b: { custom: B, input: { on: { type: bool, address: false } } } } }",
+    "in the address and never in it",
+  ],
   ["planner: { crud: Visit, input: { day: date } }", 'page of your own ("custom")'],
   [
     "planner: { sections: { a: { text: , input: { day: date } } } }",
@@ -116,6 +128,51 @@ test.each([
       `"${name}" cannot be an input on page "visits"`,
     );
   }
+});
+
+test("an input the address cannot give says so, and may have a name the address uses", () => {
+  const own = "{ type: bool, address: false }";
+  const { ir, diagnostics } = read(
+    asked
+      .replace("mine: bool", `mine: ${own}`)
+      .replace("input: { week: int }", `input: { week: int, page: ${own} }`),
+  );
+  expect(diagnostics).toEqual([]);
+  const planner = ir?.pages.find((p) => p.id === "planner");
+  expect(planner?.input?.filter((f) => f.address === false).map((f) => f.name)).toEqual(["mine"]);
+});
+
+test("setPageInput gives a page its first input, another, and one the address cannot give", () => {
+  const bare = asked
+    .replace(/custom: Planner, input: .*\}/, "custom: Planner }")
+    .replace("{ custom: Other, input: { day: date } }", "{ custom: Other }");
+  const set = (spec: string, args: OperationArgs) => {
+    const done = applyOperation({ spec }, "setPageInput", args);
+    if (!done.ok) throw new Error(done.message);
+    return done.files.spec;
+  };
+  const inputOf = (spec: string) => read(spec).ir?.pages.find((p) => p.id === "planner")?.input;
+  const adults = { type: "bool", address: false };
+  const first = set(bare, { page: "planner", input: { strip: "int" } });
+  expect(inputOf(first)?.map((f) => f.name)).toEqual(["strip"]);
+  const both = set(first, { page: "planner", input: { strip: "int", adults } });
+  expect(inputOf(both)?.map((f) => [f.name, f.address])).toEqual([
+    ["strip", undefined],
+    ["adults", false],
+  ]);
+  expect(set(both, { page: "planner", input: {} })).toBe(bare);
+  // None to take away is no fault, and a section's first one is set the same way.
+  expect(set(bare, { page: "planner", input: {} })).toBe(bare);
+  const section = set(bare, { page: "home", section: "other", input: { adults } });
+  const home = read(section).ir?.pages.find((p) => p.id === "home");
+  expect(home?.sections.find((s) => s.name === "other")?.input).toMatchObject([
+    { name: "adults", address: false },
+  ]);
+  const refused = applyOperation({ spec: bare }, "setPageInput", {
+    page: "planner",
+    input: { adults: { type: "bool", address: true } },
+  });
+  expect(refused.ok).toBe(false);
 });
 
 test("setPageInput says what a page or a section can be asked, and takes it away", () => {

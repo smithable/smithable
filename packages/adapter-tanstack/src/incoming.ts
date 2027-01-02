@@ -227,7 +227,7 @@ export function incomingRoute(incoming: IncomingIR, ir: SpecIR, t: Texts): strin
 // with its secret${incoming.signed ? ` (a sha256 signature of the body${stamp ? " and the call's time" : ""})` : ""}; the secret is the setting ${incomingSecret(incoming)}.
 import { createHash, ${incoming.signed ? "createHmac, " : ""}timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { and, ${reply ? "desc, " : ""}eq, gte${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
+import { and, ${reply ? "asc, " : ""}eq, gte${reply ? ", inArray" : ""}, lt, or } from "drizzle-orm";
 import { ZodError } from "zod";
 import { db } from "#/db";
 import { auditLog, incomingSeen${reply ? ", mailThreads" : ""} } from "#/db/schema";
@@ -266,7 +266,7 @@ const reported = new Map<string, string>();
 function report(reason: string, failed = false) {
   const action = failed ? "failed to handle incoming calls" : "refused incoming calls";
   const details = { incoming: NAME, error: reason };
-  if (failed) log.error(action, details);
+  if (failed) log.error(action, details, "incoming.call");
   else log.warn(action, details);
   try {
     const at = new Date();
@@ -280,9 +280,9 @@ function report(reason: string, failed = false) {
       if (!prior) tx.insert(auditLog).values({ at, who: "the app", action, details }).run();
     }, { behavior: "immediate" });
     reported.set(reason, day);
-  } catch {
+  } catch (error) {
     // A database fault must not change the answer or prevent a later attempt to report it.
-    log.error("Could not record an incoming call in Activity", { incoming: NAME });
+    log.error("Could not record an incoming call in Activity", { incoming: NAME }, "incoming.activity", error);
   }
 }
 
@@ -657,7 +657,7 @@ function replyParts(incoming: IncomingIR, owner: ModelIR, ir: SpecIR, t: Texts, 
         const automatic = !["", "no"].includes(text(mail.autoSubmitted).toLowerCase());
         const answers = [text(mail.inReplyTo), ...(Array.isArray(mail.references) ? mail.references.map(text) : [])].filter(Boolean);
         let thread = answers.length
-          ? db.select({ id: mailThreads.recordId }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), inArray(mailThreads.messageId, answers))).orderBy(desc(mailThreads.at)).get()?.id
+          ? db.select({ id: mailThreads.recordId }).from(mailThreads).where(and(eq(mailThreads.model, ${JSON.stringify(owner.name)}), inArray(mailThreads.messageId, answers))).orderBy(asc(mailThreads.at), asc(mailThreads.id)).get()?.id
           : undefined;
         let byTag = false;
         if (thread === undefined) {

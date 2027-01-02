@@ -86,6 +86,7 @@ export const setPushNotification = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { setPushChoice } = await import("#/kit/push.server");
     const viewer = await signedIn();
+    if (!viewer.proven) throw new AccessDenied(true);
     writeAllowed(viewer, getRequestHeaders());
     return setPushChoice(viewer, offered(viewer).map((e) => e.entry), data.entry, data.on, data.browser);
   });
@@ -128,6 +129,7 @@ const offered = (viewer: Viewer) => ENTRIES.filter((e) => !e.role || e.role === 
 async function writer() {
   const viewer = await currentViewer();
   if (!viewer) throw new AccessDenied(false);
+  if (!viewer.proven) throw new AccessDenied(true);
   writeAllowed(viewer, getRequestHeaders());
   return viewer;
 }

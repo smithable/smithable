@@ -4,7 +4,8 @@
 import { type SpecIR, validateSpec } from "@smithable/core";
 import { buildContext, buildIndex } from "@smithable/index";
 import { expect, test } from "vitest";
-import { proposeChange } from "./propose.js";
+import { type AccessAnswer, answerTo } from "./access-answer.js";
+import { type Proposal, proposeChange } from "./propose.js";
 import type { Provider } from "./provider.js";
 import { formFor, formOpen, offeredForm, visitorForm, wantsForm } from "./visitor-form.js";
 
@@ -51,7 +52,12 @@ const OFFER =
 const NO = "No, keep Enquiry records closed to visitors";
 const YES = "Yes, let visitors read every Enquiry record";
 
-async function ask(request: string, answers: unknown[] = [], files: typeof app = app) {
+async function ask(
+  request: string,
+  answers: unknown[] = [],
+  files: typeof app = app,
+  said: AccessAnswer[] = [],
+) {
   const prompts: string[] = [];
   const provider: Provider = {
     name: "scripted",
@@ -68,9 +74,16 @@ async function ask(request: string, answers: unknown[] = [], files: typeof app =
   const index = buildIndex({ ir, generated: {}, custom: [] });
   const context = buildContext(index, request);
   return {
-    result: await proposeChange({ request, files, context, providers: [provider] }),
+    result: await proposeChange({ request, files, context, providers: [provider], answers: said }),
     prompts,
   };
+}
+
+/** What this option of the question Smith asked stands for. */
+function answer(p: Proposal, option: string): AccessAnswer {
+  const found = p.kind === "question" ? answerTo(p, option) : undefined;
+  if (!found) throw new Error(JSON.stringify(p));
+  return found;
 }
 
 test("the offer of a form, pressed, is the form itself, with no model and nothing opened to read", async () => {
@@ -180,14 +193,16 @@ test("a form asked for in one's own words opens what visitors send only after a 
     operations: [{ op: "setPublic", args: { create: ["Enquiry"] } }, place],
   };
   const request = "We need an enquiry form on the site";
-  expect((await ask(request, [opens], closed)).result).toMatchObject({
-    kind: "question",
-    options: [NO, YES],
-  });
-  const no = await ask(`${request} (${NO})`, [opens, form], closed);
+  const { result: asked } = await ask(request, [opens], closed);
+  expect(asked).toMatchObject({ kind: "question", options: [NO, YES] });
+  const no = await ask(`${request} (${NO})`, [opens, form], closed, [answer(asked, NO)]);
   if (no.result.kind !== "change") throw new Error(JSON.stringify(no.result));
   expect(no.result.files.auth).not.toContain("read:");
-  const yes = await ask(`${request} (${YES})`, [opens], closed);
+  // The words of the yes alone open nothing (T3291).
+  const typed = await ask(`I reject this option (${YES}). ${request}`, [opens, form], closed);
+  if (typed.result.kind !== "change") throw new Error(JSON.stringify(typed.result));
+  expect(typed.result.files.auth).not.toContain("read:");
+  const yes = await ask(`${request} (${YES})`, [opens], closed, [answer(asked, YES)]);
   if (yes.result.kind !== "change") throw new Error(JSON.stringify(yes.result));
   expect(yes.result.files.auth).toMatch(/read: ?\[ ?Enquiry ?\]/);
 });
@@ -211,12 +226,10 @@ test("the question on what visitors send with their address has the closed answe
     operations: [{ op: "setPublic", args: { pages: ["home", "enquiries"] } }],
   };
   const request = "Visitors may see the enquiries page";
-  expect((await ask(request, [see])).result).toMatchObject({
-    kind: "question",
-    options: [NO, YES],
-  });
+  const { result: asked } = await ask(request, [see]);
+  expect(asked).toMatchObject({ kind: "question", options: [NO, YES] });
   // Somebody who means it still gets it.
-  const { result } = await ask(`${request} (${YES})`, [see]);
+  const { result } = await ask(`${request} (${YES})`, [see], app, [answer(asked, YES)]);
   if (result.kind !== "change") throw new Error(JSON.stringify(result));
   expect(result.files.auth).toMatch(/read: ?\[ ?Enquiry ?\]/);
 });

@@ -29,6 +29,8 @@ export interface SurfaceEntry {
   names?: readonly string[];
   /** Only for a test. */
   test?: true;
+  /** Only for a page or a section of one's own, which a person presses something in. */
+  drawn?: true;
   /** When an app has it, where not every app does. */
   when?: string;
   /** The tests of this repository that name its functions (§6); a library's own have none. */
@@ -42,6 +44,7 @@ const POINTS = "The types of what your code is given";
 const TELLING = "Telling people and services";
 const DRAWING = "Drawing";
 const LIBRARIES = "Libraries";
+const STARTING = "In a page or a section of your own only: starting an action";
 const TESTS = "In a test only";
 
 const generator = (file: string) => `packages/adapter-tanstack/src/${file}`;
@@ -227,6 +230,13 @@ export const SURFACE: readonly SurfaceEntry[] = [
     ],
   },
   { group: DRAWING, module: "#/components/ui/*" },
+  {
+    group: STARTING,
+    module: "#/generated/actions/<action>",
+    names: ["<action>_action"],
+    drawn: true,
+    covered: [app("page-actions.test.ts")],
+  },
   { group: LIBRARIES, module: "react" },
   {
     group: LIBRARIES,
@@ -267,6 +277,7 @@ export interface SurfaceModule {
   module: string;
   names?: readonly string[];
   test?: true;
+  drawn?: true;
 }
 
 const forModel = (model: ModelIR, records: string) => (name: string) =>
@@ -279,7 +290,7 @@ export function surfaceOf(ir: SpecIR, content: ContentIR = emptyContent()): Surf
     const a = actionNames(action);
     return [a.inputType, a.outputType, ...(action.custom && action.touches ? [a.touches] : [])];
   };
-  return SURFACE.flatMap(({ module, names: given, test }): SurfaceModule[] => {
+  return SURFACE.flatMap(({ module, names: given, test, drawn }): SurfaceModule[] => {
     if (module === TIMER_WORK && !hasTimerSteps(ir)) return [];
     const more = test ? { test } : {};
     if (given?.includes("PageInput")) {
@@ -294,6 +305,16 @@ export function surfaceOf(ir: SpecIR, content: ContentIR = emptyContent()): Surf
         module: useModule(model),
         names: given?.map(forModel(model, names(model, t).tableKey)) ?? [],
       }));
+    // A standard action's function is its own button's: it takes what that kind of action asks, and
+    // some ask a question first. What a page needs of it is a custom action's few lines.
+    if (drawn)
+      return ir.actions
+        .filter((action) => action.custom)
+        .map((action) => ({
+          module: module.replace("<action>", kebab(action.name)),
+          names: [actionNames(action).call],
+          drawn,
+        }));
     if (module.includes("<action>"))
       return ir.actions.map((action) => ({
         module: module.replace("<action>", kebab(action.name)),

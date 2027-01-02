@@ -26,6 +26,7 @@ import {
   trashNames,
 } from "../data/server-names.js";
 import { importNames } from "../import-module.js";
+import { byComponent, inAddress } from "../pages/asked.js";
 import { customPageSource } from "../pages/custom.js";
 import { changesOwnName } from "../people-names.js";
 import { type GenContext, type GeneratedFile, names } from "../shared.js";
@@ -41,6 +42,8 @@ interface Answer {
   access: Allowed;
   /** What the page can be asked in its address, by name (a page or section of your own). */
   input?: Record<string, string>;
+  /** What only the component of a page or section of your own gives, when it reads again. */
+  componentInput?: Record<string, string>;
   /** The route file's own name for it, as the framework's route tree has it. */
   route?: string;
   file?: string;
@@ -117,6 +120,16 @@ function pageModules(files: GeneratedFile[], { ir, options }: GenContext): Set<s
     modules.set(path, generated(`${path}.tsx`, customPageSource(ir, page.id, options)));
   }
   const queue = sources.filter((f) => f.path.startsWith("src/routes/") && f.path.endsWith(".tsx"));
+  // A page or a section of one's own may start any custom action, shown on a page or not: which
+  // ones is not in the spec, so all of them are, each with its own rule of who may run it.
+  const own = ir.pages.some(
+    (p) => p.pattern.kind === "custom" || p.sections.some((s) => s.component),
+  );
+  if (own || options.customPages?.length)
+    for (const { name, custom } of ir.actions) {
+      const module = custom && modules.get(`src/generated/actions/${kebab(name)}`);
+      if (module) queue.push(module);
+    }
   const seen = new Set<string>();
   for (const file of queue) {
     if (seen.has(file.path)) continue;
@@ -299,18 +312,22 @@ export function answerFiles(files: GeneratedFile[], ctx: GenContext): GeneratedF
             (page.route === path ? "" : path.slice(page.route === "/" ? 0 : page.route.length))
           : path;
         const asked = page && page.route === path ? askedOf(page) : [];
+        const kinds = (of: typeof asked) =>
+          Object.fromEntries(
+            of.map(({ name, type }) => [
+              name,
+              type.kind === "choice"
+                ? type.values.join(" | ")
+                : type.kind === "scalar"
+                  ? type.name
+                  : "",
+            ]),
+          );
+        const own = byComponent(asked);
         const input = asked.length
           ? {
-              input: Object.fromEntries(
-                asked.map(({ name, type }) => [
-                  name,
-                  type.kind === "choice"
-                    ? type.values.join(" | ")
-                    : type.kind === "scalar"
-                      ? type.name
-                      : "",
-                ]),
-              ),
+              ...(own.length < asked.length ? { input: kinds(inAddress(asked)) } : {}),
+              ...(own.length ? { componentInput: kinds(own) } : {}),
             }
           : undefined;
         add(

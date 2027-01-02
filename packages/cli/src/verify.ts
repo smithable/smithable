@@ -1,12 +1,11 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  globSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { hostname } from "node:os";
@@ -98,6 +97,24 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
       at < 0 ? 0 : 1,
       rulesCheck(dir, revision, where, v.checks[at]),
     );
+    const waiting = checkOf(v, "tests")?.evidence?.pendingSince;
+    if (waiting !== undefined) {
+      const file = readRules(dir, revision, where, "tests");
+      const current = where !== "hosted" && v.environment.engine === VERSION;
+      const result =
+        current && file?.engine === VERSION && file.started >= waiting ? file : undefined;
+      // A later explicit verification replaces the pending marker and always wins.
+      if (result?.ended)
+        v.checks[v.checks.findIndex((c) => c.id === "tests")] = {
+          ...result.check,
+          evidence: { ...result.check.evidence, ownOnly: true },
+        };
+      else if (!current || (result ? !holds(result) : Date.now() - waiting >= RULES_MOST))
+        setCheck(v, "tests", "not-run", "The app's own tests have not run for this change.", {
+          evidence: { ownOnly: true },
+          reason: "Run smithable verify --depth tests.",
+        });
+    }
     return v;
   } catch {
     return undefined;
@@ -105,7 +122,7 @@ export function readKept(dir: string, revision: string, where: Where): Verificat
 }
 
 /**
- * What the run of the kept rules (kept-run.ts) said of a revision, in a file only that run writes:
+ * A background check on a revision, in a separate file for each check (kept-run.ts):
  * whatever else is verified meanwhile neither waits for it nor puts an older answer back.
  */
 export interface RulesFile {
@@ -123,18 +140,26 @@ export interface RulesFile {
 }
 const CUT_OFF = "The check was cut off before it ended.";
 const NO_RULE = "The app has no rule you asked to keep checked.";
-const rulesPath = (dir: string, revision: string, where: Where) =>
-  join(dir, KEPT, `${revision}-${where}.rules.json`);
-export function readRules(dir: string, revision: string, where: Where): RulesFile | undefined {
+const rulesPath = (dir: string, revision: string, where: Where, id: Check["id"]) =>
+  join(dir, KEPT, `${revision}-${where}.${id === "tests" ? "tests" : "rules"}.json`);
+export function readRules(
+  dir: string,
+  revision: string,
+  where: Where,
+  id: "kept" | "tests" = "kept",
+): RulesFile | undefined {
   try {
-    const file = JSON.parse(treeText(rulesPath(dir, revision, where))) as RulesFile;
-    return file.check?.id === "kept" ? file : undefined;
+    const file = JSON.parse(treeText(rulesPath(dir, revision, where, id))) as RulesFile;
+    return file.check?.id === id ? file : undefined;
   } catch {
     return undefined;
   }
 }
 export function writeRules(dir: string, revision: string, where: Where, file: RulesFile): void {
-  writeTreeFile(rulesPath(dir, revision, where), `${JSON.stringify(file, null, 2)}\n`);
+  writeTreeFile(
+    rulesPath(dir, revision, where, file.check.id),
+    `${JSON.stringify(file, null, 2)}\n`,
+  );
 }
 /** The longest a run may take; one that has not ended well after it was cut off. */
 export const RULES_MOST = 3 * 60_000;
@@ -249,7 +274,9 @@ function ofThisEngine(
   depth: Depth,
 ): Verification {
   if (v.environment.engine === env.engine) return v;
-  const once: readonly CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const once: CheckId[] = ["generate", "migrate", "data", "outside", "kept"];
+  const tests = checkOf(v, "tests");
+  if (tests.state === "not-run" && tests.evidence?.ownOnly) once.push("tests");
   const checks = unverified(v.base, env, depth).checks.map((c) =>
     once.includes(c.id) && !checkOf(v, c.id).reason?.startsWith("blocked by")
       ? checkOf(v, c.id)
@@ -424,17 +451,84 @@ export function dataCheck(
 
 /** The app's test files (the generated vitest config's include: src/**\/*.test.ts). */
 function testFiles(dir: string): string[] {
-  const out: string[] = [];
-  const walk = (folder: string) => {
-    if (!existsSync(folder)) return;
-    for (const name of readdirSync(folder)) {
-      const path = join(folder, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith(".test.ts")) out.push(relative(dir, path));
-    }
+  return globSync("src/**/*.test.ts", { cwd: dir })
+    .map((file) => file.split(sep).join("/"))
+    .sort();
+}
+
+/** Match the generated build: tests added by the owner and examples of custom actions. */
+export function ownTests(dir: string, files = testFiles(dir)): string[] {
+  return files.filter(
+    (file) =>
+      !file.startsWith("src/kit/") &&
+      (!file.startsWith("src/generated/") || file.startsWith("src/generated/actions/")),
+  );
+}
+
+interface TestRun {
+  ran?: number;
+  failed?: number;
+  broken?: number;
+  log?: string;
+  failures?: string[];
+}
+
+/** Keep only the test title and a known path in the project. Messages, stacks and console
+ * output can contain records or settings. Never present those as part of a change. */
+export function testReport(
+  dir: string,
+  files: string[],
+  text: string,
+  status: number | null,
+): TestRun {
+  const json = JSON.parse(text) as {
+    numPassedTests: number;
+    numFailedTests: number;
+    numFailedTestSuites?: number;
+    testResults?: {
+      name: string;
+      status: string;
+      assertionResults?: { status: string; fullName?: string; title?: string }[];
+    }[];
   };
-  walk(join(dir, "src"));
-  return out.sort();
+  const failed = json.numFailedTests;
+  let broken = 0;
+  const failures: string[] = [];
+  const clean = (s: string) =>
+    s
+      .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
+      .trim()
+      .slice(0, 256);
+  for (const suite of json.testResults ?? []) {
+    const file = relative(dir, resolve(dir, suite.name)).split(sep).join("/");
+    if (!files.includes(file)) continue;
+    const before = failures.length;
+    for (const a of suite.assertionResults ?? []) {
+      if (a.status !== "failed") continue;
+      failures.push(`${clean(a.fullName || a.title || "Test")} (${clean(file)})`);
+    }
+    if (suite.status === "failed" && before === failures.length) {
+      broken++;
+      failures.push(clean(file));
+    }
+  }
+  if (!failed && !broken) broken = json.numFailedTestSuites ?? 0;
+  if (status !== 0 && !failed && !broken) return {};
+  return { ran: json.numPassedTests + failed, failed, broken, failures };
+}
+
+export function testResult(available: number, named: number, run: TestRun, all = false): Check {
+  const result = testsCheck({ available, named, ...run });
+  if (result.state === "passed" && all)
+    result.says += " Nothing the change touched is named by a test, so all of them ran.";
+  if (result.state === "failed" && run.failed && run.broken)
+    result.says += ` ${run.failed} of ${run.ran} tests failed.`;
+  if (result.state === "failed" && run.failures?.length) {
+    const more = run.failures.length - 3;
+    result.says += ` ${run.failures.slice(0, 3).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+    result.evidence = { ...result.evidence, failures: run.failures };
+  }
+  return { id: "tests", kind: "unit", at: new Date().toISOString(), ...result };
 }
 
 /**
@@ -456,15 +550,14 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
   if (concepts.length && all.length) {
     const { ir, auth } = loadSpec(dir, quiet);
     const index = ir && auth ? projectIndex(dir, ir, auth) : undefined;
-    if (!index) {
-      setCheck(v, "tests", "inconclusive", "The project's index could not be read.", {
-        reason: "no index",
-      });
-      return;
+    // Without an index we cannot rule out any test file.
+    if (index) {
+      const own = ownTests(dir, all);
+      const related = concepts.flatMap((c) => findTests(index, c).map((t) => t.file));
+      named = [...new Set([...related, ...own])].sort();
     }
-    named = [...new Set(concepts.flatMap((c) => findTests(index, c).map((t) => t.file)))].sort();
   }
-  let run: { ran?: number; failed?: number; broken?: number; log?: string } = {};
+  let run: TestRun = {};
   if (all.length && named.length) {
     // Beside the kept results, not among them: one file per revision and place there.
     const folder = out ?? join(dir, "data/.smithable/test-runs");
@@ -473,47 +566,32 @@ export function runDeeper(dir: string, v: Verification, typecheck = true, out?: 
     mkdirSync(folder, { recursive: true });
     // A report left by an earlier run is never read as this one's.
     rmSync(file, { force: true });
-    const [command, args] = tool(dir, "vitest", [
+    const options = [
       "run",
       "--reporter",
       "json",
       "--outputFile.json",
       file,
       ...(named === all ? [] : named),
-    ]);
+    ];
+    // Keep file names out of cmd.exe on Windows.
+    const [command, args]: [string, string[]] =
+      process.platform === "win32"
+        ? [process.execPath, [join(dir, "node_modules/vitest/vitest.mjs"), ...options]]
+        : tool(dir, "vitest", options);
     const spawned = spawnSync(command, command === "pnpm" ? verifyPnpmArgs(dir, args) : args, {
       ...childOptions(),
       cwd: dir,
       stdio: "ignore",
       timeout: 15 * 60_000,
-      shell: process.platform === "win32",
     });
     try {
       if (spawned.error) throw spawned.error;
-      const json = JSON.parse(readFileSync(file, "utf8")) as {
-        numPassedTests?: number;
-        numFailedTests?: number;
-        numFailedTestSuites?: number;
-      };
-      run = {
-        ran: (json.numPassedTests ?? Number.NaN) + (json.numFailedTests ?? Number.NaN),
-        failed: json.numFailedTests ?? Number.NaN,
-        // A file counts as failed when a test in it failed: broken only when none did.
-        broken: json.numFailedTests ? 0 : (json.numFailedTestSuites ?? 0),
-        log,
-      };
-      // Vitest exits non-zero on any failure: a report that says none is not trusted alone.
-      if (spawned.status !== 0 && !run.failed && !run.broken) run = { log };
+      run = { ...testReport(dir, all, readFileSync(file, "utf8"), spawned.status), log };
     } catch {}
   }
-  const result = testsCheck({ available: all.length, named: named.length, ...run });
-  // Nothing the change touched names a model, field, page or action: every test ran.
-  if (result.state === "passed" && !concepts.length)
-    result.says = `${result.says} Nothing the change touched is named by a test, so all of them ran.`;
-  setCheck(v, "tests", result.state, result.says, {
-    ...(result.reason ? { reason: result.reason } : {}),
-    ...(result.evidence ? { evidence: result.evidence } : {}),
-  });
+  const result = testResult(all.length, named.length, run, !concepts.length);
+  setCheck(v, "tests", result.state, result.says, result);
 }
 
 // Preparation has its own result, and verification of a committed tree must not create a lockfile.
@@ -670,13 +748,28 @@ const LABEL: Record<CheckId, string> = {
 /** An app without a kept rule: nothing is said of the check. */
 const nothingKept = (c: Check) => c.id === "kept" && c.state === "not-configured";
 
+const partialTests = (c: Check) =>
+  c.state === "passed" && c.evidence?.ownOnly
+    ? "The app's own tests passed. Other tests have not run."
+    : undefined;
+
 /** After a change: a line per check that did not pass, the ones beyond its depth in one. */
 export function notPassedLines(v: Verification): string {
   const lines: string[] = [];
   const beyond: string[] = [];
   for (const c of v.checks) {
+    const partial = partialTests(c);
+    if (partial) lines.push(`${partial}\n`);
     if (c.state === "passed" || (c.state === "not-configured" && c.id === "outside")) continue;
     if (nothingKept(c)) continue;
+    if (c.evidence?.pendingSince) {
+      lines.push(`${c.says} See smithable verify.\n`);
+      continue;
+    }
+    if (c.evidence?.ownOnly && c.state === "not-run") {
+      lines.push(`${c.says}\n`);
+      continue;
+    }
     if (c.state === "not-run" && !DEPTH_CHECKS[v.depth].includes(c.id)) {
       beyond.push(LABEL[c.id].toLowerCase());
       continue;
@@ -705,10 +798,13 @@ const rulesLines = (c: Check) =>
 function allLines(v: Verification): string {
   return `${v.revision.slice(0, 12)} (${v.environment.where}), depth ${v.depth}:\n${v.checks
     .filter((c) => !nothingKept(c))
-    .map(
-      (c) =>
-        `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${c.state === "not-run" && c.id !== "kept" ? "" : `. ${c.says}`}${c.reason && c.state !== "passed" ? ` (${c.reason})` : ""}\n${rulesLines(c)}`,
-    )
+    .map((c) => {
+      const detail =
+        c.state !== "not-run" || c.id === "kept" || c.evidence?.ownOnly || c.evidence?.pendingSince;
+      const other = partialTests(c) ? " Other tests have not run." : "";
+      const reason = c.reason && c.state !== "passed" ? ` (${c.reason})` : "";
+      return `  ${LABEL[c.id]}: ${c.state.replace("-", " ")}${detail ? `. ${c.says}` : ""}${other}${reason}\n${rulesLines(c)}`;
+    })
     .join("")}${v.consequences.map((c) => `  ${c.says}\n`).join("")}`;
 }
 
@@ -820,10 +916,16 @@ export function verify(
   const revision = git(dir, ["rev-parse", "HEAD"]).out.trim();
   const kept = readKept(dir, revision, env.where);
   const v = resultFor(dir, revision, env, depth, kept);
-  if (v !== kept) {
+  if (v !== kept || checkOf(v, "spec").state === "not-run") {
     // The rules have a run of their own, and what the change did was told when it did it: both
     // stand, whatever the spec's check says now.
-    const stands = v.checks.filter((c) => c.id === "kept" || kept?.checks.includes(c));
+    const stands = v.checks.filter(
+      (c) =>
+        c.id === "kept" ||
+        (c.id !== "spec" &&
+          (c.state !== "not-run" || c.reason || c.evidence) &&
+          kept?.checks.includes(c)),
+    );
     const { ir, auth } = loadSpec(dir, quiet);
     setCheck(
       v,
@@ -838,6 +940,10 @@ export function verify(
         });
     v.checks = v.checks.map((c) => stands.find((s) => s.id === c.id) ?? c);
   }
+  // Reading a saved change must not write back a snapshot of a background run. A worker
+  // can finish between this read and the end of the command.
+  if (v === kept && depth === "change" && !flags.record && !flags.out)
+    return print(v, v.checks.some((c) => c.state === "failed") ? 1 : 0);
   // A browser report is recorded at depth browser, over the checks of the depths before it.
   deepen(v, flags.record ? "browser" : depth);
   if (flags.record) {

@@ -73,6 +73,11 @@ const TYPES = /\.d\.[cm]?ts$/;
 /** Whether it is a file of types (.d.ts): it is read only when a file takes it as code. */
 export const isTypes = (path: string) => TYPES.test(path);
 export const isCode = (path: string) => CODE.test(path) && !isTypes(path);
+/** A page or a section of one's own: what a person sees and presses, and not what loads its data. */
+const isDrawn = (path: string) =>
+  /^src\/custom\/(?:pages|sections)\//.test(path) &&
+  !isTest(path) &&
+  !/\.server\.[cm]?[jt]sx?$/.test(path);
 const isTest = (path: string) => /\.(?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(path);
 
 /** The text an expression is, when it is written out. */
@@ -530,6 +535,7 @@ function allowed(
   const entries = rules.surface.filter(
     (e) =>
       (!e.test || isTest(file)) &&
+      (!e.drawn || isDrawn(file)) &&
       (e.module.endsWith("/*")
         ? posix.dirname(module) === e.module.slice(0, -2)
         : e.module === module),
@@ -618,8 +624,12 @@ export function outsideOf(files: readonly SourceText[], rules: Rules): Outside[]
         if (may === true || (taken.type && isTypes(file.path))) return [];
         const { module, name } = taken;
         const what = name === undefined ? module : `${module} ${name}`;
-        const says =
-          may === false
+        const starts = rules.surface.some(
+          (e) => e.drawn && e.module === module && e.names?.includes(name ?? ""),
+        );
+        const says = starts
+          ? `uses ${name} from ${module}. An action is started from a page or a section: a file in src/custom/pages/ or src/custom/sections/ that is no load file and no test.`
+          : may === false
             ? `uses ${module}. ${instead(taken, found.taken, rules)}`
             : name === "*"
               ? `takes all of ${module} at once. Import by name what it needs${may.names.length ? `: ${may.names.join(", ")}` : ""}.`

@@ -158,7 +158,11 @@ function importLine(viewer: Viewer, model: string | undefined, file: string, of:
         await made.after();
         return { id: made.row.id, followed: true };
       } catch (error) {
-        log.error("An imported record was added, but what follows it failed", { error });
+        log.error(
+          "An imported record was added, but what follows it failed",
+          { error },
+          "import.after",
+        );
         return { id: made.row.id, followed: false };
       }
     },
@@ -506,7 +510,7 @@ export async function importItems(
       // Anything else is the app's own failure: said as such, and the import goes on, so what
       // went in is still on one line to undo.
       else {
-        log.error("An imported record could not be added", { error });
+        log.error("An imported record could not be added", { error }, "import.record");
         results.push({ error: w.importRowFailed });
       }
     }

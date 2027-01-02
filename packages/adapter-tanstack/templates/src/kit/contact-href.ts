@@ -1,6 +1,7 @@
 // Reserved reader stand-ins are display values, never destinations. Real owner-entered
 // contacts pass through unchanged; this is not a general URL or script sanitizer.
 export function contactHref(href: string | undefined, value = href): string | undefined {
+  if ((href?.length ?? 0) > 2048 || (value?.length ?? 0) > 2048) return undefined;
   const sample = (input: string | undefined) => {
     let text =
       input
@@ -128,5 +129,5 @@ export function contactHref(href: string | undefined, value = href): string | un
     }
     return false;
   };
-  return sample(href) || sample(value) ? undefined : href;
+  return sample(href) || (value !== href && sample(value)) ? undefined : href;
 }

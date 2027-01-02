@@ -32,6 +32,8 @@ vi.mock("react", () => {
     useState,
     useRef: (initial: unknown) => useState(() => ({ current: initial }))[0],
     useSyncExternalStore: (_: unknown, now: () => unknown) => now(),
+    useLayoutEffect: () => {},
+    useImperativeHandle: () => {},
     useId: () => "kit-test-list",
     useEffect(effect: () => (() => void) | undefined, deps: unknown[]) {
       const at = hooks.cursor++;
@@ -1407,6 +1409,7 @@ test("a key that could not be revoked says so on its row (T5168)", async () => {
 test("an action on the chosen that asks for values keeps its form open when it is refused (T5168)", async () => {
   const { SelectionBar } = await kitFile("SelectionBar");
   const { ActionButton } = await kitFile("ActionButton");
+  const { Dialog } = await kitFile("Dialog");
   const { ModelForm } = await kitFile("ModelForm");
   const run = vi.fn().mockRejectedValueOnce(new Error("in-use:2"));
   const onDone = vi.fn(async () => {});
@@ -1429,18 +1432,21 @@ test("an action on the chosen that asks for values keeps its form open when it i
   // With values asked for: the form is told, and its dialog stays open.
   const asked = action({ ui: recordUi, schema: {} });
   hooks.values.clear();
-  const button = render(ActionButton as Component, asked);
-  const [form] = childrenMatching(button, (e) => e.type === ModelForm);
-  const [dialog] = childrenMatching(button, (e) => e.type === "dialog");
-  const close = vi.fn();
-  (dialog?.props.ref as { current: unknown }).current = { close };
+  const draw = () => render(ActionButton as Component, asked);
+  const [dialog] = childrenMatching(draw(), (e) => e.type === Dialog);
+  const window = { open: false, close: vi.fn(), showModal: () => (window.open = true) };
+  (dialog?.props.ref as { current: unknown }).current = window;
+  const [opener] = childrenMatching(draw(), (e) => e.type === "button");
+  if (!opener) throw new Error("the action has no opener");
+  await (opener.props.onClick as () => unknown)();
+  const [form] = childrenMatching(draw(), (e) => e.type === ModelForm);
   const submit = form?.props.onSubmit as (values: unknown) => Promise<void>;
   await expect(submit({ to: "Lund" })).rejects.toThrow("Bo");
-  expect(close).not.toHaveBeenCalled();
+  expect(window.close).not.toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
   run.mockResolvedValueOnce({ changed: 2, skipped: 0 });
   await submit({ to: "Lund" });
-  expect(close).toHaveBeenCalledOnce();
+  expect(window.close).toHaveBeenCalledOnce();
   expect(onDone).toHaveBeenCalledOnce();
 
   // Without: the bar says it, as before.
@@ -1452,6 +1458,7 @@ test("an action on the chosen that asks for values keeps its form open when it i
 
 test("an action that asks for a person this person may not choose says so and opens no form", async () => {
   const { ActionButton } = await kitFile("ActionButton");
+  const { Dialog } = await kitFile("Dialog");
   const foreman = { name: "foremanId", label: "Foreman", kind: "user", required: false };
   const pressed = async (fields: unknown[], people: unknown) => {
     hooks.values.clear();
@@ -1461,7 +1468,7 @@ test("an action that asks for a person this person may not choose says so and op
         onRun: vi.fn(),
         ask: { ui: { ...recordUi, fields }, loadOptions: async () => ({ foremanId: people }) },
       });
-    const [dialog] = childrenMatching(draw(), (e) => e.type === "dialog");
+    const [dialog] = childrenMatching(draw(), (e) => e.type === Dialog);
     const showModal = vi.fn();
     (dialog?.props.ref as { current: unknown }).current = { showModal };
     const [button] = childrenMatching(draw(), (e) => e.type === "button");

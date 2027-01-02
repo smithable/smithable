@@ -309,8 +309,13 @@ export function standardActionServer(
       auth,
       t,
     );
+  // The app assigns sequence numbers. An ignored assignment must not count as a
+  // write in the plan, the audit entry or the exceptions to field locks.
+  const assignments = action.set.filter(
+    (v) => !model.fields.some((f) => f.name === v.field && f.sequence),
+  );
   const values = [
-    ...action.set.map((v) => valueCode(model, v, v.field)),
+    ...assignments.map((v) => valueCode(model, v, v.field)),
     // What the change makes required, as the person gave it in the dialog (record-rules.md §3).
     ...(action.asksRequired ?? []).map((name) =>
       valueCode(model, { field: name, asked: true }, name),
@@ -336,9 +341,9 @@ export function standardActionServer(
   const title = titleField(model);
   // The writes of one record's plan, inside a transaction ("tx"), each with its audit line,
   // returning what was written.
-  const given = JSON.stringify(action.set.filter((v) => !("asked" in v)).map((v) => v.field));
+  const given = JSON.stringify(assignments.filter((v) => !("asked" in v)).map((v) => v.field));
   const allSet = JSON.stringify([
-    ...action.set.map((v) => v.field),
+    ...assignments.map((v) => v.field),
     ...(action.asksRequired ?? []),
   ]);
   const setFields = timed(action, ir) && given !== allSet ? `asked ? ${allSet} : ${given}` : allSet;
@@ -350,7 +355,7 @@ export function standardActionServer(
   // The columns the action may change although locked: the fields its set names, given a value
   // or asked for (docs/design/actions.md, Access); never a field its change makes required. Its
   // when and access still decide who runs it on which record; nothing else in the request is freed.
-  const frees = action.set
+  const frees = assignments
     .map((v) => v.field)
     .map((name) => dataKey(model.fields.find((f) => f.name === name) as FieldIR));
   // A record an action adds gets its numbers counting up as a create does (orders.md §4).
@@ -387,7 +392,7 @@ export function standardActionServer(
   const owned = ownerRuled(model, hasSignIn(auth));
   // How it names whose record it is, if it does: what the spec writes holds, what is asked is
   // refused where the rule would drop it (ownerNamed).
-  const named = owned ? ownerNamed(model, action.set, action.asksRequired) : undefined;
+  const named = owned ? ownerNamed(model, assignments, action.asksRequired) : undefined;
   const whose = named ? `, ${JSON.stringify(named)}` : "";
   // Closed to its owner (appointments.md §10): only a grant of the action itself goes on.
   const closes = closing(model, ir, auth);
@@ -398,7 +403,7 @@ export function standardActionServer(
   const people = askedPeople(action, ir, auth, t);
   // An action that only adds, or whose asked values were all left out, changes no field of its own;
   // an update of nothing is an error, so the time of change is set in any case.
-  const sets = action.set.some((v) => !("asked" in v));
+  const sets = assignments.some((v) => !("asked" in v));
   const ownerChecks = (p: string) =>
     adds
       .map(({ add, target }, i) =>

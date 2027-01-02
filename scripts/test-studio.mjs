@@ -2909,14 +2909,38 @@ try {
       await shown.getByRole("button", { name: "Discard" }).waitFor();
       await shown.getByLabel("Refine the proposal").waitFor();
       await shown.getByRole("button", { name: "Apply" }).click();
-      // Which model made it and what it cost (T721); the trace keeps the tier and tokens. The
-      // change itself is told once, by the thread's line from the change log (T1603); the
-      // history's own receipt (data-receipt) says the same words, so it is left out here.
-      await page
-        .getByText(/^Done by fake-model, cost /)
-        .and(page.locator(":not([data-receipt])"))
-        .first()
-        .waitFor({ timeout: 60000 * P });
+      // The email pick made Customer.email required. All five CRM tests create a customer
+      // without it. Smith reports that failure beside the saved change, never a premature Done.
+      const reply = page
+        .getByText(/^Answered by fake-model, cost .*The change was saved\. 5 of 5 tests failed\./)
+        .first();
+      await reply.waitFor({ timeout: 60000 * P });
+      const id = (await project()).trace[0].id;
+      const results = await (
+        await fetch(`${base}/api/verified`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-smithable": "1" },
+          body: JSON.stringify({ ids: [id] }),
+        })
+      ).json();
+      const tests = results[id]?.checks.find((c) => c.id === "tests");
+      const failed = tests?.evidence?.failures ?? [];
+      const names = [
+        "the first is due today, each next one so many days later",
+        "at least one, at most a year of weeks",
+        "a visitor plans none",
+        "a customer is quiet until they order, and a cancelled order does not count",
+        "an order counts for 90 days from when it was placed",
+      ];
+      if (
+        failed.length !== names.length ||
+        !names.every((name) => failed.some((f) => f.startsWith(`${name} (src/custom/`)))
+      )
+        throw new Error(`expected the five CRM tests, got ${JSON.stringify(failed)}`);
+      const summary = `5 of 5 tests failed. ${failed.slice(0, 3).join(", ")} and 2 more.`;
+      if (!(await reply.innerText()).includes(summary))
+        throw new Error("Smith did not name the first three failed tests and count the rest");
+      // The change itself is told once, by the thread's line from the change log (T1603).
       if (
         await page.getByText(/^Done: Customers: added a mobile.*\. (Done by|By) fake-model/).count()
       )
@@ -2940,7 +2964,7 @@ try {
         .getByText(/You have used this day's free building with a model\. It continues /)
         .first()
         .waitFor({ timeout: 60000 * P });
-      // The history says who made it and what it cost, as the confirmation did (T721).
+      // The history records who made the saved change and what it cost (T721).
       await trace
         .locator("[data-receipt]")
         .filter({ hasText: /^Done by fake-model, cost / })
@@ -2949,7 +2973,7 @@ try {
       // Without the model's use or cost under it (Johan, 2026-10-23).
       if (await trace.getByText(/ tokens/).count())
         throw new Error("Changes shows a model's tokens");
-      // What it verified, under Smith's line for it: applied, data, what was not tested.
+      // What it verified under Smith's line: the change, its data and the failed tests.
       // Smith's thread can be on screen twice (his window and his floating panel): the first.
       const verified = page
         .getByRole("list", { name: "Thread" })
@@ -2977,7 +3001,8 @@ try {
         .getByText(/^Saved\. Your records were kept\. /)
         .waitFor({ timeout: 10000 * P });
       await verified
-        .getByText("Not checked: whether the app's own tests pass.", { exact: true })
+        .getByRole("list", { name: "What was checked" })
+        .getByText(summary, { exact: true })
         .waitFor({ timeout: 10000 * P });
       await codeModeOn();
       if (!wasOpen) await (await toolbarAction(page, "All settings")).click();
@@ -3360,6 +3385,22 @@ try {
       .locator("header")
       .getByRole("button", { name: "Redo", exact: true, disabled: true })
       .waitFor({ timeout: 30000 * P });
+  });
+  // Keep the mobile change last for the undo and redo above. Now put the CRM back
+  // to accepting a customer without an email and check the new revision's own result.
+  await step("the CRM tests pass again once email is optional", async () => {
+    await op("changeField", { model: "Customer", field: "email", type: "email unique" });
+    const newest = (await project()).trace[0].number;
+    await trace
+      .locator("[data-change-number]")
+      .first()
+      .filter({ hasText: `#${newest} ` })
+      .waitFor({ timeout: 30000 * P });
+    await trace
+      .locator("[data-verified]")
+      .first()
+      .getByText(/The app's own tests passed\./)
+      .waitFor({ timeout: 60000 * P });
   });
   await step(
     "an earlier change is undone by its X as a new change; one a later change built on is refused, saying why",
@@ -5590,7 +5631,10 @@ try {
   );
   await step("a message from a window other than the preview is ignored", async () => {
     await page.goto(`${base}/?guide=off`);
-    await preview.locator("body[data-hydrated=true]").waitFor({ timeout: 120000 * P });
+    // Returning from a fix can replace a hydrated frame while Studio is still restoring the app.
+    // Send from the frame Studio has made interactive, including if it was replaced while reading the project.
+    const interactive = livePreview(page).locator("body[data-hydrated=true]");
+    await interactive.waitFor({ timeout: 120000 * P });
     const before = (await project()).files.content;
     const texts = [];
     const onRequest = (request) => {
@@ -5613,12 +5657,10 @@ try {
         })
         .then((r) => r.json())
         .catch((error) => ({ error }));
-      await preview
-        .locator("body")
-        .evaluate(
-          (_, m) => window.parent.postMessage(m, "*"),
-          message("pages.nowhere.title", "From the preview"),
-        );
+      await interactive.evaluate(
+        (_, m) => window.parent.postMessage(m, "*"),
+        message("pages.nowhere.title", "From the preview"),
+      );
       const answer = await heard;
       if (texts.some((t) => t.text !== "From the preview"))
         throw new Error(`the message was acted on: ${JSON.stringify(texts)}`);

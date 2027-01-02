@@ -25,8 +25,9 @@ const CARDS = CARDS_LOOKS;
 /**
  * The looks each section kind has: a key's allowed values, "text" for any (a pricing plan's
  * name), "unit" for text or false (a ledger's or dates' figure), "models" for a list of the spec's models
- * (a hero's facts), "fields" for one to three of the section's model's fields (a card's line), or
- * "sort" for one its records are ordered by, "-field" the largest first. The first value of a layout
+ * (a hero's facts), "fields" for one to three of the section's model's fields (a card's line),
+ * "sort" for one its records are ordered by, "-field" the largest first, or "drawing" for one of the
+ * project's drawings (drawings/<name>.yml), which a theme never gives. The first value of a layout
  * is the kind's own look, used when none is given.
  */
 export const SECTION_LOOKS: Partial<
@@ -41,6 +42,7 @@ export const SECTION_LOOKS: Partial<
       | "page"
       | "fields"
       | "sort"
+      | "drawing"
     >
   >
 > = {
@@ -86,6 +88,7 @@ export const SECTION_LOOKS: Partial<
     line: "fields",
     sort: "sort",
     cards: CARDS,
+    drawing: "drawing",
   },
   testimonials: { ...FRAME, layout: ["cards", "carousel", "one"], band: BANDS, cards: CARDS },
   pricing: { ...FRAME, highlight: "text", band: BANDS, cards: CARDS },

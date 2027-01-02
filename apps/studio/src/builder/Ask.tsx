@@ -2,7 +2,15 @@
 // first, in the summary's words, and waits for Apply (Johan, 2026-10-11: one click more is the
 // design); Discard, or Refine it in a few more words (ARCHITECTURE §9.4).
 
-import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   type AskAround,
   type Assumption,
@@ -36,6 +44,7 @@ import { type Speech, speechOff } from "../speech/useSpeech";
 import type { StudioQuestion } from "../studio-questions";
 import { Button, cx } from "../ui";
 import type { Ideas } from "../useIdeas";
+import { smithTestFinding } from "../verified";
 import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
 import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
@@ -67,7 +76,7 @@ import { leftOut, ProposalView, pausedWords, type ShowMe, type Words } from "./P
 import { accessWords, type Ready, ReadyAnswer, ReadyChips } from "./Ready";
 import { type Mood, SmithFace } from "./SmithFace";
 import { StudioQuestionCard } from "./StudioQuestionCard";
-import { askConversation, type Said, Thread, threadLines } from "./Thread";
+import { askConversation, keptWith, type Said, Thread, threadLines, unheard } from "./Thread";
 import { UsageBar } from "./UsageBar";
 import { ASK_SMITH, HANDED } from "./Wizard";
 
@@ -299,11 +308,22 @@ export function Ask({
   const [local, setLocal] = useState<"next" | "publish">();
   // A question's answer from the docs: the parts found, or that the docs cannot be reached.
   const [docs, setDocs] = useState<DocsHit[] | "unreachable">();
-  const docsAsked = useRef(0);
+  // Late docs and test results belong only to the last request.
+  const latestAsk = useRef(0);
   // The last request and when, for the follow-up rule: a short line or one that leans on it
   // ("yes", "the second one", "also for orders") goes with it; anything else stands alone.
   const last = useRef<{ text: string; at: number; question: boolean }>(undefined);
   const [said, setSaid] = useState<Said[]>([]);
+  /** The thread's lines said aloud, or there before this panel: nothing in it is read out again. */
+  const linesHeard = useRef(new Set<string | Said>());
+  /** The lines this panel wrote itself: new until they are said, also where the save is faster. */
+  const ownLines = useRef<Said[]>([]);
+  /** Takes the conversation as it is kept: every line this panel did not write is an old one. */
+  const takeKept = useCallback((kept: Said[]) => {
+    const lines = keptWith(kept, ownLines.current);
+    for (const line of lines) if (!ownLines.current.includes(line)) linesHeard.current.add(line);
+    setSaid(lines);
+  }, []);
   const saidRevision = useRef(0);
   const startedAsking = useRef(false);
   useEffect(() => {
@@ -312,7 +332,7 @@ export function Ask({
     const revision = saidRevision.current;
     void api.said().then(
       (kept) => {
-        if (active && saidRevision.current === revision) setSaid(kept.said);
+        if (active && saidRevision.current === revision) takeKept(kept.said);
       },
       () => undefined,
     );
@@ -327,14 +347,16 @@ export function Ask({
     return () => {
       active = false;
     };
-  }, [helpRequest]);
+  }, [helpRequest, takeKept]);
   const say = (request: string, reply: string) => {
     const revision = ++saidRevision.current;
-    setSaid((list) => [...list, { at: new Date().toISOString(), request, reply }]);
+    const line = { at: new Date().toISOString(), request, reply };
+    ownLines.current.push(line);
+    setSaid((list) => [...list, line]);
     if (helpRequest !== undefined) return;
     void api.said({ request, reply }).then(
       (kept) => {
-        if (saidRevision.current === revision) setSaid(kept.said);
+        if (saidRevision.current === revision) takeKept(kept.said);
       },
       () => undefined,
     );
@@ -421,8 +443,14 @@ export function Ask({
     return () => window.removeEventListener(ASK_SMITH, take);
   }, [helpRequest, making]);
   // `fromBox`: sent from the composer's own box, the only place a request can be dictated.
-  const propose = async (text: string, revision = draftRevision.current, fromBox = false) => {
+  const propose = async (
+    text: string,
+    revision = draftRevision.current,
+    fromBox = false,
+    answer?: AskAround["answer"],
+  ) => {
     startedAsking.current = true;
+    const asked = ++latestAsk.current;
     // Said to the model so it reads words that sound alike by what makes sense: only for the box's
     // own text while it came from speech, never for a click, a ready prompt or a typed-over box.
     const dictated = fromBox && heard.current.length > 0;
@@ -467,8 +495,6 @@ export function Ask({
     setOutput("");
     setLocal(undefined);
     setDocs(undefined);
-    // Only the latest question's hits are shown, however the index's loading falls.
-    const asked = ++docsAsked.current;
     try {
       const sent = `${Date.now()}-${Math.random()}`;
       setTurn(sent);
@@ -481,11 +507,12 @@ export function Ask({
         ],
         ...(place ? { place } : {}),
         ...(dictated ? { dictated: true } : {}),
+        ...(answer ? { answer } : {}),
       };
       const next = await receiveAsk(() =>
         trace
           ? askInOrder(text, around, (found) => {
-              if (asked === docsAsked.current) setDocs(found);
+              if (asked === latestAsk.current) setDocs(found);
             })
           : api.ask(text, { ...around, docs: [] }),
       );
@@ -651,19 +678,25 @@ export function Ask({
         proposal.kind === "change"
           ? proposal.operations.map((o) => words?.(o.op, o.args) ?? o.description)
           : [];
-      // The thread already says what was done, from the change log: the reply adds only what
-      // it cost, so the change is not told twice.
-      setOutput(
-        result.ok && done.length
-          ? [
-              `${usageReceipt(proposal.usage, "done")}.`,
-              ...((proposal.kind === "change" && proposal.warnings) || []),
-              ...(result.recovered ? [result.recovered] : []),
-            ].join(" ")
-          : result.ok
-            ? result.output
-            : plainRefusal(result),
-      );
+      // Saving frees the box. Only this request's answer may change as its tests finish.
+      if (result.ok && done.length) {
+        const reply = (note?: string) =>
+          [
+            `${usageReceipt(proposal.usage, note ? "answered" : "done")}.`,
+            ...(note ? [note] : []),
+            ...((proposal.kind === "change" && proposal.warnings) || []),
+            ...(result.recovered ? [result.recovered] : []),
+          ].join(" ");
+        if (result.testing) {
+          const asked = latestAsk.current;
+          const current = () => asked === latestAsk.current;
+          const pending = reply("The change was saved. The app's own tests are still running.");
+          setOutput(pending);
+          void smithTestFinding(result.testing, api.verified, current).then((finding) => {
+            if (current()) setOutput((line) => (line === pending ? reply(finding) : line));
+          });
+        } else setOutput(reply());
+      } else setOutput(result.ok ? result.output : plainRefusal(result));
       if (result.retry) return;
       // The part of a plan is in: what is left of it is asked about next, with the request it is of.
       setProposal(result.rest);
@@ -889,7 +922,7 @@ export function Ask({
     }
     const detailed = `${last.current.text} (${answer})`;
     setRequest(detailed);
-    void propose(detailed);
+    void propose(detailed, undefined, false, { id: proposal.id, option: answer });
   };
   // While Smith reads the history the next request waits too, or its answer could come first.
   const holding = busy || history.busy;
@@ -970,28 +1003,18 @@ export function Ask({
   };
   // Smith says aloud what he writes, where sound is on (§5): his greeting once, then each new
   // line of the thread, a proposal and its question, and what he answers by himself.
-  // The lines after the last one heard, by their time and words; the thread as it first loads is
-  // only marked, never read out. Server timestamps may replace optimistic timestamps.
+  // The thread as it first loads is only marked, never read out: the change log here, the kept
+  // conversation as it comes, which may be in the middle of a call (T7285). Every later line is
+  // said once, wherever the server's time puts it.
   const lines = trace ? threadLines(trace, said, words) : undefined;
-  const lastHeard = useRef<string | undefined>(undefined);
-  const occurrences = new Map<string, number>();
-  const speechKeys = lines?.map((line) => {
-    const content = JSON.stringify([line.request, line.reply]);
-    const occurrence = (occurrences.get(content) ?? 0) + 1;
-    occurrences.set(content, occurrence);
-    return `${content}|${occurrence}`;
-  });
-  const lastKey = speechKeys?.at(-1) ?? "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new last line is the signal
+  const logHeard = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the thread's own two sources are the signal
   useEffect(() => {
-    if (!lines) return;
-    const keys = speechKeys ?? [];
-    if (lastHeard.current !== undefined) {
-      const from = keys.indexOf(lastHeard.current);
-      for (const line of lines.slice(from + 1)) speech.speak(line.reply);
-    }
-    lastHeard.current = keys.at(-1) ?? "";
-  }, [lastKey]);
+    if (!lines || !trace) return;
+    if (!logHeard.current) for (const change of trace) linesHeard.current.add(change.id);
+    logHeard.current = true;
+    for (const line of unheard(lines, linesHeard.current)) speech.speak(line.reply);
+  }, [trace, said]);
   const greeted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when a voice is there
   useEffect(() => {

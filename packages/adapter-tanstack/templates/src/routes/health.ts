@@ -12,7 +12,7 @@ export const Route = createFileRoute("/health")({
         // The app's clocks, also when nobody has visited since a restart; whether they could start
         // is not the app's health.
         import("#/generated/clocks.server").catch((error) =>
-          log.error("The app's clocks did not start", { error }),
+          log.error("The app's clocks did not start", { error }, "clocks.start"),
         );
         return Response.json({ status: "ok" });
       },

@@ -20,6 +20,7 @@ vi.mock("react/jsx-runtime", () => ({ jsx: element, jsxs: element, Fragment: "fr
 vi.mock("react/jsx-dev-runtime", () => ({ jsxDEV: element, Fragment: "fragment" }));
 vi.mock("lucide-react", () => ({ ChevronLeft: "i", ChevronRight: "i" }));
 vi.mock("#/components/ui/button", () => ({ Button: "button" }));
+vi.mock("#/lib/utils", () => ({ cn: (...names: unknown[]) => names.filter(Boolean).join(" ") }));
 
 const spec = `smithable: 0.1
 app: { name: Studio, timezone: Europe/Mariehamn }
@@ -165,7 +166,7 @@ pages:
 });
 
 type Element = { type: unknown; props: Record<string, unknown> };
-const found = (node: unknown, type: string): Element[] => {
+const found = (node: unknown, type: unknown): Element[] => {
   if (Array.isArray(node)) return node.flatMap((n) => found(n, type));
   if (!node || typeof node !== "object") return [];
   const e = node as Element;
@@ -191,6 +192,8 @@ async function drawn(
   const { Calendar } = (await import(path)) as {
     Calendar: (props: Record<string, unknown>) => Element;
   };
+  const dialogPath: string = "../templates/src/kit/Dialog.tsx";
+  const { Dialog } = await import(dialogPath);
   const pressed: string[] = [];
   const page = Calendar({
     search,
@@ -225,7 +228,7 @@ async function drawn(
       .filter((d) => (d.props.style as { height?: string } | undefined)?.height === "3rem")
       .map(text),
     pressed,
-    panel: text(found(page, "dialog")),
+    panel: text(found(page, Dialog)),
   };
 }
 

@@ -13,7 +13,12 @@ import { git } from "./git.js";
 import type { loadPlugins } from "./plugins.js";
 import { treeText } from "./secrets.js";
 import { specOptions } from "./spec-of.js";
-import { projectThemeFiles, projectThemes, projectTranslations } from "./validate.js";
+import {
+  projectDrawings,
+  projectThemeFiles,
+  projectThemes,
+  projectTranslations,
+} from "./validate.js";
 import { writtenCode } from "./written-code.js";
 
 export const SPEC = "smithable.yml";
@@ -45,7 +50,7 @@ export function lastValidSpec(dir: string, files: ProjectFiles): { lastValid?: s
   return {};
 }
 
-/** The project's files as the operation layer reads them: the spec files, plugins and themes. */
+/** The project's files as the operation layer reads them: the spec files, plugins, themes and drawings. */
 export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins>) {
   const contentPath = join(dir, CONTENT);
   const authPath = join(dir, AUTH);
@@ -63,6 +68,7 @@ export function projectFiles(dir: string, plugins: ReturnType<typeof loadPlugins
     ...(existsSync(keptPath) ? { kept: treeText(keptPath) } : {}),
     plugins,
     themes: projectThemes(dir),
+    drawings: projectDrawings(dir),
     themePaths: Object.fromEntries(
       projectThemeFiles(dir).flatMap((path) => {
         const theme = parseTheme({ path, text: treeText(path) }).theme;

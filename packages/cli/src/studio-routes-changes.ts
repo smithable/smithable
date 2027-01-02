@@ -1,7 +1,7 @@
 import type { Verification } from "@smithable/core";
 import { nameMilestone } from "./milestones.js";
 import type { Exchange, StudioContext } from "./studio-context.js";
-import { readKept, verify } from "./verify.js";
+import { environment, readKept, verify } from "./verify.js";
 
 /** The Changes window's: milestones, each change's verification, Test it. True when one answered. */
 export async function changesRoutes(ctx: StudioContext, x: Exchange): Promise<boolean> {
@@ -19,9 +19,11 @@ export async function changesRoutes(ctx: StudioContext, x: Exchange): Promise<bo
   if (req.method === "POST" && url.pathname === "/api/verified") {
     const { ids } = await body();
     const found: Record<string, Verification> = {};
+    const where = environment("studio").where;
     for (const id of Array.isArray(ids) ? ids.slice(0, 60) : []) {
       if (typeof id !== "string" || !/^[0-9a-f]{40}$/.test(id)) continue;
-      const v = readKept(dir, id, "studio") ?? readKept(dir, id, "local");
+      const v =
+        readKept(dir, id, where) ?? (where === "studio" ? readKept(dir, id, "local") : undefined);
       if (v) found[id] = v;
     }
     return json(found);

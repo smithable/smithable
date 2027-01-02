@@ -172,10 +172,13 @@ if (typeof window !== "undefined" && window.parent !== window) {
       ? [...(marked.closest("tr")?.querySelectorAll("[data-sm-part=column]") ?? [])].map(fieldOf)
       : null;
     if (quiet) return tellPlace();
+    // What the page says of a drawn section whose records its drawing has no room for.
+    const undrawn = [...document.querySelectorAll("[data-sm-undrawn]")].find(
+      (mark) => marked.dataset.section && mark.dataset.smSection === marked.dataset.section)?.dataset.smUndrawn ?? null;
     const heading = concept.startsWith("section:") ? marked.querySelector("h1, h2") : null;
     post({
       // The page's address too: the app's menu belongs to no page, and Studio finds it from there (T1695).
-      type: "select", concept, part, page: marked.dataset.smPage ?? null, path: location.pathname, columns,
+      type: "select", concept, part, page: marked.dataset.smPage ?? null, path: location.pathname, columns, undrawn,
       label: marked.matches(footerSelector) ? "Footer" : ((heading ?? marked).getAttribute("aria-label") || (heading ?? marked).textContent || "").trim().slice(0, 120),
       anchor: { left, right, top, bottom },
     });

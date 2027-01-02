@@ -24,10 +24,18 @@ export const pages: SectionGenerator = {
     {
       files: ["src/kit/HeroPlace.tsx", "src/kit/WordShade.tsx"],
     },
+    // A section drawn by a drawing of the project's own.
+    {
+      files: ["src/kit/DrawnRecords.tsx", "src/kit/drawing-fits.ts"],
+    },
     // What a page or section of your own is asked in its address.
     {
       files: ["src/kit/page-input.ts"],
       used: ({ ir }: GenContext) => asksAnything(ir),
+    },
+    // And what only its component gives, never the address.
+    {
+      files: ["src/kit/given-input.ts"],
     },
     // A chart in a section of any page draws as a dashboard's does.
     {

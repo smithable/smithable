@@ -292,6 +292,13 @@ async function runOperationLocked(
   }
   if (code === 0 && flags.onSuccessRevision) flags.onSuccessRevision(projectRevision(dir));
   if (result.r) flags.onResult?.(result.r);
+  // Undo by a new change, redo and restore have no CLI verification formatter of their own.
+  // Point to the asynchronous result without treating the saved change as a failure.
+  if (!flags.onResult && !flags.outcome && !flags.mcp && result.r?.verification?.revision) {
+    const tests = result.r.verification.checks.find((c) => c.id === "tests");
+    if (tests?.evidence?.ownOnly)
+      io.out(`${tests.says}${tests.evidence.pendingSince ? " See smithable verify." : ""}\n`);
+  }
   if (code !== FAILED) return code;
   if (flags.outcome) flags.outcome.failed = true;
   recordFailure(dir, name, given.args, said.join(""), flags.trace);

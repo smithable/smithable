@@ -31,6 +31,8 @@ export type PreviewMessage =
       path?: string;
       columns: string[] | null;
       label?: string;
+      /** Why a section's drawing is not drawn with the records on the page, when it is not. */
+      undrawn?: string | null;
       anchor?: { left: number; right: number; top: number; bottom: number };
     }
   /** Escape there, or the part gone; only Escape with nothing selected ends Select. */

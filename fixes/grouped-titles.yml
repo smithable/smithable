@@ -1,0 +1,8 @@
+id: grouped-titles
+title: Names in a group of deleted records did not follow the same rules as names on the page.
+severity: security
+exposure: Someone viewing the trash could see a title from a record they could not read.
+introduced: unknown
+affects:
+  features: [section:models]
+migration: none

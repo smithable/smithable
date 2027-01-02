@@ -202,7 +202,7 @@ ${[...dataImports].map(([data, module]) => `import { ${data} } from "${module}";
     try {
       db.transaction((tx) => outgoingAfter(tx, viewer, ${JSON.stringify(action.name)}, data, output));
     } catch (error) {
-      log.error("What ${action.name} tells could not be queued", { error });
+      log.error("What ${action.name} tells could not be queued", { error }, "action.tell");
     }`
         : ""
     }
