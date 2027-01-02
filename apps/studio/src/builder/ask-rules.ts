@@ -48,6 +48,16 @@ export function followUp(
 }
 
 /**
+ * The words before the gap in an answer a model offered with one ("Here is the number: …"), for
+ * the box: what goes in the gap only the person knows, so it is never sent as it stands (T7333).
+ * Undefined for a whole answer.
+ */
+export function beforeGap(option: string): string | undefined {
+  const at = option.search(/\.{3}|…|_{3,}|<[^<>]+>|\[[^[\]]*\]/);
+  return at < 0 ? undefined : option.slice(0, at).trimEnd();
+}
+
+/**
  * A request to leave feedback, read by rule (A 242): the words to start the panel with (empty for
  * "I want to leave feedback"), or undefined when it is not one.
  */

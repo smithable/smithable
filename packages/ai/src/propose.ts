@@ -57,7 +57,7 @@ import {
   type Work,
 } from "./honest-plan.js";
 import { offeredMail } from "./owner-mail.js";
-import { placeholderIn } from "./placeholder.js";
+import { missingFacts, placeholderIn } from "./placeholder.js";
 import { planWarnings } from "./plan-checks.js";
 import {
   CutOffAnswerError,
@@ -148,8 +148,8 @@ export type Proposal =
 
 const SYSTEM = `You change a Smithable app. Smithable apps are described by a spec, and change only through operations.
 Answer with JSON only:
-- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note, never who may see or do what: the app says that from the operations. The person sees the proposal and confirms before anything is applied. When a part of the request is one no operation can do, propose the rest and name that part in "leaves".
-- {"kind":"question","question":"…","options":["…","…"]} only when two plausible readings would change different things, or a necessary target cannot be identified from the app and conversation. Name those readings in the options. Do not ask just to confirm an instruction or a reasonable presentation choice: propose it with its assumption instead.
+- {"kind":"operations","operations":[{"op":"<operation>","args":{…}}],"note":"…"} to propose the requested change (one or more operations), with any assumption stated plainly in note, never who may see or do what: the app says that from the operations. The person sees the proposal and confirms before anything is applied. When the request also asks something, answer that in note. When a part of the request is one no operation can do, propose the rest and name that part in "leaves".
+- {"kind":"question","question":"…","options":["…","…"]} only when two plausible readings would change different things, or a necessary target cannot be identified from the app and conversation. Name those readings in the options. Do not ask just to confirm an instruction or a reasonable presentation choice: propose it with its assumption instead. An option is a whole answer, never one with a gap to fill: for a value only the person knows (a phone number, an address), ask for it with "options":[].
 - {"kind":"answer","text":"…"} when the request is a question about the app (who can do what, what something is, whether it is public, what happens when), answered in one to three plain sentences from the app as described; never a change.
 - {"kind":"answer","text":"…"} also for a greeting, thanks or other small talk: one or two friendly sentences, like a chat, that suggest something to change or ask about this app. Never answer "none" to small talk.
 - {"kind":"answer","text":"…"} for a question about how Smithable works (publishing, keys, data, costs, the editor): answer from the parts "From the docs" in one to three sentences and name the page; a question about this app is answered from "From this app" and the parts of the app.
@@ -799,6 +799,18 @@ export async function proposeChange(options: {
       const read = operationsOf(answer);
       if (!("problem" in read) && read.operations.length)
         steps = read.operations.flatMap(({ op }) => (typeof op === "string" ? [op] : []));
+      // A fact about the firm that nobody has said: the person is asked, and no second model.
+      const facts =
+        answer.kind === "none" || "problem" in read
+          ? []
+          : missingFacts(read.operations, options.request);
+      if (facts.length)
+        return {
+          kind: "question",
+          question: `What is the firm's ${facts.join(" and ")}? Write it here as it should be shown.`,
+          options: [],
+          usage,
+        };
       // A stand-in for a text is giving up: the next model gets the request, and the last one a
       // second round, which a gateway sends to its stronger model (T4771).
       const hollow =

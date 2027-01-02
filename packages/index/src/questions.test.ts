@@ -48,6 +48,30 @@ test("a question is told from a change by its wording", () => {
   expect(looksLikeQuestion("who can delete orders?")).toBe(true);
   expect(looksLikeQuestion("Is the schedule public")).toBe(true);
   expect(looksLikeQuestion("customers should have a phone number")).toBe(false);
+  expect(looksLikeQuestion("customers phone number")).toBe(false);
+});
+
+test("one that gives something before it asks is not only a question (T7333)", () => {
+  const both =
+    "Our phone number is 040 123 45 67 and we are on Storgatan 5. Can people also see which bread is gluten free?";
+  expect(looksLikeQuestion(both)).toBe(false);
+  expect(looksLikeQuestion("Phone: 040 123. Does it show?")).toBe(false);
+  expect(looksLikeQuestion("Hi Smith! Can visitors see orders, e.g. Anna's?")).toBe(true);
+  expect(looksLikeQuestion("Who can delete orders? And who can add them?")).toBe(true);
+  expect(looksLikeQuestion("Good morning Smith! Who can delete orders?")).toBe(true);
+  expect(looksLikeQuestion("Can visitors see approx. prices, e.g. a range?")).toBe(true);
+  for (const both of [
+    "Remove prices. Can visitors still order?",
+    "Our phone is 040 123, can people see it?",
+    "Our phone is 040 123. can people see it?",
+    "Can we show a phone number? (040 123 45)",
+  ])
+    expect(looksLikeQuestion(both), both).toBe(false);
+  for (const long of [`our ${"0".repeat(200_000)}`, `hi${" ".repeat(200_000)}a b c d`]) {
+    const from = Date.now();
+    looksLikeQuestion(long);
+    expect(Date.now() - from).toBeLessThan(1_000);
+  }
 });
 
 test("who can do what, from the access rules", () => {

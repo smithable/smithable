@@ -845,6 +845,104 @@ describe("the request answered is the one asked now (T4660)", () => {
   });
 });
 
+describe("a value nobody gave (T7333)", () => {
+  const request =
+    "Phone number and opening hours on the site? Add a phone number (Here is the number: …)";
+  const firm = (args: Record<string, string>) => ({
+    kind: "operations",
+    operations: [{ op: "setBusiness", args }],
+  });
+
+  test.each(["<UNKNOWN>", "unknown", "TBD", "…", "...", "your phone number", "[phone number]"])(
+    "the firm's phone as %s is asked for, by no other model",
+    async (phone) => {
+      const [small, strong] = [scripted([firm({ phone })]), scripted([])];
+      expect(await propose(request, [small, strong])).toMatchObject({
+        kind: "question",
+        question: "What is the firm's phone number? Write it here as it should be shown.",
+        options: [],
+      });
+      expect(strong.prompts).toHaveLength(0);
+    },
+  );
+
+  test.each([
+    ["Our number is 0176 123 45", "0176 123 45"],
+    ["Set the phone number to TBD for now", "TBD"],
+    ['Let the phone number say "…"', "…"],
+    ["Take our phone number away", ""],
+    ["Say to call the shop instead of a phone number", "Ask in the shop"],
+  ])("%s: what the person wrote is offered", async (said, phone) => {
+    const files = { spec, content: 'smithableContent: 0.1\nbusiness:\n  phone: "1"\n' };
+    const result = await proposeChange({
+      request: said,
+      files,
+      context: buildContext(index, said),
+      providers: [scripted([firm({ phone })])],
+    });
+    expect(result.kind).toBe("change");
+  });
+
+  test.each([
+    ["We are called The Address now", "The Address"],
+    ["We are called The Name now", "The Name"],
+    ["Put our firm's name on the site (The Name)", "The Name"],
+  ])("%s: a firm's name is taken as it was given", async (said, name) => {
+    const files = { spec, content: 'smithableContent: 0.1\nbusiness:\n  name: "Old"\n' };
+    const result = await proposeChange({
+      request: said,
+      files,
+      context: buildContext(index, said),
+      providers: [scripted([firm({ name })])],
+    });
+    expect(result.kind).toBe("change");
+  });
+
+  test.each(["We have no opening hours", "Leave the opening hours out of the site"])(
+    "%s: a detail the person does not want is not asked for",
+    async (said) => {
+      const files = {
+        spec,
+        content: 'smithableContent: 0.1\nbusiness:\n  hours: "mon-fri 8-17"\n',
+      };
+      const model = scripted([firm({ hours: "N/A" }), firm({ hours: "" })]);
+      const result = await proposeChange({
+        request: said,
+        files,
+        context: buildContext(index, said),
+        providers: [model],
+      });
+      expect(result.kind).toBe("change");
+      expect(model.prompts[1]).toContain("The person wants it left out");
+    },
+  );
+
+  test("a mark for it in any other change goes back to the model, with what to do", async () => {
+    const marked = {
+      kind: "operations",
+      operations: [
+        { op: "addField", args: { model: "Customer", field: "<UNKNOWN>", type: "text" } },
+      ],
+    };
+    const ask = { kind: "question", question: "What should the field be called?", options: [] };
+    const model = scripted([marked, ask]);
+    expect((await propose("Customers need one more thing to fill in", [model])).kind).toBe(
+      "question",
+    );
+    expect(model.prompts[1]).toContain('a value in it is only "<UNKNOWN>"');
+  });
+});
+
+test("what is given beside a question reaches the model that can change the app (T7333)", async () => {
+  const model = scripted([addPhone]);
+  const result = await propose(
+    "Customers have a mobile number we need to keep. Can they see each other?",
+    [model],
+  );
+  expect(result.kind).toBe("change");
+  expect(model.systems[0]).toContain("You change a Smithable app.");
+});
+
 describe("a change whose text is only a stand-in (T4771)", () => {
   const request = "Add a contact section to the home page with our address";
   // The walk's answer: a valid step, and the line read before Apply only this word.

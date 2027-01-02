@@ -38,9 +38,40 @@ export interface Answer {
   rule: string;
 }
 
-/** Whether a request is a question about the app rather than a change to it. */
+/**
+ * Whether a request is a question about the app rather than a change to it. One that says
+ * something before it asks ("Our phone number is 040 123. Can people see the prices?") gives
+ * something to set too, so it is not only a question (T7333).
+ */
 export function looksLikeQuestion(request: string): boolean {
-  const text = request.trim().toLowerCase();
+  // A full stop after a short word may be an abbreviation's ("e.g. Anna's"), so there a capital
+  // must follow.
+  const sentences = request
+    .trim()
+    .split(/(?<=[.!?])\s+(?=\p{Lu})|(?<=[\p{L}\p{N}]{3}[.!?])\s+|\n+/u)
+    .flatMap(givenFirst);
+  return sentences.some(asks) && !sentences.some((s) => !asks(s) && says(s));
+}
+
+/** "Our number is 040 123, can people see it?" gives its value before the comma: two parts. */
+function givenFirst(sentence: string): string[] {
+  const comma = sentence.indexOf(",");
+  const given = sentence.slice(0, Math.max(comma, 0));
+  return /^(?:our|my|we)\b/i.test(given) && /\d/.test(given)
+    ? [given, sentence.slice(comma + 1)]
+    : [sentence];
+}
+
+/** A greeting, a thanks or an "OK." before the question says nothing to set; two words may. */
+const says = (sentence: string) =>
+  /\d/.test(sentence) ||
+  (!/^\W*(?:hi|hello|hey|thanks?|ok(?:ay)?|great|nice|perfect|please|good (?:morning|day|afternoon|evening))\b(?:\W+\w+){0,2}\W*$/i.test(
+    sentence,
+  ) &&
+    sentence.trim().split(/\s+/).length > 1);
+
+function asks(sentence: string): boolean {
+  const text = sentence.trim().toLowerCase();
   return (
     text.endsWith("?") ||
     /^(?:who|what|whats|which|where|when|why|how|is|are|does|do|can|could|will|would|should)\b/.test(

@@ -49,6 +49,7 @@ import { AiNotice } from "./AiNotice";
 import { type AskDraft, keepAskDraft, readAskDraft } from "./ask-draft";
 import { askInOrder, clearsAskDraft, receiveAsk } from "./ask-order";
 import {
+  beforeGap,
   feedbackRequest,
   followUp,
   type LookAbout,
@@ -818,6 +819,10 @@ export function Ask({
         },
       }
     : undefined;
+  // A question of Smith's own, to what the person just chose, takes any words, so it has its box
+  // and mic, also while the first questions wait (T7333): a phone number is in no ready answer.
+  const answering = proposal?.kind === "question";
+  const boxless = asking && !answering;
   // The preview started to run during the presentation: said with the next part, or at once
   // after the last (smith-first.md §12.1).
   const runsAt = show?.runsAt;
@@ -865,6 +870,15 @@ export function Ask({
       speech.listening ||
       speech.call !== "idle";
   const box = useRef<HTMLTextAreaElement>(null);
+  /** Puts the start of a line in the box, and the cursor after it. */
+  const startWith = (text: string) => {
+    setRequest(text);
+    setTimeout(() => {
+      const at = box.current;
+      at?.focus();
+      at?.setSelectionRange(at.value.length, at.value.length);
+    });
+  };
   // Offered words wait until the box is shown, takes typing and no waiting request is due.
   const boxTakes = !making && !guiding && !asking && stage !== "overlay" && waiting.length === 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the box first takes it
@@ -1273,7 +1287,11 @@ export function Ask({
               onBuild={() => void buildRest()}
               building={building}
               scope={scope}
-              onOption={answerQuestion}
+              onOption={(option) => {
+                const start = beforeGap(option);
+                if (start === undefined) answerQuestion(option);
+                else startWith(start && `${start} `);
+              }}
               onRefine={(more) => {
                 const detailed = `${request.trim()} (${more})`;
                 setRequest(detailed);
@@ -1405,7 +1423,7 @@ export function Ask({
         )}
         <div className="flex items-end gap-2">
           <SmithFace mood={mood} explaining={Boolean(presenting)} />
-          {overlay ? (
+          {overlay && !answering ? (
             // While Smith presents (the overlay), no box, mic, call or chips: they come with the
             // app, after Show me the app (Johan, 2026-12-05).
             asking ? (
@@ -1415,7 +1433,7 @@ export function Ask({
             ) : (
               <span className="flex-1" />
             )
-          ) : asking ? (
+          ) : boxless ? (
             <p data-answer-first className="min-w-0 flex-1 text-xs text-muted">
               Answer Smith's question above to go on.
             </p>
@@ -1466,8 +1484,8 @@ export function Ask({
           <SpeechControls
             speech={speech}
             inputDisabled={guiding || speechPaused}
-            noMic={Boolean(asking)}
-            soundOnly={overlay}
+            noMic={Boolean(boxless)}
+            soundOnly={overlay && !answering}
           />
         ) : null}
         {overlay || presenting
@@ -1505,12 +1523,7 @@ export function Ask({
                   }
                   // The box gets the start of the request and the cursor after it.
                   if (prompt === "add") {
-                    setRequest("Help me add ");
-                    setTimeout(() => {
-                      const at = box.current;
-                      at?.focus();
-                      at?.setSelectionRange(at.value.length, at.value.length);
-                    });
+                    startWith("Help me add ");
                     return;
                   }
                   // Said in the thread, and aloud, as Smith's answer by rule.
