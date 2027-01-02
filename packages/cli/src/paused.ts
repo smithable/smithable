@@ -2,6 +2,15 @@ import type { Paused } from "@smithable/ai";
 
 const euros = (n: number) => (n < 0.01 ? "less than €0.01" : `€${n.toFixed(2)}`);
 
+/** An app whose first draft was kept when the AI's amount ran out while it was being corrected (T7319). */
+export function keptDraftText(paused: Paused): string {
+  const why =
+    paused.reason === "change"
+      ? "It used as much AI as one change may."
+      : pausedText(paused, { firstBuild: true });
+  return `Your app is made, but the AI ran out before its first draft had been corrected. ${why} Look the app over, and ask Smith for what is missing or wrong.`;
+}
+
 /** Why free building is paused and when it resumes, with the options that apply here. */
 export function pausedText(paused: Paused, { firstBuild = false } = {}): string {
   if (paused.reason === "change")

@@ -72,6 +72,8 @@ export type Draft =
       dropped?: string[];
       /** The choices the draft made where the description left the shape open. */
       assumptions?: Assumption[];
+      /** The AI's amount ran out while the draft was being corrected: it is as it was until then. */
+      paused?: Paused;
     }
   | { kind: "failed"; message: string; usage: Usage[]; paused?: Paused };
 

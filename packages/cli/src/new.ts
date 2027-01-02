@@ -104,7 +104,7 @@ import { askQuestions, starterSummaries, withLanguage } from "./new-questions.js
 import { publicReading, settledRoles } from "./new-roles.js";
 import { sampleSpec } from "./new-site-samples.js";
 import { withVisitorForm } from "./new-visitor-form.js";
-import { pausedText } from "./paused.js";
+import { keptDraftText, pausedText } from "./paused.js";
 import { type LibraryVersion, libraryVersion } from "./picture-style.js";
 import { addLibraryPictures, placePictures } from "./pictures.js";
 import { withBuildSetup } from "./project-mutation.js";
@@ -312,7 +312,8 @@ export async function create(
     onModelProgress?: (progress?: ModelProgress) => void;
     onAssumptions?: (assumptions: Assumption[]) => void;
     onBudget?: (bound: GenerationBound) => void;
-    onPaused?: (paused: Paused) => void;
+    /** Free building paused: before there was an app, or with its first draft kept (`draftKept`). */
+    onPaused?: (paused: Paused, draftKept?: boolean) => void;
     onDiagnostic?: (message: string) => void;
     /** `smithable content`: stop once the files are drafted, with what was picked (T2340). */
     stopAt?: "content";
@@ -864,6 +865,10 @@ async function createApp(
       return 1;
     }
     draft = outcome;
+    if (outcome.paused) {
+      options.onPaused?.(outcome.paused, true);
+      io.out(`${keptDraftText(outcome.paused)}\n`);
+    }
     if (
       website &&
       Object.keys(draft.files).some(

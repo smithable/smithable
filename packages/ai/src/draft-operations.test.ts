@@ -21,7 +21,7 @@ import {
   visitorFlaws,
 } from "./draft-operations.js";
 import { PAGE_START } from "./language.js";
-import { CutOffAnswerError, ModelTimeoutError, type Provider } from "./provider.js";
+import { CutOffAnswerError, ModelTimeoutError, PausedError, type Provider } from "./provider.js";
 
 const toProjectFiles = (files: Record<string, string | undefined>) => ({
   spec: files["smithable.yml"] ?? "",
@@ -1972,6 +1972,57 @@ describe("a draft whose later round fails", () => {
       ],
     });
     expect(alone.kind).toBe("failed");
+  });
+
+  const paused = { reason: "day", until: "2027-01-03T00:00:00Z" } as const;
+  const pause = () => new PausedError(paused);
+
+  test("a pause in the round of corrections keeps the valid app, says so, and asks no model again (T7319)", async () => {
+    const a = recorded([[setApp, talk, page, wrong], pause()]);
+    const b = recorded([[setApp]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(draft.paused).toEqual(paused);
+    expect(checkSpecFiles(draft.files)).toEqual([]);
+    expect(draft.files["smithable.yml"]).toContain("Talk");
+    expect(draft.dropped?.join("\n")).toMatch(/addPage speakers: /);
+    expect(a.prompts).toHaveLength(2);
+    expect(b.prompts).toHaveLength(0);
+  });
+
+  test("a pause while a valid app's flaws are mended keeps that app (T7319)", async () => {
+    // Visitors may pick a talk's stage, which goes back once to be mended.
+    const twoLanguages = "Ett bageri, på svenska och engelska";
+    const { prompts, provider } = recorded([
+      [
+        setApp,
+        { op: "addModel", args: { model: "Talk", fields: { title: "string!", mail: "email!" } } },
+        page,
+        { op: "setPublic", args: { page: "talks" } },
+      ],
+      pause(),
+    ]);
+    const draft = await draftProjectByOperations({
+      description: twoLanguages,
+      providers: [provider],
+    });
+    if (draft.kind !== "draft") throw new Error(draft.message);
+    expect(prompts).toHaveLength(2);
+    expect(draft.paused).toEqual(paused);
+  });
+
+  test("a pause before there is an app to keep is a pause, and the next model is not asked (T7319)", async () => {
+    const a = recorded([[setApp, talk, wrong], pause()]);
+    const b = recorded([[page]], "b");
+    const draft = await draftProjectByOperations({
+      description,
+      providers: [b.provider, a.provider],
+    });
+    expect(draft).toMatchObject({ kind: "failed", paused });
+    expect(b.prompts).toHaveLength(0);
   });
 
   test("a first call that fails is not asked again: nothing is lost", async () => {
