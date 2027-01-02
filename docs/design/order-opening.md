@@ -156,12 +156,15 @@ take its place.
 2. **One last step checks the finished draft**, in every way of drafting, whoever made
    the connection. It reads the structure and the access rules, never words, and sets a
    page's `opening` to none unless both hold:
-   - *`setOrder` made the model, for this.* The draft's own list of steps shows it: the
-     model was not there before the `setOrder` that names it, and no other step has made,
-     renamed or changed it. And nothing else uses it: no page, field or action of the
-     draft. So the notes of a log, whatever it is called, never reach customers by a draft.
-     A draft written as whole files has no steps to show. It keeps the connection only
-     where the starter it began from had the same one, with the model unchanged.
+   - *`setOrder` made the model, for this.* While a draft is made, a `setOrder` that names
+     a model that is there, and that no order page goes by, is refused for that part before
+     it is applied. So a page only ever goes by a model made by that very step, and a log
+     that was asked for stays as it was, its choice and its readers with it. At the end the
+     model must still have the fields `setOrder` gave it, and nothing else may use it: no
+     page, field or action of the draft. So the notes of a log, whatever it is called, never
+     reach customers by a draft. A draft written as whole files has no steps. It keeps the
+     connection only where the starter it began from had the same page go by the same model,
+     with the model unchanged and nothing else using it.
    - *Only staff hold the key.* Nobody who signs up by themselves may create, write or
      delete its records. This is the effective right of the default role, as the app
      enforces it: “all” or a named grant. (Changing a record of one's own takes the right
@@ -181,7 +184,8 @@ it while it is in `public.create`, since records visitors made would open and cl
 shop. It lets the choice be empty, so that a message can stand alone. In an app that runs,
 `validate` warns where step 2's second test fails, and changes nothing.
 
-**What the person is told.** Each page that step 2 disconnected gets one sentence, first
+**What the person is told.** Each page that step 2 disconnected, or that was refused a
+model and goes by none in the end, gets one sentence, first
 among the draft's choices, with the page and the reason:
 
 - *Not only staff hold the key.* “Closed days do not stop orders on the page Order yet:

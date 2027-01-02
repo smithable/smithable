@@ -186,6 +186,7 @@ test.each([
   },
 );
 
+const incident = op("addModel", { model: "Incident", fields });
 const log = op("addModel", { model: "Opening", fields });
 const page = op("addPage", { page: "log", model: "Opening" });
 test.each([
@@ -196,18 +197,23 @@ test.each([
     "changed since",
     [connect, op("renameField", { model: "Opening", from: "note", to: "incident" })],
   ],
+  ["renamed to it", [incident, op("renameModel", { from: "Incident", to: "Opening" }), connect]],
   [
-    "renamed to it",
+    "put in the place of the one setOrder made",
     [
-      op("addModel", { model: "Incident", fields }),
-      op("renameModel", { from: "Incident", to: "Opening" }),
       connect,
+      op("setOrder", { page: "order", opening: "none" }),
+      op("renameModel", { from: "Opening", to: "Old" }),
+      incident,
+      op("renameModel", { from: "Incident", to: "Opening" }),
+      op("setOrder", { page: "order", opening: "Opening", lead: 30 }),
     ],
   ],
 ])("a log is not connected in a draft: %s", async (_, steps) => {
   const made = await drafted([...bakery(undefined, ["Product"]), ...steps]);
-  // Every step was one that could be made.
-  expect(made.operations).toEqual(expect.arrayContaining(steps));
+  // Every step but the refused connection was one that could be made.
+  const given = steps.filter((s) => s.op !== "setOrder");
+  expect(made.operations).toEqual(expect.arrayContaining(given));
   expect(read(made.files).opening).toBeUndefined();
   expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
 });
@@ -215,11 +221,31 @@ test.each([
 test("a log of any other name is not connected in a draft either", async () => {
   const made = await drafted([
     ...bakery(undefined, ["Product"]),
-    op("addModel", { model: "Incident", fields }),
-    op("setOrder", { page: "order", opening: "Incident" }),
+    incident,
+    op("setOrder", { page: "order", opening: "Incident", lead: 30 }),
   ]);
   expect(read(made.files).opening).toBeUndefined();
   expect(made.assumptions?.[0]?.chosen).toContain("would read the notes of Incident");
+  // The rest of the step is made.
+  expect(made.operations?.at(-1)).toEqual(op("setOrder", { page: "order", lead: 30 }));
+});
+
+test("a log that is not connected stays as it was: its choice, and who reads it", async () => {
+  // Its choice always holds a value, which connecting it would change.
+  const shop = bakery(fields, ["Product", "Opening"]);
+  const without = await drafted(shop);
+  const made = await drafted([...shop, connect]);
+  expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  expect(made.files).toEqual(without.files);
+  expect(read(made.files).visitors).toEqual(["Product", "Opening"]);
+});
+
+test("refused closed days go back to the model, and one that setOrder makes instead is kept", async () => {
+  const shop = bakery(undefined, ["Product"]);
+  const late = op("setOrder", { page: "order", opening: "Closing" });
+  const made = await drafted([...shop, log, connect, late]);
+  expect(read(made.files).opening?.model).toBe("Closing");
+  expect(made.assumptions).toBeUndefined();
 });
 
 test("a log that anyone who signs up may write: both reasons, and the safe offer alone", async () => {
@@ -278,6 +304,19 @@ test("a draft written as whole files keeps only the connection its starter had",
   const made = await written(without, connect);
   expect(read(made.files).opening).toBeUndefined();
   expect(made.assumptions).toEqual(told(LOG, "Connect Opening to the page Order all the same"));
+  // The starter's own, used as a log too, or by a page that did not go by it.
+  for (const steps of [
+    [page],
+    [
+      op("setOrder", { page: "order", opening: "none" }),
+      op("addOrderPage", { page: "menu", from: "Product", into: "Order", ask: ["name", "wanted"] }),
+      op("setOrder", { page: "menu", opening: "Opening" }),
+    ],
+  ]) {
+    const other = await written(starter, ...steps);
+    expect(other.files["smithable.yml"]).not.toMatch(/opening: Opening/);
+    expect(other.assumptions?.[0]?.chosen).toContain(LOG);
+  }
   // The starter's own, and sign-up opened to everyone.
   const open = await written(starter, ...member("write"), anyone);
   expect(read(open.files).opening).toBeUndefined();

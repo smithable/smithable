@@ -1,7 +1,7 @@
 // The last look at a draft's closed days (docs/design/order-opening.md, "From the first draft"): an
 // order page keeps the model of openings it names only when setOrder made that model for it, and
-// only staff may write in it. Read from the draft's steps, its structure and its access, never from
-// anybody's words: a model of the same shape may be a log whose notes every customer would read.
+// only staff may write in it. Read from the draft's structure and its access, never from anybody's
+// words: a model of the same shape may be a log whose notes every customer would read.
 
 import {
   applyOperation,
@@ -19,8 +19,11 @@ import {
 import type { Assumption } from "./draft.js";
 import type { Step } from "./draft-access.js";
 
-/** How a draft came to be: its applied steps, or the starter its files were written from. */
-type Made = { steps: Step[] } | { starter: ProjectFiles };
+/**
+ * How a draft came to be: its applied steps, with those `connectsOther` kept out, or the starter
+ * its files were written from.
+ */
+type Made = { steps: Step[]; refused?: Step[] } | { starter: ProjectFiles };
 
 const irOf = (files: ProjectFiles) => validateSpec({ path: "smithable.yml", text: files.spec }).ir;
 
@@ -55,22 +58,30 @@ function unused(ir: SpecIR, model: string): boolean {
   return !names({ ...ir, models: ir.models.filter((m) => m.name !== model), pages }, model);
 }
 
-/** Whether setOrder made the model for the order page and nothing has touched or used it since. */
-function ownOpening(files: ProjectFiles, ir: SpecIR, model: string, made: Made): boolean {
-  if ("starter" in made)
-    return (
-      orderPages(irOf(made.starter)).some((p) => p.model === model) &&
-      modelText(files, model) === modelText(made.starter, model)
-    );
-  // The first step that names it made it: a log made before, or renamed to this, was named there.
-  const first = made.steps.find(
-    (step) => step.op !== "setText" && step.op !== "setTexts" && names(step.args, model),
-  );
+/**
+ * Whether a step of a draft would have an order page go by a model that is there and that no order
+ * page goes by: one made for something else. Refused before it is applied, so that the model and
+ * who reads it stay as they were, and a page only ever goes by a model that this step made.
+ */
+export function connectsOther(files: ProjectFiles, { op, args }: Step): boolean {
+  if (op !== "setOrder" || !args.opening || args.opening === "none") return false;
+  const ir = irOf(files);
   return (
-    first?.op === "setOrder" &&
-    first.args.opening === model &&
-    modelText(files, model) === JSON.stringify({ fields: OPENING_FIELDS }) &&
-    unused(ir, model)
+    !!ir?.models.some((m) => m.name === args.opening) &&
+    !orderPages(ir).some((p) => p.model === args.opening)
+  );
+}
+
+/** Whether setOrder made the model for the order page and nothing has touched or used it since. */
+function ownOpening(files: ProjectFiles, page: string, model: string, made: Made): boolean {
+  const ir = irOf(files);
+  if (!ir || !unused(ir, model)) return false;
+  // By steps every connection was made with its model (connectsOther), and follows a new name.
+  if ("steps" in made)
+    return modelText(files, model) === JSON.stringify({ fields: OPENING_FIELDS });
+  return (
+    orderPages(irOf(made.starter)).some((p) => p.page.id === page && p.model === model) &&
+    modelText(files, model) === modelText(made.starter, model)
   );
 }
 
@@ -93,15 +104,29 @@ export function finishOpenings(
   let next = files;
   const told: Assumption[] = [];
   const off: Step[] = [];
-  for (const { page, model } of ir ? orderPages(ir) : []) {
+  // What the draft asked for and was refused, where the page still goes by nothing.
+  const asked = ("steps" in made ? (made.refused ?? []) : []).flatMap(({ args }, i, all) => {
+    const page = ir?.pages.find((p) => p.id === args.page);
+    const last = !all.slice(i + 1).some((later) => later.args.page === args.page);
+    return last &&
+      page?.pattern.kind === "order" &&
+      !page.pattern.opening &&
+      ir?.models.some((m) => m.name === args.opening)
+      ? [{ page, model: args.opening as string }]
+      : [];
+  });
+  for (const { page, model } of ir ? [...orderPages(ir), ...asked] : []) {
     const rights = auth ? signUpRights(model, auth) : [];
-    const own = ownOpening(files, ir as SpecIR, model, made);
+    const connected = page.pattern.kind === "order" && !!page.pattern.opening;
+    const own = connected && ownOpening(files, page.id, model, made);
     if (own && !rights.length) continue;
-    const step: Step = { op: "setOrder", args: { page: page.id, opening: "none" } };
-    const result = applyOperation(next, step.op, step.args);
-    if (!result.ok) throw new Error(`The order page ${page.id} kept ${model}: ${result.message}`);
-    next = { ...next, ...result.files };
-    off.push(step);
+    if (connected) {
+      const step: Step = { op: "setOrder", args: { page: page.id, opening: "none" } };
+      const result = applyOperation(next, step.op, step.args);
+      if (!result.ok) throw new Error(`The order page ${page.id} kept ${model}: ${result.message}`);
+      next = { ...next, ...result.files };
+      off.push(step);
+    }
     const name = humanize(page.id);
     const records = humanize(plural(model)).toLowerCase();
     const why = [
