@@ -5,8 +5,10 @@ import {
   cached,
   completeJson,
   costOf,
+  counted,
   DeclinedAnswerError,
   FailedAnswerError,
+  forDraft,
   listPrice,
   ModelTimeoutError,
   openAICompatible,
@@ -197,6 +199,53 @@ test("a known model without a price of its own costs its list price, in dollars"
   expect(usage[0]).toMatchObject({ cost: 1.5 + 0.75, currency: "USD" });
   expect(listPrice("a-model-nobody-knows")).toBeUndefined();
   expect(listPrice("claude-haiku-5-5")).toEqual({ input: 0.1, output: 0.5 });
+});
+
+test("a first draft goes to the drafting model, at its own price, and nothing else does (T7316)", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const { model } = JSON.parse(String(init.body)) as { model: string };
+    asked.push(model);
+    return Response.json({
+      choices: [{ message: { content: "{}" } }],
+      usage: { prompt_tokens: 1_000_000, completion_tokens: 0 },
+    });
+  });
+  const options = {
+    name: "smithable",
+    baseUrl: "https://api.example/v1",
+    model: "small",
+    tier: "smithable",
+    location: "eu",
+    price: { input: 1, output: 1 },
+  } as const;
+  const kept = new Map<string, string>();
+  const both = cached(
+    openAICompatible({ ...options, drafting: { model: "large", price: { input: 3, output: 9 } } }),
+    { get: async (key) => kept.get(key), set: async (key, value) => void kept.set(key, value) },
+  );
+  const usage: Usage[] = [];
+  const request = { system: "s", user: "u", schema: {} };
+  await completeJson(both, request, usage);
+  // The same request: the small model's kept answer is not taken for the large one's.
+  await completeJson(forDraft(both), request, usage);
+  expect(asked).toEqual(["small", "large"]);
+  expect(usage.map((u) => [u.model, u.cost])).toEqual([
+    ["small", 1],
+    ["large", 3],
+  ]);
+  expect(forDraft(both)).toMatchObject({ model: "large", location: "eu" });
+  // A count kept inside the wrapper, as a build's limit does, uses the large model's price too.
+  const costs: (number | undefined)[] = [];
+  const counting = {
+    ...openAICompatible({ ...options, drafting: { model: "large" } }),
+  };
+  await counted(counting, { ...request, draft: true }, (u) => costs.push(u.cost));
+  // No price given for it: unknown, never the small model's.
+  expect(costs).toEqual([undefined]);
+  // None named: the provider as it is.
+  const one = openAICompatible(options);
+  expect(forDraft(one)).toBe(one);
 });
 
 test("a response cache answers a request it has seen, for nothing", async () => {

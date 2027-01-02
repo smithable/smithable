@@ -58,6 +58,15 @@ export SMITHABLE_MODEL_STRONGER_LOCATION=eu   # or elsewhere
 
 The AI policy is checked for that model by itself. Under any policy but `best-available`, a stronger model that is not named, or whose location is not said, is never asked: the header is not sent. An `allow:` list names that model too, beside the provider: `allow:smithable,mistral-large-latest`.
 
+An app's first draft asks much more of a model than a change does. Another model behind the same address can make it:
+
+```bash
+export SMITHABLE_DESCRIBE_MODEL=mistral-medium-latest
+export SMITHABLE_DESCRIBE_PRICE=1.5/7.5      # as SMITHABLE_MODEL_PRICE, for this model
+```
+
+Only the draft made from a description or a website goes to it. The questions before it, the example records and every later change stay with `SMITHABLE_MODEL`. `SMITHABLE_MODEL_LOCATION` speaks for the whole address, so for this model too: where the policy does not allow the address, neither model is asked.
+
 Without `SMITHABLE_MODEL_PRICE`, a Mistral model Smithable knows (`mistral-small`, `mistral-medium`, `mistral-large`) is counted at Mistral's list price, in dollars; any other hosted model's cost is said as unknown, never as nothing. A local model costs nothing. The trace shows the tokens in and out and their cost.
 
 For the benchmarks and tests, `SMITHABLE_LLM_CACHE=<folder>` keeps each answer by its request (the model, the instructions, the text and the answer's schema) and answers the same request again from the folder, for nothing. It is never on unless set. A kept answer is not asked again when the model behind a name such as `mistral-medium-latest` changes: empty the folder after a model update. The folder also keeps what was asked (`requests/`, the long instructions once in `parts/`). `SMITHABLE_LLM_REPLAY=1` answers only from the folder and asks no model; `SMITHABLE_LLM_REPLAY=loose` also answers a request whose instructions changed since by the answer kept for the same model and text, which tests what runs after the model but never the model itself.
