@@ -1,4 +1,4 @@
-export type { Allowed, ModelAllowed, WriteRight } from "./access.js";
+export type { Allowed, ModelAllowed } from "./access.js";
 export {
   actionAccess,
   adminOnly,
