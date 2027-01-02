@@ -883,17 +883,39 @@ describe("a value nobody gave (T7333)", () => {
     expect(result.kind).toBe("change");
   });
 
-  test("a firm whose name is another detail's word keeps it", async () => {
+  test.each([
+    ["We are called The Address now", "The Address"],
+    ["We are called The Name now", "The Name"],
+    ["Put our firm's name on the site (The Name)", "The Name"],
+  ])("%s: a firm's name is taken as it was given", async (said, name) => {
     const files = { spec, content: 'smithableContent: 0.1\nbusiness:\n  name: "Old"\n' };
-    const said = "We are called The Address now";
     const result = await proposeChange({
       request: said,
       files,
       context: buildContext(index, said),
-      providers: [scripted([firm({ name: "The Address" })])],
+      providers: [scripted([firm({ name })])],
     });
     expect(result.kind).toBe("change");
   });
+
+  test.each(["We have no opening hours", "Leave the opening hours out of the site"])(
+    "%s: a detail the person does not want is not asked for",
+    async (said) => {
+      const files = {
+        spec,
+        content: 'smithableContent: 0.1\nbusiness:\n  hours: "mon-fri 8-17"\n',
+      };
+      const model = scripted([firm({ hours: "N/A" }), firm({ hours: "" })]);
+      const result = await proposeChange({
+        request: said,
+        files,
+        context: buildContext(index, said),
+        providers: [model],
+      });
+      expect(result.kind).toBe("change");
+      expect(model.prompts[1]).toContain("The person wants it left out");
+    },
+  );
 
   test("a mark for it in any other change goes back to the model, with what to do", async () => {
     const marked = {

@@ -58,6 +58,15 @@ test("one that gives something before it asks is not only a question (T7333)", (
   expect(looksLikeQuestion("Phone: 040 123. Does it show?")).toBe(false);
   expect(looksLikeQuestion("Hi Smith! Can visitors see orders, e.g. Anna's?")).toBe(true);
   expect(looksLikeQuestion("Who can delete orders? And who can add them?")).toBe(true);
+  expect(looksLikeQuestion("Good morning Smith! Who can delete orders?")).toBe(true);
+  expect(looksLikeQuestion("Can visitors see approx. prices, e.g. a range?")).toBe(true);
+  for (const both of [
+    "Remove prices. Can visitors still order?",
+    "Our phone is 040 123, can people see it?",
+    "Our phone is 040 123. can people see it?",
+    "Can we show a phone number? (040 123 45)",
+  ])
+    expect(looksLikeQuestion(both), both).toBe(false);
 });
 
 test("who can do what, from the access rules", () => {

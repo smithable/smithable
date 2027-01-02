@@ -44,11 +44,23 @@ export interface Answer {
  * something to set too, so it is not only a question (T7333).
  */
 export function looksLikeQuestion(request: string): boolean {
-  const sentences = request.trim().split(/(?<=[.!?])\s+(?=\p{Lu})|\n+/u);
-  // A greeting or an "OK." before the question says nothing to set.
-  const says = (s: string) => /\d/.test(s) || s.trim().split(/\s+/).length > 2;
+  // A full stop after a short word may be an abbreviation's ("e.g. Anna's"), so there a capital
+  // must follow. "Our number is 040 123, can people see it?" gives its value before the comma.
+  const sentences = request
+    .trim()
+    .split(
+      /(?<=[.!?])\s+(?=\p{Lu})|(?<=[\p{L}\p{N}]{3}[.!?])\s+|\n+|(?<=^(?:[Oo]ur|[Mm]y|[Ww]e)\b[^,?]*\d[^,?]*),\s+/u,
+    );
   return sentences.some(asks) && !sentences.some((s) => !asks(s) && says(s));
 }
+
+/** A greeting, a thanks or an "OK." before the question says nothing to set; two words may. */
+const says = (sentence: string) =>
+  /\d/.test(sentence) ||
+  (!/^\W*(?:hi|hello|hey|thanks?|ok(?:ay)?|great|nice|perfect|please|good (?:morning|day|afternoon|evening))\b(?:\W+\w+){0,2}\W*$/i.test(
+    sentence,
+  ) &&
+    sentence.trim().split(/\s+/).length > 1);
 
 function asks(sentence: string): boolean {
   const text = sentence.trim().toLowerCase();

@@ -53,6 +53,16 @@ const quotes = (asked: string, text: string) =>
   );
 const says = (asked: string, text: string) => asked.toLowerCase().includes(text.toLowerCase());
 
+/** The name the person gave without quotes: "we are called The Name", or as the answer "(The Name)". */
+const named = (asked: string, text: string) =>
+  ["called ", "named ", "("].some((before) => says(asked, before + text));
+/** Whether the request wants a detail gone: "we have no opening hours", "leave the address out". */
+const unwanted = (asked: string, label: string) =>
+  new RegExp(
+    `\\b(?:no|without|remove|delete|hide|skip|clear|drop)\\s+(?:(?:the|our|any|a|an)\\s+)?(?:${label})\\b|\\b(?:leave|take)\\s+(?:out\\s+)?(?:(?:the|our)\\s+)?(?:${label})\\s+(?:out|away|off|empty)\\b`,
+    "i",
+  ).test(asked);
+
 /** The first text in a value that is only a stand-in and that the request does not quote. */
 function standIn(value: unknown, asked: string): string | undefined {
   if (typeof value === "string") {
@@ -81,11 +91,8 @@ function markIn(value: unknown, asked: string): string | undefined {
   return undefined;
 }
 
-/**
- * The firm's details a change sets to a stand-in ("<UNKNOWN>", "TBD", "...") that the person did
- * not say, in words for them: these are asked for, since no model can know them (T7333).
- */
-export function missingFacts(operations: { op?: string; args?: unknown }[], asked: string) {
+/** The firm's details a change sets to a stand-in ("<UNKNOWN>", "TBD", "...") nobody said. */
+function emptyFacts(operations: { op?: string; args?: unknown }[], asked: string) {
   if (ASKED_FOR.test(asked)) return [];
   return operations.flatMap(({ op, args }) => {
     if (op !== "setBusiness" || !args || typeof args !== "object") return [];
@@ -95,11 +102,17 @@ export function missingFacts(operations: { op?: string; args?: unknown }[], aske
       const text = value.trim();
       const missing =
         ((MARK.test(text) || NOT_KNOWN.test(text)) && !says(asked, text)) ||
-        (isGap(text, fact.label) && !quotes(asked, text));
-      return missing ? [fact.said] : [];
+        (isGap(text, fact.label) &&
+          !quotes(asked, text) &&
+          !(key === "name" && named(asked, text)));
+      return missing ? [{ said: fact.said, unwanted: unwanted(asked, fact.label) }] : [];
     });
   });
 }
+
+/** Those of them to ask the person for, in words: no model can know them (T7333). */
+export const missingFacts = (operations: { op?: string; args?: unknown }[], asked: string) =>
+  emptyFacts(operations, asked).flatMap((fact) => (fact.unwanted ? [] : [fact.said]));
 
 /**
  * Why the change is refused, said for the model, or undefined: its note or a text its operations
@@ -113,6 +126,9 @@ export function placeholderIn(
   if (typeof note === "string" && IN_NOTE.test(note))
     return `the note is only "${note.trim().slice(0, 60)}". Say in it what you assumed, or leave it out, and check that the operations do what was asked`;
   if (ASKED_FOR.test(asked)) return undefined;
+  const gone = emptyFacts(operations, asked).find((fact) => fact.unwanted);
+  if (gone)
+    return `the firm's ${gone.said} is set to a word for "not known". The person wants it left out: set it to "", or leave it out of the change when the app has none`;
   const mark = markIn(
     operations.map((step) => step.args),
     asked,
