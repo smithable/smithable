@@ -133,17 +133,17 @@ const style = (id: string, kind: PictureStyles["styles"][number]["kind"], kept =
   previews: [{ src: `/${id}.webp`, alt: id }],
 });
 /** The picker as it stands once the service has said what suits the app. */
-async function opened(choices: LookChoices | Promise<LookChoices>) {
+async function opened(choices: LookChoices | Promise<LookChoices>, current = "photographs") {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const answers = () => {
+  const answers = (offered?: string[]) => {
     vi.mocked(api.pictureStyles).mockResolvedValueOnce({
       offer: "o",
-      current: "photographs",
+      current,
       styles: [
         style("photographs", "photograph"),
         style("lifelike", "ai-realistic"),
         style("pastel", "ai-drawn", 1),
-      ],
+      ].filter((s) => !offered || offered.includes(s.id)),
     });
     vi.mocked(api.lookChoices).mockReturnValueOnce(Promise.resolve(choices));
   };
@@ -173,9 +173,10 @@ async function opened(choices: LookChoices | Promise<LookChoices>) {
     );
   await act(async () => draw("r0"));
   /** The app changed under the open window, as the build's own later writes do. */
-  const change = () => {
-    answers();
-    return act(async () => draw("r1"));
+  let changes = 0;
+  const change = (offered?: string[]) => {
+    answers(offered);
+    return act(async () => draw(`r${++changes}`));
   };
   const window = container.querySelector(".first-look") as HTMLElement;
   const button = (text: string) =>
@@ -236,10 +237,22 @@ test("Keep waits for what suits the app, so that a slow answer still asks, and o
   expect(other.button("Keep this look")?.disabled).toBe(true);
   await act(async () => vi.advanceTimersByTime(TOLD_MS));
   expect(other.button("Keep this look")?.disabled).toBe(false);
+  // What is said after that opens no question, in the window or under the looks it opened.
+  const slow = await opened(
+    new Promise((resolve) => {
+      tell = resolve;
+    }),
+  );
+  await act(async () => vi.advanceTimersByTime(TOLD_MS));
+  await act(async () => tell({ photographs: "missing", examples }));
+  expect(slow.button("Next: pictures")).toBeUndefined();
+  expect(slow.button("Change")).toBeDefined();
 });
 
-test("the focus goes to the heading of each step", async () => {
+test("the focus goes to the heading of each step, once it says that step", async () => {
   const { window, press } = await opened({ photographs: "missing", examples });
+  const heard: (string | null)[] = [];
+  window.addEventListener("focusin", (e) => heard.push((e.target as HTMLElement).textContent));
   for (const [go, title] of [
     ["Next: pictures", "Choose the pictures"],
     ["Back", "Choose a look"],
@@ -247,7 +260,7 @@ test("the focus goes to the heading of each step", async () => {
     (document.activeElement as HTMLElement | null)?.blur();
     await press(go);
     expect(document.activeElement).toBe(window.querySelector("h2"));
-    expect(document.activeElement?.textContent).toBe(title);
+    expect(heard.at(-1)).toBe(title);
   }
 });
 
@@ -256,6 +269,35 @@ test("an app that changes while the window is open keeps the kind chosen", async
   await press("Next: pictures");
   await press("AI pictures that are drawn");
   await change();
+  await press("Keep this look");
+  expect(vi.mocked(api.choosePictureStyle).mock.calls.map(([id]) => id)).toEqual(["pastel"]);
+});
+
+test("the question opens with no answer given, also where the app's pictures are AI already", async () => {
+  const { window, button, press, change } = await opened(
+    { photographs: "missing", examples },
+    "lifelike",
+  );
+  const pressed = () =>
+    [...window.querySelectorAll("[aria-pressed=true]")].map((b) => b.textContent);
+  await press("Next: pictures");
+  expect(pressed()).toEqual([]);
+  expect(button("Keep this look")?.disabled).toBe(true);
+  await press("No pictures for now");
+  await change();
+  expect(pressed()).toEqual([expect.stringContaining("No pictures for now")]);
+  await press("AI pictures that are drawn");
+  // The style chosen is offered no more: the question waits for an answer again.
+  await change(["photographs", "lifelike"]);
+  expect(pressed()).toEqual([]);
+  expect(button("Keep this look")?.disabled).toBe(true);
+});
+
+test("a kind chosen in Looks is kept from the Theme tab too", async () => {
+  const { press } = await opened({});
+  await press("Change");
+  await press("AI pictures that are drawn");
+  await press("Theme");
   await press("Keep this look");
   expect(vi.mocked(api.choosePictureStyle).mock.calls.map(([id]) => id)).toEqual(["pastel"]);
 });

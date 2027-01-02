@@ -1,5 +1,6 @@
 import { humanize } from "@smithable/core";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { styleKind } from "./AiBadge";
 import { api, type LookChoices, type PictureStyles, type Project } from "./api";
 import { KIND_WORDS } from "./badge-words";
@@ -53,7 +54,8 @@ export function FirstLook({
   const [adapter] = useState(() => import("@smithable/adapter-tanstack/themes"));
   const [pictures, setPictures] = useState<PictureStyles>();
   const [pictureStep, setPictureStep] = useState(false);
-  const [selectedStyle, setSelectedStyle] = useState<string>();
+  // The person's own answer, going without (no style) included; none until they give one.
+  const [picked, setPicked] = useState<{ style: string | undefined }>();
   const [pictureError, setPictureError] = useState<string>();
   // What suits the app, when whoever runs Studio says so; without it every theme, and no question.
   const [choices, setChoices] = useState<LookChoices>({});
@@ -62,25 +64,26 @@ export function FirstLook({
   const [told, setTold] = useState(false);
   useEffect(() => {
     let active = true;
+    let late = false;
+    setTold(false);
     const id = project.lookProject ?? "";
     const styles = api.pictureStyles(id).then(
       (result) => {
-        if (!active) return;
-        setPictures(result);
-        // The app can change while the window is open: a choice still offered stays.
-        setSelectedStyle((was) =>
-          result.styles.some((style) => style.id === was) ? was : result.current,
-        );
+        if (active) setPictures(result);
       },
       (reason: Error) => {
         if (active) setPictures({ styles: [], error: reason.message });
       },
     );
     const suits = api.lookChoices(id).then(
-      (result) => active && setChoices(result),
+      // After the wait the window goes on as if nothing was said: no question opens under a hand.
+      (result) => active && !late && setChoices(result),
       () => undefined,
     );
-    const long = setTimeout(() => setTold(true), TOLD_MS);
+    const long = setTimeout(() => {
+      late = true;
+      setTold(true);
+    }, TOLD_MS);
     void Promise.all([styles, suits]).then(() => active && setTold(true));
     return () => {
       active = false;
@@ -92,7 +95,12 @@ export function FirstLook({
   // the looks window, which holds both and is opened from the line over the buttons.
   const asked = havePictures && choices.photographs === "missing";
   const [all, setAll] = useState(false);
-  const [answered, setAnswered] = useState(false);
+  // The app can change while the window is open: an answer stays while its style is offered.
+  const answer =
+    picked && (!picked.style || pictures?.styles.some((s) => s.id === picked.style))
+      ? picked
+      : undefined;
+  const unanswered = asked && !all && !answer;
   const offered = project.themes.map((t) => t.name);
   const best = choices.themes ?? areaThemes(spec.ux?.theme, offered, seed);
   const subject = choices.subject ?? (area && humanize(area).toLowerCase());
@@ -103,7 +111,7 @@ export function FirstLook({
   const heading = useRef<HTMLHeadingElement>(null);
   /** Another step: its heading is read, and the focus never stays on a button that went away. */
   const show = (pictures: boolean) => {
-    setPictureStep(pictures);
+    flushSync(() => setPictureStep(pictures));
     heading.current?.focus();
   };
   useEffect(() => {
@@ -143,7 +151,7 @@ export function FirstLook({
   );
   // A style already put in by a Keep whose theme step was then refused is not put in again.
   const picturesKept = useRef<string>(undefined);
-  const finish = async (keep: boolean, style = selectedStyle) => {
+  const finish = async (keep: boolean) => {
     if (keeping.current) return;
     if (!keep) {
       onClose({});
@@ -152,12 +160,9 @@ export function FirstLook({
     keeping.current = true;
     setClosing(true);
     const lookProject = project.lookProject ?? "";
+    const style = answer?.style;
     const changingPictures = Boolean(
-      pictureStep &&
-        style &&
-        style !== pictures?.current &&
-        style !== picturesKept.current &&
-        pictures?.offer,
+      style && style !== pictures?.current && style !== picturesKept.current && pictures?.offer,
     );
     const failing: { step: "pictures" | "theme" } = { step: "theme" };
     const steps: ((revision: string) => Promise<LookChange>)[] = [];
@@ -281,11 +286,10 @@ export function FirstLook({
                 pictures={pictures}
                 aiBadge={aiBadge}
                 {...(asked && !all ? { examples: choices.examples ?? [] } : {})}
-                selected={selectedStyle}
-                answered={answered}
+                selected={answer ? answer.style : unanswered ? undefined : pictures.current}
+                answered={Boolean(answer)}
                 onSelect={(style) => {
-                  setAnswered(true);
-                  setSelectedStyle(style);
+                  setPicked({ style });
                   setPictureError(undefined);
                 }}
               />
@@ -338,7 +342,7 @@ export function FirstLook({
         )}
       >
         <Button
-          disabled={closing || !told || (asked && pictureStep && !all && !answered)}
+          disabled={closing || !told || (pictureStep && unanswered)}
           onClick={() => {
             if (asked && !pictureStep && !all) show(true);
             else void finish(true);
