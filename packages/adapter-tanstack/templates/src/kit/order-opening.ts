@@ -52,9 +52,10 @@ export function ordering(
     if (limit && at > limit) return false;
     const then = active(at);
     if (then) return then.state === "open";
+    // The weekly closing time may be wanted too, unless the staff have closed up to it.
     return (
-      !hours ||
-      wantedOpen(hours, at, zone) ||
+      open(at) ||
+      (!!hours && wantedOpen(hours, at, zone) && open(new Date(+at - 60_000))) ||
       (decision?.state === "open" && Number(decision.until) === +at)
     );
   }

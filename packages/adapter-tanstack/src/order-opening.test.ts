@@ -87,6 +87,14 @@ test("manual control, ties, optional hours and pickup lead and end", () => {
     open: true,
     byHand: true,
   });
+  // Closed by staff up to the weekly closing: neither then nor at that time, and the next is offered.
+  const evening = ordering([row(8, "closed", "18:00", "20:00")], hours, at("12:00"), "UTC");
+  for (const wanted of ["19:00", "20:00"])
+    expect(evening.refusal("wanted", at(wanted))).toBe(
+      "outside-hours:wanted:2027-01-04T11:00:00.000Z",
+    );
+  expect(evening.refusal("wanted", at("17:59"))).toBeUndefined();
+  expect(ordering([], hours, at("12:00"), "UTC").refusal("wanted", at("20:00"))).toBeUndefined();
   // Ten minutes before the end and twenty ahead: no last time is promised that is refused too.
   const ending = ordering([row(3, "open", "08:00", "10:00")], hours, at("09:50"), "UTC", 20);
   expect(ending.refusal("wanted", at("10:30"))).toBe("outside-hours:wanted");
