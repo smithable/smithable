@@ -6,7 +6,7 @@ Design, 2026-12-25. Built as §8 says (T5670), but for the next step in §3. It 
 
 A person makes a change, signs in to the preview to look at it, and presses Undo. The undo asks first:
 
-> Undo also drops 2 records added since the snapshot (audit_log: 1, session: 1). It puts back the earlier values of 2 records edited since (account: 1, user: 1).
+> Undo also loses 2 records added since this change (audit_log: 1, session: 1). It puts back the earlier values of 2 records edited since (account: 1, user: 1).
 
 Nobody added or edited anything. The four rows are what the app wrote by itself when the person signed in. After a yes, the person is also signed out of the preview.
 

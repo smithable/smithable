@@ -156,7 +156,7 @@ test("a session ended since, or of a person removed since, does not come back, a
   app.sql(`PRAGMA foreign_keys = ON; DELETE FROM session WHERE id = 's-ada';
     ${line("ada", "signed out")} DELETE FROM user WHERE id = 'bo'; ${line("cy", "user removed", "'User'")}`);
   expect((await undone(app)).asked).toBe(
-    "Undo also drops 1 record added since the snapshot (audit_log: 1).",
+    "Undo also loses 1 record added since this change (audit_log: 1).",
   );
   const io = captureIo();
   expect(await undoLatest(app.dir, io, { yes: true })).toBe(0);
@@ -179,7 +179,7 @@ test("somebody's work beside a sign-in is asked about, and only it", async () =>
   const records = project();
   records.sql(`${signIn("s-new", "ada")} INSERT INTO customers VALUES (2, 'new');`);
   expect((await undone(records)).asked).toBe(
-    "Undo also drops 1 record added since the snapshot (customers: 1).",
+    "Undo also loses 1 record added since this change (customers: 1).",
   );
   const people = project();
   people.sql(`${signIn("s-new", "ada")} UPDATE user SET role = 'admin' WHERE id = 'ada';
@@ -187,7 +187,7 @@ test("somebody's work beside a sign-in is asked about, and only it", async () =>
     INSERT INTO invitation VALUES ('i', 'bo@example.test', 'sales', 'k', NULL, 1, ${LATER});`);
   let terminal: UndoPreview | undefined;
   expect((await undone(people, (next) => (terminal = next))).asked).toBe(
-    "Undo also drops 2 records added since the snapshot (audit_log: 1, invitation: 1). It puts back the earlier values of 1 record edited since (user: 1).",
+    "Undo also loses 2 records added since this change (audit_log: 1, invitation: 1). It puts back the earlier values of 1 record edited since (user: 1).",
   );
   const outcome: Outcome = {};
   let preview: UndoPreview | undefined;
@@ -222,7 +222,7 @@ test("a table with a sign-in's name and other columns is counted as any other", 
   const app = project("CREATE TABLE session (id TEXT PRIMARY KEY, topic TEXT);");
   app.sql("INSERT INTO session VALUES ('one', 'Opening')");
   expect((await undone(app)).asked).toBe(
-    "Undo also drops 1 record added since the snapshot (session: 1).",
+    "Undo also loses 1 record added since this change (session: 1).",
   );
 });
 

@@ -99,7 +99,11 @@ test("Undo sends the change shown, and says what was undone by its own words", a
 
 test("an undo that asks first is confirmed for the change it asked about", async () => {
   const s = studio(project(B, A));
-  const undoPreview = { change: "b", subject: "Added invoices", warning: "Drops 2 records." };
+  const undoPreview = {
+    change: "b",
+    subject: "add models.Invoice",
+    warning: "It loses 2 records.",
+  };
   vi.mocked(api.undo).mockResolvedValue({
     ok: false,
     output: "",
@@ -108,7 +112,12 @@ test("an undo that asks first is confirmed for the change it asked about", async
   });
   await s.changes.undo();
   const pending = s.asked.at(-1) as Pending;
-  expect(pending).toMatchObject({ undoes: "b", undoConfirmation: "token" });
+  // The change in the words Changes has for it, not in the command's.
+  expect(pending).toMatchObject({
+    undoes: "b",
+    undoConfirmation: "token",
+    impact: "Undo “Added invoices”? It loses 2 records.",
+  });
   expect(anyway(pending)).toBe("Undo anyway");
   expect(anyway({ name: "undo", args: {}, impact: "", undo: ["b"] })).toBe("Undo anyway");
   expect(anyway({ name: "redo", args: {}, impact: "", redo: "d" })).toBe("Redo anyway");

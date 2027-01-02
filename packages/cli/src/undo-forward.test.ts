@@ -479,7 +479,7 @@ test("Undo restores the saved database when the latest migration is listed twice
   const doubled = [ledger(), rows()];
   const asked = captureIo();
   expect(await undoLatest(dir, asked)).toBe(1);
-  expect(asked.stderr).toContain("drops 1 record added");
+  expect(asked.stderr).toContain("loses 1 record added");
   expect([ledger(), rows()]).toEqual(doubled);
   const newest = "SELECT hash FROM __drizzle_migrations ORDER BY rowid DESC LIMIT 1";
   sql(file, `UPDATE __drizzle_migrations SET created_at = created_at + 1 WHERE hash = (${newest})`);
