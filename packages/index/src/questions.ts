@@ -45,13 +45,21 @@ export interface Answer {
  */
 export function looksLikeQuestion(request: string): boolean {
   // A full stop after a short word may be an abbreviation's ("e.g. Anna's"), so there a capital
-  // must follow. "Our number is 040 123, can people see it?" gives its value before the comma.
+  // must follow.
   const sentences = request
     .trim()
-    .split(
-      /(?<=[.!?])\s+(?=\p{Lu})|(?<=[\p{L}\p{N}]{3}[.!?])\s+|\n+|(?<=^(?:[Oo]ur|[Mm]y|[Ww]e)\b[^,?]*\d[^,?]*),\s+/u,
-    );
+    .split(/(?<=[.!?])\s+(?=\p{Lu})|(?<=[\p{L}\p{N}]{3}[.!?])\s+|\n+/u)
+    .flatMap(givenFirst);
   return sentences.some(asks) && !sentences.some((s) => !asks(s) && says(s));
+}
+
+/** "Our number is 040 123, can people see it?" gives its value before the comma: two parts. */
+function givenFirst(sentence: string): string[] {
+  const comma = sentence.indexOf(",");
+  const given = sentence.slice(0, Math.max(comma, 0));
+  return /^(?:our|my|we)\b/i.test(given) && /\d/.test(given)
+    ? [given, sentence.slice(comma + 1)]
+    : [sentence];
 }
 
 /** A greeting, a thanks or an "OK." before the question says nothing to set; two words may. */

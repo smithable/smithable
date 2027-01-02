@@ -67,6 +67,11 @@ test("one that gives something before it asks is not only a question (T7333)", (
     "Can we show a phone number? (040 123 45)",
   ])
     expect(looksLikeQuestion(both), both).toBe(false);
+  for (const long of [`our ${"0".repeat(200_000)}`, `hi${" ".repeat(200_000)}a b c d`]) {
+    const from = performance.now();
+    looksLikeQuestion(long);
+    expect(performance.now() - from).toBeLessThan(1_000);
+  }
 });
 
 test("who can do what, from the access rules", () => {
