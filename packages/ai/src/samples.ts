@@ -12,6 +12,7 @@ import {
   USER_MODEL,
 } from "@smithable/core";
 import { completeJson, type Paused, PausedError, type Provider, type Usage } from "./provider.js";
+import { safeContacts } from "./sample-contacts.js";
 
 /** Rows by model name, each a mapping of field names to values as a sample file writes them. */
 export type DraftedSamples = Record<string, Record<string, string | number | boolean>[]>;
@@ -214,6 +215,10 @@ ${lines.join("\n")}`;
       usage,
     )) as Record<string, unknown>;
     const samples: DraftedSamples = {};
+    const safe = safeContacts(
+      options.ir.app.currency,
+      new Set(Object.values(existing).flat().map(String)),
+    );
     for (const { model, fields } of shapes) {
       const rows = answer?.[model.name];
       if (!Array.isArray(rows)) continue;
@@ -233,7 +238,7 @@ ${lines.join("\n")}`;
               ]
             : [],
         );
-      const unique = uniqueRows(model, kept);
+      const unique = uniqueRows(model, safe(model, kept));
       if (unique.length) samples[model.name] = unique;
     }
     return { samples, usage };
