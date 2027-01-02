@@ -177,13 +177,13 @@ pages:
   });
   expect(drafted.samples.Person?.map((r) => [r.email, r.phone])).toEqual([
     ["anna@example.com", "070-174 06 05"],
-    ["anna.2@example.com", "+46 70 174 06 06"],
+    ["anna@example.net", "+46 70 174 06 06"],
     ["erik@example.org", "070-174 06 07"],
     // Finland keeps no numbers for fiction: this one stays as written.
-    ["aino@example.com", "+358 40 123 45 67"],
+    ["aino@a.example.com", "+358 40 123 45 67"],
   ]);
   expect(drafted.samples.Enquiry?.[0]?.message).toBe(
-    "Mejla anna@example.com eller info@example.com.",
+    "Mejla anna@example.com eller info@b.example.com.",
   );
 });
 
@@ -223,7 +223,7 @@ pages:
   ]);
 });
 
-test("a mailbox name of any allowed characters is caught (T7338)", async () => {
+test("only the domain is rewritten, whatever stands before the @ (T7338)", async () => {
   const notes = validateSpec({
     path: "smithable.yml",
     text: `smithable: 0.1
@@ -241,11 +241,15 @@ pages:
     ir: notes,
     providers: [
       fake({
-        Note: [{ note: `Write to sales!@company.com, o'hara@firm.se or "sales team"@firm.se.` }],
+        Note: [
+          { note: 'Write to jose\u0301@firm.se or "sales team"@firm.se.' },
+          { note: "anna@firm.se and anna@other.fi, 2 pcs @2.50" },
+        ],
       }),
     ],
   });
   expect(drafted.samples.Note).toEqual([
-    { note: `Write to sales!@example.com, o'hara@example.com or "sales team"@example.com.` },
+    { note: 'Write to jose\u0301@example.com or "sales team"@example.com.' },
+    { note: "anna@example.com and anna@example.org, 2 pcs @2.50" },
   ]);
 });

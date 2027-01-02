@@ -6,11 +6,21 @@
 // (NANPA, "555 line numbers"). Elsewhere a number stays as written.
 import type { ModelIR } from "@smithable/core";
 
-// Before the @, a quoted name, or everything one may hold unquoted (RFC 5322 atext): it is kept as
-// written, so what is matched beyond the name does no harm, and what is missed would go through.
-const ADDRESS =
-  /(?:"(?:[^"\\\r\n]|\\.)*"|[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+)@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
-const RESERVED = /@(?:[\p{L}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
+// Only the domain makes an address real, so that alone is read and rewritten: an @ and the labels
+// after it, the last starting with two letters ("2 pcs @2.50" is a price). Whatever stands before
+// the @, quoted or accented, stays as written.
+const DOMAIN = /@((?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}[\p{L}\p{M}][\p{L}\p{M}\p{N}-]*)/gu;
+const RESERVED = /^(?:[\p{L}\p{M}\p{N}-]+\.)*example\.(?:com|net|org)$/iu;
+
+/** The n-th domain that is nobody's: the three reserved ones, then names under the first. */
+function nobodys(n: number): string {
+  const own = ["example.com", "example.org", "example.net"][n];
+  if (own) return own;
+  let label = "";
+  for (let k = n - 3; k >= 0; k = Math.floor(k / 26) - 1)
+    label = String.fromCharCode(97 + (k % 26)) + label;
+  return `${label}.example.com`;
+}
 
 type Row = Record<string, string | number | boolean>;
 
@@ -33,30 +43,33 @@ function fictional(number: string, n: number, currency: string | undefined): str
 
 /**
  * A function that makes one model's drafted rows safe. One for a whole drafting, so a value
- * written twice (a record and the reference to it) becomes the same both times and two values
- * never become one. `kept` are the names of the records there already, by model: a reference to
- * that model repeats one.
+ * written twice (a record and the reference to it) becomes the same both times. Each domain gets
+ * one of its own, passing over those `written` (the model's whole answer) already uses, so two
+ * addresses never become one. `kept` are the names of the records there already, by model: a
+ * reference to that model repeats one.
  */
 export function safeContacts(
   currency: string | undefined,
   kept: Readonly<Record<string, readonly (string | number)[]>>,
+  written: unknown,
 ) {
-  const addresses = new Map<string, string>();
-  const taken = new Set<string>();
-  const numbers = new Map<string, string>();
-  const address = (written: string) => {
-    if (RESERVED.test(written)) return written;
-    const key = written.toLowerCase();
-    let made = addresses.get(key);
+  const fold = (domain: string) => domain.normalize("NFC").toLowerCase();
+  const domains = new Map<string, string>();
+  const used = new Set<string>();
+  for (const [, domain = ""] of JSON.stringify(written ?? null).matchAll(DOMAIN))
+    if (RESERVED.test(domain)) used.add(fold(domain));
+  let next = 0;
+  const address = (found: string, domain: string) => {
+    if (RESERVED.test(domain)) return found;
+    let made = domains.get(fold(domain));
     if (made === undefined) {
-      const local = written.slice(0, written.lastIndexOf("@"));
-      made = `${local}@example.com`;
-      for (let n = 2; taken.has(made.toLowerCase()); n++) made = `${local}.${n}@example.com`;
-      taken.add(made.toLowerCase());
-      addresses.set(key, made);
+      do made = nobodys(next++);
+      while (used.has(made));
+      domains.set(fold(domain), made);
     }
-    return made;
+    return `@${made}`;
   };
+  const numbers = new Map<string, string>();
   const phone = (written: string) => {
     let made = numbers.get(written);
     if (made === undefined) {
@@ -78,16 +91,11 @@ export function safeContacts(
         .filter((f) => f.type.kind === "scalar" && f.type.name === "phone")
         .map((f) => f.name),
     );
-    for (const row of rows)
-      for (const value of Object.values(row))
-        if (typeof value === "string")
-          for (const [found] of value.matchAll(ADDRESS))
-            if (RESERVED.test(found)) taken.add(found.toLowerCase());
     return rows.map((row) =>
       Object.fromEntries(
         Object.entries(row).map(([key, value]) => {
           if (typeof value !== "string" || links.get(key)?.has(value)) return [key, value];
-          return [key, phones.has(key) ? phone(value) : value.replace(ADDRESS, address)];
+          return [key, phones.has(key) ? phone(value) : value.replace(DOMAIN, address)];
         }),
       ),
     );
