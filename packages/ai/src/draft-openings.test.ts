@@ -300,6 +300,33 @@ test("two order pages and two logs: each page is told of, and the person says wh
   ]);
 });
 
+test("a name or a word like the model's is no use of it", async () => {
+  const shop = bakery(undefined, ["Product"]);
+  const made = await drafted([...shop, op("setApp", { name: "Opening" }), connect]);
+  expect(made.files["smithable.yml"]).toContain("name: Opening");
+  expect(read(made.files).opening?.model).toBe("Opening");
+  expect(made.assumptions).toBeUndefined();
+  // In a draft written as whole files too.
+  const again = await written(made.files);
+  expect(read(again.files).opening?.model).toBe("Opening");
+});
+
+test("without sign-in, turning it on comes first in the offer", async () => {
+  const shop = bakery(fields, ["Product"]).filter((s) => !/^(addUsersPage|setSignUp)$/.test(s.op));
+  const { files } = await drafted(shop);
+  const auth = "smithableAuth: 0.1\nsignIn: none\n";
+  const made = await written({
+    "smithable.yml": files["smithable.yml"] ?? "",
+    "smithable.auth.yml": auth,
+  });
+  expect(made.assumptions).toEqual(
+    told(
+      "nobody signs in to the app, and only staff may open and close the shop",
+      `Turn on sign-in, let only staff add, change and delete openings, then connect them to the page Order: ${SHOWN}`,
+    ),
+  );
+});
+
 test("a log that visitors may add to is never offered as it is", async () => {
   const shop = bakery(undefined, ["Product"]);
   const visitors = op("setPublic", { create: ["Order", "Opening"] });
