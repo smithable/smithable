@@ -81,6 +81,7 @@ test("only the app's guessed zone is replaced; with none guessed, any zone said 
   expect(said("Europe/Stockholm; the miller keeps Asia/Tokyo", "Europe/Stockholm")).toBe(
     "Europe/Helsinki; the miller keeps Asia/Tokyo",
   );
+  expect(said("UTC+02:00 or GMT-5")).toBe("UTC+02:00 or GMT-5");
   expect(said("Etc/UTC, Antarctica/Troll and in/out")).toBe(
     "Europe/Helsinki, Europe/Helsinki and in/out",
   );
