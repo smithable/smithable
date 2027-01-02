@@ -142,6 +142,12 @@ No other answer opens anything, nor does any wording of the description.
 
 A record that visitors may add and no page they open has a form for is said the same way, by the record's name, whatever the description says: the check finds it by the spec's shape.
 
+**A mail to you for each new record (T7307).** "We see the enquiries and get an e-mail for each" says who gets a mail and when. Where the draft has no such mail, Smith says so first, and the line has a button that sets it up (`packages/ai/src/owner-mail.ts`), by rule, with no model:
+
+- It is offered only where the words are plain: the person who asks gets the mail (`notice-asked.ts`), for each new record, and one kind of the app's records is named. Two kinds, a change, a time of day, a summary or only some of the records ("over 1000 euros") is the person's to say, and the line asks for it as before.
+- Pressed, it is an ordinary proposal to apply: a mail to the app's administrators when a record of that kind is added, and a reply goes to whoever wrote it, where the record is a message with one address. The press itself sends nothing.
+- It is never set up without the press. An administrator is someone with an account in the app, so no address on a record gets this mail.
+
 **A button leads where a visitor may go.** Once the records are closed (T4951), a button of a public page to a page visitors cannot open leads to the form they can send, or is left out when there is none, with the call to action that is nothing without it. Who may open the page decides, never its name. Where anyone may make an account the button stays, since the page opens for them.
 
 **Whoever changes records sees them.** Closing the records also takes the reading from staff who were left to read them as visitors do, and a list they may change but not see is no use. So, last of the closing steps (T7180, `settledRoles`):

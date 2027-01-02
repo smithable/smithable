@@ -128,10 +128,18 @@ test("a first build says that a mail the description asks for is not set up, and
       part: "app",
       question: "Your description asks for a mail. Is it set up?",
       chosen:
-        "No, that mail is not set up yet. You can ask me for it after this: say who gets it and when.",
-      options: [],
+        "No, that mail is not set up yet. One press sets it up: the app's administrators get a mail for each new enquiry.",
+      options: ["Mail the administrators each new enquiry"],
       pinned: true,
     },
+  ]);
+  // Who or when is not said: no press, and the person is asked to say it.
+  expect(await build(`${site} Email me when an enquiry is answered.`)).toEqual([
+    expect.objectContaining({
+      chosen:
+        "No, that mail is not set up yet. You can ask me for it after this: say who gets it and when.",
+      options: [],
+    }),
   ]);
   expect(await build(site)).toEqual([]);
   // Set up by the draft: nothing to say. A step for it that cannot be applied is left out: said.
